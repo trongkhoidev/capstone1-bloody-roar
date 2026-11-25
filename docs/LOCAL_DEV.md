@@ -17,6 +17,8 @@ Tài liệu này chạy tay từng dịch vụ (không qua harness). Mọi lện
    bun run db:migrate
    ```
 
+   `db:migrate` chỉ cho phép DATABASE_URL và DIRECT_URL (nếu được đặt) trỏ localhost/127.0.0.1; áp migration lên DB thật bằng `db:migrate:prod`.
+
 2. Chạy Hardhat node (giữ terminal này mở):
 
    ```bash
@@ -87,6 +89,8 @@ Tài liệu này chạy tay từng dịch vụ (không qua harness). Mọi lện
 
 ## 4. Thử luồng
 
+Khi test tay, chạy `bun run build && bun run start` để tải các route đã biên dịch.
+
 1. Đăng nhập bằng ví (ký SIWE).
 2. Client đăng bài toán (bounty) với token MockUSDC và ít nhất một tiêu chí chấp nhận.
 3. Developer ứng tuyển.
@@ -103,7 +107,18 @@ bun run test:e2e:local
 cat tests/e2e/.run/last-run.txt
 ```
 
-Harness tự bật và tắt Hardhat, worker, web và AI mock trên các cổng 8545, 4011, 4012, 4019. Đọc `tests/e2e/.run/last-run.txt` để xem kết quả; các log nằm cùng thư mục đó.
+Harness tự bật và tắt Hardhat, worker, web và AI mock trên các cổng 18545, 4011, 4012, 4019. `E2E_RPC_PORT` đổi cổng Hardhat của harness; node chạy tay vẫn mặc định 8545. Đọc `tests/e2e/.run/last-run.txt` để xem kết quả; các log nằm cùng thư mục đó.
+
+Sau khi chạy harness, deploy lại trên node chạy tay nếu cần dùng
+`apps/contracts/deployments/localhost.json`: harness ghi manifest của chain test
+riêng. Contract mới tính review window bằng `submittedAt + 7 ngày`, cập nhật mỗi
+lần nộp lại. Không dùng ABI mới với contract cũ còn hoạt động.
+
+Để chạy test runner local, build image theo `docs/RUNBOOK.md`, đặt
+`TEST_RUNNER_ENABLED=true`, rồi restart worker. GitHub public và ZIP đều được
+pin thành snapshot trước khi sinh test; developer tải snapshot và nộp patch
+so với đúng phiên bản đó. `commitSha` là thông tin bổ sung của delivery; gate
+thực thi vẫn yêu cầu patch theo task 3.6.
 
 ## 6. Test UI tự động (E32)
 
@@ -169,3 +184,7 @@ bun run scripts/demo/down.sh
 ```
 
 Script sẽ đọc các PID đã lưu, gửi tín hiệu ngắt nhẹ nhàng (`SIGTERM`), dọn dẹp tiến trình và xóa file PID tracking.
+
+### Pool khi web kết nối Supabase
+
+Nếu chạy một tiến trình web với Supabase session pooler, đặt `connection_limit=10` trong `DATABASE_URL`. Giá trị trên URL được ưu tiên. Khi URL thiếu `connection_limit`, Prisma dùng `DB_POOL_SIZE`, mặc định là 4. Tính cả worker và công cụ quản trị khi chia giới hạn kết nối của pooler.

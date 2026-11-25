@@ -87,6 +87,22 @@ export const ESCROW_ABI = [
     "type": "error"
   },
   {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "expected",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "current",
+        "type": "bytes32"
+      }
+    ],
+    "name": "DeliveryChanged",
+    "type": "error"
+  },
+  {
     "inputs": [],
     "name": "EmptyEscrowId",
     "type": "error"
@@ -1353,6 +1369,11 @@ export const ESCROW_ABI = [
             "internalType": "enum BloodyRoarEscrow.ResolutionKind",
             "name": "resolutionKind",
             "type": "uint8"
+          },
+          {
+            "internalType": "uint256",
+            "name": "submittedAt",
+            "type": "uint256"
           }
         ],
         "internalType": "struct BloodyRoarEscrow.Escrow",
@@ -1593,6 +1614,11 @@ export const ESCROW_ABI = [
         "internalType": "string",
         "name": "escrowId",
         "type": "string"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "expectedDeliveryHash",
+        "type": "bytes32"
       }
     ],
     "name": "releaseFunds",

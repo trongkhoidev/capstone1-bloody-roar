@@ -1,5 +1,3 @@
-import { buildJWT } from "@thirdweb-dev/auth";
-import { PrivateKeyWallet } from "@thirdweb-dev/wallets";
 
 export type SiweLoginPayload = {
   domain: string;
@@ -42,40 +40,18 @@ export function createLoginMessage(payload: SiweLoginPayload): string {
 }
 
 export function authUri(rawUrl?: string): string {
-  const target = rawUrl ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:4000";
+  // Read the runtime URL set by the custom server before Next.js starts.
+  const { NEXT_PUBLIC_APP_URL } = process.env;
+  const target = rawUrl ?? NEXT_PUBLIC_APP_URL ?? "http://localhost:4000";
   try {
     const parsed = new URL(target);
-    return `${parsed.protocol}//${parsed.host}`;
+    if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Invalid protocol");
+    return parsed.origin;
   } catch {
-    return "http://localhost:4000";
+    throw new Error("NEXT_PUBLIC_APP_URL must be a valid HTTP or HTTPS URL");
   }
 }
 
 export function authDomain(rawUrl?: string): string {
-  const target = rawUrl ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:4000";
-  try {
-    const parsed = new URL(target.startsWith("http") ? target : `http://${target}`);
-    return parsed.host;
-  } catch {
-    return target.replace(/^https?:\/\//, "").split("/")[0] ?? "localhost:4000";
-  }
-}
-
-export async function issueAuthToken(walletAddress: string): Promise<string> {
-  const privateKey = process.env.AUTH_PRIVATE_KEY;
-  if (!privateKey) {
-    throw new Error("AUTH_PRIVATE_KEY is not configured");
-  }
-  const wallet = new PrivateKeyWallet(privateKey);
-  return buildJWT({
-    wallet,
-    payload: {
-      iss: await wallet.getAddress(),
-      sub: walletAddress,
-      aud: authDomain(),
-      nbf: new Date(),
-      exp: new Date(Date.now() + 1000 * 60 * 60 * 24),
-      iat: new Date(),
-    },
-  });
+  return new URL(authUri(rawUrl)).host;
 }

@@ -1,5 +1,9 @@
-/** @type {import('next').NextConfig} */
-const nextConfig = {
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js";
+
+/** @param {string} phase @returns {import('next').NextConfig} */
+const nextConfig = (phase) => ({
+  // Keep development assets separate from production builds.
+  distDir: process.env.NEXT_DIST_DIR || (phase === PHASE_DEVELOPMENT_SERVER ? ".next-dev" : ".next"),
   // Use standalone output for Docker deployment (Sprint 4)
   // output: "standalone",
 
@@ -9,7 +13,8 @@ const nextConfig = {
   // External packages that should not be bundled by Next.js
   // (they're used in the custom server, not in the browser)
   experimental: {
-    serverComponentsExternalPackages: ["pino", "pino-pretty", "socket.io"],
+    serverComponentsExternalPackages: ["pino", "pino-pretty", "socket.io", "@thirdweb-dev/auth", "@thirdweb-dev/wallets", "@thirdweb-dev/sdk", "ethers"],
+    optimizePackageImports: ["thirdweb/wallets/in-app"],
     // Container builds set NEXT_BUILD_CPUS to cap parallel workers and avoid OOM kills.
     ...(process.env.NEXT_BUILD_CPUS && { cpus: Number(process.env.NEXT_BUILD_CPUS) }),
   },
@@ -44,8 +49,15 @@ const nextConfig = {
       net: false,
       tls: false,
     };
+    config.resolve.alias = {
+      ...config.resolve.alias,
+      "@x402/core": false,
+      "@x402/evm": false,
+      "@x402/svm": false,
+      "@x402/extensions": false,
+    };
     return config;
   },
-};
+});
 
 export default nextConfig;

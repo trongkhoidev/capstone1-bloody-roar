@@ -32,7 +32,7 @@ Các ô của khách và người ngoài được kiểm bởi `tests/e2e/e28-au
 | `generateTestCases` | UNAUTHORIZED | FORBIDDEN | ✅ (chủ bài, role CLIENT) | CLIENT_ROLE_REQUIRED | CLIENT_ROLE_REQUIRED | UNAUTHORIZED | Chỉ chủ bài với role CLIENT. |
 | `updateTestCase` | UNAUTHORIZED | FORBIDDEN | ✅ (chủ bài) | FORBIDDEN | FORBIDDEN | UNAUTHORIZED | |
 | `applyToIssue` | UNAUTHORIZED | ✅ (không phải chủ bài, QĐ-21) | SELF_APPLICATION | ✅ | ADMIN_NOT_ALLOWED | UNAUTHORIZED | Bỏ chặn theo role (QĐ-21). Chủ bài không ứng tuyển bài của mình. |
-| `withdrawApplication` | UNAUTHORIZED | FORBIDDEN | FORBIDDEN | ✅ (đơn của mình) | FORBIDDEN | UNAUTHORIZED | |
+| `withdrawApplication` | UNAUTHORIZED | FORBIDDEN | FORBIDDEN | ✅ (đơn của mình) | FORBIDDEN | UNAUTHORIZED | `APPLICATION_NOT_WITHDRAWABLE` khi đơn không còn PENDING hoặc có giữ chỗ đang chờ nạp hay đã nạp (`AWAITING_FUNDING`/`FUNDED`). Giữ chỗ hết hạn, đã hủy hoặc lệch điều khoản không chặn. |
 | `rejectApplication` | UNAUTHORIZED | FORBIDDEN | ✅ (chủ bài) | FORBIDDEN | FORBIDDEN | UNAUTHORIZED | |
 | `selectDeveloper` | UNAUTHORIZED | FORBIDDEN | ✅ (chủ bài) | — | — | UNAUTHORIZED | Thay `assignDeveloper` (BE-23). Các ô còn lại chưa kiểm. |
 | `createSubmissionDraft` | UNAUTHORIZED | FORBIDDEN / NOT_FOUND | — | — | — | UNAUTHORIZED | Bản nháp bài nộp. Các ô còn lại chưa kiểm. |
@@ -64,7 +64,7 @@ Quy tắc theo `lib/escrow/access.ts` và `lib/escrow/confirmation.ts`. Phần n
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `depositToEscrow` | đã gỡ (nạp qua `prepareEscrowDeposit`) | | | | | | | |
 | `releaseFunds` | đã gỡ (thay bằng `prepareReleaseFunds`) | | | | | | | |
-| `prepareReleaseFunds` | UNAUTHORIZED | NOT_FOUND | — | — | — | UNAUTHORIZED | Thay `releaseFunds`. Chưa có escrow thì `NOT_FOUND`. Các ô còn lại chưa kiểm. |
+| `prepareReleaseFunds` | UNAUTHORIZED | NOT_FOUND | — | — | — | UNAUTHORIZED | Thay `releaseFunds`. Chưa có escrow thì `NOT_FOUND`. `deliveryHash` khác bản giao mới nhất thì `DELIVERY_CHANGED`. Các ô còn lại chưa kiểm. |
 | `confirmEscrowTransaction` | đã gỡ (tách thành các mutation `prepare*`) | | | | | | | |
 | `cancelEscrow` | đã gỡ khỏi schema | | | | | | | |
 
@@ -108,3 +108,26 @@ Kiểm bằng `tests/e2e/e28-authz.test.ts`: khách và người ngoài theo mã
 1. **Người bị khóa.** `createIssueComment` còn kiểm `user.isBanned`, nhưng nhánh đó không bao giờ chạy vì `verifyJWT` đã loại người bị khóa. Giữ lại để không đổi phạm vi.
 2. **`cancelEscrow` cho admin (cần quyết định, owner A4).** Cổng trong `confirmEscrowAction` cho admin đi qua mọi action không nằm trong danh sách chỉ bên tham gia, và `CANCEL` không nằm trong danh sách đó. `assertEscrowAccess` cũng không được gọi cho `CANCEL` trong đường confirm. `lib/escrow/access.ts` ghi `CANCEL` chỉ dành cho bên tham gia. Cần quyết định: thêm `CANCEL` vào danh sách bên tham gia, hoặc ghi rõ admin được hủy. **Cập nhật:** mutation `cancelEscrow` đã gỡ khỏi schema (e28 kiểm vắng mặt), nên quyết định này hiện không áp dụng; giữ để tham chiếu nếu mutation được thêm lại.
 3. **Mutation mới.** Mutation của A4 và A5 sẽ thêm vào cuối bảng này khi merge.
+
+## Conversations, source và executable tests (2026-11-10)
+
+| Thao tác | Quyền |
+|---|---|
+| `openApplicationChat` | Chủ issue hoặc chính ứng viên; admin không có ngoại lệ |
+| Đọc APPLICATION | Chỉ client/ứng viên là participant; giữ lịch sử sau khi issue đóng |
+| Gửi/sửa/xóa trong APPLICATION | Participant, issue OPEN và application PENDING |
+| Đọc ISSUE_WORK | Client/developer là participant; admin chỉ đọc khi DISPUTED |
+| Gửi ISSUE_WORK | Client/developer ở AWAITING_FUNDING, IN_PROGRESS, DISPUTED; admin chỉ đọc |
+| Sửa/xóa ISSUE_WORK | Chính người gửi và phòng còn ghi được; khóa trong DISPUTED |
+| `markConversationRead` / badge / inbox | Chỉ dữ liệu của user hiện tại; read marker theo tin cuối đã xem, không theo giờ máy |
+| CHAT upload/download | Kiểm conversation membership và trạng thái; attachment phải thuộc đúng phòng và uploader trước khi gửi |
+| `setIssueSource`, sửa/generate/approve test, `rerunBaseCheck` | Client, issue OPEN, chưa có funding reservation đang hiệu lực |
+| `issueSource` | Client thấy context/error; người khác chỉ metadata READY của issue được phép xem |
+| Tải pinned snapshot | Client/developer; admin chỉ khi DISPUTED |
+| `runSubmissionTests` | Developer được giao, issue IN_PROGRESS, draft của chính mình; 1 run đang chạy/issue, tối đa 20 run/ngày |
+| `testRuns` | Client/developer của issue; admin |
+| `prepareSubmitWork` với executable tests | Phải PASSED cho đúng submission, bundle hiện tại và SHA256 patch hiện tại |
+
+GraphQL và socket dùng chung hàm lưu tin và AI guard. Reply/attachment khác
+conversation bị từ chối. `clientMessageId` giữ tính idempotent. Thay nguồn code
+hủy xác minh/approve cũ; test thiếu kết quả hoặc skipped không được xem là pass.

@@ -2,10 +2,11 @@
 // Zustand Authentication Store — SIWE (Sign-In with Ethereum) & User Session
 // Trâm (UI/UX Designer & Test Engineer) — Sprint 1 (S1-AUTH-08)
 
-import { create } from "zustand";
+import { createContext, useContext } from "react";
+import { createStore, useStore } from "zustand";
 import { apiClient, getApiErrorMessage } from "@/lib/api-client";
-import { tryChecksumAddress } from "@/lib/auth/address";
 import { createLoginMessage, type SiweLoginPayload } from "@/lib/auth/siwe";
+import { getWalletKind, setWalletKind } from "@/lib/web3/client";
 
 export { createLoginMessage } from "@/lib/auth/siwe";
 
@@ -27,6 +28,7 @@ export interface AuthUser {
 export type AuthStatus =
   | "idle"
   | "restoring"
+  | "session_error"
   | "connecting"
   | "requesting_nonce"
   | "signing"
@@ -55,10 +57,12 @@ interface AuthState {
   ) => Promise<boolean>;
 }
 
-export const useAuthStore = create<AuthState>()(
+export function createAuthStore(initialUser: AuthUser | null = null) {
+  let restorePromise: Promise<void> | null = null;
+  return createStore<AuthState>()(
     (set, get) => ({
-      user: null,
-      status: "idle",
+      user: initialUser,
+      status: initialUser ? "authenticated" : "idle",
       error: null,
 
       setAuth: (user: AuthUser) => {
@@ -81,6 +85,10 @@ export const useAuthStore = create<AuthState>()(
         if (get().user) {
           void apiClient.post("/api/auth/logout").catch(() => undefined);
         }
+        if (getWalletKind() === "in-app") {
+          void import("@/lib/web3/in-app").then(({ disconnectInApp }) => disconnectInApp()).catch(() => undefined);
+        }
+        setWalletKind(null);
         set({
           user: null,
           status: "idle",
@@ -88,15 +96,23 @@ export const useAuthStore = create<AuthState>()(
         });
       },
 
-      restoreSession: async () => {
-        if (get().status === "authenticated") return;
+      restoreSession: () => {
+        if (restorePromise) return restorePromise;
+        if (get().status === "authenticated") return Promise.resolve();
         set({ status: "restoring", error: null });
-        try {
-          const { data } = await apiClient.get<{ user?: AuthUser }>("/api/auth/session");
-          set({ user: data.user ?? null, status: data.user ? "authenticated" : "idle", error: null });
-        } catch {
-          set({ user: null, status: "idle", error: null });
-        }
+        restorePromise = (async () => {
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              const { data } = await apiClient.get<{ user: AuthUser | null }>("/api/auth/session");
+              if (get().status === "restoring") set({ user: data.user, status: data.user ? "authenticated" : "idle", error: null });
+              return;
+            } catch {
+              if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1000));
+            }
+          }
+          if (get().status === "restoring") set({ status: "session_error", error: null });
+        })().finally(() => { restorePromise = null; });
+        return restorePromise;
       },
 
       loginWithSignature: async (
@@ -109,6 +125,8 @@ export const useAuthStore = create<AuthState>()(
           const { data: loginPayload } = await apiClient.get<LoginPayload>("/api/auth/nonce", {
             params: { address: walletAddress },
           });
+          // ethers is large; load it only when someone signs in.
+          const { tryChecksumAddress } = await import("@/lib/auth/address");
           const checksumAddress = tryChecksumAddress(
             loginPayload.address || walletAddress,
           );
@@ -132,7 +150,7 @@ export const useAuthStore = create<AuthState>()(
           const { user } = data;
 
           if (!user) {
-            throw new Error("Dữ liệu phản hồi xác thực không hợp lệ.");
+            throw new Error("Invalid authentication response.");
           }
 
           set({
@@ -143,12 +161,12 @@ export const useAuthStore = create<AuthState>()(
 
           return true;
         } catch (err: unknown) {
-          const message = getApiErrorMessage(err, "Đã xảy ra lỗi trong quá trình đăng nhập.");
+          const message = getApiErrorMessage(err, "Something went wrong while signing in.");
           const errorMessage =
             message.includes("User rejected") ||
             message.includes("ACTION_REJECTED")
-              ? "Bạn đã từ chối ký xác thực trong ví."
-              : message || "Đã xảy ra lỗi trong quá trình đăng nhập.";
+              ? "You declined to sign the login request in your wallet."
+              : message || "Something went wrong while signing in.";
 
           set({
             status: "error",
@@ -158,4 +176,20 @@ export const useAuthStore = create<AuthState>()(
         }
       },
     })
+);
+}
+
+const fallbackStore = createAuthStore();
+export const AuthStoreContext = createContext(fallbackStore);
+
+export function useAuthStoreApi() {
+  return useContext(AuthStoreContext);
+}
+
+export const useAuthStore = Object.assign(
+  function useAuthStore<T = AuthState>(selector?: (state: AuthState) => T) {
+    const store = useAuthStoreApi();
+    return useStore(store, selector ?? ((state) => state as T));
+  },
+  fallbackStore,
 );

@@ -6,7 +6,8 @@
 // =============================================================================
 
 export const PLATFORM_NAME = "Bloody-Roar";
-export const PLATFORM_FEE_BPS = 250; // 2.5% trên phần Developer, khớp contract
+export const PLATFORM_FEE_BPS = 1_000; // 10%, client trả thêm trên bounty, khớp contract
+export const REUSE_PRICE_BPS = 5_000;
 
 // =============================================================================
 // ESCROW
@@ -87,6 +88,8 @@ export const ALLOWED_FILE_TYPES = [
   // Documents
   "application/pdf",
   "text/plain",
+  "text/x-diff",
+  "text/x-patch",
   "text/markdown",
   // Archives
   "application/zip",
@@ -99,6 +102,20 @@ export const ALLOWED_FILE_TYPES = [
   "text/html",
   "text/css",
 ] as const;
+
+export const CHAT_FILE_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "application/pdf",
+  "text/plain",
+  "text/markdown",
+  "text/x-diff",
+  "text/x-patch",
+  "application/json",
+] as const;
+export const CHAT_MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 
 // =============================================================================
 // AI GUARD

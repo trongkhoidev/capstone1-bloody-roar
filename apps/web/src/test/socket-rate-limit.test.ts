@@ -4,14 +4,16 @@ import type { Server } from "socket.io";
 const { verifyJWT, prisma, tx } = vi.hoisted(() => {
   const tx = {
     issue: { findUnique: vi.fn() },
-    message: { create: vi.fn(), findUniqueOrThrow: vi.fn() },
-    attachment: { create: vi.fn() },
+    conversation: { findFirst: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn().mockResolvedValue({ lastMessageAt: null }), update: vi.fn() },
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    notification: { create: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    message: { create: vi.fn(), findFirst: vi.fn().mockResolvedValue(null), findUniqueOrThrow: vi.fn() },
+    attachment: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     dispute: { findUnique: vi.fn(async (_args?: unknown) => null as { raisedAt: Date } | null) },
   };
   const prisma = {
     ...tx,
     aILog: { create: vi.fn(() => Promise.resolve()) },
-    notification: { create: vi.fn() },
     $transaction: vi.fn((run: (client: typeof tx) => unknown) => run(tx)),
   };
   return { verifyJWT: vi.fn(), prisma, tx };
@@ -23,7 +25,7 @@ vi.mock("@bloody-roar/database", () => ({
   prisma,
   AILogStatus: { SUCCESS: "SUCCESS" },
   NotificationType: { MESSAGE_RECEIVED: "MESSAGE_RECEIVED" },
-  Prisma: { TransactionIsolationLevel: { Serializable: "Serializable" } },
+  Prisma: { TransactionIsolationLevel: { Serializable: "Serializable" }, PrismaClientKnownRequestError: class extends Error {} },
 }));
 
 import { registerSocketHandlers } from "../socket/handlers";
@@ -36,6 +38,7 @@ function connectSocket() {
       if (event === "connection") onConnection = handler;
     }),
     to: vi.fn(() => ({ emit: vi.fn() })),
+    in: () => ({ fetchSockets: async () => [] }),
   };
   registerSocketHandlers(io as unknown as Server);
 
@@ -61,6 +64,8 @@ function asUser(id: string) {
   const issue = { clientId: id, developerId: "dev-1", status: "IN_PROGRESS", title: "Build" };
   prisma.issue.findUnique.mockResolvedValue(issue);
   tx.issue.findUnique.mockResolvedValue(issue);
+  const room = { id: "conv-1", issueId: "issue-1", kind: "ISSUE_WORK", issue, application: null, participants: [{ userId: id, role: "CLIENT" }, { userId: "dev-1", role: "DEVELOPER" }] };
+  tx.conversation.findFirst.mockResolvedValue(room); tx.conversation.findUnique.mockResolvedValue(room);
 }
 
 beforeEach(() => {
@@ -74,6 +79,7 @@ beforeEach(() => {
     type: "TEXT",
     issueId: "issue-1",
     senderId: "rl-user",
+    sender: { id: "rl-user", name: "Client", avatar: null },
     wasModified: false,
     createdAt: new Date(),
     attachments: [],
@@ -95,11 +101,37 @@ describe("socket message:send rate limit", () => {
   });
 });
 
+describe("message notifications", () => {
+  it("returns an error when notification persistence fails and accepts a retry", async () => {
+    const send = connectSocket();
+    asUser("notification-retry-user");
+    prisma.notification.create.mockRejectedValueOnce(new Error("database unavailable"));
+    const first = vi.fn();
+    await send({ clientMessageId: "retry-1" }, first);
+    expect(first).toHaveBeenCalledWith("Failed to send message");
+    const retry = vi.fn();
+    await send({ clientMessageId: "retry-1" }, retry);
+    expect(retry).toHaveBeenCalledWith();
+    expect(tx.message.create).toHaveBeenCalledTimes(2);
+    expect(prisma.notification.create).toHaveBeenCalledTimes(2);
+  });
+  it("replaces an unread notification inside the locked transaction", async () => {
+    const send = connectSocket();
+    asUser("notification-user");
+    await send({}, vi.fn());
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(prisma.notification.updateMany).toHaveBeenCalledWith({ where: { userId: "dev-1", type: "MESSAGE_RECEIVED", isRead: false, link: "/issues/issue-1" }, data: { isRead: true } });
+    expect(prisma.notification.create).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("socket message:send after a dispute", () => {
   it("marks a message sent after the dispute was raised as afterDispute", async () => {
     const send = connectSocket();
     asUser("rl-dispute");
     tx.dispute.findUnique.mockResolvedValueOnce({ raisedAt: new Date(Date.now() - 60_000) });
+    const issue = { clientId: "rl-dispute", developerId: "dev-1", status: "DISPUTED", title: "Build" };
+    tx.conversation.findUnique.mockResolvedValue({ id: "conv-1", issueId: "issue-1", kind: "ISSUE_WORK", issue, application: null, participants: [{ userId: "rl-dispute", role: "CLIENT" }, { userId: "dev-1", role: "DEVELOPER" }] });
 
     const callback = vi.fn();
     await send({}, callback);

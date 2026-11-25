@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ACTIVE_CHAIN_ID } from "@bloody-roar/shared";
-import { AUTH_COOKIE_NAME, thirdwebAuth } from "../../../../lib/auth";
-import { authDomain, issueAuthToken } from "../../../../lib/auth/siwe";
+import { clearAuthCache, AUTH_COOKIE_NAME, issueAuthToken, thirdwebAuth } from "../../../../lib/auth";
+import { authDomain, authUri } from "../../../../lib/auth/siwe";
 import { validateSiwePayload } from "../../../../lib/auth/siwe-validation";
 import { buildChallengeIdentity, ChallengeReplayError, consumeSiweChallenge } from "../../../../lib/auth/challenge";
 import { prisma, UserRole } from "@bloody-roar/database";
@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   try {
     const auth = thirdwebAuth();
     const rawPayload: unknown = await req.json();
-    const uri = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:4000";
+    const uri = authUri();
     const chainId = String(ACTIVE_CHAIN_ID);
     const payload = validateSiwePayload(rawPayload, {
       domain: authDomain(),
@@ -112,6 +112,7 @@ export async function POST(req: Request) {
       return persistedUser;
     });
 
+    clearAuthCache();
     const response = NextResponse.json({ token, user });
     response.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,

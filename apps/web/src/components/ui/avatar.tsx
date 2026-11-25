@@ -1,49 +1,10 @@
-"use client";
-
-import * as React from "react";
-import * as AvatarPrimitive from "@radix-ui/react-avatar";
-import { cn } from "@/lib/utils";
-
-const Avatar = React.forwardRef<
-  React.ElementRef<typeof AvatarPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof AvatarPrimitive.Root>
->(({ className, ...props }, ref) => (
-  <AvatarPrimitive.Root
-    ref={ref}
-    className={cn(
-      "relative flex h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[hsl(var(--border))]",
-      className
-    )}
-    {...props}
-  />
-));
-Avatar.displayName = AvatarPrimitive.Root.displayName;
-
-const AvatarImage = React.forwardRef<
-  React.ElementRef<typeof AvatarPrimitive.Image>,
-  React.ComponentPropsWithoutRef<typeof AvatarPrimitive.Image>
->(({ className, ...props }, ref) => (
-  <AvatarPrimitive.Image
-    ref={ref}
-    className={cn("aspect-square h-full w-full object-cover", className)}
-    {...props}
-  />
-));
-AvatarImage.displayName = AvatarPrimitive.Image.displayName;
-
-const AvatarFallback = React.forwardRef<
-  React.ElementRef<typeof AvatarPrimitive.Fallback>,
-  React.ComponentPropsWithoutRef<typeof AvatarPrimitive.Fallback>
->(({ className, ...props }, ref) => (
-  <AvatarPrimitive.Fallback
-    ref={ref}
-    className={cn(
-      "flex h-full w-full items-center justify-center rounded-full bg-[hsl(var(--secondary))] text-xs font-semibold text-[hsl(var(--foreground))]",
-      className
-    )}
-    {...props}
-  />
-));
-AvatarFallback.displayName = AvatarPrimitive.Fallback.displayName;
-
-export { Avatar, AvatarImage, AvatarFallback };
+/* eslint-disable @next/next/no-img-element */
+// Round avatar with an initial as fallback; shared by the public profile and global search.
+export function Avatar({ user, size = 32 }: { user: { name?: string | null; avatar?: string | null; walletAddress?: string }; size?: number }) {
+  const initial = (user.name || user.walletAddress?.slice(2) || "?").charAt(0).toUpperCase();
+  return (
+    <span className="shrink-0 grid place-items-center rounded-full overflow-hidden bg-[var(--brand)] text-[var(--cta-ink)] font-bold" style={{ width: size, height: size, fontSize: size / 2.4 }}>
+      {user.avatar ? <img src={user.avatar} alt="" width={size} height={size} className="h-full w-full object-cover" /> : initial}
+    </span>
+  );
+}

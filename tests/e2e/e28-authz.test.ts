@@ -28,7 +28,7 @@ const rows: Row[] = [
   { name: "unlinkGithub", decl: "", args: "", ret: obj, vars: () => ({}), allowed: true },
   { name: "updateProfile", decl: "$input: UpdateProfileInput!", args: "input: $input", ret: obj, vars: () => ({ input: { bio: "Outsider bio" } }), allowed: true },
   { name: "markNotificationRead", decl: "$id: ID!", args: "id: $id", ret: obj, vars: (_f, x) => ({ id: x.notificationId }), outsider: ["NOT_FOUND"] },
-  { name: "markAllNotificationsRead", decl: "", args: "", ret: "", vars: () => ({}), allowed: true },
+  { name: "markAllNotificationsRead", decl: "$ids: [String!]!", args: "ids: $ids", ret: "", vars: () => ({ ids: [] }), allowed: true },
   // Bài toán, ứng tuyển, bài nộp
   { name: "createIssue", decl: "$input: CreateIssueInput!", args: "input: $input", ret: obj, vars: (f) => ({ input: { title: "Outsider bounty title", description: "Outsider bounty description, long enough.", category: "BUG_FIX", bountyAmount: "100", tokenId: f.token.id } }), allowed: true },
   { name: "updateIssue", decl: "$input: UpdateIssueInput!", args: "input: $input", ret: obj, vars: (f) => ({ input: { id: f.issueId, title: "Outsider edit attempt" } }), outsider: ["FORBIDDEN"] },
@@ -50,7 +50,7 @@ const rows: Row[] = [
   { name: "adminHideIssue", decl: "$issue: ID!, $reason: String!", args: "issueId: $issue, reason: $reason", ret: "", vars: (f) => ({ issue: f.issueId, reason: "Outsider attempt" }), outsider: ["FORBIDDEN"] },
   { name: "adminUnhideIssue", decl: "$issue: ID!", args: "issueId: $issue", ret: "", vars: (f) => ({ issue: f.issueId }), outsider: ["FORBIDDEN"] },
   // Phase D–F: escrow, phán quyết, bằng chứng, đánh giá
-  { name: "prepareReleaseFunds", decl: "$issue: ID!", args: "issueId: $issue", ret: obj, vars: (f) => ({ issue: f.issueId }), outsider: ["NOT_FOUND", "FORBIDDEN"] },
+  { name: "prepareReleaseFunds", decl: "$issue: ID!, $hash: String!", args: "issueId: $issue, deliveryHash: $hash", ret: obj, vars: (f) => ({ issue: f.issueId, hash: `0x${"00".repeat(32)}` }), outsider: ["NOT_FOUND", "FORBIDDEN"] },
   { name: "prepareSubmitCounterpartyEvidence", decl: "$issue: ID!, $manifest: ID!", args: "issueId: $issue, manifestId: $manifest", ret: obj, vars: (f) => ({ issue: f.issueId, manifest: "missing-manifest" }), outsider: ["NOT_FOUND", "FORBIDDEN"] },
   { name: "prepareChallengeRuling", decl: "$issue: ID!", args: "issueId: $issue", ret: obj, vars: (f) => ({ issue: f.issueId }), outsider: ["NOT_FOUND", "FORBIDDEN"] },
   { name: "prepareFinalizeRuling", decl: "$issue: ID!", args: "issueId: $issue", ret: obj, vars: (f) => ({ issue: f.issueId }), allowed: true },

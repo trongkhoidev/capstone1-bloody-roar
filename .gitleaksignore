@@ -1,0 +1,6 @@
+# Public Hardhat test key (account #2), removed in the next commit.
+d9fadf2ab9acb85098d6e7427d9665f5c4b3eb10:scripts/demo/wallets.ts:generic-api-key:53
+# Token addresses inside escrow terms JSON fixtures, not secrets.
+9c2a6065bd7266c0bb33be3e2acdefa13f3928f0:apps/contracts/test/foundry/HashVectors.t.sol:generic-api-key:19
+9c2a6065bd7266c0bb33be3e2acdefa13f3928f0:apps/contracts/test/foundry/HashVectors.t.sol:generic-api-key:26
+9c2a6065bd7266c0bb33be3e2acdefa13f3928f0:apps/web/src/test/escrow-core/hashing.test.ts:generic-api-key:38

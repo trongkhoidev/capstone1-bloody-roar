@@ -1,5 +1,4 @@
 import type { NotificationType, PrismaClient } from "@bloody-roar/database";
-import { getSocketIO } from "../../socket/handlers";
 import { createLogger } from "../logger";
 
 const log = createLogger("notifications");
@@ -29,19 +28,6 @@ export async function createNotification(
       ...(input.data ? { data: input.data } : {}),
     },
   });
-
-  try {
-    getSocketIO().to(`user:${input.userId}`).emit("notification:new", {
-      id: notification.id,
-      type: notification.type,
-      title: notification.title,
-      body: notification.body,
-      ...(notification.link ? { data: { link: notification.link } } : {}),
-      createdAt: notification.createdAt.toISOString(),
-    });
-  } catch {
-    // Persisting the notification is the source of truth; socket delivery is best effort.
-  }
 
   return notification;
 }

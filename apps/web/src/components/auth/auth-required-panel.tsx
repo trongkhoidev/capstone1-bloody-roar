@@ -1,9 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ConnectModal } from "./connect-modal";
+import { useAuthStore } from "@/lib/store/use-auth-store";
+
+const ConnectModal = dynamic(() => import("./connect-modal").then((m) => m.ConnectModal), { ssr: false });
 
 type AuthRequiredPanelProps = {
   title: string;
@@ -20,6 +23,15 @@ export function AuthRequiredPanel({
   compact = false,
 }: AuthRequiredPanelProps) {
   const [open, setOpen] = useState(false);
+  const status = useAuthStore((state) => state.status);
+  const restoreSession = useAuthStore((state) => state.restoreSession);
+
+  if (status === "session_error") return (
+    <section role="alert" className="rounded-xl border border-[hsl(var(--primary)/0.25)] bg-[hsl(var(--card))] p-6">
+      <p>Could not verify your session. Check your connection and try again.</p>
+      <Button className="mt-5" onClick={() => void restoreSession()}>Try again</Button>
+    </section>
+  );
 
   return (
     <section className={`rounded-xl border border-[hsl(var(--primary)/0.25)] bg-[hsl(var(--card))] ${compact ? "p-4" : "p-6 sm:p-8"}`}>
@@ -29,7 +41,7 @@ export function AuthRequiredPanel({
       <Button className="mt-5" onClick={() => setOpen(true)}>
         {actionLabel}
       </Button>
-      <ConnectModal isOpen={open} onClose={() => setOpen(false)} />
+      {open && <ConnectModal isOpen onClose={() => setOpen(false)} />}
     </section>
   );
 }

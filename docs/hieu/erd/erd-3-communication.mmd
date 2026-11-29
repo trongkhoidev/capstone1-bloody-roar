@@ -1,0 +1,84 @@
+erDiagram
+  Conversation {
+    String id PK
+    String issueId FK "ref Issue"
+    String applicationId FK, UK "ref Application; nullable"
+    ConversationKind kind
+    DateTime lastMessageAt "nullable"
+    DateTime createdAt
+  }
+  ConversationParticipant {
+    String conversationId PK, FK "ref Conversation"
+    String userId PK, FK "ref User"
+    ParticipantRole role
+    DateTime joinedAt
+    DateTime lastReadAt "nullable"
+  }
+  Message {
+    String id PK
+    String conversationId FK "ref Conversation"
+    String issueId FK "ref Issue"
+    String senderId FK "ref User"
+    MessageType type
+    String content
+    Boolean wasModified
+    Boolean isDeleted
+    Boolean afterDispute
+    String originalHash "nullable"
+    String clientMessageId "nullable"
+    String replyToId "nullable"
+    more fields "+3 more, see Appendix A"
+  }
+  Attachment {
+    String id PK
+    String conversationId FK "ref Conversation; nullable"
+    String issueId FK "ref Issue; nullable"
+    String messageId FK "ref Message; nullable"
+    String uploaderId FK "ref User"
+    AttachmentPurpose purpose "nullable"
+    AttachmentStatus status
+    String fileName
+    String fileUrl
+    Int fileSize
+    String fileMime
+    String etag "nullable"
+    more fields "+2 more, see Appendix A"
+  }
+  Notification {
+    String id PK
+    String userId FK "ref User"
+    String dedupeKey UK "nullable"
+    NotificationType type
+    String title
+    String body
+    Boolean isRead
+    Json data "nullable"
+    String actorId "nullable"
+    String link "nullable"
+    DateTime createdAt
+  }
+  Issue {
+    String id PK
+  }
+  User {
+    String id PK
+  }
+  Application {
+    String id PK
+  }
+  Conversation ||--o{ Message : "conversationId"
+  Issue ||--o{ Message : "issueId"
+  User ||--o{ Message : "senderId"
+  Conversation |o--o{ Attachment : "conversationId"
+  Issue |o--o{ Attachment : "issueId"
+  Message |o--o{ Attachment : "messageId"
+  User ||--o{ Attachment : "uploaderId"
+  User ||--o{ Notification : "userId"
+  Issue ||--o{ Conversation : "issueId"
+  Application |o--o| Conversation : "applicationId"
+  Conversation ||--o{ ConversationParticipant : "conversationId"
+  User ||--o{ ConversationParticipant : "userId"
+  classDef ge6f6ea fill:#e6f6ea,stroke:#455
+  class Conversation,ConversationParticipant,Message,Attachment,Notification ge6f6ea
+  classDef ext fill:#f2f2f2,stroke:#999
+  class Issue,User,Application ext

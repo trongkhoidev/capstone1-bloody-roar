@@ -1,0 +1,86 @@
+erDiagram
+  Dispute {
+    String id PK
+    String issueId FK, UK "ref Issue"
+    String raisedById FK "ref User"
+    String resolvedById FK "ref User; nullable"
+    DisputeStatus status
+    EscrowPhase phase "nullable"
+    String reason
+    Json aiReport "nullable"
+    Decimal suggestedRatio "nullable"
+    Float aiConfidenceScore "nullable"
+    Decimal proposedClientRatio "nullable"
+    Decimal finalClientRatio "nullable"
+    more fields "+22 more, see Appendix A"
+  }
+  EvidenceManifest {
+    String id PK
+    String disputeId FK "ref Dispute (logical); nullable"
+    String issueId FK "ref Issue (logical)"
+    String submittedById FK "ref User (logical)"
+    String manifestHash UK
+    String side
+    Json manifest
+    String storageKey
+    String onChainEventId "nullable"
+    DateTime createdAt
+  }
+  RulingDraft {
+    String id PK
+    String issueId FK "ref Issue (logical)"
+    String draftedById FK "ref User (logical)"
+    String decisionHash UK
+    String kind
+    Int clientBps
+    String rationale
+    DateTime createdAt
+  }
+  AILog {
+    String id PK
+    String issueId FK "ref Issue (logical); nullable"
+    String disputeId FK "ref Dispute (logical); nullable"
+    AILogStatus status
+    String task
+    String model
+    String provider
+    Int latencyMs "nullable"
+    Int promptTokens "nullable"
+    Int completionTokens "nullable"
+    Decimal costUsd "nullable"
+    String inputHash "nullable"
+    more fields "+3 more, see Appendix A"
+  }
+  AdminLog {
+    String id PK
+    String action
+    String target
+    String targetId
+    String adminId
+    Json details "nullable"
+    DateTime createdAt
+  }
+  GithubWebhookDelivery {
+    String deliveryId PK
+    DateTime receivedAt
+  }
+  Issue {
+    String id PK
+  }
+  User {
+    String id PK
+  }
+  Issue ||--o| Dispute : "issueId"
+  User ||--o{ Dispute : "raisedById"
+  User |o--o{ Dispute : "resolvedById"
+  Dispute |o..o{ EvidenceManifest : "disputeId"
+  Issue ||..o{ EvidenceManifest : "issueId"
+  Issue ||..o{ RulingDraft : "issueId"
+  User ||..o{ RulingDraft : "draftedById"
+  User ||..o{ EvidenceManifest : "submittedById"
+  Issue |o..o{ AILog : "issueId"
+  Dispute |o..o{ AILog : "disputeId"
+  classDef gfde8e8 fill:#fde8e8,stroke:#455
+  class Dispute,EvidenceManifest,RulingDraft,AILog,AdminLog,GithubWebhookDelivery gfde8e8
+  classDef ext fill:#f2f2f2,stroke:#999
+  class Issue,User ext

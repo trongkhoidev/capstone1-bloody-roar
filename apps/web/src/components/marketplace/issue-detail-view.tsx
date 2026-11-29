@@ -4,6 +4,8 @@ import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import Link from "next/link";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { issueStatus } from "@/lib/issue-status";
@@ -15,6 +17,7 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { IssueChatRoom as ChatRoom } from "@/components/chat/chat-room";
 import { SourcePanel } from "@/components/issues/source-panel";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
+import { TransactionStatus } from "@/components/escrow/transaction-status";
 import { TestCasePanel } from "@/components/issues/test-case-panel";
 import { IssueComments } from "@/components/marketplace/issue-comments";
 import { Button } from "@/components/ui/button";
@@ -42,12 +45,11 @@ const ISSUE_QUERY = `
     issue(id: $id) {
       id title description category status githubRepo bountyAmount { formatted raw decimals } requiredSkills difficulty timeEstimate
       expiresAt viewCount applicationCount createdAt clientId developerId noExecutableTests
-      viewerCapabilities { canApply canSelect canFund canSubmit canRelease canRequestChanges canDispute canProposeSettlement canRevokeSettlement canAcceptSettlement canSubmitEvidence canChallengeRuling canFinalizeRuling canFinalizeArbiterTimeoutSplit canClaimMissedDeliveryRefund canClaimReviewTimeout similarFixIssueId }
-      escrow { amountRaw availableActions { action reasonDisabled } }
+      escrow { amountRaw }
       reservation @include(if: $initial) { id status amountRaw }
       ownerApplications @include(if: $includeApplications) {
         id status message createdAt reuseOfIssueId
-        developer { id name avatar walletAddress reputationScore isGithubVerified skills }
+        developer { id name avatar walletAddress reputationScore disputesLost isGithubVerified skills }
       }
       viewerApplication @include(if: $includeApplications) { id status message }
       viewerSubmissions @include(if: $initial) {
@@ -61,9 +63,19 @@ const ISSUE_QUERY = `
   }
 `;
 
+const ACTIONS_QUERY = `
+  query IssueActions($id: ID!) {
+    issue(id: $id) {
+      viewerCapabilities { canApply canSelect canFund canSubmit canRelease canRequestChanges canDispute canProposeSettlement canRevokeSettlement canAcceptSettlement canSubmitEvidence canChallengeRuling canFinalizeRuling canFinalizeArbiterTimeoutSplit canClaimMissedDeliveryRefund canClaimReviewTimeout similarFixIssueId canDeclineReuseOffer reuseOfferUntil }
+      escrow { availableActions { action reasonDisabled } }
+    }
+  }
+`;
+
 const APPLY_MUTATION = `mutation Apply($input: ApplyToIssueInput!) { applyToIssue(input: $input) { id status } }`;
 const WITHDRAW_APPLICATION = `mutation WithdrawApp($id: ID!) { withdrawApplication(id: $id) { id status } }`;
 const REJECT_APPLICATION = `mutation RejectApp($id: ID!) { rejectApplication(id: $id) { id status } }`;
+const DECLINE_REUSE_OFFER = `mutation DeclineReuseOffer($issueId: ID!) { declineReuseOffer(issueId: $issueId) }`;
 const UPDATE_ISSUE = `mutation UpdateIssue($input: UpdateIssueInput!) { updateIssue(input: $input) { id title description category status bountyAmount { formatted } } }`;
 const SELECT_DEVELOPER = `mutation SelectDeveloper($issue: ID!, $application: ID!, $deadline: String!) { selectDeveloper(issueId: $issue, applicationId: $application, deliveryDeadline: $deadline) { id status escrowKey termsHash amountRaw deliveryDeadline } }`;
 const RESERVATION_QUERY = `query Reservation($issueId: ID!) { reservation(issueId: $issueId) { id status chainId contractAddress tokenAddress escrowKey termsHash amountRaw deliveryDeadline clientWallet developerWallet } }`;
@@ -100,9 +112,9 @@ type PreparedStep = { intentId: string; method: string; contractAddress: string;
 
 type ReservationRow = { id: string; status: string; chainId: number; contractAddress: string; tokenAddress: string; escrowKey: string; termsHash: string; amountRaw: string; deliveryDeadline: string; clientWallet: string; developerWallet: string };
 
-type ViewerCapabilities = { canApply?: boolean; canSelect: boolean; canFund: boolean; canSubmit: boolean; canRelease: boolean; canRequestChanges: boolean; canDispute: boolean; canProposeSettlement: boolean; canRevokeSettlement: boolean; canAcceptSettlement: boolean; canSubmitEvidence: boolean; canChallengeRuling: boolean; canFinalizeRuling: boolean; canFinalizeArbiterTimeoutSplit: boolean; canClaimMissedDeliveryRefund: boolean; canClaimReviewTimeout: boolean; similarFixIssueId?: string | null };
-type IssueDetail = IssueItem & { noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; availableActions: Array<{ action: string; reasonDisabled: string | null }> } | null };
-type Application = { id: string; status: string; message?: string | null; createdAt: string; reuseOfIssueId?: string | null; developer: IssueItem["client"] & { skills?: string[] } };
+type ViewerCapabilities = { canApply?: boolean; canSelect: boolean; canFund: boolean; canSubmit: boolean; canRelease: boolean; canRequestChanges: boolean; canDispute: boolean; canProposeSettlement: boolean; canRevokeSettlement: boolean; canAcceptSettlement: boolean; canSubmitEvidence: boolean; canChallengeRuling: boolean; canFinalizeRuling: boolean; canFinalizeArbiterTimeoutSplit: boolean; canClaimMissedDeliveryRefund: boolean; canClaimReviewTimeout: boolean; similarFixIssueId?: string | null; canDeclineReuseOffer?: boolean; reuseOfferUntil?: string | null };
+type IssueDetail = IssueItem & { noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
+type Application = { id: string; status: string; message?: string | null; createdAt: string; reuseOfIssueId?: string | null; developer: IssueItem["client"] & { skills?: string[]; disputesLost?: number } };
 
 type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" | "bountyDecimals"> & {
   bountyAmount: { formatted: string; raw: string; decimals: number };
@@ -126,6 +138,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
   const queryClient = useQueryClient();
   const currentView = useRef({ issueId, userId: user?.id });
   currentView.current = { issueId, userId: user?.id };
+  const actionRequest = useRef(0);
   const { theme } = useUiPreferences();
   const [issue, setIssue] = useState<IssueDetail | null>(null);
   const [applications, setApplications] = useState<Application[]>([]);
@@ -148,6 +161,9 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
   const checksRequired = useRef(false);
   const viewed = useRef<string | null>(null);
   const [testsPassed, setTestsPassed] = useState(false);
+  const [draftSaves, setDraftSaves] = useState(0);
+  const [preparedSubmit, setPreparedSubmit] = useState<PreparedStep | null>(null);
+  const [txIntents, setTxIntents] = useState<string[] | null>(null);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [deliveryDescription, setDeliveryDescription] = useState("");
   const [pullRequestUrl, setPullRequestUrl] = useState("");
@@ -155,6 +171,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
   const [reviewNotes, setReviewNotes] = useState("");
   const [activeTab, setActiveTab] = useState<"overview" | "delivery" | "chat" | "escrow">("overview");
   const [isLoading, setIsLoading] = useState(true);
+  const [actionsUnavailable, setActionsUnavailable] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
   const [error, setError] = useToastState("error");
   const [, setNotice] = useToastState("success");
@@ -175,10 +192,13 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
   const load = useCallback(async (scope: "overview" | "initial" | "applications" = "overview") => {
     const isCurrent = () => currentView.current.issueId === issueId && currentView.current.userId === user?.id;
     if (!isCurrent()) return;
+    const request = ++actionRequest.current;
+    setActionsUnavailable(false);
     const initial = scope === "initial";
     const includeApplications = scope !== "overview";
     const key = ["issue-detail", issueId, user?.id ?? null];
     const variables = { id: issueId, initial, includeApplications };
+    let found = false;
     try {
       const result = initial
         ? await queryClient.fetchQuery({
@@ -190,6 +210,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
         : await graphqlRequest<DetailResponse>(ISSUE_QUERY, variables);
       if (!isCurrent()) return;
       const next = result.issue;
+      found = Boolean(next);
       queryClient.setQueryData<DetailResponse["issue"]>(key, (cached) => initial || !next ? next : { ...cached, ...next });
       if (next) {
         checksRequired.current = !next.noExecutableTests;
@@ -218,6 +239,18 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
       if (isCurrent()) setError(reason instanceof Error ? reason.message : "Bounty not found.");
     } finally {
       if (isCurrent()) setIsLoading(false);
+    }
+    if (!found || !user?.id || !isCurrent() || actionRequest.current !== request) return;
+    try {
+      const { issue: actions } = await graphqlRequest<{ issue: Pick<IssueDetail, "viewerCapabilities" | "escrow"> | null }>(ACTIONS_QUERY, { id: issueId });
+      if (!actions || !isCurrent() || actionRequest.current !== request) return;
+      setIssue((current) => current?.id === issueId ? {
+        ...current,
+        viewerCapabilities: actions.viewerCapabilities ?? null,
+        escrow: current.escrow ? { ...current.escrow, availableActions: actions.escrow?.availableActions ?? [] } : null,
+      } : current);
+    } catch {
+      if (isCurrent() && actionRequest.current === request) setActionsUnavailable(true);
     }
   }, [issueId, queryClient, user?.id, setError]);
 
@@ -275,7 +308,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
 
   const isClient = Boolean(user && issue?.clientId === user.id);
   // The server's availability entry for an action; absent means the action does not apply to this task right now.
-  const actionOf = (name: string) => issue?.escrow?.availableActions.find((item) => item.action === name) ?? null;
+  const actionOf = (name: string) => issue?.escrow?.availableActions?.find((item) => item.action === name) ?? null;
   const actionEnabled = (name: string) => { const entry = actionOf(name); return Boolean(entry && !entry.reasonDisabled); };
   const reasonLine = (name: string) => { const reason = actionOf(name)?.reasonDisabled; return reason ? <p className="mut" style={{ fontSize: 12 }}>{reason}</p> : null; };
   // The card shows only when the server lists an action or evidence step for this viewer; the status check lives there.
@@ -310,6 +343,11 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
   const recordTx = async (intentId: string, txHash: string) => {
     await graphqlRequest(RECORD_TX, { id: intentId, hash: txHash });
   };
+  const sendTracked = async (steps: PreparedStep[]) => {
+    setTxIntents(steps.map((step) => step.intentId));
+    await sendPreparedCalls(steps, recordTx, user!.walletAddress).catch((reason: unknown) => { setTxIntents(null); throw reason; });
+  };
+  const onTxSettled = useCallback(() => { stopChain(); void load(); }, [stopChain, load]);
 
   // Uploads one file for this task and returns its attachment id; the server checks the uploader's role in the task.
   const attachFile = async (file: File, purpose: "DELIVERY" | "EVIDENCE") => {
@@ -326,16 +364,37 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
 
   const saveDraft = async () => {
     const draft = await graphqlRequest<{ createSubmissionDraft: { id: string } }>(CREATE_DRAFT, { issue: issueId, submission: draftId, description: deliveryDescription.trim(), pullRequestUrl: pullRequestUrl.trim() || null, commitSha: commitSha.trim() || null, files: deliveryFiles });
+    setTestsPassed(false); setPreparedSubmit(null); setDraftSaves((value) => value + 1);
     setDraftId(draft.createSubmissionDraft.id); return draft.createSubmissionDraft.id;
   };
-  useEffect(() => { setDraftId(null); setTestsPassed(false); }, [issueId, deliveryDescription, pullRequestUrl, commitSha, deliveryFiles]);
+  useEffect(() => { setDraftId(null); setTestsPassed(false); setPreparedSubmit(null); }, [issueId, deliveryDescription, pullRequestUrl, commitSha, deliveryFiles]);
+
+  const hasDelivery = Boolean(deliveryDescription.trim() || pullRequestUrl.trim() || deliveryFiles.length);
+  const deliverySteps = [
+    { label: "Upload patch", done: requiresTests ? Boolean(draftId) : hasDelivery },
+    { label: requiresTests ? "Run tests" : "Run tests (not required)", done: !requiresTests || testsPassed },
+    { label: "Prepare", done: Boolean(preparedSubmit) },
+    { label: "Sign", done: false },
+  ];
+  const currentStep = deliverySteps.findIndex((step) => !step.done);
+
+  const prepareDelivery = async () => {
+    setIsWorking(true); setError(null);
+    try {
+      const id = requiresTests && draftId ? draftId : await saveDraft();
+      const prepared = await graphqlRequest<{ prepareSubmitWork: PreparedStep }>(PREPARE_SUBMIT, { id });
+      setPreparedSubmit(prepared.prepareSubmitWork);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not prepare the submission."); }
+    finally { setIsWorking(false); }
+  };
 
   const submitDelivery = async (event: React.FormEvent) => {
-    event.preventDefault(); setIsWorking(true); setError(null); setNotice(null);
+    event.preventDefault();
+    if (!preparedSubmit) return;
+    setIsWorking(true); setError(null); setNotice(null);
     try {
-      const id = await saveDraft();
-      const prepared = await graphqlRequest<{ prepareSubmitWork: PreparedStep }>(PREPARE_SUBMIT, { id });
-      await sendPreparedCalls([prepared.prepareSubmitWork], recordTx, user!.walletAddress);
+      await sendTracked([preparedSubmit]);
+      setPreparedSubmit(null);
       setDeliveryDescription(""); setPullRequestUrl(""); setCommitSha(""); setDeliveryFiles([]); setUploadStatus(null);
       const refreshed = await graphqlRequest<SubmissionResponse>(SUBMISSIONS_QUERY, { issueId });
       setSubmissions(refreshed.submissions);
@@ -350,7 +409,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
     try {
       if (approved) {
         const prepared = await graphqlRequest<{ prepareReleaseFunds: PreparedStep }>(PREPARE_RELEASE, { id: issueId, deliveryHash });
-        await sendPreparedCalls([prepared.prepareReleaseFunds], recordTx, user!.walletAddress);
+        await sendTracked([prepared.prepareReleaseFunds]);
         setNotice("Escrow released on-chain. The developer can claim the payout.");
         awaitChain();
       } else {
@@ -372,7 +431,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
         ? { issue: issueId, bps: Math.round(Number(percent) * 100) }
         : { issue: issueId };
       const prepared = await graphqlRequest<Record<string, PreparedStep>>(action.mutation, variables);
-      await sendPreparedCalls([prepared[action.field]!], recordTx, user!.walletAddress);
+      await sendTracked([prepared[action.field]!]);
       setNotice(`${action.label}: sent on-chain.`);
       awaitChain();
     } catch (reason) { setError(reason instanceof Error ? reason.message : `Could not ${action.label.toLowerCase()}.`); }
@@ -384,7 +443,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
     try {
       const evidence = await graphqlRequest<{ createEvidenceManifest: { id: string } }>(CREATE_EVIDENCE, { issue: issueId, statement: counterStatement.trim(), files: [] });
       const prepared = await graphqlRequest<{ prepareSubmitCounterpartyEvidence: PreparedStep }>(SUBMIT_COUNTERPARTY, { issue: issueId, manifest: evidence.createEvidenceManifest.id });
-      await sendPreparedCalls([prepared.prepareSubmitCounterpartyEvidence], recordTx, user!.walletAddress);
+      await sendTracked([prepared.prepareSubmitCounterpartyEvidence]);
       setCounterStatement(""); setNotice("Counterparty evidence sent on-chain."); awaitChain();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not submit evidence."); }
     finally { setIsWorking(false); }
@@ -401,6 +460,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
 
   const apply = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!issue?.viewerCapabilities?.canApply) return;
     setIsWorking(true); setError(null); setNotice(null);
     try {
       const reuseOfIssueId = reuseFix ? issue?.viewerCapabilities?.similarFixIssueId : null;
@@ -409,6 +469,16 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
       setApplicationText("");
       await load("applications");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not apply."); }
+    finally { setIsWorking(false); }
+  };
+
+  const declineReuseOffer = async () => {
+    setIsWorking(true); setError(null); setNotice(null);
+    try {
+      await graphqlRequest(DECLINE_REUSE_OFFER, { issueId });
+      setNotice("Offer declined. The bounty is now open to everyone.");
+      await load("applications");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not decline the offer."); }
     finally { setIsWorking(false); }
   };
 
@@ -487,7 +557,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
       const intent = await signFundingIntent(reservation, reservation.clientWallet, reservation.developerWallet);
       await graphqlRequest(SUBMIT_FUNDING_INTENT, { id: reservation.id, signature: intent.signature, nonce: intent.nonce, expiry: intent.intentExpiry });
       const prepared = await graphqlRequest<{ prepareEscrowDeposit: { steps: PreparedStep[] } }>(PREPARE_DEPOSIT, { id: reservation.id });
-      await sendPreparedCalls(prepared.prepareEscrowDeposit.steps, recordTx, user!.walletAddress);
+      await sendTracked(prepared.prepareEscrowDeposit.steps);
       setReservationId(null);
       setNotice("Escrow funded. The developer can start the work.");
       awaitChain();
@@ -522,7 +592,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
     try {
       const evidence = await graphqlRequest<{ createEvidenceManifest: { id: string } }>(CREATE_EVIDENCE, { issue: issueId, statement: disputeReason.trim(), files: evidenceFiles });
       const prepared = await graphqlRequest<{ prepareRaiseDispute: PreparedStep }>(PREPARE_RAISE_DISPUTE, { issue: issueId, manifest: evidence.createEvidenceManifest.id });
-      await sendPreparedCalls([prepared.prepareRaiseDispute], recordTx, user!.walletAddress);
+      await sendTracked([prepared.prepareRaiseDispute]);
       setNotice("Dispute opened on-chain. The arbiter will review the evidence.");
       setShowDisputeForm(false); setDisputeReason(""); setEvidenceFiles([]); setUploadStatus(null); awaitChain();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not open dispute."); }
@@ -563,46 +633,43 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
     <div className={`br ${theme === "dark" ? "dark" : ""}`}>
       <main className="wrap">
         <div className="content" style={{ flexBasis: "100%", display: "flex", flexDirection: "column", gap: 16 }}>
+          {actionsUnavailable && <div role="status" className="flex items-center gap-3 text-sm">
+            <span>Bounty actions could not be loaded.</span>
+            <Button variant="outline" size="sm" onClick={() => void load()}>Try again</Button>
+          </div>}
           {/* Breadcrumbs */}
           <div style={{ fontSize: "12.5px", color: "var(--ink-3)" }}>
             <Link href="/marketplace" style={{ color: "var(--ink-2)", display: "inline-flex", alignItems: "center", gap: 4 }}>
               <ArrowLeft style={{ width: 13, height: 13 }} /> Bounties
             </Link>{" "}
-            / <span className="mono">BR-{issue.id.slice(0, 6)}</span> / Workroom
+            / <span className="mono">BR-{issue.id.slice(0, 8)}</span>
           </div>
 
-          {/* Page Header */}
-          <div className="ph">
-            <div>
-              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                <h1 className="h1" style={{ fontSize: 24 }}>{issue.title}</h1>
-                <span className={`badge ${statusInfo.badge}`}>{statusInfo.label}</span>
-              </div>
-              <p className="sub">
-                Client <b>{issue.client.name || "Client"}</b> ·{" "}
+          <header className="dh">
+            <div className="dh-title">
+              <h1 className="h1">{issue.title}</h1>
+              <span className={`badge ${statusInfo.badge}`}>{statusInfo.label}</span>
+            </div>
+            <div className="dh-meta">
+              <span>Client <b>{issue.client.name || "Client"}</b></span>
+              <span>
                 {issue.developer ? (
                   <>Developer <b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b></>
                 ) : (
                   "Accepting applications"
                 )}
-                {" · "}
-                <span className="mono" style={{ color: "var(--ink-3)" }}>BR-{issue.id.slice(0, 8)}</span>
-              </p>
-            </div>
-
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <span className="cd">
-                <Clock className="ico" style={{ width: 14, height: 14 }} />
-                Deadline: {issue.expiresAt ? new Date(issue.expiresAt).toLocaleDateString() : "Flexible"}
               </span>
-              <span className="cd hot">{feePercent} platform fee paid by the client</span>
+              <span>Posted <b>{new Date(issue.createdAt).toLocaleDateString()}</b></span>
+              <span><Eye className="ico" aria-hidden /> <b className="mono">{issue.viewCount}</b> views</span>
+              <span><Users className="ico" aria-hidden /> <b className="mono">{issue.applicationCount ?? applications.length}</b> applicants</span>
+              <span><Clock className="ico" aria-hidden /> Deadline <b>{issue.expiresAt ? new Date(issue.expiresAt).toLocaleDateString() : "Flexible"}</b></span>
               {issue.viewerCapabilities?.similarFixIssueId && (
                 <Link href={`/issues/${issue.viewerCapabilities.similarFixIssueId}`} className="cd" data-testid="similar-fix-label">
                   You fixed a similar problem
                 </Link>
               )}
             </div>
-          </div>
+          </header>
 
           {issue.noExecutableTests === true && (
             <aside role="alert" aria-label="Automated checks warning" style={{ display: "flex", gap: 12, padding: 18, borderRadius: 10, border: "1px solid var(--gold-line)", background: "var(--warn-bg)", color: "var(--warn)" }}>
@@ -660,7 +727,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
           </div>
 
           {/* Notices & Banners */}
-          {chainPending && <div className="banner bn-info"><div>Waiting for chain confirmation</div></div>}
+          {txIntents ? <TransactionStatus intentIds={txIntents} onSettled={onTxSettled} /> : chainPending && <div className="banner bn-info"><div>Waiting for chain confirmation</div></div>}
 
           {/* Main 2-column Grid */}
           <div className="cols">
@@ -738,14 +805,21 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
                   ) : (
                     <section className="card">
                       <div className="card-h">
-                        <h2>Task Description &amp; Requirements</h2>
+                        <h2>Description</h2>
                         <span className="badge b-info" style={{ marginLeft: "auto" }}>
                           {CATEGORY_LABELS[issue.category] ?? issue.category}
                         </span>
                       </div>
                       <div className="card-b">
-                        <div style={{ whiteSpace: "pre-wrap", color: "var(--ink-2)", lineHeight: 1.65 }}>
-                          {issue.description}
+                        <div className="prose-d" data-testid="issue-description">
+                          <Markdown
+                            remarkPlugins={[remarkGfm]}
+                            disallowedElements={["img"]}
+                            unwrapDisallowed
+                            components={{ a: ({ node: _node, children, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer nofollow">{children}</a> }}
+                          >
+                            {issue.description}
+                          </Markdown>
                         </div>
 
                         {issue.attachments?.length ? (
@@ -764,19 +838,15 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
                           </div>
                         ) : null}
 
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-                          {issue.requiredSkills.map((skill) => (
-                            <span key={skill} className="tag">
-                              {skill}
-                            </span>
-                          ))}
-                        </div>
-
-                        <div style={{ display: "flex", gap: 16, fontSize: "12.5px", color: "var(--ink-3)", marginTop: 8, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Eye className="ico" style={{ width: 14, height: 14 }} /> {issue.viewCount} views</span>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Users className="ico" style={{ width: 14, height: 14 }} /> {issue.applicationCount ?? applications.length} applicants</span>
-                          <span>Posted on {new Date(issue.createdAt).toLocaleDateString()}</span>
-                        </div>
+                        {issue.requiredSkills.length > 0 && (
+                          <div className="tags" style={{ marginTop: 12 }}>
+                            {issue.requiredSkills.map((skill) => (
+                              <Link key={skill} href={`/marketplace?skills=${encodeURIComponent(skill)}`} className="tag">
+                                {skill}
+                              </Link>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </section>
                   )}
@@ -841,6 +911,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
                                 {app.developer.isGithubVerified && <ShieldCheck className="ico" style={{ color: "var(--ok)", width: 15, height: 15 }} />}
                                 <span className="mono" style={{ fontSize: 12, color: "var(--ink-3)" }}>
                                   {app.developer.reputationScore} rep
+                                  {!!app.developer.disputesLost && ` · ${app.developer.disputesLost} dispute${app.developer.disputesLost === 1 ? "" : "s"} lost`}
                                 </span>
                                 {app.status === "REJECTED" && (
                                   <span className="badge b-closed" style={{ fontSize: 11 }}>Rejected</span>
@@ -909,7 +980,12 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
                         <p style={{ color: "var(--ink-2)", fontSize: "13px", margin: 0 }}>
                           Submit your pull request link and verification notes. The client will review against the contract terms.
                         </p>
-                        <form onSubmit={submitDelivery} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                        <form onSubmit={submitDelivery} aria-label="Submit your delivery" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                          <ol className="stepper" aria-label="Submission steps">
+                            {deliverySteps.map((step, index) => (
+                              <li key={step.label} className={step.done ? "done" : index === currentStep ? "on" : ""}><span className="n mono">{index + 1}</span>{step.label}</li>
+                            ))}
+                          </ol>
                           <FormField label="Summary of changes" hint="What changed and how the client can verify it.">
                             <textarea
                               aria-label="Summary of changes"
@@ -959,20 +1035,26 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
                             {deliveryFiles.length > 0 && <span className="mut"> {deliveryFiles.length} file(s) attached</span>}
                           </FormField>
                           {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}
-                          <button
-                            type="submit"
-                            className="btn btn-p"
-                            style={{ alignSelf: "flex-start" }}
-                            disabled={isWorking || (requiresTests && !testsPassed) || !actionEnabled("submitWork") || (!deliveryDescription.trim() && !pullRequestUrl.trim() && deliveryFiles.length === 0)}
-                            title={actionOf("submitWork")?.reasonDisabled ?? undefined}
-                          >
-                            Submit for review
-                          </button>
                           {requiresTests && <>
-                            <Button type="button" variant="outline" disabled={isWorking} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(e.message)).finally(() => setIsWorking(false)); }}>Save draft to run tests</Button>
-                            {draftId && <TestRunPanel key={draftId} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
-                            {!testsPassed && <p className="text-sm">Pass the approved tests before submitting.</p>}
+                            <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(e.message)).finally(() => setIsWorking(false)); }}>Save draft to run tests</Button>
+                            {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
+                            {!testsPassed && <p className="text-sm">Pass the approved tests on this draft before you prepare the submission.</p>}
                           </>}
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end" }}>
+                            <button
+                              type="button"
+                              className="btn btn-o"
+                              disabled={isWorking || !hasDelivery || Boolean(preparedSubmit) || (requiresTests && (!draftId || !testsPassed)) || !actionEnabled("submitWork")}
+                              title={actionOf("submitWork")?.reasonDisabled ?? undefined}
+                              onClick={() => void prepareDelivery()}
+                            >
+                              Prepare submission
+                            </button>
+                            <button type="submit" className="btn btn-p" disabled={isWorking || !preparedSubmit}>
+                              Submit for review
+                            </button>
+                          </div>
+                          {preparedSubmit && <p className="banner bn-warn" style={{ margin: 0 }}>You cannot change this delivery after you sign.</p>}
                           {reasonLine("submitWork")}
                         </form>
                       </div>
@@ -1151,7 +1233,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
               {activeTab === "escrow" && (
                 <section className="card">
                   <div className="card-h">
-                    <h2>Escrow Contract Rules &amp; Breakdown</h2>
+                    <h2>Escrow terms</h2>
                   </div>
                   <div className="card-b">
                     <div className="calldata">
@@ -1189,10 +1271,7 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
               {/* Escrow Lock Card */}
               <section className="escrow" aria-label="Escrow summary">
                 <div className="esc-top">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span className="lab" style={{ color: "var(--gold)" }}>Escrow Bounty</span>
-                    <span className={`badge ${statusInfo.badge}`}>{statusInfo.label}</span>
-                  </div>
+                  <span className="lab" style={{ color: "var(--gold)" }}>Bounty reward</span>
                   <div style={{ display: "flex", gap: 6, alignItems: "baseline", marginTop: 6 }}>
                     <span className="big mono">{issue.bountyAmount.toLocaleString()}</span>
                     <span className="mono" style={{ color: "var(--gold)" }}>{issue.token.symbol}</span>
@@ -1299,9 +1378,21 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
                               Reuse my fix of issue BR-{issue.viewerCapabilities.similarFixIssueId.slice(0, 8)} for {reusePrice} {issue.token.symbol} ({REUSE_PRICE_BPS / 100}% of the bounty)
                             </label>
                           )}
-                          <button type="submit" className="btn btn-p" disabled={isWorking || Boolean(issue.viewerCapabilities && !issue.viewerCapabilities.canApply)}>
+                          {issue.viewerCapabilities?.reuseOfferUntil && (
+                            <p style={{ fontSize: 13, color: "var(--ink-2)", margin: 0 }} data-testid="reuse-offer-note">
+                              {issue.viewerCapabilities.canApply
+                                ? `You fixed a matching issue, so you can apply first until ${new Date(issue.viewerCapabilities.reuseOfferUntil).toLocaleString()}.`
+                                : `Reserved for the developer who fixed a matching issue until ${new Date(issue.viewerCapabilities.reuseOfferUntil).toLocaleString()}.`}
+                            </p>
+                          )}
+                          <button type="submit" className="btn btn-p" disabled={isWorking || issue.viewerCapabilities?.canApply !== true}>
                             <MessageSquare className="ico" style={{ width: 14, height: 14 }} /> Apply to this task
                           </button>
+                          {issue.viewerCapabilities?.canDeclineReuseOffer && (
+                            <button type="button" className="btn btn-o btn-sm" disabled={isWorking} onClick={declineReuseOffer}>
+                              Decline and open to everyone
+                            </button>
+                          )}
                         </form>
                       )}
                     </>
@@ -1361,22 +1452,20 @@ export function IssueDetailView({ issueId }: { issueId: string }) {
                 <div className="panel-h">Members</div>
                 <div className="panel-b members">
                   <div className="mem">
-                    <span className="av av1">CL</span>
+                    <span className="av av1">{(issue.client.name || "CL").slice(0, 2).toUpperCase()}</span>
                     <span style={{ fontSize: 13 }}>
                       <b>{issue.client.name || "Client"}</b>{" "}
                       <span style={{ color: "var(--ink-3)" }}>· client</span>
                     </span>
-                    <span className="online" title="Online" />
                   </div>
 
                   {issue.developer && (
                     <div className="mem">
-                      <span className="av av2">DV</span>
+                      <span className="av av2">{(issue.developer.name || issue.developer.walletAddress.slice(2, 4)).slice(0, 2).toUpperCase()}</span>
                       <span style={{ fontSize: 13 }}>
                         <b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b>{" "}
                         <span style={{ color: "var(--ink-3)" }}>· developer</span>
                       </span>
-                      <span className="online" title="Online" />
                     </div>
                   )}
 

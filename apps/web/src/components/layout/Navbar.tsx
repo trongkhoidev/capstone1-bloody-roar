@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { dashboardQueryOptions } from "@/components/dashboard/dashboard-query";
 import { MessagesLink } from "@/components/chat/messages-link";
 import { Plus } from "lucide-react";
 import { UserMenu } from "@/components/layout/user-menu";
@@ -16,6 +18,7 @@ import React, { useState, useEffect } from "react";
 export function Navbar() {
   const pathname = usePathname();
   const user = useAuthStore((state) => state.user);
+  const queryClient = useQueryClient();
   const { t } = useUiPreferences();
 
   const [isMounted, setIsMounted] = useState(false);
@@ -27,15 +30,20 @@ export function Navbar() {
   const isMarketplace = pathname === "/" || pathname === "/marketplace";
   const isDashboard = pathname.startsWith("/dashboard");
   const isAdmin = pathname.startsWith("/admin");
+  const prefetchDashboard = () => {
+    if (user && user.role !== "ADMIN" && !isDashboard) {
+      void queryClient.prefetchQuery(dashboardQueryOptions(user.id));
+    }
+  };
 
   return (
     <header className="top sticky top-0 z-40 w-full">
       <div className="top-in">
         {/* Logo with Claude Design Silver Wolf Mark */}
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-5 shrink-0">
           <Link href="/" className="logo text-[var(--ink)] hover:opacity-95 transition-opacity" data-testid="navbar-logo">
-            <WolfLogo size={34} />
-            <span className="font-bold tracking-tight text-base sm:text-lg">Bloody-Roar</span>
+            <WolfLogo size={30} />
+            <span className="font-bold tracking-tight text-base">Bloody-Roar</span>
           </Link>
 
           {/* Claude Design Top Nav Links */}
@@ -48,6 +56,7 @@ export function Navbar() {
             </Link>
             <Link
               href="/guide"
+              prefetch
               className=""
             >
               Guide
@@ -55,6 +64,8 @@ export function Navbar() {
             {isMounted && user && (
               <Link
                 href={user.role === "ADMIN" ? "/admin" : "/dashboard"}
+                onPointerEnter={prefetchDashboard}
+                onFocus={prefetchDashboard}
                 className={isAdmin || isDashboard ? "on" : ""}
               >
                 {user.role === "ADMIN" ? t("admin") : t("dashboard")}
@@ -66,17 +77,16 @@ export function Navbar() {
         <GlobalSearch />
 
         {/* Right side controls */}
-        <div className="tb-r ml-auto flex items-center gap-3">
+        <div className="tb-r ml-auto flex items-center gap-2">
           <MessagesLink />
           <div className="hidden sm:block">
             <NotificationsMenu />
           </div>
 
-          {/* Post a bounty CTA button */}
           {isMounted && (
             <Link
               href="/issues/create"
-              className="btn btn-p btn-sm hidden sm:inline-flex items-center gap-1.5"
+              className="btn btn-p hidden sm:inline-flex items-center gap-1.5 ml-2"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{t("createBounty") || "Post a bounty"}</span>

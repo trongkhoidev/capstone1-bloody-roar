@@ -89,4 +89,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("draft bounties and publishIssue
     expect(code(await as(client, publishMutation, { id: draft.id }))).toBe("ISSUE_EXPIRED");
     expect((await prisma.issue.findUniqueOrThrow({ where: { id: draft.id } })).isDraft).toBe(true);
   });
+
+  it("refuses to publish a draft whose delivery deadline has passed", async () => {
+    const draft = await createIssue(true);
+    await prisma.issue.update({ where: { id: draft.id }, data: { deliveryDeadline: new Date(Date.now() - 60_000) } });
+    expect(code(await as(client, publishMutation, { id: draft.id }))).toBe("DELIVERY_DEADLINE_PASSED");
+    expect((await prisma.issue.findUniqueOrThrow({ where: { id: draft.id } })).isDraft).toBe(true);
+  });
 });

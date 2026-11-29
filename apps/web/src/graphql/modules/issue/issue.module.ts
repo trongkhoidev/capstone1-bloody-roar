@@ -220,10 +220,14 @@ type PageInfoShape = {
   endCursor: string | null;
 };
 
-type IssueConnectionShape = {
+type IssuePageShape = {
   edges: IssueEdgeShape[];
   pageInfo: PageInfoShape;
-  totalCount: number;
+};
+
+type IssueConnectionShape = {
+  page: () => Promise<IssuePageShape>;
+  count: () => Promise<number>;
 };
 
 const IssueEdgeRef = builder.objectRef<IssueEdgeShape>("IssueEdge").implement({
@@ -249,13 +253,13 @@ const IssueConnectionRef = builder.objectRef<IssueConnectionShape>("IssueConnect
   fields: (t) => ({
     edges: t.field({
       type: [IssueEdgeRef],
-      resolve: (conn) => conn.edges,
+      resolve: async (conn) => (await conn.page()).edges,
     }),
     pageInfo: t.field({
       type: PageInfoRef,
-      resolve: (conn) => conn.pageInfo,
+      resolve: async (conn) => (await conn.page()).pageInfo,
     }),
-    totalCount: t.exposeInt("totalCount"),
+    totalCount: t.int({ resolve: (conn) => conn.count() }),
   }),
 });
 
@@ -360,6 +364,7 @@ const CreateIssueSchema = z.object({
       message: "expiresAt must be in the future",
     })
     .nullish(),
+  isDraft: z.boolean().nullish(),
   githubRepo: z
     .string()
     .url()
@@ -463,36 +468,34 @@ builder.queryField("issues", (t) =>
         if (!cursorIssue)
           throw gqlError("Cursor does not belong to the current bounty list", "INVALID_CURSOR");
       }
-      // totalCount does not depend on the page rows, so run both queries together.
-      const [rows, totalCount] = await Promise.all([
-        ctx.db.issue.findMany({
+      const fetchPage = async () => {
+        const rows = await ctx.db.issue.findMany({
           where,
           orderBy,
           take: take + 1,
           ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
           include: ISSUE_INCLUDE,
-        }),
-        ctx.db.issue.count({ where }),
-      ]);
+        });
+        const hasNextPage = rows.length > take;
+        const issues = hasNextPage ? rows.slice(0, take) : rows;
+        const firstIssue = issues[0];
+        const lastIssue = issues.at(-1);
+        return {
+          edges: issues.map((issue) => ({ node: issue, cursor: encodeCursor(issue.id) })),
+          pageInfo: {
+            hasNextPage,
+            hasPreviousPage: Boolean(q.after),
+            startCursor: firstIssue ? encodeCursor(firstIssue.id) : null,
+            endCursor: lastIssue ? encodeCursor(lastIssue.id) : null,
+          },
+        };
+      };
 
-      const hasNextPage = rows.length > take;
-      const issues = hasNextPage ? rows.slice(0, take) : rows;
-
-      const firstIssue = issues[0];
-      const lastIssue = issues[issues.length - 1];
-
+      let page: Promise<IssuePageShape> | undefined;
+      let count: Promise<number> | undefined;
       return {
-        edges: issues.map((issue) => ({
-          node: issue,
-          cursor: encodeCursor(issue.id),
-        })),
-        pageInfo: {
-          hasNextPage,
-          hasPreviousPage: Boolean(q.after),
-          startCursor: firstIssue ? encodeCursor(firstIssue.id) : null,
-          endCursor: lastIssue ? encodeCursor(lastIssue.id) : null,
-        },
-        totalCount,
+        page: () => page ??= fetchPage(),
+        count: () => count ??= ctx.db.issue.count({ where }),
       };
     },
   }),
@@ -610,6 +613,7 @@ builder.mutationField("createIssue", (t) =>
       expiresAt: t.input.string({ required: false }),
       deliveryDeadline: t.input.string({ required: false }),
       githubRepo: t.input.string({ required: false }),
+      isDraft: t.input.boolean({ required: false, description: "Keep the bounty private until publishIssue (default false)" }),
     },
     resolve: async (_root, args, ctx) => {
       const user = requireAuth(ctx);
@@ -647,12 +651,49 @@ builder.mutationField("createIssue", (t) =>
           ...(input.githubRepo != null ? { githubRepo: input.githubRepo } : {}),
           clientId: user.id,
           status: IssueStatus.OPEN,
-          publishedAt: new Date(),
+          isDraft: input.isDraft ?? false,
+          publishedAt: input.isDraft ? null : new Date(),
         },
         include: ISSUE_INCLUDE,
       });
-      detectSimilarIssuesInBackground(ctx.db, created.id, user);
+      if (!created.isDraft) detectSimilarIssuesInBackground(ctx.db, created.id, user);
       return created;
+    },
+  }),
+);
+
+const PUBLISH_BLOCK_MESSAGES = {
+  NOT_FOUND: "Bounty not found",
+  ISSUE_NOT_DRAFT: "This bounty is already published",
+  ISSUE_EXPIRED: "This bounty has expired. Change its expiry date before publishing",
+} as const;
+
+export function publishBlockReason(
+  issue: { clientId: string; isDraft: boolean; expiresAt: Date | null },
+  userId: string | undefined,
+  now: Date,
+): keyof typeof PUBLISH_BLOCK_MESSAGES | null {
+  if (issue.clientId !== userId) return "NOT_FOUND";
+  if (!issue.isDraft) return "ISSUE_NOT_DRAFT";
+  if (issue.expiresAt && issue.expiresAt <= now) return "ISSUE_EXPIRED";
+  return null;
+}
+
+builder.mutationField("publishIssue", (t) =>
+  t.field({
+    description: "Owner publishes a draft bounty to the marketplace",
+    type: IssueRef,
+    args: { id: t.arg.id({ required: true }) },
+    resolve: async (_root, args, ctx) => {
+      const user = requireAuth(ctx);
+      const id = String(args.id);
+      const issue = await ctx.db.issue.findUnique({ where: { id }, select: { clientId: true, isDraft: true, expiresAt: true } });
+      const reason = issue ? publishBlockReason(issue, user.id, new Date()) : "NOT_FOUND";
+      if (reason) throw gqlError(PUBLISH_BLOCK_MESSAGES[reason], reason);
+      const published = await ctx.db.issue.updateMany({ where: { id, clientId: user.id, isDraft: true }, data: { isDraft: false, publishedAt: new Date() } });
+      if (published.count !== 1) throw gqlError(PUBLISH_BLOCK_MESSAGES.ISSUE_NOT_DRAFT, "ISSUE_NOT_DRAFT");
+      detectSimilarIssuesInBackground(ctx.db, id, user);
+      return ctx.db.issue.findUniqueOrThrow({ where: { id }, include: ISSUE_INCLUDE });
     },
   }),
 );

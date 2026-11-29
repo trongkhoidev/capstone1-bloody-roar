@@ -106,11 +106,16 @@ Map rỗng sau migration là bình thường; không cần backfill.
 Cold start đúng sẽ trông như sau:
 
 - Database mới: tick đầu tạo checkpoint với cursor `ESCROW_DEPLOY_BLOCK - 1`, rồi quét
-  tới safe block. `lastCanonicalBlockHash` rỗng nên bước kiểm tra reorg được bỏ qua.
-- Database đã migrate: hash tại cursor vẫn khớp node, nên tick đầu tải lại toàn bộ
-  hash trong cửa sổ thay vì dùng cache.
-- Sau tick đầu, `canonicalBlockHashes` có tối đa `INDEXER_REORG_WINDOW + 1` khóa (65 với
-  mặc định), `reorgAlerted = false`, và `lastCanonicalBlockHash` bằng hash tại
+  tối đa `INDEXER_RANGE_SIZE` block mỗi tick (mặc định 2000). Database còn xa safe block
+  sẽ cần nhiều tick mới đuổi kịp. `lastCanonicalBlockHash` rỗng nên bước kiểm tra reorg
+  được bỏ qua.
+- Database đã migrate: map hash có thể rỗng, nhưng hash tại cursor vẫn khớp node, nên tick
+  đầu quét tiếp bình thường và điền lại map trong cửa sổ thay vì dùng cache.
+- Nếu map trống hoặc thiếu khóa biên mà một reorg xảy ra trước khi map được điền lại, worker
+  coi depth là chưa biết: nó lùi về `ESCROW_DEPLOY_BLOCK - 1` (`rewoundTo` bằng block này)
+  rồi quét lại toàn bộ thay vì báo `REORG_BEYOND_WINDOW`. Đây là hành vi mong đợi, không phải lỗi.
+- Sau khi đuổi kịp safe block, `canonicalBlockHashes` có tối đa `INDEXER_REORG_WINDOW + 1`
+  khóa (65 với mặc định), `reorgAlerted = false`, và `lastCanonicalBlockHash` bằng hash tại
   `lastScannedBlock`. `/health` báo `projectionLagBlocks` gần 0 và
   `rpcErrorStreak: 0`. Log không có dòng `reorg detected`.
 
@@ -119,17 +124,21 @@ Kiểm tra checkpoint:
 ```sql
 select "lastScannedBlock", "lastSafeBlock", "reorgAlerted",
        jsonb_array_length(jsonb_path_query_array("canonicalBlockHashes", '$.keyvalue()')) as hashes
-from projection_checkpoints where "chainId" = <CHAIN_ID>;
+from projection_checkpoints
+where "chainId" = <CHAIN_ID> and "contractAddress" = '<ESCROW_ADDRESS>';
 ```
+
+Kiểm chứng ngày 2026-11-27: `bun run --cwd apps/worker test` trên database `_test`
+đã migrate; test cold start sau restart và test reorg ngay sau migration đều xanh.
 
 | Triệu chứng | Nguyên nhân và cách xử lý |
 | --- | --- |
 | Worker crash với `Unknown argument canonicalBlockHashes` | Prisma client cũ hơn schema. Chạy `bun run db:generate` rồi restart. |
-| Lỗi `column "canonicalBlockHashes" does not exist` | Database chưa chạy migration. Chạy `prisma migrate deploy` trên database đó rồi restart. |
-| `lastScannedBlock` đứng yên, `hashes` vẫn 0 | Tick đầu chưa xong. Xem log có `RPC returned no block` (RPC thiếu block cũ, cần node lưu đủ lịch sử) hoặc lỗi giới hạn range của RPC. |
+| Lỗi `column "canonicalBlockHashes" does not exist` | Database chưa chạy migration. Chạy `bun run --cwd packages/database db:migrate:prod` trên database đó rồi restart. |
+| `lastScannedBlock` đứng yên, `hashes` vẫn 0 | Các tick đuổi kịp chưa xong, hoặc tick đang lỗi. Xem log có `RPC returned no block` (RPC thiếu block cũ, cần node lưu đủ lịch sử) hoặc lỗi giới hạn range của RPC. |
 | Log có `reorg detected; cursor rewound` ngay sau cold start | Hash tại cursor không khớp node: thường do `RPC_URL` trỏ sang chain khác hoặc node local đã được khởi động lại. Kiểm tra `CHAIN_ID` và `RPC_URL`. |
-| `REORG_BEYOND_WINDOW` và `reorgAlerted = true` | Hash biên cửa sổ đổi hoặc thiếu. Có thể xảy ra nếu reorg đến trước khi tick đầu sau migration điền map. Worker dừng tiến cursor; xác nhận chain đúng rồi chạy `bun run worker:replay --from <ESCROW_DEPLOY_BLOCK>`. Replay đặt `lastCanonicalBlockHash = ""`, nên tick kế tiếp quét thành công và tự đặt `reorgAlerted = false`. |
-| Hardhat local khởi động lại, cursor cao hơn block hiện tại | Chain mới, checkpoint cũ không còn hợp lệ. Xóa dòng checkpoint của `chainId` 31337 và địa chỉ escrow cũ, rồi deploy và chạy lại. |
+| `REORG_BEYOND_WINDOW` và `reorgAlerted = true` | Hash biên cửa sổ đã đổi, nghĩa là reorg sâu hơn `INDEXER_REORG_WINDOW`. Map thiếu khóa biên không gây alert: worker coi depth là chưa biết, lùi về `ESCROW_DEPLOY_BLOCK - 1` và quét lại toàn bộ. Khi alert thật: worker dừng tiến cursor; xác nhận chain đúng và điểm fork, rồi replay từ một block đã xác nhận nằm dưới fork. Mặc định an toàn là `bun run worker:replay --from <ESCROW_DEPLOY_BLOCK>`; nếu đã xác định fork cao hơn, dùng block thấp hơn fork nhưng không thấp hơn `ESCROW_DEPLOY_BLOCK`. Replay đặt cursor về `from - 1` và `lastCanonicalBlockHash = ""`; tick kế tiếp có thể log thêm `reorg detected; cursor rewound` một lần trước khi quét, rồi tự đặt `reorgAlerted = false`. |
+| Hardhat local khởi động lại, cursor cao hơn block hiện tại | Chain mới, checkpoint cũ không còn hợp lệ. Chạy `bun run --cwd packages/database db:reset` để dựng lại database local (lệnh này xóa toàn bộ dữ liệu local), rồi deploy và chạy lại. Nếu chỉ xóa dòng checkpoint, `chain_events` và projection cũ vẫn còn và sẽ lẫn với chain mới. Sau đó kiểm lại `ESCROW_ADDRESS`/`ESCROW_DEPLOY_BLOCK` và chạy `bun run db:seed:local` nếu cần dữ liệu local. |
 
 ## Máy demo: khởi động và khôi phục (S-113, US-83)
 
@@ -168,3 +177,56 @@ Triệu chứng: worker `/health` trả `ok:false` với `rpcErrorStreak` tăng,
 1. Chạy lại `bash scripts/demo/local-up.sh`. Script tắt tiến trình cũ, dựng chain mới, deploy và ghi `ESCROW_ADDRESS`/`ESCROW_DEPLOY_BLOCK` mới vào `.env`, rồi khởi động lại worker và web.
 2. Bắt buộc khởi động lại worker sau khi đổi `.env`. Deploy lại cho **địa chỉ escrow khác**; worker cũ vẫn báo `ok:true` sau `reorg detected; cursor rewound` nhưng đang theo dõi địa chỉ không còn contract.
 3. Chạy lại `runner-smoke.ts`. Bounty và escrow cũ trong DB thuộc chain đã mất; dùng bounty mới cho demo.
+
+## Egress (S-106, US-16)
+
+Máy worker gọi ra ngoài tới:
+
+| Đích | Dùng cho | Cấu hình |
+|---|---|---|
+| RPC của chain | indexer, kiểm cấu hình lúc khởi động, gas relayer | `RPC_URL` |
+| `github.com` (HTTPS) | `git clone` repo public khi tạo source snapshot | URL repo do client nhập |
+| Storage S3 (hoặc tương thích S3) | tải ZIP source đã upload | `AWS_S3_BUCKET`, `S3_ENDPOINT`; bỏ trống thì đọc đĩa local |
+| Webhook cảnh báo | gửi cảnh báo | `ALERT_WEBHOOK_URL`; bỏ trống thì chỉ ghi log |
+| Registry npm, PyPI | **chỉ** bước cài dependency trong container test (`--network bridge`) | không cấu hình được |
+
+Worker không gọi API model AI; AI chạy ở web (`AI_BASE_URL`, khóa API của provider).
+
+Container test: bước cài dependency có mạng (`bridge`), bước chạy test **không có mạng** (`--network none`), chạy UID 1000, root filesystem chỉ đọc, giới hạn CPU/RAM/PID (`apps/worker/src/runner/sandbox.ts`). Khi deploy thật, chặn egress của container cài dependency tới dải IP nội bộ, loopback và endpoint metadata cloud ở firewall của host.
+
+## Deploy có migration (S-106, US-16)
+
+Đúng thứ tự. **Không chạy `db:migrate` (migrate dev) trên DB production**: lệnh đó có thể đòi reset DB. Production chỉ dùng `db:migrate:prod` (`prisma migrate deploy`).
+
+1. Sao lưu: trên Supabase chụp backup trong dashboard (chưa kiểm trong runbook này). Với Postgres tự quản:
+   ```bash
+   pg_dump -Fc <database> > backup.dump && pg_restore -l backup.dump | grep -c "TABLE DATA"
+   ```
+2. Áp migration rồi kiểm:
+   ```bash
+   bun run --cwd packages/database db:migrate:prod
+   (cd packages/database && bun --env-file=../../.env x prisma migrate status)   # phải báo "Database schema is up to date!"
+   ```
+3. Khởi động worker, chờ `/health` trả `ok:true`: `bun run worker:start`.
+4. Khởi động web, chờ `/api/health` trả `"database":"connected"`: `bun run start`.
+
+Worker đi trước web vì web đọc dữ liệu do worker chiếu từ chain. Migration chỉ thêm cột nullable hoặc có default (mục 1), nên web cũ vẫn chạy trong lúc chuyển.
+
+Đã chạy ngày 2026-11-26 trên DB demo `bloody_roar_demo`: `pg_dump` (39 bảng có dữ liệu), `db:migrate:prod` ("No pending migrations to apply"), `prisma migrate status` ("up to date"), rồi worker và web như mục Máy demo. Backup Supabase và deploy Railway chưa chạy thử.
+
+## Cảnh báo của worker (S-106, US-16)
+
+Job `alerts` chạy mỗi 30 giây (`apps/worker/src/alerts.ts`). Mỗi cảnh báo ghi log `"worker alert"` và gửi `ALERT_WEBHOOK_URL` nếu có.
+
+| Cảnh báo | Nghĩa | Làm gì |
+|---|---|---|
+| `projection lag Ns is over 300s` | Cursor indexer đứng yên hơn 5 phút trong khi safe head đã đi trước | Xem log `job":"indexer"`. Thường do RPC chậm hoặc giới hạn range; nếu do lỗi dữ liệu thì sửa rồi chạy `bun run worker:replay --from <block>` |
+| `N RPC errors in a row` | RPC lỗi liên tiếp từ 5 lần (`/health` báo `rpcErrorStreak`) | Kiểm `RPC_URL`, node còn chạy không, hạn mức của provider. Với Hardhat local: node đã tắt thì làm theo "Khôi phục" ở mục Máy demo |
+| `REORG_BEYOND_WINDOW` | Reorg sâu hơn `INDEXER_REORG_WINDOW` (mặc định 64 block); worker dừng tiến cursor | Xem mục Cold start indexer: xác nhận đúng chain rồi `worker:replay` |
+| `RELAYER_LOW_GAS` | Ví relayer dưới `RELAYER_MIN_GAS_WEI`; chỉ báo một lần mỗi khi xuống ngưỡng | Nạp ETH cho ví relayer (mục Auto-claim). MVP tắt relayer nên thường không gặp |
+| `QUEUED_RUN_OVERDUE <runId>` | Test run nằm `QUEUED` quá 15 phút (S-401) | Kiểm `TEST_RUNNER_ENABLED=true`, Docker chạy, image `bloodyroar-test-runner:1` có sẵn (`docker images`), log `job":"test-runs"`. Mỗi run chỉ báo một lần |
+| `DB_UNREACHABLE` | Job không đọc được bảng `test_runs` | Kiểm Postgres, `DATABASE_URL`; web `/api/health` cũng sẽ báo 503 |
+
+Ngưỡng và cách gộp được kiểm bằng `apps/worker/test/alerts.test.ts` và `alerts.db.test.ts`. Trên máy demo đã thấy thật khi tắt Hardhat: `/health` trả `ok:false`, `rpcErrorStreak` tăng, log `ECONNREFUSED`. Chưa kích hoạt thật `REORG_BEYOND_WINDOW`, `RELAYER_LOW_GAS`, `QUEUED_RUN_OVERDUE`, `DB_UNREACHABLE`.
+
+**Các mục do người khác viết, đã có trong runbook này:** cold start indexer (S-501, Kiên), relayer và auto-claim (S-109, Kiên), khởi động và khôi phục máy demo (S-113).

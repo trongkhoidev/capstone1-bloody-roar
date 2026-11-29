@@ -42,7 +42,7 @@ function maskSeedPhrases(content: string): { content: string; matched: boolean }
   let checks = 0;
 
   let first: RegExpExecArray | null;
-  while (checks < MAX_SEED_PHRASE_CHECKS && (first = tokens.exec(content))) {
+  while ((first = tokens.exec(content))) {
     const word = first[0].toLowerCase();
     if (!BIP39_WORDS.has(word)) continue;
 
@@ -54,7 +54,11 @@ function maskSeedPhrases(content: string): { content: string; matched: boolean }
       candidate.push(next);
 
       if (length < 12 || length % 3 !== 0) continue;
-      checks++;
+      if (checks++ >= MAX_SEED_PHRASE_CHECKS) {
+        spans.push([first.index, content.length]);
+        tokens.lastIndex = content.length;
+        break;
+      }
       if (!validateMnemonic(candidate.join(" "), wordlist)) continue;
       spans.push([first.index, followingWord.lastIndex]);
       tokens.lastIndex = followingWord.lastIndex;

@@ -4,6 +4,7 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { createNotificationIdempotent } from "@bloody-roar/database";
 import { executableCases, submissionPatch, testBundleSha256 } from "@bloody-roar/shared/test-runner";
+import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
 import { classifyFailure } from "@bloody-roar/shared/test-verdict";
 import { sensitiveSourceFile } from "@bloody-roar/shared/source-privacy";
 import { readAttachment } from "../storage";
@@ -72,7 +73,10 @@ export const testRunsJob: Job = {
         }
       });
     } catch (error) {
-      await db.testRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: "ERROR", log: String(error instanceof Error ? error.message : error).slice(-20_000), finishedAt: now() } });
+      const message = String(error instanceof Error ? error.message : error);
+      const known = /^(?:Source is not ready|Criteria changed|Source checksum mismatch|Draft changed|No patch file|Patch checksum mismatch|Criteria or source changed|PATCH_CONTAINS_SECRET [\w:-]+)$/.test(message);
+      if (!known) log.warn({ runId: run.id, error: scanAndMask(message).content.slice(0, 4000) }, "Test run failed");
+      await db.testRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: "ERROR", log: known ? message : "The test run could not finish. Try again.", finishedAt: now() } });
     } finally { await rm(temp, { recursive: true, force: true }); }
   },
 };

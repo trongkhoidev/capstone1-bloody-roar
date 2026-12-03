@@ -23,7 +23,7 @@ async function main(): Promise<void> {
 
   for (const job of jobs) registerJob(job);
   const rpc = createRpcClient({ url: config.rpcUrl });
-  const server = createHealthServer(config.port, () => ({ ...health, lockHeld: lock.isHeld() }));
+  const server = createHealthServer(config.port, () => ({ ...health, lockHeld: lock.isHeld(), testRunnerEnabled: config.testRunnerEnabled }));
   const scheduler = startScheduler({ db: prisma, rpc, config, log, now: () => new Date() });
   log.info({ port: config.port, chainId: config.chainId, escrowAddress: config.escrowAddress }, "worker started");
 

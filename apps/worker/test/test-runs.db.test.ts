@@ -105,6 +105,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("patch secret scan", () => {
     expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED" });
   });
 
+  test("stores a short log when the sandbox throws and keeps the detail in the worker log", async () => {
+    sandboxRun.mockRejectedValueOnce(new Error("docker: cannot open /srv/worker/snapshots/source.tar.gz"));
+    const run = await queuePatch("+export const sum = (a, b) => a + b;\n");
+    await testRunsJob.run(context());
+    const recorded = await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(recorded).toMatchObject({ status: "ERROR", log: "The test run could not finish. Try again." });
+    expect(JSON.stringify(warnings)).toContain("/srv/worker/snapshots");
+  });
+
   test("a clean patch still runs and records its sandbox result", async () => {
     const run = await queuePatch("+export const sum = (a, b) => a + b;\n");
     await testRunsJob.run(context());

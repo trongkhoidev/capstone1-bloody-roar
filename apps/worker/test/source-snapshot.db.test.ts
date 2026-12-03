@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { command } from "../src/runner/command";
 import { sourceSnapshotJob } from "../src/jobs/source-snapshot";
+import { dependencyCacheDir, prepareDependencies } from "../src/runner/sandbox";
 import type { JobContext } from "../src/runtime/scheduler";
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("snapshot worker recovery", () => {
@@ -71,6 +72,8 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("builds
     expect(snapshot.status, snapshot.error ?? "").toBe("READY");
     expect(snapshot.skeleton).toMatchObject({ "src/a.ts": expect.stringContaining("function sum") });
     expect(Object.keys(snapshot.skeleton ?? {})).not.toContain(".next/x.js");
+    expect(await readdir(path.join(root, "deps-cache")).catch(() => [])).toHaveLength(0);
+    await prepareDependencies({ snapshotPath: snapshot.storagePath!, framework: "VITEST", cacheDir: dependencyCacheDir(path.join(root, "snapshots"), snapshot.sha256!, "VITEST") });
     expect(await readdir(path.join(root, "deps-cache"))).toHaveLength(1);
   } finally {
     await prisma.issue.deleteMany({ where: { client: { walletAddress: wallet } } });

@@ -28,7 +28,8 @@ for (const mode of ["done", "needs info", "repair", "cancel", "path collision", 
           await prisma.issue.update({ where: { id: fixture.issue.id }, data: { briefHash: "changed during generation" } });
         }
         if (mode === "request budget") return Response.json({ choices: [{ message: { content: " " } }], usage: { prompt_tokens: 10_000, completion_tokens: 1 } });
-        return Response.json({ choices: [{ message: { content: fixtureCompletion(mode === "needs info" ? "1.8" : "2", mode === "repair" && calls.length === 1 ? "../src/missing" : "../src/fee") } }], usage: { prompt_tokens: 44, prompt_cache_hit_tokens: calls.length > 1 ? 32 : 0, completion_tokens: 32 } });
+        const content = fixtureCompletion(mode === "needs info" ? "1.8" : "2", mode === "repair" && calls.length === 1 ? "../src/missing" : "../src/fee");
+        return Response.json({ choices: [{ message: { content: mode === "repair" && calls.length === 1 ? content.replace('));"', '));\\n@pytest.mark.parametrize"') : content } }], usage: { prompt_tokens: 44, prompt_cache_hit_tokens: calls.length > 1 ? 32 : 0, completion_tokens: 32 } });
       } }));
       const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
       const cases = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id } });
@@ -54,6 +55,8 @@ for (const mode of ["done", "needs info", "repair", "cancel", "path collision", 
         expect(result.calls).toBe(2);
         expect(result.cacheHitTokens).toBe(32);
         expect(calls[1]?.slice(0, 3)).toEqual(calls[0]?.slice(0, 3));
+        const echoed = calls[1]?.find((message) => message.role === "assistant")?.content ?? "";
+        expect((JSON.parse(echoed) as { cases: Array<{ testCode: string }> }).cases[0]?.testCode).toEndWith("\n@pytest.mark.parametrize");
       }
     } finally {
       if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
@@ -85,7 +88,7 @@ for (const [mode, literals] of [["rejects", ["2.5", '"2.5"']], ["accepts", ['" 2
       const cases = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id } });
       if (mode === "rejects") {
         expect(result).toMatchObject({ status: "FAILED", sandboxRuns: 0 });
-        expect(result.examples).toEqual([{ id: "EX-1", reason: "STATIC", status: "dropped" }]);
+        expect(result.examples).toEqual([{ id: "EX-1", reason: "STATIC", status: "dropped", detail: "Test literals do not match the example" }]);
         expect(bodies[1]).toContain("Test literals do not match the example");
         expect(cases).toHaveLength(0);
       } else {
@@ -100,3 +103,96 @@ for (const [mode, literals] of [["rejects", ["2.5", '"2.5"']], ["accepts", ['" 2
     }
   }, 300_000);
 }
+
+test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("accepts invalid json escapes and keeps verified tests when a repair reply is not json", async () => {
+  const fixture = await testgenFixture("2", "2.5", [{ id: "EX-2", input: "fee(200)", actual: "4", expected: "5" }]);
+  const key = process.env.DEEPSEEK_API_KEY, custom = process.env.AI_BASE_URL;
+  process.env.DEEPSEEK_API_KEY = "test-provider-key";
+  delete process.env.AI_BASE_URL;
+  const first = JSON.parse(fixtureCompletion());
+  const second = JSON.parse(fixtureCompletion("4", "../src/missing", "5"));
+  first.cases.push({ ...second.cases[0], exampleId: "EX-2", testFilePath: "__bloodyroar__/fee_two.test.ts" });
+  const replies = [
+    "```json\n" + JSON.stringify(first).replaceAll("[TC:{{ID}}]", "\\[TC:{{ID}}\\]").replace("fee(100)\\\"", "fee(100) \\d\\\"") + "\n```",
+    '{"cases": [ not json from leak@example.com',
+  ];
+  let call = 0;
+  const warnings: unknown[][] = [];
+  fixture.ctx.log = { warn: (...args: unknown[]) => warnings.push(args) } as unknown as typeof fixture.ctx.log;
+  try {
+    await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async () =>
+      Response.json({ choices: [{ message: { content: replies[Math.min(call++, replies.length - 1)] } }], usage: { prompt_tokens: 44, completion_tokens: 32 } }) }));
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
+    const cases = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id } });
+    expect(result.status, result.error ?? "").toBe("DONE");
+    expect(result.calls).toBe(2);
+    expect(result.examples).toEqual([{ id: "EX-1", status: "verified" }, { id: "EX-2", status: "dropped", reason: "INVALID_JSON" }]);
+    expect(cases).toHaveLength(1);
+    expect(cases[0]).toMatchObject({ criterionRef: "EX-1", validation: { rerun: "stable" } });
+    expect(cases[0]?.testCode).toContain(`[TC:${cases[0]?.id}]`);
+    expect(warnings).toEqual([[{ runId: fixture.run.id, response: expect.stringContaining("not json from") }, "Test generation reply was not valid JSON"]]);
+    expect(JSON.stringify(warnings)).not.toContain("leak@example.com");
+  } finally {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+    if (custom !== undefined) process.env.AI_BASE_URL = custom;
+    await fixture.cleanup();
+  }
+}, 300_000);
+
+test.skipIf(!process.env.TEST_DATABASE_URL)("names an unsupported brief value as the reason when it is the only static problem", async () => {
+  const fixture = await testgenFixture("2", "{a: 2.5}");
+  const key = process.env.DEEPSEEK_API_KEY, custom = process.env.AI_BASE_URL;
+  process.env.DEEPSEEK_API_KEY = "test-provider-key";
+  delete process.env.AI_BASE_URL;
+  try {
+    await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async () =>
+      Response.json({ choices: [{ message: { content: fixtureCompletion("2", "../src/fee", "{a: 2.5}") } }], usage: { prompt_tokens: 44, completion_tokens: 32 } }) }));
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
+    expect(result).toMatchObject({ status: "FAILED", error: "NO_VERIFIED_TESTS", sandboxRuns: 0 });
+    expect(result.examples).toEqual([{ id: "EX-1", status: "dropped", reason: "STATIC_LITERAL", detail: "Comparison values must be single source-code literals" }]);
+  } finally {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+    if (custom !== undefined) process.env.AI_BASE_URL = custom;
+    await fixture.cleanup();
+  }
+}, 300_000);
+
+test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("never verifies a test whose final variant also passes", async () => {
+  const fixture = await testgenFixture();
+  const key = process.env.DEEPSEEK_API_KEY, custom = process.env.AI_BASE_URL;
+  process.env.DEEPSEEK_API_KEY = "test-provider-key";
+  delete process.env.AI_BASE_URL;
+  const reply = fixtureCompletion().replace("expect(fee(100))", "expect(expect.anything())");
+  try {
+    await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async () =>
+      Response.json({ choices: [{ message: { content: reply } }], usage: { prompt_tokens: 44, completion_tokens: 32 } }) }));
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
+    expect(result.sandboxRuns).toBeGreaterThan(0);
+    expect(result).toMatchObject({ status: "FAILED", error: "NO_VERIFIED_TESTS" });
+    expect(result.examples).toEqual([{ id: "EX-1", status: "dropped", reason: "FIN_PASSED", detail: expect.any(String) }]);
+    expect((result.examples as Array<{ detail: string }>)[0]!.detail.length).toBeLessThanOrEqual(300);
+    expect(await prisma.testCase.count({ where: { issueId: fixture.issue.id } })).toBe(0);
+  } finally {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+    if (custom !== undefined) process.env.AI_BASE_URL = custom;
+    await fixture.cleanup();
+  }
+}, 300_000);
+
+test.skipIf(!process.env.TEST_DATABASE_URL)("stores a short error code when generation fails and keeps the detail in the worker log", async () => {
+  const fixture = await testgenFixture();
+  const warnings: unknown[] = [];
+  const ctx = { ...fixture.ctx, log: { warn: (...args: unknown[]) => warnings.push(args) } } as typeof fixture.ctx;
+  try {
+    await runTestGeneration(ctx, async () => { throw new Error("connect ECONNREFUSED /srv/worker/private.sock"); });
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
+    expect(result).toMatchObject({ status: "FAILED", error: "GENERATION_FAILED" });
+    expect(JSON.stringify(result)).not.toContain("/srv/worker");
+    expect(JSON.stringify(warnings)).toContain("/srv/worker/private.sock");
+  } finally {
+    await fixture.cleanup();
+  }
+});

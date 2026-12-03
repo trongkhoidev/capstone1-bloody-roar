@@ -19,12 +19,16 @@ def target(name, size, is_dir, is_regular):
     if parts == ["."] or parts == [""]:
         return None
     if (name.startswith("/") or "\\" in name or ":" in name or "\x00" in name
-            or any(p in ("..", ".git", "") for p in parts) or not is_regular):
+            or any(p in ("..", ".git", "") for p in parts)):
         raise ValueError("Unsafe archive entry: " + name[:100])
+    if not is_regular:
+        raise ValueError("Archive contains a link or special file: " + name[:100])
     key = "/".join(parts)
     total += size
-    if key in seen or len(seen) >= 20000 or total > limit:
-        raise ValueError("Archive exceeds file/size limits or has duplicate entries")
+    if key in seen:
+        raise ValueError("Archive has duplicate entries")
+    if len(seen) >= 20000 or total > limit:
+        raise ValueError("Archive exceeds file/size limits")
     seen.add(key)
     return root.joinpath(*parts)
 

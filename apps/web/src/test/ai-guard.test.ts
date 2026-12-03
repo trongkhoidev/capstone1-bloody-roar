@@ -65,6 +65,7 @@ describe("AI Guard local rules", () => {
       provider: "test",
       latencyMs: 1,
       promptTokens: 10,
+      cacheHitTokens: null,
       completionTokens: 4,
       status: "SUCCESS",
     };

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { prisma } from "@bloody-roar/database";
+import { prisma, recalcReputation } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { execute, loadSchema } from "./graphql-execute";
 
@@ -13,24 +13,31 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("reviews and reputation on test 
   let client: Awaited<ReturnType<typeof prisma.user.create>>, developer: typeof client;
   let tokenId = "";
   const issueIds: string[] = [];
+  const extraDeveloperIds: string[] = [];
   beforeAll(async () => {
     assertTestDatabase(process.env.TEST_DATABASE_URL);
     await loadSchema();
     client = await prisma.user.create({ data: { walletAddress: hex(20), role: "CLIENT" } });
     developer = await prisma.user.create({ data: { walletAddress: hex(20), role: "DEVELOPER" } });
+    await prisma.credential.create({
+      data: {
+        developerId: developer.id, kind: "CERTIFICATION", title: "Legacy certificate",
+        issuer: "Example Academy", status: "VERIFIED", evidenceUrl: "https://example.com/legacy",
+      },
+    });
     tokenId = (await prisma.token.create({ data: { name: "Review", symbol: "REV", address: hex(20), decimals: 6, chainId: 31337 } })).id;
   }, 60_000);
   afterAll(async () => {
     await prisma.review.deleteMany({ where: { issueId: { in: issueIds } } });
     await prisma.issue.deleteMany({ where: { id: { in: issueIds } } });
     if (tokenId) await prisma.token.deleteMany({ where: { id: tokenId } });
-    await prisma.user.deleteMany({ where: { id: { in: [client?.id, developer?.id].filter(Boolean) } } });
+    await prisma.user.deleteMany({ where: { id: { in: [client?.id, developer?.id, ...extraDeveloperIds].filter(Boolean) } } });
     await prisma.$disconnect();
   }, 60_000);
 
-  const makeIssue = async (status: "IN_PROGRESS" | "COMPLETED", outcome: "RELEASE" | "MISSED_DELIVERY_REFUND" | null = null) => {
+  const makeIssue = async (status: "IN_PROGRESS" | "COMPLETED", outcome: "RELEASE" | "MISSED_DELIVERY_REFUND" | null = null, developerId = developer.id) => {
     const issue = await prisma.issue.create({
-      data: { title: `Review ${status}`, description: "Review test", category: "BUG_FIX", status, outcome, clientId: client.id, developerId: developer.id, tokenId, bountyAmount: "100" },
+      data: { title: `Review ${status}`, description: "Review test", category: "BUG_FIX", status, outcome, clientId: client.id, developerId, tokenId, bountyAmount: "100" },
     });
     issueIds.push(issue.id);
     return issue.id;
@@ -63,5 +70,27 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("reviews and reputation on test 
 
     const listed = await as(client, reviewsOf, { user: developer.id });
     expect((listed.data?.reviews as Array<{ rating: number }>).map((review) => review.rating).sort()).toEqual([1, 4, 5]);
+  });
+
+  const createDeveloper = async () => {
+    const user = await prisma.user.create({ data: { walletAddress: hex(20), reputationScore: 4.99 } });
+    extraDeveloperIds.push(user.id);
+    return user;
+  };
+
+  it("rounds 41 points from 40 reviews to 1.03", async () => {
+    const user = await createDeveloper();
+    const ratedIssues = await Promise.all(Array.from({ length: 39 }, () => makeIssue("COMPLETED", "RELEASE", user.id)));
+    await prisma.review.createMany({ data: ratedIssues.map((issueId) => ({ issueId, clientId: client.id, developerId: user.id, rating: 1 })) });
+
+    const finalIssue = await makeIssue("COMPLETED", "RELEASE", user.id);
+    expect((await as(client, submit, { issue: finalIssue, rating: 2 })).errors).toBeUndefined();
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ reputationScore: 1.03 });
+  });
+
+  it("resets the score to zero when there are no reviews", async () => {
+    const user = await createDeveloper();
+    await prisma.$transaction((tx) => recalcReputation(tx, user.id));
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ reputationScore: 0 });
   });
 });

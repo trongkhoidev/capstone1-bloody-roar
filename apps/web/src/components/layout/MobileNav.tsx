@@ -37,7 +37,7 @@ export function MobileNav() {
         <Button
           variant="ghost"
           size="icon"
-          className="md:hidden text-[hsl(var(--foreground))]"
+          className="lg:hidden text-[hsl(var(--foreground))]"
           aria-label="Open Navigation Menu"
         >
           <Menu className="h-5 w-5" />
@@ -55,7 +55,7 @@ export function MobileNav() {
           </SheetHeader>
 
           {/* Search bar on Mobile */}
-          <form action="/" method="get" className="relative">
+          <form action="/marketplace" method="get" className="relative">
             <Search className="absolute left-3 top-3 h-4 w-4 text-[hsl(var(--muted-foreground))]" />
             <Input
               type="search"

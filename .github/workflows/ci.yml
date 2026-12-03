@@ -1,5 +1,5 @@
 # .github/workflows/ci.yml
-# Web checks and build, end-to-end tests, the schema-vs-migrations check, and secret scanning.
+# Web checks and build, worker database tests, end-to-end tests, the schema-vs-migrations check, and secret scanning.
 
 name: ci
 
@@ -142,6 +142,58 @@ jobs:
           name: hardhat-e2e-logs
           path: tests/e2e/.run/*.log
           include-hidden-files: true
+
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: bloody_roar_worker_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TZ: UTC
+      DATABASE_URL: postgresql://postgres@localhost:5432/bloody_roar_worker_test?schema=public
+      DIRECT_URL: postgresql://postgres@localhost:5432/bloody_roar_worker_test?schema=public
+      TEST_DATABASE_URL: postgresql://postgres@localhost:5432/bloody_roar_worker_test?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Generate Prisma client
+        run: bun run db:generate
+      - name: Migrate the test database
+        run: bun run --cwd packages/database db:migrate:prod
+      - name: Build the test runner image
+        run: |
+          docker build -t bloodyroar-test-runner:2 -f apps/worker/runner/Dockerfile apps/worker/runner
+          docker pull python:3.12-slim
+      - name: Start Hardhat for reorg tests
+        run: |
+          bun run --cwd apps/contracts node --port 8546 > hardhat-reorg.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' http://127.0.0.1:8546 | grep -q '"result":"0x7a69"' && exit 0
+            sleep 2
+          done
+          cat hardhat-reorg.log
+          exit 1
+      - name: Worker database tests
+        env:
+          RPC_URL: http://127.0.0.1:8546
+          DOCKER_TESTS: "1"
+        run: bun run --cwd apps/worker test
 
   database:
     runs-on: ubuntu-latest

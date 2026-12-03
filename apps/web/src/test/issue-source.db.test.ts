@@ -52,4 +52,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Source inventory on the test da
     expect(await prisma.$queryRaw`SELECT "fileTree" IS NULL AS empty FROM source_snapshots WHERE "issueId" = ${issueId}`).toEqual([{ empty: true }]);
     expect(await prisma.sourceSnapshot.findUnique({ where: { issueId } })).toMatchObject({ processingToken: null });
   });
+
+  it("returns the saved ZIP filename only to the owner", async () => {
+    const attachment = await prisma.attachment.create({ data: {
+      issueId, uploaderId: owner.id, fileName: "source.zip", fileUrl: "test/source.zip", fileSize: 42,
+      fileMime: "application/zip", purpose: "SOURCE", status: "ATTACHED",
+    } });
+    const mutation = `mutation($id: ID!, $file: ID!) { setIssueSource(issueId: $id, attachmentId: $file) { status archiveName } }`;
+    const saved = await execute(mutation, { user: owner, db: prisma }, { id: issueId, file: attachment.id });
+    expect(saved.errors).toBeUndefined();
+    expect(saved.data?.setIssueSource).toEqual({ status: "PENDING", archiveName: "source.zip" });
+
+    await prisma.sourceSnapshot.update({ where: { issueId }, data: { status: "READY" } });
+    const query = `query($id: ID!) { issueSource(issueId: $id) { archiveName } }`;
+    for (const user of [owner, null]) {
+      const result = await execute(query, { user, db: prisma }, { id: issueId });
+      expect(result.errors).toBeUndefined();
+      expect(result.data?.issueSource).toEqual({ archiveName: user ? "source.zip" : null });
+    }
+  });
 });

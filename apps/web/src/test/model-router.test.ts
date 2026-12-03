@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { completeAI } from "../ai/model-router";
+import { completeAI, type AIRouterDependencies } from "../ai/model-router";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -106,5 +106,70 @@ describe("hosted model router", () => {
 
     await expect(completeAI({ task: "GUARD", messages: [] }, { audit: async () => undefined }))
       .rejects.toThrow("No AI provider is configured");
+  });
+});
+
+describe("DeepSeek provider", () => {
+  const input = {
+    task: "TESTGEN" as const,
+    runId: "run-test",
+    messages: [{ role: "assistant" as const, content: "previous reply" }],
+  };
+  const reply = (content: string) => new Response(JSON.stringify({
+    choices: [{ message: { content } }],
+    usage: { prompt_tokens: 42, prompt_cache_hit_tokens: 20, completion_tokens: 8 },
+  }));
+
+  it("prefers DeepSeek, preserves assistant messages and records cached tokens", async () => {
+    vi.stubEnv("DEEPSEEK_API_KEY", "deepseek-test-key");
+    vi.stubEnv("GROQ_API_KEY", "groq-test-key");
+    const fetcher = vi.fn().mockResolvedValue(reply("ok"));
+    const audit = vi.fn<NonNullable<AIRouterDependencies["audit"]>>().mockResolvedValue(undefined);
+    const result = await completeAI(input, { fetcher, audit });
+
+    expect(fetcher.mock.calls[0]?.[0]).toBe("https://api.deepseek.com/chat/completions");
+    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({
+      model: "deepseek-flash", messages: input.messages, thinking: { type: "disabled" },
+    });
+    expect(result.cacheHitTokens).toBe(20);
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ runId: "run-test", cacheHitTokens: 20 }));
+  });
+
+  it("retries blank content once on the same provider", async () => {
+    vi.stubEnv("DEEPSEEK_API_KEY", "deepseek-test-key");
+    vi.stubEnv("DEEPSEEK_MODEL_TESTGEN", "deepseek-override");
+    const fetcher = vi.fn().mockResolvedValueOnce(reply("  ")).mockResolvedValueOnce(reply("ok"));
+    const result = await completeAI({ ...input, thinking: "low" }, { fetcher, audit: async () => undefined });
+
+    expect(result.status).toBe("SUCCESS");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[1]?.[0]).toBe(fetcher.mock.calls[0]?.[0]);
+    expect(fetcher.mock.calls[1]?.[1].body).toBe(fetcher.mock.calls[0]?.[1].body);
+    expect(JSON.parse(String(fetcher.mock.calls[1]?.[1].body))).toMatchObject({
+      model: "deepseek-override", reasoning_effort: "low", thinking: { type: "enabled" },
+    });
+  });
+
+  it("redacts a DeepSeek HTTP error and omits thinking fields from Groq and OpenAI", async () => {
+    const secret = "sk-" + "f".repeat(48);
+    vi.stubEnv("DEEPSEEK_API_KEY", "deepseek-test-key");
+    vi.stubEnv("GROQ_API_KEY", "groq-test-key");
+    vi.stubEnv("OPENAI_API_KEY", "openai-test-key");
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(`Invalid credential ${secret} ${"x".repeat(320)} END`, { status: 401 }))
+      .mockResolvedValueOnce(new Response("", { status: 429 }))
+      .mockResolvedValueOnce(reply("ok"));
+    const audit = vi.fn<NonNullable<AIRouterDependencies["audit"]>>().mockResolvedValue(undefined);
+    await completeAI({ ...input, thinking: "high" }, { fetcher, audit });
+
+    const message = audit.mock.calls[0]?.[0].errorMessage;
+    expect(message).toContain("HTTP 401: Invalid credential");
+    expect(message).not.toContain(secret);
+    expect(message).not.toContain("END");
+    for (const call of fetcher.mock.calls.slice(1)) {
+      const body = JSON.parse(String(call[1].body));
+      expect(body).not.toHaveProperty("thinking");
+      expect(body).not.toHaveProperty("reasoning_effort");
+    }
   });
 });

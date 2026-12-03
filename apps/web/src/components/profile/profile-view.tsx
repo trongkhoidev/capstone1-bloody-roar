@@ -12,11 +12,12 @@ import { Input } from "@/components/ui/input";
 import { LocationPicker } from "@/components/ui/location-picker";
 import { SkillPicker } from "@/components/ui/skill-picker";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
+import { credentialFields, ProfileCredentials, type ProfileCredential } from "./profile-credentials";
 import { useUiPreferences } from "@/lib/ui-preferences";
 
-const ME_QUERY = `query MyProfile { me { id name avatar bio skills location role walletAddress reputationScore completedTaskCount isGithubVerified githubUsername githubUrl linkedinUrl portfolioUrl attestations { attestationUid schemaUid type chainId attester createdAt revokedAt } } }`;
+const ME_QUERY = `query MyProfile { me { id name avatar bio skills location role walletAddress reputationScore profileScore credentials(includeUnverified: true) { ${credentialFields} evidenceUrl } completedTaskCount isGithubVerified githubUsername githubUrl linkedinUrl portfolioUrl attestations { attestationUid schemaUid type chainId attester createdAt revokedAt } } }`;
 const UPDATE_PROFILE = `mutation UpdateProfile($input: UpdateProfileInput!) { updateProfile(input: $input) { id name avatar bio skills location role isGithubVerified githubUsername githubUrl linkedinUrl portfolioUrl } }`;
-type Profile = { id: string; name?: string | null; avatar?: string | null; bio?: string | null; skills: string[]; location?: string | null; role: "CLIENT" | "DEVELOPER" | "ADMIN"; walletAddress: string; reputationScore: number; completedTaskCount: number; isGithubVerified: boolean; githubUsername?: string | null; githubUrl?: string | null; linkedinUrl?: string | null; portfolioUrl?: string | null; attestations: Array<{ attestationUid: string; schemaUid: string; type: string; chainId: number; attester: string; createdAt: string; revokedAt?: string | null }> };
+type Profile = { id: string; name?: string | null; avatar?: string | null; bio?: string | null; skills: string[]; location?: string | null; role: "CLIENT" | "DEVELOPER" | "ADMIN"; walletAddress: string; reputationScore: number; profileScore: number; credentials: ProfileCredential[]; completedTaskCount: number; isGithubVerified: boolean; githubUsername?: string | null; githubUrl?: string | null; linkedinUrl?: string | null; portfolioUrl?: string | null; attestations: Array<{ attestationUid: string; schemaUid: string; type: string; chainId: number; attester: string; createdAt: string; revokedAt?: string | null }> };
 
 export function ProfileView() {
   const authStore = useAuthStoreApi();
@@ -60,8 +61,9 @@ export function ProfileView() {
       .then(({ me }) => {
         if (!active || authStore.getState().user?.id !== authUserId) return;
         if (!me || me.id !== authUserId) throw new Error("Could not load your profile.");
-        setProfile(me); setName(me.name ?? ""); setAvatar(me.avatar ?? ""); setBio(me.bio ?? ""); setSkills(me.skills); setGithubUrl(me.githubUrl ?? ""); setLinkedinUrl(me.linkedinUrl ?? ""); setPortfolioUrl(me.portfolioUrl ?? ""); setLocation(me.location ?? ""); setRole(me.role === "CLIENT" ? "CLIENT" : "DEVELOPER");
-        authStore.setState((state) => state.user ? { user: { ...state.user, ...me } } : state);
+        const { credentials, profileScore, ...profileFields } = me;
+        setProfile({ ...profileFields, credentials, profileScore }); setName(me.name ?? ""); setAvatar(me.avatar ?? ""); setBio(me.bio ?? ""); setSkills(me.skills); setGithubUrl(me.githubUrl ?? ""); setLinkedinUrl(me.linkedinUrl ?? ""); setPortfolioUrl(me.portfolioUrl ?? ""); setLocation(me.location ?? ""); setRole(me.role === "CLIENT" ? "CLIENT" : "DEVELOPER");
+        authStore.setState((state) => state.user ? { user: { ...state.user, ...profileFields } } : state);
       })
       .catch((reason) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load your profile."); })
       .finally(() => { if (active) setLoading(false); });
@@ -95,9 +97,14 @@ export function ProfileView() {
 
   if (authStatus === "restoring") return <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8"><div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--card))]" /></main>;
   if (!authUser) return <main className="mx-auto max-w-4xl px-4 py-16"><AuthRequiredPanel title="Build your Bloody-Roar profile" description="Connect your wallet to add your skills, GitHub verification, and the information clients see before selecting a developer." actionLabel="Connect wallet to edit profile" /></main>;
-  if (profile?.id !== authUserId) return <main className="mx-auto max-w-5xl px-4 py-8">{!loading && error ? <p role="alert">{error}</p> : <div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--card))]" />}</main>;
+  if (!profile || profile.id !== authUserId) return <main className="mx-auto max-w-5xl px-4 py-8">{!loading && error ? <p role="alert">{error}</p> : <div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--card))]" />}</main>;
 
-  const walletText = profile?.walletAddress ?? authUser.walletAddress;
+  const updateScore = (profileScore: number) => {
+    if (authStore.getState().user?.id !== authUserId) return;
+    setProfile((current) => current && current.id === authUserId ? { ...current, profileScore } : current);
+  };
+
+  const walletText = profile.walletAddress;
   const shownName = name.trim() || `${walletText.slice(0, 6)}…${walletText.slice(-4)}`;
   const card = "rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6";
   const heading = "mb-4 text-sm font-semibold text-[var(--ink)]";
@@ -123,9 +130,10 @@ export function ProfileView() {
                 <h1 className="truncate font-outfit text-2xl font-bold text-[var(--ink)]">{shownName}</h1>
                 <p className="mt-1 break-all font-mono text-xs text-[var(--ink-3)]">{walletText}</p>
                 <div className="mt-3 flex flex-wrap justify-center gap-4 text-sm sm:justify-start">
-                  <span><strong>{(profile?.reputationScore ?? authUser.reputationScore).toFixed(1)}</strong> <span className="text-[var(--ink-3)]">/ 5 {t("reputation")}</span></span>
-                  <span><strong>{profile?.completedTaskCount ?? authUser.completedTaskCount}</strong> <span className="text-[var(--ink-3)]">{t("completedTasks")}</span></span>
-                  {profile?.isGithubVerified && <span className="inline-flex items-center gap-1 text-[hsl(var(--success))]"><ShieldCheck className="h-4 w-4" />@{profile.githubUsername}</span>}
+                  <span><strong className="mono">{profile.reputationScore.toFixed(2)}</strong> <span className="text-[var(--ink-3)]">/ 5 {t("reviewScore")}</span></span>
+                  <span><strong className="mono">{profile.profileScore.toFixed(1)}</strong> <span className="text-[var(--ink-3)]">/ 1 {t("profileScore")}</span></span>
+                  <span><strong>{profile.completedTaskCount}</strong> <span className="text-[var(--ink-3)]">{t("completedTasks")}</span></span>
+                  {profile.isGithubVerified && <span className="inline-flex items-center gap-1 text-[hsl(var(--success))]"><ShieldCheck className="h-4 w-4" />@{profile.githubUsername}</span>}
                 </div>
               </div>
             </section>
@@ -175,6 +183,7 @@ export function ProfileView() {
             <div className="sticky bottom-4 flex justify-end"><Button type="submit" isLoading={saving} className="shadow-lg"><Save className="mr-2 h-4 w-4" />{t("saveProfile")}</Button></div>
           </>}
         </form>
+        {!loading && <ProfileCredentials key={profile.id} initialCredentials={profile.credentials} onScoreChange={updateScore} />}
       </main>
     </div>
   );

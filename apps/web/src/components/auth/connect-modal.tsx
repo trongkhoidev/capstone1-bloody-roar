@@ -2,7 +2,8 @@
 "use client";
 
 import { toast } from "@/lib/toast";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { X, AlertCircle } from "lucide-react";
 import { WolfLogo } from "@/components/ui/wolf-logo";
@@ -14,10 +15,10 @@ import {
   hasInjectedProvider,
   connectInjectedWallet,
   ensureActiveChain,
-  setWalletKind,
   signMessageWithInjected,
 } from "../../lib/web3/client";
 import type { WalletOption } from "../../lib/web3/client";
+import { setWalletKind } from "@/lib/web3/wallet-kind";
 import type * as InAppWallet from "@/lib/web3/in-app";
 
 interface ConnectModalProps {
@@ -47,6 +48,42 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
     });
     return () => { active = false; };
   }, [activeTab, error, googleWallet, isOpen, setStatus]);
+
+  const isProcessing =
+    status === "connecting" || status === "signing" || status === "requesting_nonce" || status === "verifying" || status === "authenticated";
+  const isGoogleSignIn = isProcessing && activeTab === "social";
+
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef({ onClose, busy: false });
+  closeRef.current = { onClose, busy: isProcessing };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = dialogRef.current;
+    const focusable = () => [...(dialog?.querySelectorAll<HTMLElement>("button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex='-1'])") ?? [])];
+    (focusable()[0] ?? dialog)?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !closeRef.current.busy) return closeRef.current.onClose();
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      const first = items[0];
+      const last = items.at(-1);
+      if (!first || !last) return event.preventDefault();
+      if (!dialog?.contains(document.activeElement) || (event.shiftKey && document.activeElement === first)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      opener?.focus();
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -113,9 +150,6 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
     setStatus("idle");
   };
 
-  const isProcessing =
-    status === "connecting" || status === "signing" || status === "requesting_nonce" || status === "verifying" || status === "authenticated";
-  const isGoogleSignIn = isProcessing && activeTab === "social";
   const isGoogleConfigured = googleWallet?.isInAppConfigured();
 
   const isMetaMaskDetected = typeof window !== "undefined" && Boolean((window as unknown as { ethereum?: { isMetaMask?: boolean } }).ethereum?.isMetaMask);
@@ -128,13 +162,13 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
       onClick={(e) => {
         if (e.target === e.currentTarget && !isProcessing) onClose();
       }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !isProcessing) onClose();
-      }}
     >
       <div
         className="modal animate-fade-in"
+        ref={dialogRef}
         role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
         aria-labelledby="login-t"
         data-testid="connect-modal"
       >
@@ -302,9 +336,9 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
 
                   <p style={{ fontSize: 12, color: "var(--ink-3)", marginTop: 4 }}>
                     We never ask for your seed phrase. By signing in you accept the{" "}
-                    <a href="/guide" style={{ color: "var(--link)" }}>
+                    <Link href="/guide" prefetch onClick={onClose} style={{ color: "var(--link)" }}>
                       escrow rules
-                    </a>
+                    </Link>
                     .
                   </p>
                 </div>

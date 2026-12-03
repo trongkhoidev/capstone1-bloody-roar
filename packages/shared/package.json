@@ -11,12 +11,21 @@
     "./money": "./src/money.ts",
     "./chain-guard": "./src/chain-guard.ts",
     "./source-privacy": "./src/source-privacy.ts",
-    "./test-runner": "./src/test-runner.ts"
+    "./test-runner": "./src/test-runner.ts",
+    "./test-verdict": "./src/test-verdict.ts",
+    "./ai/model-router": "./src/ai/model-router.ts",
+    "./ai/hash": "./src/ai/hash.ts",
+    "./ai/scanner": "./src/ai/scanner.ts",
+    "./testgen": "./src/testgen/index.ts",
+    "./testgen/gaps": "./src/testgen/gaps.ts",
+    "./source-archive": "./src/source-archive.ts"
   },
   "devDependencies": {
     "typescript": "^5.5.2"
   },
   "dependencies": {
+    "@bloody-roar/database": "workspace:*",
+    "@scure/bip39": "2.4.0",
     "canonicalize": "5.1.0",
     "viem": "2.57.5",
     "zod": "^3.23.8"

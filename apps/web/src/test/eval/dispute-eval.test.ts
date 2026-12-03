@@ -54,6 +54,7 @@ describe.each(Object.keys(fixtures).sort())("dispute eval %s", (file) => {
       provider: "eval-provider",
       latencyMs: 1,
       promptTokens: 10,
+      cacheHitTokens: null,
       completionTokens: 10,
       status: "SUCCESS",
     });

@@ -117,6 +117,7 @@ enum NotificationType {
   DEADLINE_APPROACHING
   PR_MERGED // Client: linked pull request was merged (GitHub webhook)
   SIMILAR_ISSUE_POSTED // Dev: a new bounty looks like an issue you fixed (US-107)
+  ISSUE_COMMENT_POSTED
 }
 
 enum MessageType {
@@ -230,8 +231,9 @@ model User {
   isGithubVerified           Boolean @default(false)
 
   // Reputation
-  reputationScore    Float  @default(0) // Off-chain aggregate (from Review)
+  reputationScore    Float  @default(0) // Review average plus verified credential bonus
   completedTaskCount Int    @default(0)
+  disputesLost       Int    @default(0) // Disputes this user raised and lost outright (US-50)
   passportScore      Float? // Gitcoin Passport score (anti-Sybil, v2)
 
   // Platform admin flags
@@ -259,6 +261,7 @@ model User {
   reviewsReceived  Review[]       @relation("ReviewDeveloper")
   submissions      Submission[]
   attestations     Attestation[]
+  credentials      Credential[]
   issueComments    IssueComment[]
   conversationMemberships ConversationParticipant[]
   issueViews       IssueView[]
@@ -361,6 +364,8 @@ model Issue {
   // Escrow terms (v2, BE-14 / QĐ-23)
   deliveryDeadline DateTime?
   termsVersion     Int                   @default(1)
+  brief            Json?
+  briefHash        String?
   termsHash        String?
   outcome          EscrowResolutionKind? // Copied from the projection when the escrow resolves
 
@@ -378,6 +383,7 @@ model Issue {
   attachments  Attachment[]
   dispute      Dispute?
   testCases    TestCase[]
+  testGenRuns  TestGenRun[]
   submissions  Submission[]
   review       Review?
   comments     IssueComment[]
@@ -409,6 +415,8 @@ model IssueSimilarity {
   developerId    String
   developer      User     @relation(fields: [developerId], references: [id], onDelete: Cascade)
   score          Float // AI confidence 0..1, not money
+  offerExpiresAt DateTime?
+  declinedAt     DateTime?
   createdAt      DateTime @default(now())
 
   @@unique([issueId, similarIssueId])
@@ -562,6 +570,10 @@ model TestCase {
   testCode String?
   expectBaseFail Boolean @default(true)
   baseStatus String?
+  baseFailureKind String?
+  generationRunId String?
+  criterionRef String?
+  validation Json?
   id          String  @id @default(cuid())
   title       String
   description String
@@ -634,6 +646,39 @@ model Review {
   @@map("reviews")
 }
 
+enum CredentialKind {
+  CERTIFICATE
+  CERTIFICATION
+  EXPERIENCE
+  AWARD
+}
+
+enum CredentialStatus {
+  SELF_REPORTED
+  VERIFIED
+  REJECTED
+  REVOKED
+}
+
+model Credential {
+  id           String           @id @default(cuid())
+  developerId  String
+  developer    User             @relation(fields: [developerId], references: [id], onDelete: Cascade)
+  kind         CredentialKind
+  title        String
+  issuer       String
+  evidenceUrl  String?
+  status       CredentialStatus @default(SELF_REPORTED)
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime         @default(now())
+
+  @@unique([developerId, evidenceUrl])
+  @@index([developerId, status])
+  @@index([status, createdAt, id])
+  @@map("credentials")
+}
+
 // IssueComment — public discussion and clarifying questions on a bounty
 model IssueComment {
   id        String   @id @default(cuid())
@@ -642,11 +687,15 @@ model IssueComment {
   issue     Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentId  String?
+  parent    IssueComment? @relation("IssueCommentReplies", fields: [parentId], references: [id], onDelete: SetNull)
+  replies   IssueComment[] @relation("IssueCommentReplies")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([issueId, createdAt])
   @@index([userId])
+  @@index([parentId])
   @@map("issue_comments")
 }
 
@@ -682,6 +731,8 @@ model AILog {
   latencyMs        Int?
   promptTokens     Int?
   completionTokens Int?
+  cacheHitTokens   Int?
+  runId            String?
   costUsd          Decimal?
   inputHash        String? // Hash of input (never raw)
   outputHash       String?
@@ -692,6 +743,7 @@ model AILog {
   @@index([task])
   @@index([issueId])
   @@index([createdAt])
+  @@index([runId])
   @@map("ai_logs")
 }
 
@@ -1051,6 +1103,45 @@ enum TestFramework {
   VITEST
   PYTEST
 }
+enum TestGenStatus {
+  QUEUED
+  RUNNING
+  NEEDS_INFO
+  DONE
+  FAILED
+  CANCELLED
+}
+
+model TestGenRun {
+  id               String        @id @default(cuid())
+  issueId          String
+  issue            Issue         @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  createdById      String
+  status           TestGenStatus @default(QUEUED)
+  stage            String?
+  repairAttempt    Int?
+  briefHash        String
+  sourceSha256     String
+  contextSha256    String?
+  examples         Json?
+  candidates       Json?
+  needsInfo        Json?
+  error            String?
+  calls            Int           @default(0)
+  sandboxRuns      Int           @default(0)
+  promptTokens     Int           @default(0)
+  cacheHitTokens   Int           @default(0)
+  completionTokens Int           @default(0)
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([issueId, createdAt])
+  @@index([status, createdAt])
+  @@map("test_gen_runs")
+}
+
 model SourceSnapshot {
   id String @id @default(cuid())
   issueId String @unique
@@ -1065,6 +1156,7 @@ model SourceSnapshot {
   sha256 String?
   context String?
   fileTree Json?
+  skeleton Json?
   status SourceSnapshotStatus @default(PENDING)
   processingToken String?
   attempts Int @default(0)

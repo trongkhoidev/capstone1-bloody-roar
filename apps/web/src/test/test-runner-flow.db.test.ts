@@ -25,7 +25,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("so
     client = await prisma.user.create({ data: { walletAddress: hex(20), role: "CLIENT" } });
     developer = await prisma.user.create({ data: { walletAddress: hex(20), role: "DEVELOPER" } });
     tokenId = (await prisma.token.create({ data: { name: "Runner", symbol: "RUN", address: hex(20), chainId: 31337, decimals: 6 } })).id;
-    issueId = (await prisma.issue.create({ data: { clientId: client.id, tokenId, title: "Fix addition", description: "Addition returns subtraction. Fix sum.ts.", category: "BUG_FIX", bountyAmount: "100", requiredSkills: [] } })).id;
+    issueId = (await prisma.issue.create({ data: { clientId: client.id, tokenId, title: "Fix addition", description: "Addition returns subtraction. Fix sum.ts.", category: "FEATURE", bountyAmount: "100", requiredSkills: [] } })).id;
     root = await mkdtemp(path.join(tmpdir(), "br-flow-"));
     uploads = path.resolve(process.cwd(), ".uploads", client.id); await mkdir(uploads, { recursive: true });
   });
@@ -66,9 +66,24 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("so
     expect(completeAI.mock.calls[0]?.[0].messages[1].content).toContain("sum.ts");
     const cases = await prisma.testCase.findMany({ where: { issueId } });
     expect(cases.every((c) => c.testCode?.includes(`[TC:${c.id}]`))).toBe(true);
+    const wrong = await prisma.testCase.create({ data: {
+      issueId, title: "Missing module", description: "An import error is not a regression",
+      given: "a missing module", when: "the suite loads", then: "the suite fails",
+      expectBaseFail: true, testFilePath: "__bloodyroar__/missing.test.ts",
+      testCode: 'import "../missing";',
+    } });
+    await prisma.testRun.deleteMany({ where: { issueId, status: "QUEUED" } });
+    expect((await call('mutation($id: ID!) { rerunBaseCheck(issueId: $id) { id } }', client, { id: issueId })).errors).toBeUndefined();
     const approve = `mutation($input: UpdateTestCaseInput!) { updateTestCase(input: $input) { id } }`;
     expect((await call(approve, client, { input: { id: cases[0]!.id, isApproved: true } })).errors?.[0]?.extensions?.code).toBe("TEST_NOT_VERIFIED");
     await testRunsJob.run(ctx);
+    const checked = await prisma.testCase.findMany({ where: { issueId } });
+    expect(checked.find((c) => c.id === wrong.id)).toMatchObject({ baseStatus: "failed", baseFailureKind: "IMPORT_ERROR" });
+    expect(checked.find((c) => c.title === "Check bug")).toMatchObject({ baseStatus: "failed", baseFailureKind: "ASSERTION" });
+    const rejected = await call(approve, client, { input: { id: wrong.id, isApproved: true } });
+    expect(rejected.errors?.[0]?.extensions?.code).toBe("TEST_NOT_VERIFIED");
+    expect(rejected.errors?.[0]?.message).toContain("IMPORT_ERROR");
+    await prisma.testCase.delete({ where: { id: wrong.id } });
     for (const c of cases) expect((await call(approve, client, { input: { id: c.id, isApproved: true } })).errors).toBeUndefined();
     await prisma.issue.update({ where: { id: issueId }, data: { developerId: developer.id, status: "IN_PROGRESS" } });
     const deadline = new Date(Date.now() + 86_400_000);

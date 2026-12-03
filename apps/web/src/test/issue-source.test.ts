@@ -16,6 +16,7 @@ function database(fileTree: unknown = tree) {
     fundingReservation: { findFirst: vi.fn().mockResolvedValue(null) },
     testCase: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     testRun: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    testGenRun: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
   };
   return { ...tx, tx, $transaction: vi.fn(async (fn: (transaction: typeof tx) => unknown) => fn(tx)) };
 }
@@ -47,9 +48,10 @@ describe("snapshot file tree", () => {
     const result = await execute(mutation, { user: owner, db });
     expect(result.errors).toBeUndefined();
     expect(result.data?.setIssueSource).toEqual({ status: "PENDING", fileTree: null });
+    expect(db.tx.testGenRun.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "CANCELLED" }) }));
     expect(db.tx.sourceSnapshot.upsert).toHaveBeenCalledWith(expect.objectContaining({
-      create: expect.objectContaining({ fileTree: Prisma.DbNull }),
-      update: expect.objectContaining({ fileTree: Prisma.DbNull }),
+      create: expect.objectContaining({ fileTree: Prisma.DbNull, skeleton: Prisma.DbNull }),
+      update: expect.objectContaining({ fileTree: Prisma.DbNull, skeleton: Prisma.DbNull }),
     }));
   });
 });

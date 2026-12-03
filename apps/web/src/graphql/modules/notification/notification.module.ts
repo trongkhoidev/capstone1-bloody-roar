@@ -41,9 +41,20 @@ builder.queryFields((t) => ({
     },
   }),
   unreadNotificationIds: t.stringList({
-    resolve: async (_root, _args, ctx) => {
+    args: { discussionIssueId: t.arg.id({ required: false }) },
+    resolve: async (_root, args, ctx) => {
       const user = requireAuth(ctx);
-      const notifications = await ctx.db.notification.findMany({ where: { userId: user.id, isRead: false }, select: { id: true } });
+      const notifications = await ctx.db.notification.findMany({
+        where: {
+          userId: user.id,
+          isRead: false,
+          ...(args.discussionIssueId ? {
+            type: "ISSUE_COMMENT_POSTED",
+            data: { path: ["issueId"], equals: String(args.discussionIssueId) },
+          } : {}),
+        },
+        select: { id: true },
+      });
       return notifications.map((notification) => notification.id);
     },
   }),

@@ -76,7 +76,7 @@ with zipfile.ZipFile(sys.argv[1],'w') as z:
       update: async ({ data }: { data: Record<string, unknown> }) => { updates.push(data); return snapshot; },
     }, attachment: { findFirst: async () => { expect(inTransaction).toBe(false); return ({ fileUrl: `/api/uploads?key=${path.basename(upload)}/source.zip`, sha256: createHash("sha256").update(await readFile(zip)).digest("hex") }); } } };
     Object.assign(db, { $transaction: async (fn: (tx: typeof db) => unknown) => { inTransaction = true; try { return await fn(db); } finally { inTransaction = false; } } });
-    await sourceSnapshotJob.run({ db, now: () => new Date(), config: { testRunnerEnabled: true, snapshotDir: dir } } as unknown as import("../src/runtime/scheduler").JobContext);
+    await sourceSnapshotJob.run({ db, now: () => new Date(), config: { testRunnerEnabled: true, snapshotDir: path.join(dir, "snapshots") } } as unknown as import("../src/runtime/scheduler").JobContext);
     expect(updates[0]).toMatchObject({ status: "PROCESSING", processingToken: expect.any(String) });
     const ready = updates.find((data) => data.status === "READY");
     expect(ready, JSON.stringify(updates)).toBeDefined();
@@ -100,7 +100,7 @@ with zipfile.ZipFile(sys.argv[1],'w') as z:
     expect(await readdir(extracted)).not.toContain(".env");
     expect(ready!.context).not.toContain("hidden");
   } finally { await rm(dir, { recursive: true, force: true }); await rm(upload, { recursive: true, force: true }); }
-});
+}, 120_000);
 
 test("rejects a compressed ZIP containing 300 MB of zeros", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "br-large-zip-"));
@@ -157,4 +157,4 @@ test.each([true, false])("does not overwrite a replacement while finishing an ol
     await rm(dir, { recursive: true, force: true });
     await rm(upload, { recursive: true, force: true });
   }
-});
+}, 120_000);

@@ -108,6 +108,13 @@ describe("computeTermsHash", () => {
     expect(computeTermsHash({ ...terms, amountRaw: "625000000", licence: "non-exclusive-reuse-v1", reuseOfIssueId: "issue-0" })).toBe(hash);
   });
 
+  it("includes a brief hash only when present", () => {
+    expect(computeTermsHash(terms)).toBe(TERMS_HASH);
+    const withBrief = computeTermsHash({ ...terms, briefSha256: "a".repeat(64) });
+    expect(withBrief).not.toBe(TERMS_HASH);
+    expect(computeTermsHash({ ...terms, briefSha256: "b".repeat(64) })).not.toBe(withBrief);
+  });
+
   it("ignores unapproved criteria and the order criteria arrive in", () => {
     const reordered = { ...terms, acceptanceCriteria: [...terms.acceptanceCriteria].reverse() };
     expect(computeTermsHash(reordered)).toBe(TERMS_HASH);

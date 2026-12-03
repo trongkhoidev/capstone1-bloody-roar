@@ -15,6 +15,17 @@ const SourceRef = builder.prismaObject("SourceSnapshot", { fields: (t) => ({
     description: "Paths and byte sizes of sanitized snapshot files, visible only to the bounty owner",
     resolve: (source) => source.fileTree as Array<{ path: string; size: number }> | null,
   }),
+  archiveName: t.string({
+    nullable: true, select: { attachmentId: true, issueId: true },
+    resolve: async (source, _args, ctx) => {
+      if (!source.attachmentId) return null;
+      const attachment = await ctx.db.attachment.findFirst({
+        where: { id: source.attachmentId, issueId: source.issueId, purpose: "SOURCE", status: "ATTACHED" },
+        select: { fileName: true },
+      });
+      return attachment?.fileName ?? null;
+    },
+  }),
   downloadUrl: t.string({ nullable: true, resolve: async (source, _args, ctx) => {
     if (!ctx.user || source.status !== "READY") return null;
     const issue = await ctx.db.issue.findUnique({ where: { id: source.issueId }, select: { clientId: true, developerId: true, status: true } });
@@ -34,7 +45,7 @@ builder.queryField("issueSource", (t) => t.prismaField({
     if (!owner && (issue.isDraft || issue.hiddenAt)) throw gqlError("Source is private", "FORBIDDEN");
     const source = await ctx.db.sourceSnapshot.findUnique({ ...query, where: { issueId } });
     if (!source || (!owner && source.status !== "READY")) return null;
-    return owner ? source : { ...source, fileTree: null, context: null, error: null };
+    return owner ? source : { ...source, attachmentId: null, fileTree: null, context: null, error: null };
   },
 }));
 const inputSchema = z.object({
@@ -50,11 +61,12 @@ builder.mutationField("setIssueSource", (t) => t.prismaField({
       await lockCriteriaIssue(tx, issueId, user.id);
       if (input.attachmentId && !await tx.attachment.findFirst({ where: { id: input.attachmentId, issueId, uploaderId: user.id, purpose: "SOURCE", status: "ATTACHED", fileMime: "application/zip" } })) throw gqlError("Invalid source upload", "INVALID_ATTACHMENT");
       // Changing the source invalidates the red check, including already approved executable cases.
-      await tx.testCase.updateMany({ where: { issueId, testCode: { not: null } }, data: { baseStatus: null, isApproved: false } });
-      await tx.testCase.updateMany({ where: { issueId, isApproved: false }, data: { testCode: null, baseStatus: null } });
+      await tx.testCase.updateMany({ where: { issueId, testCode: { not: null } }, data: { baseStatus: null, baseFailureKind: null, validation: Prisma.DbNull, criterionRef: null, isApproved: false } });
+      await tx.testCase.updateMany({ where: { issueId, isApproved: false }, data: { testCode: null, baseStatus: null, baseFailureKind: null } });
       await tx.testRun.updateMany({ where: { issueId, status: { in: ["QUEUED", "RUNNING"] } }, data: { status: "ERROR", log: "Source changed", finishedAt: new Date() } });
+      await tx.testGenRun.updateMany({ where: { issueId, status: { in: ["QUEUED", "RUNNING"] } }, data: { status: "CANCELLED", candidates: Prisma.DbNull, finishedAt: new Date() } });
       await tx.issue.update({ where: { id: issueId }, data: { termsVersion: { increment: 1 } } });
-      const data = { repoUrl: input.repoUrl ?? null, ref: input.ref ?? null, attachmentId: input.attachmentId ?? null, commitSha: null, storagePath: null, sha256: null, context: null, fileTree: Prisma.DbNull, error: null, attempts: 0, framework: null, installCommand: null, status: "PENDING" as const, processingToken: null };
+      const data = { repoUrl: input.repoUrl ?? null, ref: input.ref ?? null, attachmentId: input.attachmentId ?? null, commitSha: null, storagePath: null, sha256: null, context: null, fileTree: Prisma.DbNull, skeleton: Prisma.DbNull, error: null, attempts: 0, framework: null, installCommand: null, status: "PENDING" as const, processingToken: null };
       return tx.sourceSnapshot.upsert({ ...query, where: { issueId }, create: { issueId, ...data }, update: data });
     });
   },

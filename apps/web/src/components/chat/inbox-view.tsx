@@ -10,7 +10,7 @@ import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { Button } from "@/components/ui/button";
 import { ChatRoom } from "./chat-room";
 
-type Conversation = { id: string; kind: string; issueId: string; issue: { title: string }; counterpart: { name: string | null; walletAddress: string } | null; lastMessage: { content: string } | null; lastMessageAt: string | null; unreadCount: number; canWrite: boolean };
+type Conversation = { id: string; kind: "ISSUE_WORK" | "APPLICATION"; issueId: string; issue: { title: string }; counterpart: { name: string | null; walletAddress: string } | null; lastMessage: { content: string } | null; lastMessageAt: string | null; unreadCount: number; canWrite: boolean };
 const QUERY = `query Inbox($after: ID) { myConversations(first: 30, after: $after) { id kind issueId issue { title } counterpart { name walletAddress } lastMessage { content } lastMessageAt unreadCount canWrite } }`;
 export function InboxView() {
   const authStore = useAuthStoreApi();
@@ -42,7 +42,7 @@ export function InboxView() {
   return <main className={`br mx-auto max-w-6xl px-4 py-8 ${theme === "dark" ? "dark" : ""}`}>
     <h1 className="mb-5 text-2xl font-bold">Messages</h1>
     {error && loadedFor === user.id && <p role="alert">{error}</p>}
-    <div className="grid gap-4 md:grid-cols-[320px_minmax(0,1fr)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[320px_minmax(0,1fr)]">
       <aside className={`rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 ${selected ? "hidden md:block" : ""}`}>
         <label className="mb-4 flex gap-2 text-sm"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />Unread only</label>
         {rows.filter((r) => !unreadOnly || r.unreadCount > 0).map((row) => <button data-testid={`conversation-${row.id}`} key={row.id} onClick={() => open(row.id)} className={`mb-2 block w-full rounded-lg border p-3 text-left ${selected === row.id ? "border-[var(--link)] bg-[var(--tag-bg)]" : "border-[var(--line)]"}`}>
@@ -55,7 +55,7 @@ export function InboxView() {
       </aside>
       <section className={!selected ? "hidden md:block" : ""}>
         {selected && <Button variant="ghost" className="mb-3 md:hidden" onClick={() => open(null)}>Back to conversations</Button>}
-        {active ? <ChatRoom key={active.id} issueId={active.issueId} conversationId={active.id} issueTitle={active.issue.title} readOnly={!active.canWrite} /> : <p className="rounded-xl border border-[var(--line)] p-6 text-sm">{selected ? "This conversation is unavailable or on a later page." : "Choose a conversation."}</p>}
+        {active ? <ChatRoom key={active.id} issueId={active.issueId} conversationId={active.id} issueTitle={active.issue.title} readOnly={!active.canWrite} kind={active.kind} /> : <p className="rounded-xl border border-[var(--line)] p-6 text-sm">{selected ? "This conversation is unavailable or on a later page." : "Choose a conversation."}</p>}
       </section>
     </div>
   </main>;

@@ -50,7 +50,7 @@ function submissionList(ctx: GraphQLContext, issue: { id: string; clientId: stri
   const clientOnly = user?.role !== "ADMIN" && issue.clientId === user?.id && issue.developerId !== user.id;
   return ctx.db.submission.findMany({
     ...query,
-    where: { issueId: issue.id, ...(clientOnly && { status: { not: SubmissionStatus.DRAFT } }) },
+    where: { issueId: issue.id, ...(clientOnly && { status: { not: SubmissionStatus.DRAFT }, NOT: { status: SubmissionStatus.SUPERSEDED, onChainEventId: null } }) },
     orderBy: [{ submittedAt: "desc" }, { id: "asc" }],
     include: SUBMISSION_INCLUDE,
   });

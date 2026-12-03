@@ -43,6 +43,7 @@ export async function undoDeposit(tx: Prisma.TransactionClient, eventId: string,
   await tx.fundingReservation.update({ where: { id: reservation.id }, data: { status: snapshot.reservation.status, fundedAt: snapshot.reservation.fundedAt ? new Date(snapshot.reservation.fundedAt) : null } });
   await tx.issue.update({ where: { id: issue.id }, data: { status: snapshot.issue.status, developerId: snapshot.issue.developerId } });
   await tx.notification.deleteMany({ where: { dedupeKey: { startsWith: `${eventId}:` } } });
+  await deleteSystemMessages(tx, eventId);
 }
 
 export type WorkUndo = {
@@ -75,6 +76,7 @@ export async function undoWork(tx: Prisma.TransactionClient, eventId: string, sn
   }
   for (const intent of snapshot.intents) await tx.transactionIntent.updateMany({ where: { id: intent.id, confirmedByEventId: eventId }, data: { status: intent.status, confirmedByEventId: intent.confirmedByEventId } });
   await tx.notification.deleteMany({ where: { dedupeKey: { startsWith: `${eventId}:` } } });
+  await deleteSystemMessages(tx, eventId);
 }
 
 export type ResolvedUndo = {
@@ -108,7 +110,6 @@ export async function undoResolved(tx: Prisma.TransactionClient, eventId: string
     const current = await tx.issue.findUniqueOrThrow({ where: { id: snapshot.issue.id } });
     if (current.status !== IssueStatus.COMPLETED || current.outcome !== snapshot.resolution) throw new Error("Cannot safely undo resolution: issue changed since projection");
     await tx.issue.update({ where: { id: snapshot.issue.id }, data: { status: snapshot.issue.status, outcome: snapshot.issue.outcome, completedAt: snapshot.issue.completedAt ? new Date(snapshot.issue.completedAt) : null } });
-    if (current.developerId) await recalcReputation(tx, current.developerId);
   }
   if (snapshot.settlement) {
     const restored = await tx.settlementProposal.updateMany({ where: { id: snapshot.settlement.id, closedEventId: eventId, status: { in: ["ACCEPTED", "VOIDED"] } }, data: { status: snapshot.settlement.status, closedEventId: snapshot.settlement.closedEventId } });
@@ -120,7 +121,12 @@ export async function undoResolved(tx: Prisma.TransactionClient, eventId: string
   }
   for (const intent of snapshot.intents) await tx.transactionIntent.updateMany({ where: { id: intent.id, confirmedByEventId: eventId }, data: { status: intent.status, confirmedByEventId: intent.confirmedByEventId } });
   await tx.notification.deleteMany({ where: { dedupeKey: { startsWith: `${eventId}:` } } });
+  await deleteSystemMessages(tx, eventId);
   if (snapshot.dispute) await undoDispute(tx, eventId, snapshot.dispute);
+  if (snapshot.issue) {
+    const parties = await tx.issue.findUniqueOrThrow({ where: { id: snapshot.issue.id }, select: { clientId: true, developerId: true } });
+    for (const id of new Set([parties.clientId, parties.developerId].filter((id): id is string => !!id))) await recalcReputation(tx, id);
+  }
 }
 
 export type SettlementUndo = {
@@ -210,4 +216,15 @@ export async function undoDispute(tx: Prisma.TransactionClient, eventId: string,
   await tx.reconciliationFinding.deleteMany({ where: { kind: "UNKNOWN_DECISION_HASH", actual: { path: ["chainEventId"], equals: eventId } } });
   for (const intent of snapshot.intents) await tx.transactionIntent.updateMany({ where: { id: intent.id, confirmedByEventId: eventId }, data: { status: intent.status, confirmedByEventId: intent.confirmedByEventId } });
   await tx.notification.deleteMany({ where: { data: { path: ["chainEventId"], equals: eventId } } });
+}
+
+async function deleteSystemMessages(tx: Prisma.TransactionClient, eventId: string) {
+  const where = { type: "SYSTEM" as const, clientMessageId: { startsWith: `${eventId}:` } };
+  const rows = await tx.message.findMany({ where, select: { conversationId: true }, distinct: ["conversationId"] });
+  await tx.message.deleteMany({ where });
+  for (const { conversationId } of rows) {
+    if (!conversationId) continue;
+    const { _max } = await tx.message.aggregate({ where: { conversationId }, _max: { createdAt: true } });
+    await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: _max.createdAt } });
+  }
 }

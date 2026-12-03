@@ -17,19 +17,31 @@ beforeEach(() => {
 it("uses the bounty repository without asking for it again", async () => {
   const repository = "https://github.com/owner/project";
   const view = render(<SourcePanel issueId="issue1" editable />);
-  await screen.findByRole("button", { name: "Prepare from GitHub" });
+  const github = await screen.findByRole("button", { name: "Prepare from GitHub" });
   view.rerender(<SourcePanel issueId="issue1" repository={repository} editable />);
   expect(screen.getByLabelText("Repository URL")).toHaveValue(repository);
-  fireEvent.click(screen.getByRole("button", { name: "Prepare from GitHub" }));
+  fireEvent.click(github);
+  expect(github.querySelector(".animate-spin")).toBeInTheDocument();
+  expect(screen.getByLabelText("Choose and upload ZIP").closest("label")?.querySelector(".animate-spin")).not.toBeInTheDocument();
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("mutation SetSource"), { id: "issue1", repo: repository, ref: "HEAD", file: null }));
 });
 
 it("uploads a ZIP as the alternative source", async () => {
   upload.mockResolvedValue({ attachmentId: "attachment1" });
+  const source = { status: "READY", archiveName: "source.zip", framework: null, repoUrl: null, ref: null, commitSha: null, error: null };
+  request.mockResolvedValueOnce({ issueSource: null }).mockResolvedValueOnce({ setIssueSource: source }).mockResolvedValue({ issueSource: source });
   render(<SourcePanel issueId="issue1" repository="https://github.com/owner/project" editable />);
-  await screen.findByRole("button", { name: "Prepare from GitHub" });
-  fireEvent.change(screen.getByLabelText("Choose and upload ZIP"), { target: { files: [new File(["source"], "source.zip", { type: "application/zip" })] } });
+  const github = await screen.findByRole("button", { name: "Prepare from GitHub" });
+  const input = screen.getByLabelText("Choose and upload ZIP");
+  fireEvent.change(input, { target: { files: [new File(["source"], "source.zip", { type: "application/zip" })] } });
+  expect(input.closest("label")?.querySelector(".animate-spin")).toBeInTheDocument();
+  expect(github.querySelector(".animate-spin")).not.toBeInTheDocument();
+  expect(github).toBeDisabled();
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("mutation SetSource"), { id: "issue1", repo: null, ref: null, file: "attachment1" }));
+  const fileName = await screen.findByText("source.zip");
+  expect(screen.getByRole("heading", { name: "Or upload a ZIP" }).parentElement).toContainElement(fileName);
+  expect(input).toBeEnabled();
+  expect(input.closest("label")?.querySelector(".animate-spin")).not.toBeInTheDocument();
 });
 
 it("explains an incomplete GitHub repository URL before sending it", async () => {

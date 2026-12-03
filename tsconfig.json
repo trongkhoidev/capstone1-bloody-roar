@@ -22,5 +22,5 @@
       "@bloody-roar/database/test-guard": ["./packages/database/src/test-guard.ts"]
     }
   },
-  "exclude": ["node_modules", "**/node_modules", "**/.next", "**/dist", "apps", "**/test", "tests"]
+  "exclude": ["node_modules", "**/node_modules", "**/.next", "**/dist", "apps", "**/test", "tests", "docs"]
 }

@@ -79,6 +79,7 @@ test("E32: client funds, developer delivers, client releases, developer claims, 
     appendFileSync(uiLog, `[dump] no delivery textarea. Page text:\n${(await developer.locator("body").innerText().catch(() => "")).slice(0, 2000)}\n`);
     throw error;
   }
+  await developer.getByRole("button", { name: "Prepare submission" }).click();
   await developer.getByRole("button", { name: "Submit for review" }).click();
   await waitFor(async () => (await f.prisma.submission.findFirst({ where: { issueId: f.issueId, status: "SUBMITTED" } })) !== null);
   await expectNoError(developer);
@@ -87,7 +88,8 @@ test("E32: client funds, developer delivers, client releases, developer claims, 
   const owedBeforeRelease = await claimable(f.prisma, f.developer.walletAddress);
   await client.reload({ waitUntil: "domcontentloaded" });
   await client.getByRole("tab", { name: /Delivery & Submissions/ }).click();
-  await client.getByRole("button", { name: "Approve delivery" }).click();
+  await client.getByRole("button", { name: "Release" }).click();
+  await client.getByRole("button", { name: "Confirm release" }).click();
   await waitFor(async () => (await f.prisma.issue.findUnique({ where: { id: f.issueId } }))?.status === "COMPLETED");
   await waitFor(async () => (await claimable(f.prisma, f.developer.walletAddress)) - owedBeforeRelease === 100000000n);
   await expectNoError(client);

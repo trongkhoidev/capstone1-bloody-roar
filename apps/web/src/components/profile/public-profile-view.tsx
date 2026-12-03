@@ -2,18 +2,22 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { BadgeCheck, CheckCircle2, ExternalLink, MapPin, Star } from "lucide-react";
+import { BadgeCheck, ExternalLink, MapPin } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
+import { useUiPreferences } from "@/lib/ui-preferences";
+import { CredentialList, credentialFields, type ProfileCredential } from "./profile-credentials";
 import { Avatar } from "@/components/ui/avatar";
 
-const QUERY = `query PublicProfile($id: ID!) { user(id: $id) { id name avatar bio skills location role walletAddress reputationScore completedTaskCount isGithubVerified githubUsername githubUrl linkedinUrl portfolioUrl } }`;
-type User = { id: string; name: string | null; avatar: string | null; bio: string | null; skills: string[]; location: string | null; role: string; walletAddress: string; reputationScore: number; completedTaskCount: number; isGithubVerified: boolean; githubUsername: string | null; githubUrl: string | null; linkedinUrl: string | null; portfolioUrl: string | null };
+const QUERY = `query PublicProfile($id: ID!) { user(id: $id) { id name avatar bio skills location role walletAddress reputationScore profileScore credentials { ${credentialFields} } completedTaskCount disputesLost isGithubVerified githubUsername githubUrl linkedinUrl portfolioUrl } }`;
+type User = { id: string; name: string | null; avatar: string | null; bio: string | null; skills: string[]; location: string | null; role: string; walletAddress: string; reputationScore: number; profileScore: number; credentials: ProfileCredential[]; completedTaskCount: number; disputesLost: number; isGithubVerified: boolean; githubUsername: string | null; githubUrl: string | null; linkedinUrl: string | null; portfolioUrl: string | null };
 
 export function PublicProfileView({ userId }: { userId: string }) {
+  const { t } = useUiPreferences();
   const me = useAuthStore((s) => s.user);
   const { data, isLoading, error } = useQuery({
     queryKey: ["public-profile", userId],
+    refetchOnMount: "always",
     queryFn: ({ signal }) => graphqlRequest<{ user: User | null }>(QUERY, { id: userId }, signal),
   });
   const u = data?.user;
@@ -35,7 +39,9 @@ export function PublicProfileView({ userId }: { userId: string }) {
           <div className="min-w-0 flex-1">
             <h1 className="text-xl font-bold flex items-center gap-2">
               {u.name || `${u.walletAddress.slice(0, 6)}…${u.walletAddress.slice(-4)}`}
-              {u.isGithubVerified && <BadgeCheck className="w-5 h-5 text-[var(--brand)]" aria-label="GitHub verified" />}
+              {u.isGithubVerified && (u.githubUsername
+                ? <a href={`https://github.com/${encodeURIComponent(u.githubUsername)}`} target="_blank" rel="noopener noreferrer" aria-label={`GitHub verified: @${u.githubUsername}`}><BadgeCheck className="w-5 h-5 text-[var(--brand)]" aria-hidden /></a>
+                : <BadgeCheck className="w-5 h-5 text-[var(--brand)]" aria-label="GitHub verified" />)}
             </h1>
             <p className="text-sm text-[var(--ink-3)] flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
               <span className="badge b-info">{u.role === "CLIENT" ? "Client" : u.role === "ADMIN" ? "Admin" : "Developer"}</span>
@@ -45,11 +51,17 @@ export function PublicProfileView({ userId }: { userId: string }) {
           {me?.id === u.id && <Link href="/profile" className="btn btn-sm">Edit profile</Link>}
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-lg bg-[var(--surface-2)] p-3"><small className="text-[var(--ink-3)]">Reputation</small><div className="font-bold flex items-center gap-1"><Star className="w-4 h-4" />{u.reputationScore.toFixed(1)}</div></div>
-          <div className="rounded-lg bg-[var(--surface-2)] p-3"><small className="text-[var(--ink-3)]">Completed bounties</small><div className="font-bold flex items-center gap-1"><CheckCircle2 className="w-4 h-4" />{u.completedTaskCount}</div></div>
+        <div className="tiles">
+          <div className="tile"><span className="lab">{t("reviewScore")}</span><span className="mono v">{u.reputationScore.toFixed(2)} / 5</span></div>
+          <div className="tile"><span className="lab">{t("profileScore")}</span><span className="mono v">{u.profileScore.toFixed(1)} / 1</span></div>
+          <div className="tile"><span className="lab">{t("completedTasks")}</span><span className="mono v">{u.completedTaskCount}</span></div>
+          <div className="tile"><span className="lab">{t("disputesLost")}</span><span className="mono v">{u.disputesLost}</span></div>
         </div>
 
+        {u.credentials.length > 0 && <section>
+          <h2 className="text-sm font-semibold">{t("credentials")}</h2>
+          <CredentialList credentials={u.credentials} />
+        </section>}
         {u.bio && <p className="text-sm whitespace-pre-wrap">{u.bio}</p>}
         {u.skills.length > 0 && (
           <div className="flex flex-wrap gap-1.5">

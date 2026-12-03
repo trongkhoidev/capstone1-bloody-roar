@@ -1,10 +1,11 @@
+import { Prisma } from "@bloody-roar/database";
 import { sensitiveSourceFile } from "@bloody-roar/shared/source-privacy";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { command } from "../runner/command";
-import { extractArchive } from "../runner/sandbox";
+import { dependencyCacheDir, extractArchive, prepareDependencies, runnerImage } from "../runner/sandbox";
 import { readAttachment } from "../storage";
 import type { Job } from "../runtime/scheduler";
 
@@ -38,9 +39,29 @@ async function textFiles(root: string, relative = "", files: Record<string, stri
   }
   return { files, fileTree };
 }
+const skeletonIgnore = "**/.next/**,**/dist/**,**/build/**,**/out/**,**/coverage/**,**/node_modules/**,**/*.min.js,**/*.map,**/*.lock,**/package-lock.json,**/pnpm-lock.yaml,**/*.svg,**/*.png,**/*.jpg,**/__bloodyroar__/**";
+
+async function sourceSkeleton(work: string, temp: string) {
+  const out = await mkdtemp(path.join(temp, "pack-"));
+  const name = `br-pack-${randomUUID()}`;
+  try {
+    await chmod(out, 0o777);
+    await writeFile(path.join(out, "own.json"), "{}");
+    const result = await command(["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--memory", "1g", "--cpus", "1", "--pids-limit", "128", "--user", "1000:1000", "--tmpfs", "/tmp:rw,size=64m", "-e", "HOME=/tmp", "-v", `${work}:/src:ro`, "-v", `${out}:/out`, "-w", "/out", runnerImage, "repomix", "/src", "-c", "/out/own.json", "--style", "json", "--compress", "--remove-comments", "--remove-empty-lines", "--no-file-summary", "--no-git-sort-by-changes", "--quiet", "-o", "/out/pack.json", "-i", skeletonIgnore], temp, 60_000);
+    if (result.code) return null;
+    const pack = path.join(out, "pack.json");
+    const stat = await lstat(pack);
+    if (!stat.isFile() || stat.size > 2_000_000) return null;
+    const { files } = JSON.parse(await readFile(pack, "utf8")) as { files?: Record<string, string> };
+    return files && !Array.isArray(files) && JSON.stringify(files).length <= 1_500_000 && Object.values(files).every((file) => typeof file === "string") ? files : null;
+  } finally {
+    await command(["docker", "rm", "-f", name], temp, 10_000).catch(() => undefined);
+  }
+}
+
 export const sourceSnapshotJob: Job = {
   name: "source-snapshot", everyMs: 10_000,
-  async run({ db, config, now }) {
+  async run({ db, config, now, log }) {
     if (!config.testRunnerEnabled) return;
     const stale = { status: "PROCESSING" as const, updatedAt: { lt: new Date(now().getTime() - 20 * 60_000) } };
     const failed = await db.sourceSnapshot.updateMany({ where: { ...stale, attempts: { gte: 2 } }, data: { status: "FAILED", processingToken: null, error: "worker lost" } });
@@ -86,12 +107,17 @@ export const sourceSnapshotJob: Job = {
       await mkdir(config.snapshotDir, { recursive: true });
       const bytes = await readFile(archive), storagePath = path.join(config.snapshotDir, `${randomUUID()}.tar.gz`);
       await writeFile(storagePath, bytes);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const skeleton = await sourceSkeleton(work, temp).catch(() => null);
       const saved = await db.sourceSnapshot.updateMany({
         where: currentJob,
-        data: { ...detected, fileTree, commitSha, storagePath, sha256: createHash("sha256").update(bytes).digest("hex"),
+        data: { ...detected, fileTree, skeleton: skeleton ?? Prisma.DbNull, commitSha, storagePath, sha256,
           context: sourceContext(files, `${snapshot.issue.title} ${snapshot.issue.description}`), status: "READY", processingToken: null, error: null },
       });
       if (!saved.count) await rm(storagePath, { force: true });
+      else await prepareDependencies({ snapshotPath: storagePath, framework: detected.framework, cacheDir: dependencyCacheDir(config.snapshotDir, sha256, detected.framework) }).catch(() => {
+        log?.warn({ issueId: snapshot.issueId }, "Snapshot dependency cache preparation failed");
+      });
     } catch (error) {
       await db.sourceSnapshot.updateMany({
         where: currentJob,

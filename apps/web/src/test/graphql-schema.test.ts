@@ -30,4 +30,13 @@ describe("GraphQL schema", () => {
     const issue = schema.getType("Issue");
     expect(issue && "getFields" in issue ? issue.getFields().isDraft : undefined).toBeUndefined();
   }, 60_000);
+
+  it("has no output field named then, which graphql-js mistakes for a promise", async () => {
+    const { schema } = await import("../graphql/schema");
+    const offenders = Object.values(schema.getTypeMap())
+      .filter((type) => !type.name.startsWith("__") && "getFields" in type && "isTypeOf" in type)
+      .filter((type) => "then" in (type as { getFields(): object }).getFields())
+      .map((type) => type.name);
+    expect(offenders).toEqual([]);
+  });
 });

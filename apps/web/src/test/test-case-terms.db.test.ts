@@ -1,9 +1,10 @@
 // @vitest-environment node
-import { randomBytes, createHash } from "node:crypto";
+import { randomBytes, createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { prisma } from "@bloody-roar/database";
 import { computeTermsHash, keccakUtf8, REUSE_LICENCE_TERMS, type Hex } from "@bloody-roar/shared/escrow";
+import { BugBrief, briefHash } from "@bloody-roar/shared/testgen";
 import { execute, loadSchema } from "./graphql-execute";
 const mock = vi.hoisted(() => ({ token: "" }));
 vi.mock("../lib/escrow/token", () => ({ readEscrowToken: async () => mock.token }));
@@ -72,4 +73,122 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance criteria terms on th
         token: mock.token as Hex, amountRaw: "100000000", deliveryDeadline: String(Math.floor(deadline.getTime() / 1000)), githubRepo: "", licence: REUSE_LICENCE_TERMS }));
     }
   }, 60_000);
+});
+
+const SAVE = `mutation($id: String!, $brief: String!) {
+  saveIssueBrief(issueId: $id, brief: $brief) { errors warnings briefHash }
+}`;
+const READ = `query($id: String!) { issueBrief(issueId: $id) }`;
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL", () => {
+  let issueId = "", tokenId = "";
+  let owner: Awaited<ReturnType<typeof prisma.user.create>>, other: typeof owner;
+  beforeAll(async () => {
+    await loadSchema();
+    owner = await prisma.user.create({ data: { walletAddress: randomUUID() } });
+    other = await prisma.user.create({ data: { walletAddress: randomUUID() } });
+    tokenId = (await prisma.token.create({ data: { name: "Brief", symbol: "BRF", address: randomUUID(), chainId: 31337, decimals: 6 } })).id;
+    issueId = (await prisma.issue.create({ data: { title: "Fee calculation", description: "Fee is too low", category: "FEATURE", clientId: owner.id, tokenId, bountyAmount: 10 } })).id;
+    await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", framework: "VITEST", fileTree: [{ path: "src/cart.ts", size: 42 }], skeleton: {} } });
+  }, 60_000);
+  afterAll(async () => {
+    if (issueId) await prisma.issue.deleteMany({ where: { id: issueId } });
+    if (tokenId) await prisma.token.deleteMany({ where: { id: tokenId } });
+    await prisma.user.deleteMany({ where: { id: { in: [owner?.id, other?.id].filter(Boolean) } } });
+    await prisma.$disconnect();
+  });
+  it("requires an owner and a BUG_FIX with valid focus files and persists a normalized brief", async () => {
+    const brief = {
+      kind: "BUG", actual: "The current fee is too low.", expected: "The expected fee is two and a half.",
+      steps: ["Call fee(100)"], focusFiles: ["src/missing.ts"], logs: "Email dev@example.com",
+      examples: [{ id: "EX-1", input: "fee(100)", expected: "2.5", actual: "2" }],
+    };
+    const save = (value: typeof brief, user = owner) => execute(SAVE, { user, db: prisma }, { id: issueId, brief: JSON.stringify(value) });
+    expect((await save(brief, other)).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+    expect((await save(brief)).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+    await prisma.issue.update({ where: { id: issueId }, data: { category: "BUG_FIX" } });
+    expect((await save(brief)).data?.saveIssueBrief).toMatchObject({ errors: [expect.stringContaining("src/missing.ts")], briefHash: null });
+    expect((await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).brief).toBeNull();
+    await prisma.testCase.create({ data: { issueId, title: "Approved", description: "Approved acceptance criterion", given: "inputs", when: "fee is calculated", then: "it succeeds", isApproved: true } });
+    const valid = { ...brief, focusFiles: ["src/cart.ts"] };
+    const expected = BugBrief.parse({ ...valid, logs: "Email [REDACTED]" });
+    const saved = await save(valid);
+    expect(saved.data?.saveIssueBrief).toMatchObject({ errors: [], warnings: [expect.stringContaining("fee")], briefHash: briefHash(expected) });
+    expect(await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).toMatchObject({ brief: expected, briefHash: briefHash(expected), termsVersion: 2 });
+    expect((await execute(READ, { user: other, db: prisma }, { id: issueId })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+    const reload = await execute(READ, { user: owner, db: prisma }, { id: issueId });
+    expect(JSON.parse(String(reload.data?.issueBrief))).toEqual(expected);
+  }, 30_000);
+
+  it("unapproves tests generated for an earlier brief, approved ones included, and bumps the terms", async () => {
+    const issue = await prisma.issue.create({ data: { title: "Brief change", description: "Fee is too low", category: "BUG_FIX", clientId: owner.id, tokenId, bountyAmount: 10 } });
+    try {
+      await prisma.sourceSnapshot.create({ data: { issueId: issue.id, status: "READY", framework: "VITEST", fileTree: [{ path: "src/cart.ts", size: 42 }], skeleton: {} } });
+      const brief = (expected: string) => ({ kind: "BUG", actual: "The current fee is too low.", expected: "The expected fee is two and a half.", steps: ["Call fee(100)"], focusFiles: ["src/cart.ts"], examples: [{ id: "EX-1", input: "fee(100)", expected, actual: "2" }] });
+      const save = (value: object) => execute(SAVE, { user: owner, db: prisma }, { id: issue.id, brief: JSON.stringify(value) });
+      expect((await save(brief("2.5"))).data?.saveIssueBrief).toMatchObject({ errors: [] });
+      const first = await prisma.issue.findUniqueOrThrow({ where: { id: issue.id } });
+      const run = await prisma.testGenRun.create({ data: { issueId: issue.id, createdById: owner.id, status: "DONE", briefHash: first.briefHash!, sourceSha256: "hash" } });
+      const base = { issueId: issue.id, description: "Criterion", given: "inputs", when: "fee is calculated", then: "it returns 2.5", isApproved: true };
+      const generated = await prisma.testCase.create({ data: { ...base, title: "Generated", source: "AI", generationRunId: run.id, testCode: "expect(fee(100)).toBe(2.5)", testFilePath: "__bloodyroar__/fee.test.ts", expectBaseFail: true, baseStatus: "failed", baseFailureKind: "ASSERTION", criterionRef: "EX-1" } });
+      const manual = await prisma.testCase.create({ data: { ...base, title: "Manual", source: "MANUAL" } });
+
+      expect((await save(brief("3"))).data?.saveIssueBrief).toMatchObject({ errors: [] });
+
+      expect(await prisma.testCase.findUniqueOrThrow({ where: { id: generated.id } })).toMatchObject({ isApproved: false, baseStatus: null, criterionRef: null });
+      expect(await prisma.testCase.findUniqueOrThrow({ where: { id: manual.id } })).toMatchObject({ isApproved: true });
+      expect((await prisma.issue.findUniqueOrThrow({ where: { id: issue.id } })).termsVersion).toBe(first.termsVersion + 1);
+
+      const user = { user: owner, db: prisma };
+      const finishBaseCheck = async () => {
+        await prisma.testRun.updateMany({ where: { issueId: issue.id, status: "QUEUED" }, data: { status: "FAILED", finishedAt: new Date() } });
+        await prisma.testCase.update({ where: { id: generated.id }, data: { baseStatus: "failed", baseFailureKind: "ASSERTION" } });
+      };
+      expect((await execute('mutation($id: ID!) { rerunBaseCheck(issueId: $id) { id } }', user, { id: issue.id })).errors).toBeUndefined();
+      await finishBaseCheck();
+      expect((await execute(UPDATE, user, { input: { id: generated.id, isApproved: true } })).errors?.[0]?.extensions?.code).toBe("TEST_NOT_VERIFIED");
+      expect((await prisma.testCase.findUniqueOrThrow({ where: { id: generated.id } })).isApproved).toBe(false);
+
+      expect((await execute(UPDATE, user, { input: { id: generated.id, testCode: generated.testCode, testFilePath: "__bloodyroar__/renamed.test.ts", expectBaseFail: true } })).errors).toBeUndefined();
+      await finishBaseCheck();
+      expect((await execute(UPDATE, user, { input: { id: generated.id, isApproved: true } })).errors?.[0]?.extensions?.code).toBe("TEST_NOT_VERIFIED");
+
+      expect((await execute(UPDATE, user, { input: { id: generated.id, testCode: "expect(fee(100)).toBe(3)" } })).errors).toBeUndefined();
+      await finishBaseCheck();
+      expect((await execute(UPDATE, user, { input: { id: generated.id, isApproved: true } })).data?.updateTestCase).toMatchObject({ isApproved: true });
+    } finally {
+      await prisma.issue.deleteMany({ where: { id: issue.id } });
+    }
+  }, 30_000);
+
+  it("locks ownership, requires a brief and caps concurrent and daily runs", async () => {
+    const issue = await prisma.issue.create({ data: { title: "Rate limit", description: "Verified tests", category: "BUG_FIX", clientId: owner.id, tokenId, bountyAmount: 10 } });
+    const call = (user = owner) => execute('mutation($id: String!) { startTestGeneration(issueId: $id) { id status } }', { user, db: prisma }, { id: issue.id });
+    try {
+      expect((await call(other)).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+      expect((await call()).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+      const brief = BugBrief.parse({
+        kind: "BUG", actual: "The fee returned is too low.", expected: "The fee should be two and a half.",
+        steps: ["Call fee(100)"], examples: [{ id: "EX-1", input: "fee(100)", expected: "2.5", actual: "2" }], focusFiles: ["src/fee.ts"],
+      });
+      await prisma.issue.update({ where: { id: issue.id }, data: { brief, briefHash: briefHash(brief) } });
+      await prisma.sourceSnapshot.create({ data: {
+        issueId: issue.id, status: "READY", framework: "VITEST", storagePath: "/tmp/pinned.tar.gz", sha256: "hash",
+        fileTree: [{ path: "src/fee.ts", size: 42 }],
+      } });
+      const results = await Promise.all([call(), call()]);
+      expect(results.filter((result) => !result.errors)).toHaveLength(1);
+      expect(results.find((result) => result.errors)?.errors?.[0]?.extensions?.code).toBe("TEST_RUN_ACTIVE");
+      const cancel = 'mutation($id: String!) { cancelTestGeneration(issueId: $id) }';
+      expect((await execute(cancel, { user: other, db: prisma }, { id: issue.id })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+      expect((await execute(cancel, { user: owner, db: prisma }, { id: issue.id })).data?.cancelTestGeneration).toBe(true);
+      for (let i = 0; i < 4; i++) {
+        await prisma.testGenRun.create({ data: { issueId: issue.id, createdById: owner.id, briefHash: briefHash(brief), sourceSha256: "hash", status: "FAILED" } });
+      }
+      expect((await call()).errors?.[0]?.extensions?.code).toBe("RATE_LIMITED");
+    } finally {
+      await prisma.issue.delete({ where: { id: issue.id } });
+    }
+  }, 30_000);
+
 });

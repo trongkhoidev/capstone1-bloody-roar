@@ -3,6 +3,7 @@
 
 import type { Metadata } from "next";
 import "./globals.css";
+import { devExtensionErrorFilter } from "./dev-extension-error-filter";
 import { Providers } from "./providers";
 import { toPublicAuthUser } from "@/lib/auth";
 import { getServerUser } from "@/lib/server-session";
@@ -59,6 +60,9 @@ export default async function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        {process.env.NODE_ENV === "development" && (
+          <script dangerouslySetInnerHTML={{ __html: devExtensionErrorFilter }} />
+        )}
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <link rel="icon" href="/favicon.ico" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />

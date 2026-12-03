@@ -31,6 +31,7 @@ export type TermsInput = {
   githubRepo: string;
   licence?: string;
   reuseOfIssueId?: string; // US-108: set only for a reuse-priced selection
+  briefSha256?: string;
 };
 
 // BE-39, QĐ-22
@@ -87,6 +88,7 @@ export function computeTermsHash(input: TermsInput): Hex {
       githubRepo: input.githubRepo,
       ...(input.licence ? { licence: input.licence } : {}),
       ...(input.reuseOfIssueId ? { reuseOfIssueId: input.reuseOfIssueId } : {}),
+      ...(input.briefSha256 ? { briefSha256: input.briefSha256 } : {}),
     }),
   );
 }

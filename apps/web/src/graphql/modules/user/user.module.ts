@@ -4,6 +4,7 @@ import { requireAuth } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
 import { UserRole } from "@bloody-roar/database";
 import { isEmailConflict, ProfileInputSchema } from "./profile-input";
+import { CredentialRef, profileScore, publicCredentialStatuses } from "../credential/credential.module";
 
 const AttestationRef = builder.prismaObject("Attestation", {
   fields: (t) => ({
@@ -40,7 +41,20 @@ export const UserRef = builder.prismaObject("User", {
     skills: t.exposeStringList("skills"),
     location: t.exposeString("location", { nullable: true }),
     reputationScore: t.exposeFloat("reputationScore"),
+    profileScore: t.float({ resolve: (user, _args, ctx) => profileScore(ctx.db, user.id) }),
+    credentials: t.field({
+      type: [CredentialRef],
+      args: { includeUnverified: t.arg.boolean() },
+      resolve: (user, args, ctx) => ctx.db.credential.findMany({
+        where: {
+          developerId: user.id,
+          ...(args.includeUnverified && ctx.user?.id === user.id ? {} : { status: { in: publicCredentialStatuses } }),
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      }),
+    }),
     completedTaskCount: t.exposeInt("completedTaskCount"),
+    disputesLost: t.exposeInt("disputesLost", { description: "Disputes this user raised and lost outright" }),
     attestations: t.field({
       type: [AttestationRef],
       resolve: (user, _args, ctx) => ctx.db.attestation.findMany({

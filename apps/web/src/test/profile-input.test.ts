@@ -6,6 +6,10 @@ describe("normalizeProfileInput", () => {
     expect(normalizeProfileInput({ email: "  Hieu@Example.COM  " }).email).toBe("hieu@example.com");
   });
 
+  it("trims the bio", () => {
+    expect(normalizeProfileInput({ bio: "  spaced bio  " }).bio).toBe("spaced bio");
+  });
+
   it("turns an empty email into null", () => {
     expect(normalizeProfileInput({ email: "   " }).email).toBeNull();
   });

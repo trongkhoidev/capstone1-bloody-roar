@@ -23,7 +23,12 @@ builder.mutationField("rerunBaseCheck", (t) => t.prismaField({
   type: TestRunRef, args: { issueId: t.arg.id({ required: true }) },
   resolve: async (_query, _root, args, ctx) => {
     const user = requireAuth(ctx), issueId = String(args.issueId);
-    return ctx.db.$transaction(async (tx) => { await lockCriteriaIssue(tx, issueId, user.id); return queueBaseCheck(tx, issueId); });
+    return ctx.db.$transaction(async (tx) => {
+      await lockCriteriaIssue(tx, issueId, user.id);
+      const run = await queueBaseCheck(tx, issueId);
+      await tx.testCase.updateMany({ where: { issueId, testCode: { not: null } }, data: { baseStatus: null, baseFailureKind: null } });
+      return run;
+    });
   },
 }));
 builder.mutationField("runSubmissionTests", (t) => t.prismaField({

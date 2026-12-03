@@ -8,7 +8,7 @@ const link = z.string().trim().max(300).transform((value) => value === "" ? null
 export const ProfileInputSchema = z.object({
   name: z.string().trim().min(1).max(50).nullable().optional(),
   email: z.string().trim().max(254).transform((value) => value === "" ? null : value.toLowerCase()).pipe(z.string().email().nullable()).nullable().optional(),
-  bio: z.string().max(200).nullable().optional(),
+  bio: z.string().trim().max(200).nullable().optional(),
   avatar: z.string().url().max(500).refine((value) => ["http:", "https:"].includes(new URL(value).protocol), "Avatar URL must use HTTP or HTTPS").nullable().optional(),
   skills: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
   location: z.string().trim().max(80).nullable().optional(),

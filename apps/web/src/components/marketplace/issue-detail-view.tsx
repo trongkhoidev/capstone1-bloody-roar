@@ -29,6 +29,7 @@ import type { IssueItem } from "./issue-card";
 import { uploadFile } from "@/lib/upload";
 import { bpsOf, depositTotal, formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
 import { PLATFORM_FEE_BPS, REUSE_PRICE_BPS } from "@bloody-roar/shared/constants";
+import { errorMessage } from "@/lib/error-messages";
 import type * as SendPrepared from "@/lib/web3/send-prepared";
 import type * as FundingIntent from "@/lib/web3/funding-intent";
 
@@ -471,7 +472,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       const id = requiresTests && draftId ? draftId : await saveDraft();
       const prepared = await graphqlRequest<{ prepareSubmitWork: PreparedStep }>(PREPARE_SUBMIT, { id });
       setPreparedSubmit(prepared.prepareSubmitWork);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not prepare the submission."); }
+    } catch (reason) { setError(errorMessage(reason, "Could not prepare the submission. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -493,7 +494,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       setSubmissions(refreshed.submissions);
       setNotice("Work submitted on-chain. The client can review it now.");
       awaitChain();
-    } catch (reason) { setPreparedSubmit(null); setError(reason instanceof Error ? reason.message : "Could not submit work."); }
+    } catch (reason) { setPreparedSubmit(null); setError(errorMessage(reason, "Could not submit work. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -515,7 +516,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       if (reason instanceof GraphQLRequestError && reason.code === "DELIVERY_CHANGED") {
         setDeliveryChanged(true);
         await refreshSubmissions().catch(() => undefined);
-      } else setError(reason instanceof Error ? reason.message : "Could not review delivery.");
+      } else setError(errorMessage(reason, "Could not review delivery. Please try again."));
     }
     finally { setIsWorking(false); }
   };
@@ -537,7 +538,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       await sendTracked([prepared[action.field]!]);
       setNotice(`${action.label}: sent on-chain.`);
       awaitChain();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : `Could not ${action.label.toLowerCase()}.`); }
+    } catch (reason) { setError(errorMessage(reason, `Could not ${action.label.toLowerCase()}. Please try again.`)); }
     finally { setIsWorking(false); }
   };
 
@@ -548,7 +549,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       const prepared = await graphqlRequest<{ prepareSubmitCounterpartyEvidence: PreparedStep }>(SUBMIT_COUNTERPARTY, { issue: issueId, manifest: evidence.createEvidenceManifest.id });
       await sendTracked([prepared.prepareSubmitCounterpartyEvidence]);
       setCounterStatement(""); setNotice("Counterparty evidence sent on-chain."); awaitChain();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not submit evidence."); }
+    } catch (reason) { setError(errorMessage(reason, "Could not submit evidence. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -649,7 +650,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       setReservedRaw(result.selectDeveloper.amountRaw);
       setNotice("Developer selected. Fund the escrow to start the work.");
       await load("applications");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not select developer."); }
+    } catch (reason) { setError(errorMessage(reason, "Could not select developer. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -666,7 +667,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       setReservationId(null);
       setNotice("Escrow funded. The developer can start the work.");
       awaitChain();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not fund the escrow."); }
+    } catch (reason) { setError(errorMessage(reason, "Could not fund the escrow. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -680,7 +681,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       setReservedRaw(null);
       setNotice("Reservation cancelled.");
       void load();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not cancel the reservation."); }
+    } catch (reason) { setError(errorMessage(reason, "Could not cancel the reservation. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -688,7 +689,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     if (!window.confirm("Cancel this open bounty? This cannot be undone. Funded bounties cannot be cancelled here; funds must be handled through escrow.")) return;
     setIsWorking(true); setError(null);
     try { await graphqlRequest(CANCEL_MUTATION, { id: issueId }); await load(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "Could not cancel bounty."); }
+    catch (reason) { setError(errorMessage(reason, "Could not cancel bounty. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -700,7 +701,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       await sendTracked([prepared.prepareRaiseDispute]);
       setNotice("Dispute opened on-chain. The arbiter will review the evidence.");
       setShowDisputeForm(false); setDisputeReason(""); setEvidenceFiles([]); setUploadStatus(null); awaitChain();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not open dispute."); }
+    } catch (reason) { setError(errorMessage(reason, "Could not open dispute. Please try again.")); }
     finally { setIsWorking(false); }
   };
 

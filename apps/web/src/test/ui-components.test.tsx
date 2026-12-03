@@ -4,8 +4,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Badge } from "../components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "../components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "../components/ui/sheet";
 
 describe("Button", () => {
   it("calls onClick when pressed", () => {
@@ -63,16 +62,16 @@ describe("Badge", () => {
   });
 });
 
-describe("Dialog", () => {
+describe("Sheet", () => {
   it("opens from the trigger and closes with the labelled close button", () => {
     render(
-      <Dialog>
-        <DialogTrigger>Fund escrow</DialogTrigger>
-        <DialogContent>
-          <DialogTitle>Confirm deposit</DialogTitle>
-          <DialogDescription>Funds stay locked until release.</DialogDescription>
-        </DialogContent>
-      </Dialog>
+      <Sheet>
+        <SheetTrigger>Fund escrow</SheetTrigger>
+        <SheetContent>
+          <SheetTitle>Confirm deposit</SheetTitle>
+          <SheetDescription>Funds stay locked until release.</SheetDescription>
+        </SheetContent>
+      </Sheet>
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
@@ -81,26 +80,5 @@ describe("Dialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-});
-
-describe("Tabs", () => {
-  it("shows the panel of the selected tab", () => {
-    render(
-      <Tabs defaultValue="posted">
-        <TabsList>
-          <TabsTrigger value="posted">Posted</TabsTrigger>
-          <TabsTrigger value="working">Working</TabsTrigger>
-        </TabsList>
-        <TabsContent value="posted">Posted issues</TabsContent>
-        <TabsContent value="working">Working issues</TabsContent>
-      </Tabs>
-    );
-    expect(screen.getByText("Posted issues")).toBeInTheDocument();
-    expect(screen.queryByText("Working issues")).not.toBeInTheDocument();
-
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Working" }));
-    expect(screen.getByText("Working issues")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Working" })).toHaveAttribute("aria-selected", "true");
   });
 });

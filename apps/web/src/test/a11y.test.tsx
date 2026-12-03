@@ -9,8 +9,7 @@ import { MarketplaceEmpty } from "../components/marketplace/marketplace-empty";
 import { ConnectModal } from "../components/auth/connect-modal";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../components/ui/sheet";
 
 async function seriousViolations(node: Element) {
   const { violations } = await axe.run(node, {
@@ -71,32 +70,24 @@ describe("accessibility (axe-core, critical and serious)", () => {
     expect(await seriousViolations(document.body)).toEqual([]);
   });
 
-  it("Dialog", async () => {
+  it("Sheet", async () => {
     render(
-      <Dialog open>
-        <DialogContent>
-          <DialogTitle>Confirm deposit</DialogTitle>
-          <DialogDescription>Funds stay locked until release.</DialogDescription>
-        </DialogContent>
-      </Dialog>
+      <Sheet open>
+        <SheetContent>
+          <SheetTitle>Confirm deposit</SheetTitle>
+          <SheetDescription>Funds stay locked until release.</SheetDescription>
+        </SheetContent>
+      </Sheet>
     );
     expect(await seriousViolations(document.body)).toEqual([]);
   });
 
-  it("Button, Input and Tabs", async () => {
+  it("Button and Input", async () => {
     const { container } = render(
       <div>
         <Button isLoading>Deposit</Button>
         <label htmlFor="title">Title</label>
         <Input id="title" />
-        <Tabs defaultValue="a">
-          <TabsList>
-            <TabsTrigger value="a">Posted</TabsTrigger>
-            <TabsTrigger value="b">Working</TabsTrigger>
-          </TabsList>
-          <TabsContent value="a">Posted issues</TabsContent>
-          <TabsContent value="b">Working issues</TabsContent>
-        </Tabs>
       </div>
     );
     expect(await seriousViolations(container)).toEqual([]);

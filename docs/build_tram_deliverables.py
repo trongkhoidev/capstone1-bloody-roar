@@ -30,6 +30,7 @@ MEMBERS = [
     ("Tram, Nguyen Thi Bao", "29204322588", "UI/UX Designer & Tester", "nguyenthibaotram9128@gmail.com"),
 ]
 SHORT = ["Khoi", "Kien", "Hieu", "Han", "Tram"]
+MENTORS = ["Hoang, Le Kim"]
 QUESTIONS = [
     "What challenges did you face while completing this project?",
     "What were the highlights for you/your team during this project?",
@@ -222,8 +223,11 @@ def cover(title, version, filename, author, role, revisions):
     for name, sid, _, _ in MEMBERS:
         para(f"{name} - {sid}", "Body Text", align=C, after=0)
     para("", after=10)
-    para("Approved by Hoang, Le Kim", "Normal", bold=True, align=C, size=13, after=14)
-    for who in ("Proposal Review Panel Representative:", "Capstone Project 1 - Mentor:"):
+    para("Approved by", "Normal", bold=True, align=C, size=13, after=0)
+    for mentor in MENTORS:
+        para(mentor, "Body Text", align=C, after=0)
+    para("", after=14)
+    for who in ["Proposal Review Panel Representative:"] + ["Capstone Project 1 - Mentor:"] * len(MENTORS):
         para(who, "Normal", bold=True, size=13, align=None)
         para("Name\t\t\t\tSignature\t\t\t\tDate", after=14, align=None)
     page_break()
@@ -235,7 +239,7 @@ def cover(title, version, filename, author, role, revisions):
         ["Start Date", "18 Aug 2026"],
         ["End Date", "15 Dec 2026 (defense)"],
         ["Lead Institution", "International School, Duy Tan University"],
-        ["Project Mentor", "Hoang, Le Kim"],
+        ["Project Mentor", "\n".join(MENTORS)],
         ["Scrum master / Project Leader & contact details", "Khoi, Nguyen Trong\nEmail: trongkhoidev@gmail.com"],
         ["Partner Organization", "Duy Tan University"],
         ["Project Web URL", "https://github.com/trongkhoidev/capstone1-bloody-roar"],
@@ -256,7 +260,7 @@ def cover(title, version, filename, author, role, revisions):
 
     front_heading("DOCUMENT APPROVALS")
     para("The following signatures are required for approval of this document.")
-    table([["Name & Role", "Signature", "Date"], ["Hoang, Le Kim\nMentor", "", ""]]
+    table([["Name & Role", "Signature", "Date"]] + [[f"{m}\nMentor", "", ""] for m in MENTORS]
           + [[f"{n}   Student ID: {s}\n{r}", "", ""] for n, s, r, _ in MEMBERS], (9.0, 4.5, 3.5))
     page_break()
     toc('TOC \\o "5-6" \\h \\z \\u', "TABLE OF CONTENTS")
@@ -481,13 +485,14 @@ DOCS = [
     ["#7", "Test Plan", "7. C1SE25-TestPlan_Bloody-Roar.docx", "1.4", "25-Nov-2026", "Han", "Needs update (FR-01..FR-26, D-21)"],
     ["#8", "Test Cases and Test Data", "8. TestCases (folder)", "-", "25-Nov-2026", "Han", "Needs update (not checked in this pass)"],
     ["#9", "Test Report and Bug Report", "Not on the drive yet", "-", "-", "Han", "Not started"],
+    ["#9", "Client Flow Test Report (US-103), input for #9", "C1SE25_ClientFlowTestReport_US-103_BloodyRoar_ver1.0.docx", "1.0", "04-Dec-2026", "Tram", "Automated checks done; manual checks pending"],
     ["#10", "Management", "10. C1SE25_Management_BloodyRoar_ver1.0.docx", "1.2", "27-Nov-2026", "Khoi", "Updated; file name says ver1.0"],
     ["#11", "Code Standards", "Not on the drive yet", "-", "-", "Kien", "Not started"],
-    ["#12", "Reflection and 360 Peer Evaluation", "12. C1SE25_Reflection_BloodyRoar_ver2.0.docx", "2.0", "28-Nov-2026", "Tram", "Restructured; 4 reflections and 5 rating sheets pending"],
+    ["#12", "Reflection and 360 Peer Evaluation", "12. C1SE25_Reflection_BloodyRoar_ver3.0.docx", "3.0", "04-Dec-2026", "Tram", "Team evaluation and sprint retrospective added; 4 reflections, 5 rating sheets and the Sprint 9 review pending"],
     ["#12", "Team retrospective", "Reflection_Caps1_BloodyRoar_v1.0.docx", "1.1", "25-Nov-2026", "Khoi", "Separate file; ends at 9 Nov; see finding F-14"],
     ["#13", "Technical Report", "13. Technical_Report_v1.docx", "1", "25-Nov-2026", "Hieu", "Needs update (not checked in this pass)"],
     ["#14", "Source Code", "origin/main 252a500 (latest, 29 Nov); ecbd513 and f1bd0c2 cited in documents", "-", "29-Nov-2026", "Kien", "Reference commit differs between files"],
-    ["#15", "Revised Documents and Defense Slides", "15. C1SE25_RevisedDocuments_BloodyRoar_ver1.1.docx", "1.1", "30-Nov-2026", "Tram", "This document; slides pending"],
+    ["#15", "Revised Documents and Defense Slides", "15. C1SE25_RevisedDocuments_BloodyRoar_ver1.2.docx", "1.2", "04-Dec-2026", "Tram", "This document; slides draft v1.0 (15. C1SE25_DefenseSlides_BloodyRoar_ver1.0.pptx)"],
 ]
 
 FINDINGS = [
@@ -525,7 +530,8 @@ FINDINGS = [
      "Move the three stories to Done.", "Khoi", "Open"],
     ["F-14", "Reflection", "Two reflection files: this #12 (individual reflections) and Reflection_Caps1_BloodyRoar_v1.0 (sprint retrospective "
      "to 9 Nov, still cites the Target AI layer, 'Docker sandbox to v2' and End Date 30 Oct).",
-     "Keep the retrospective as an annex of #10 or #12, or update it to 27 Nov.", "Khoi, Tram", "Open"],
+     "Fixed in #12 v3.0: Section 3 holds a retrospective for Sprints 1 to 9 from the Jira board of 3 Dec 2026; "
+     "the separate retrospective file can be dropped.", "Khoi, Tram", "Closed"],
     ["F-15", "Time log", "docs/management/time-log.csv has only its header; actual cost cannot be computed (#3 Section 4.3).",
      "Every member logs hours before the final upload.", "All", "Open"],
     ["F-16", "Document #12", "Earlier #12 (v1.4) claimed 'high test coverage' and React Hook Form forms; coverage was never measured.",
@@ -584,13 +590,16 @@ FIGURES = [
 
 
 def build_15():
-    global TODAY
-    TODAY = "November 30th, 2026"
-    fname = "15. C1SE25_RevisedDocuments_BloodyRoar_ver1.1.docx"
-    new_doc("Capstone Project 1 - Revised Documents v1.1 - Bloody-Roar")
-    cover("Revised Documents", "1.1", fname, "Tram, Nguyen Thi Bao", "UI/UX Designer & Tester", [
+    global TODAY, MENTORS
+    TODAY = "December 4th, 2026"
+    MENTORS = ["Hoang, Le Kim", "Sanh, Tran Kim"]
+    fname = "15. C1SE25_RevisedDocuments_BloodyRoar_ver1.2.docx"
+    new_doc("Capstone Project 1 - Revised Documents v1.2 - Bloody-Roar")
+    cover("Revised Documents", "1.2", fname, "Tram, Nguyen Thi Bao", "UI/UX Designer & Tester", [
         ["1.0", "28-Nov-2026", "Version table of deliverables #0 to #15; cross-check of IDs, figures and dates between the files on the shared drive", "Tram, Nguyen Thi Bao"],
         ["1.1", "30-Nov-2026", "Check of the new ERD and class diagram against the schema (F-17 to F-20); diagram status; Tram's BFD, context and DFD figures in Appendix A; reference commit updated to 252a500", "Tram, Nguyen Thi Bao"],
+        ["1.2", "04-Dec-2026", "Tram's rows updated: #12 v3.0, Client Flow Test Report US-103 v1.0 (input for #9), F-14 closed; "
+                               "mentor Sanh, Tran Kim added; draft defense slides v1.0", "Tram, Nguyen Thi Bao"],
     ])
     heading("1. Introduction", 1)
     heading("1.1. Purpose", 2)
@@ -602,13 +611,15 @@ def build_15():
     bullet("Values were checked against the code at origin/main ecbd513 (for example the review window in "
            "apps/contracts/contracts/BloodyRoarEscrow.sol, the suites in tests/e2e and the packages in apps/web/package.json).")
     bullet("Version 1.1 (30 Nov 2026) adds the check of the new ERD and class diagram against the schema on origin/main 252a500.")
+    bullet("Version 1.2 (4 Dec 2026) updates only Tram's rows (#9 input, #12, #15) and finding F-14. The other rows are "
+           "still from the check of 28 to 30 Nov 2026 and are rechecked before the final upload.")
     bullet("Shared rules from the team meeting of 25 Nov 2026: FR and USR IDs from #4; QA01 to QA10; actors Guest, "
            "User, Admin and Arbiter Safe (D-21).")
     bullet("#3 Product and Sprint Backlog, #6, #8 and #13 were not read in this pass; their known gaps are in the "
            "team task list of 26 Nov 2026.")
 
     heading("2. Document Version Table", 1)
-    caption("Version of each deliverable on 28 Nov 2026")
+    caption("Version of each deliverable on 28 Nov 2026 (Tram's rows on 4 Dec 2026)")
     table([["No", "Document", "File on the drive", "Version", "Date", "Owner", "Status"]] + DOCS,
           (1.0, 2.8, 5.0, 1.3, 2.1, 1.3, 3.5), size=9)
 
@@ -630,8 +641,9 @@ def build_15():
     table([["No", "Owner", "Diagram", "Status", "Findings"]] + DIAGRAMS, (1.2, 1.6, 7.0, 4.8, 2.4), size=9)
 
     heading("6. Defense Slides", 1)
-    para("The defense slides are built from the documents above once findings F-01 to F-06 are closed, so that "
-         "the slides do not repeat a conflict. Planned outline:")
+    para("A first draft of the defense slides (15. C1SE25_DefenseSlides_BloodyRoar_ver1.0.pptx, 4 Dec 2026) follows "
+         "the outline below. Values that findings F-01 to F-06 still question are marked on the slides and are "
+         "checked again once those findings are closed. Outline:")
     for s in ["Problem and solution (#2)", "Actors and main flow: post, select, fund, submit, review, claim (#4)",
               "Architecture: web, worker with Docker sandbox, escrow contract, Arbiter Safe (#5)",
               "Money rules: 10% fee, 50% reuse price, review and dispute windows (#4)",
@@ -655,5 +667,7 @@ def build_15():
 
 
 if __name__ == "__main__":
-    build_12()
+    import sys
+    if "15" not in sys.argv[1:]:
+        build_12()
     build_15()

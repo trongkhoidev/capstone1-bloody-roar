@@ -13,9 +13,15 @@ describe("errorMessage", () => {
     expect(errorMessage(gql("SOMETHING_NEW"), "Could not fund the escrow.")).toBe("Could not fund the escrow.");
   });
 
-  it("never shows a raw error message", () => {
+  it("hides raw chain errors", () => {
     expect(errorMessage(new Error("execution reverted: 0x4e487b71"), "Could not release the escrow.")).toBe("Could not release the escrow.");
+    expect(errorMessage(new Error("The contract function \"release\" reverted.\n\nContract Call:\n  address: 0x5FbDB2315678afecb367f032d93F642f64180aa3\n\nVersion: viem@2"), "Could not release the escrow.")).toBe("Could not release the escrow.");
     expect(errorMessage("boom", "Could not release the escrow.")).toBe("Could not release the escrow.");
+  });
+
+  it("keeps the app's own wallet guidance", () => {
+    const message = "Your wallet has 0x1234…abcd selected, not the signed-in account 0x9876…dcba. Switch accounts in the wallet and try again.";
+    expect(errorMessage(new Error(message), "Could not fund the escrow.")).toBe(message);
   });
 
   it("explains a request the user cancelled in the wallet", () => {

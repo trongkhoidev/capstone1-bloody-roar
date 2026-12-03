@@ -56,9 +56,11 @@ const MESSAGES: Record<string, string> = {
 };
 
 const WALLET_REJECTED = /user (rejected|denied|cancel)|rejected the request|request rejected/i;
+const RAW_CHAIN_ERROR = /execution reverted|revert|Request Arguments|Details:|Version:|0x[0-9a-f]{40}/i;
 
 export function errorMessage(reason: unknown, fallback: string) {
-  if (reason instanceof GraphQLRequestError && reason.code && MESSAGES[reason.code]) return MESSAGES[reason.code];
-  if (reason instanceof Error && WALLET_REJECTED.test(reason.message)) return "You cancelled the request in your wallet.";
-  return fallback;
+  if (reason instanceof GraphQLRequestError) return (reason.code && MESSAGES[reason.code]) || fallback;
+  if (!(reason instanceof Error)) return fallback;
+  if (WALLET_REJECTED.test(reason.message)) return "You cancelled the request in your wallet.";
+  return RAW_CHAIN_ERROR.test(reason.message) || reason.message.length > 200 ? fallback : reason.message;
 }

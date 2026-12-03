@@ -17,7 +17,7 @@ const { request, push } = vi.hoisted(() => ({
   }),
   push: vi.fn(),
 }));
-vi.mock("@/lib/graphql-client", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/graphql-client")>()), graphqlRequest: request }));
+vi.mock("@/lib/graphql-client", async (importOriginal) => ({ ...await importOriginal<object>(), graphqlRequest: request }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/lib/ui-preferences", () => ({ useUiPreferences: () => ({ language: "en", theme: "light", t: (key: string) => key }) }));
 

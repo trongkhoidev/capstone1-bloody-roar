@@ -66,7 +66,7 @@ describe("post bounty wizard", () => {
     await fillStepOne();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("heading", { name: "Draft criteria with AI" })).toBeTruthy();
-    expect(calls("mutation CreateIssue")[0][1]).toMatchObject({ input: { title: "A valid issue title", isDraft: true } });
+    expect(calls("mutation CreateIssue")[0]?.[1]).toMatchObject({ input: { title: "A valid issue title", isDraft: true } });
     expect(push).not.toHaveBeenCalled();
   });
 
@@ -114,7 +114,7 @@ describe("post bounty wizard", () => {
     expect(screen.getByText(/This bounty has no automated checks\./)).toBeTruthy();
     fireEvent.click(publish);
     await waitFor(() => expect(push).toHaveBeenCalledWith("/issues/new-issue"));
-    expect(calls("mutation PublishIssue")[0][1]).toEqual({ id: "new-issue" });
+    expect(calls("mutation PublishIssue")[0]?.[1]).toEqual({ id: "new-issue" });
     expect(window.localStorage.getItem(DRAFT_STORAGE_KEY)).toBeNull();
     expect(client.getQueryState(["marketplace-issues", { search: "test" }])?.isInvalidated).toBe(true);
   });

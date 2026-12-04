@@ -145,8 +145,10 @@ describe("developer submission steps (US-39)", () => {
 
 it("groups earlier test drafts separately from the first submitted delivery", async () => {
   const submissions = [
-    { id: "sent", status: "SUBMITTED", deliveryHash: "0xabc" },
-    { id: "old", status: "SUPERSEDED" }, { id: "older", status: "SUPERSEDED" },
+    { id: "sent", status: "SUBMITTED", deliveryHash: "0xabc", onChain: true },
+    { id: "current", status: "DRAFT", deliveryHash: "0x123", onChain: false },
+    { id: "old", status: "SUPERSEDED", deliveryHash: "0x456", onChain: false },
+    { id: "older", status: "SUPERSEDED", deliveryHash: "0x789", onChain: false },
   ];
   const handler = request.getMockImplementation()!;
   request.mockImplementation(async (query: string) => {
@@ -157,8 +159,8 @@ it("groups earlier test drafts separately from the first submitted delivery", as
   });
   await openDelivery();
   expect(screen.getAllByText(/^Delivery v/).map(node => node.textContent)).toEqual(["Delivery v1"]);
-  const details = screen.getByText("Earlier test drafts (2)").closest("details")!;
+  const details = screen.getByText("Earlier test drafts (3)").closest("details")!;
   expect(details).not.toHaveAttribute("open");
-  expect(within(details).getAllByText("Test draft")).toHaveLength(2);
+  expect(within(details).getAllByText("Test draft")).toHaveLength(3);
   expect(within(details).getByText("Some checks failed")).not.toBeVisible();
 });

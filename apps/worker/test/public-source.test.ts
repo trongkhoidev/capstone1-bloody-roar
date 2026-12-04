@@ -9,6 +9,7 @@ import { loadConfig } from "../src/config";
 import { sourceSnapshotJob } from "../src/jobs/source-snapshot";
 import { command } from "../src/runner/command";
 import { extractArchive, runInSandbox } from "../src/runner/sandbox";
+import { sensitiveSourceFile } from "@bloody-roar/shared/source-privacy";
 
 let root = "", issueId = "", userId = "", tokenId = "";
 beforeAll(() => { if (process.env.GITHUB_TESTS) assertTestDatabase(process.env.TEST_DATABASE_URL); });
@@ -48,3 +49,33 @@ test.skipIf(!process.env.GITHUB_TESTS)("snapshots a public GitHub project and ve
   const green = await runInSandbox({ ...input, patchPath });
   expect(green.status, green.log + "\n" + JSON.stringify(green.results)).toBe("passed");
 }, 540_000);
+
+test.each([
+  ["config/secrets.json", '{\n  "database": { "password": "BRQA_CANARY_1" },\n  "webhookToken": "BRQA_CANARY_2"\n}', true],
+  ["config/app.json", '{ "database": { "password": "BRQA_CANARY_1" } }', true],
+  ["settings.yaml", "webhook_token: s3cr3t-T0ken", true],
+  [".npmrc", "//registry.npmjs.org/:_authToken=npm_BRQA_CANARY", true],
+  ["config/.NPMRC", "", true],
+  ["deploy/Credentials.yml", "", true],
+  ["secret.txt", "", true],
+  ["home/.pypirc", "", true],
+  [".netrc", "", true],
+  ["pip.conf", "", true],
+  ["pip.ini", "", true],
+  ["certs/client.P12", "", true],
+  ["certs/client.pfx", "", true],
+  ["android/release.jks", "", true],
+  ["android/release.keystore", "", true],
+  ["src/limits.py", "token_count = 3", false],
+  ["config/auth.yaml", "password_min_length: 8", false],
+  ["settings.py", 'PASSWORD = os.environ["X"]', false],
+  ["config/app.json", '{ "password": "changeme" }', false],
+  ["config/app.json", '{ "dbPassword": "<your-password>" }', false],
+  ["config/app.json", '{ "apiToken": "${API_TOKEN}" }', false],
+  ["config/app.ts", "export const config = { token: process.env.TOKEN_VALUE };", false],
+  ["src/auth.ts", "const token = readAuthorizationToken(request);", false],
+  ["src/i18n.json", '{ "password": "Enter your password" }', false],
+  ["src/tokenizer.py", 'tokenizer = "bert-base-uncased"', false],
+] as const)("source privacy for %s with %s is %p", (key, content, sensitive) => {
+  expect(sensitiveSourceFile(key, content)).toBe(sensitive);
+});

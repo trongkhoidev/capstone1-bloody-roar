@@ -58,6 +58,9 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("builds
       "src/a.ts": "export function sum(a: number, b: number) { return a + b; }",
       ".next/x.js": "export const artifact = 1;",
       "repomix.config.json": JSON.stringify({ ignore: { customPatterns: ["src/**"] } }),
+      "config/secrets.json": '{ "database": { "password": "BRQA_R6_CANARY_A" }, "webhookToken": "BRQA_R6_CANARY_B" }',
+      "src/settings.json": '{ "smtpPassword": "BRQA_R6_CANARY_C" }',
+      ".npmrc": "//registry.npmjs.org/:_authToken=BRQA_R6_CANARY_D",
     };
     expect((await command(["python3", "-c", "import json,sys,zipfile\nwith zipfile.ZipFile(sys.argv[1], 'w') as z:\n for name,content in json.loads(sys.argv[2]).items(): z.writestr(name,content)", zip, JSON.stringify(files)], root)).code).toBe(0);
     const archive = await readFile(zip);
@@ -72,6 +75,10 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("builds
     expect(snapshot.status, snapshot.error ?? "").toBe("READY");
     expect(snapshot.skeleton).toMatchObject({ "src/a.ts": expect.stringContaining("function sum") });
     expect(Object.keys(snapshot.skeleton ?? {})).not.toContain(".next/x.js");
+    expect(JSON.stringify(snapshot)).not.toContain("BRQA_R6_CANARY");
+    const unpacked = path.join(root, "unpacked"); await mkdir(unpacked);
+    expect((await command(["tar", "xzf", snapshot.storagePath!, "-C", unpacked], root)).code).toBe(0);
+    expect((await command(["grep", "-rl", "BRQA_R6_CANARY", unpacked], root)).log).toBe("");
     expect(await readdir(path.join(root, "deps-cache")).catch(() => [])).toHaveLength(0);
     await prepareDependencies({ snapshotPath: snapshot.storagePath!, framework: "VITEST", cacheDir: dependencyCacheDir(path.join(root, "snapshots"), snapshot.sha256!, "VITEST") });
     expect(await readdir(path.join(root, "deps-cache"))).toHaveLength(1);

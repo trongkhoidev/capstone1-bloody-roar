@@ -62,7 +62,7 @@ async function docker(work: string, framework: SandboxSource["framework"], scrip
   const name = `br-${randomUUID()}`;
   const image = framework === "VITEST" ? runnerImage : "python:3.12-slim";
   const uid = process.getuid?.(), user = uid ? `${uid}:${process.getgid?.() || 1000}` : "1000:1000";
-  const args = ["docker", "run", "--rm", "--name", name, "--network", network, "--memory", "2g", "--cpus", "2", "--pids-limit", "256", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,size=256m", "--user", user, "-e", "HOME=/tmp", "-e", "PYTHONPATH=/work/.br-deps:/work/src", "-v", `${work}:/work`, "-w", "/work", image, "sh", "-c", script];
+  const args = ["docker", "run", "--rm", "--name", name, "--network", network, "--memory", "2g", "--cpus", "2", "--pids-limit", "256", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,size=256m", "--user", user, "-e", "HOME=/tmp", "-e", "PYTHONPATH=/work/.br-deps:/work/src", "-e", "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1", "-v", `${work}:/work`, "-w", "/work", image, "sh", "-c", script];
   try {
     return await command(args, work, timeout);
   } finally {
@@ -172,7 +172,7 @@ export async function runInSandbox(input: SandboxSource & { patchPath?: string; 
       }
     }
     if (!cached) await extractArchive(input.snapshotPath, work, remaining(120_000));
-    let pytestConfig: { name: string; content: string } | undefined;
+    let pytestConfig = "[pytest]\n";
     if (input.framework === "PYTEST") {
       for (const name of ["pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"]) {
         const content = await readFile(path.join(work, name), "utf8").catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
@@ -180,7 +180,20 @@ export async function runInSandbox(input: SandboxSource & { patchPath?: string; 
         if (name === "pyproject.toml" && !/^\s*\[tool\.pytest\.ini_options\]\s*(?:#.*)?$/m.test(content)) continue;
         if (name === "tox.ini" && !/^\s*\[pytest\]\s*(?:[#;].*)?$/m.test(content)) continue;
         if (name === "setup.cfg" && !/^\s*\[tool:pytest\]\s*(?:[#;].*)?$/m.test(content)) continue;
-        pytestConfig = { name, content }; break;
+        const options: Record<string, string> = {}, section = name === "pyproject.toml" ? "tool.pytest.ini_options" : name === "setup.cfg" ? "tool:pytest" : "pytest";
+        let inside = false, key = "";
+        for (const line of content.split(/\r?\n/)) {
+          if (!line.trim() || /^\s*[#;]/.test(line)) continue;
+          const header = line.match(/^\s*\[\[?([^\]]+)\]\]?\s*(?:[#;].*)?$/);
+          if (header) { inside = header[1]!.trim() === section; key = ""; continue; }
+          const pair = inside && line.match(/^(\S[^=:]*?)\s*[=:]\s*(.*)$/);
+          if (pair) options[key = pair[1]!] = pair[2]!;
+          else if (inside && key) options[key] += " " + line.trim();
+        }
+        const pythonpath = (name === "pyproject.toml" ? [...(options.pythonpath ?? "").matchAll(/"([^"]*)"|'([^']*)'/g)].map((match) => match[1] ?? match[2]!) : (options.pythonpath ?? "").split(/\s+/)).filter((entry) => /^[\w.\/-]+$/.test(entry));
+        const namespaces = String(options.consider_namespace_packages).toLowerCase();
+        pytestConfig += (pythonpath.length ? `pythonpath = ${pythonpath.join(" ")}\n` : "") + (namespaces === "true" || namespaces === "false" ? `consider_namespace_packages = ${namespaces}\n` : "");
+        break;
       }
     }
     if (input.patchPath) {
@@ -234,15 +247,15 @@ export async function runInSandbox(input: SandboxSource & { patchPath?: string; 
       testConfig = ".br-vitest.config.mjs";
       await rm(path.join(work, testConfig), { recursive: true, force: true });
       const base = projectConfig ? `import project from ${JSON.stringify("./" + projectConfig)};` : "const project = {};";
-      await writeFile(path.join(work, testConfig), `${base} export default async (env) => { const config = await (typeof project === "function" ? project(env) : project); return { ...config, test: { ...config.test, include: ${JSON.stringify(input.files.map((f) => f.path))} } }; };`);
+      for (const name of await readdir(work)) if (/^vitest\.(?:workspace|projects)\./.test(name)) await rm(path.join(work, name), { recursive: true, force: true });
+      await writeFile(path.join(work, testConfig), `${base} export default async (env) => { const config = (await (typeof project === "function" ? project(env) : project)) ?? {}; const test = config.test ?? {}; return { resolve: config.resolve, test: { alias: test.alias, environment: ["node", "jsdom", "happy-dom"].includes(test.environment) ? test.environment : "node", include: ${JSON.stringify(input.files.map((f) => f.path))} } }; };`);
     } else {
-      // Pytest resolves relative ini paths from the config file's directory.
-      testConfig = `.br-pytest${path.extname(pytestConfig?.name ?? "pytest.ini")}`;
+      testConfig = ".br-pytest.ini";
       await rm(path.join(work, testConfig), { recursive: true, force: true });
-      await writeFile(path.join(work, testConfig), pytestConfig?.content ?? "[pytest]\n");
+      await writeFile(path.join(work, testConfig), pytestConfig);
     }
     const testPaths = input.files.map((file) => `'${file.path.replaceAll("'", "'\\''")}'`).join(" ");
-    const result = await docker(work, input.framework, input.framework === "VITEST" ? `node node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths} --reporter=json --outputFile=/work/.br-results.json` : `python -m pytest -c ${testConfig} --rootdir=/work -p no:cacheprovider ${testPaths} --junitxml=/work/.br-results.xml -q`, "none", remaining(input.timeoutMs ?? 600_000));
+    const result = await docker(work, input.framework, input.framework === "VITEST" ? `node node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths} --reporter=json --outputFile=/work/.br-results.json` : `python -S -m pytest -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} --junitxml=/work/.br-results.xml -q`, "none", remaining(input.timeoutMs ?? 600_000));
     log = (log + result.log).slice(-20_000);
     if (result.timedOut) return finish("timeout");
     const report = path.join(work, input.framework === "VITEST" ? ".br-results.json" : ".br-results.xml");

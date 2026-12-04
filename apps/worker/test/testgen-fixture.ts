@@ -7,7 +7,7 @@ import { BugBrief, briefHash } from "@bloody-roar/shared/testgen";
 import { command } from "../src/runner/command";
 import type { JobContext } from "../src/runtime/scheduler";
 
-export async function testgenFixture(actual = "2", expected = "2.5", extra: Array<{ id: string; input: string; actual: string; expected: string }> = []) {
+export async function testgenFixture(actual = "2", expected = "2.5", extra: Array<{ id: string; input: string; actual: string; expected: string }> = [], source = "export const fee = (a: number) => a * 0.02;\n") {
   const root = await mkdtemp(path.join(tmpdir(), "br-testgen-"));
   const wallet = randomUUID();
   const cleanup = async () => {
@@ -19,7 +19,6 @@ export async function testgenFixture(actual = "2", expected = "2.5", extra: Arra
   try {
     const directory = path.join(root, "source");
     await mkdir(path.join(directory, "src"), { recursive: true });
-    const source = "export const fee = (a: number) => a * 0.02;\n";
     await writeFile(path.join(directory, "src/fee.ts"), source);
     await writeFile(path.join(directory, "package.json"), '{"type":"module","devDependencies":{"vitest":"2.1.9"}}');
     const storagePath = path.join(root, "source.tar.gz");

@@ -196,3 +196,29 @@ test.skipIf(!process.env.TEST_DATABASE_URL)("stores a short error code when gene
     await fixture.cleanup();
   }
 });
+
+for (const [name, actual, expected, message, status] of [
+  ["rejects", "909", "1000", "expected 900 to deeply equal 1000", "FAILED"],
+  ["accepts", "900", "1000", "expected 900 to deeply equal 1000", "DONE"],
+  ["keeps a truncated object for", '{"tags":["a"],"visible":true}', '{"tags":["a"],"visible":false}', "expected { Object (tags, visible) } to deeply equal { tags: [ 'a' ], visible: false }", "DONE"],
+] as const) {
+  test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)(`${name} final evidence that differs from the actual literal`, async () => {
+    const source = `import { expect } from "vitest";\nexpect.extend({ toEqual() { return (expect.getState().currentTestName ?? "").includes("obs-") ? { pass: true, message: () => "" } : { pass: false, message: () => ${JSON.stringify(message)} }; } });\nexport const fee = (a: number) => a * 0.02;\n`;
+    const fixture = await testgenFixture(actual, expected, [], source);
+    const key = process.env.DEEPSEEK_API_KEY, custom = process.env.AI_BASE_URL;
+    process.env.DEEPSEEK_API_KEY = "test-provider-key";
+    delete process.env.AI_BASE_URL;
+    try {
+      await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async () =>
+        Response.json({ choices: [{ message: { content: fixtureCompletion(actual, "../src/fee", expected) } }], usage: { prompt_tokens: 44, completion_tokens: 32 } }) }));
+      const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
+      expect(result.status, JSON.stringify(result.examples)).toBe(status);
+      if (status === "FAILED") expect(result.examples).toMatchObject([{ id: "EX-1", status: "dropped", reason: "EVIDENCE_MISMATCH" }]);
+    } finally {
+      if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+      else process.env.DEEPSEEK_API_KEY = key;
+      if (custom !== undefined) process.env.AI_BASE_URL = custom;
+      await fixture.cleanup();
+    }
+  }, 300_000);
+}

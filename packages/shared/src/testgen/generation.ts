@@ -185,13 +185,7 @@ export function staticCheck(test: GeneratedTest, framework: TestgenFramework, fi
   if (/\b(?:fetch\s*\(|https?\.|https?:\/\/|axios\b|requests\.|socket\b|urllib\b|Date\.now\s*\(|new\s+Date\s*\(|Math\.random\s*\(|random\.|time\.time\s*\()/.test(testCode)) {
     errors.push("Network, current time and randomness are not allowed");
   }
-  for (const literal of [test.actualLiteral, test.expectedLiteral]) {
-    const value = literal.trim();
-    if (python ? pythonLiteral(value) === null : !numberLiteral.test(value) && !stringLiteral.test(value) && !/^(true|false|null)$/.test(value) && jsonLiteral(value) === null) {
-      errors.push(LITERAL_ERROR);
-      break;
-    }
-  }
+  if ([test.actualLiteral, test.expectedLiteral].some((literal) => !isLiteral(literal, framework))) errors.push(LITERAL_ERROR);
   const paths = new Set(sourceFilePaths(fileTree));
   const directory = path.posix.dirname(testFilePath);
   const imports = python ? testCode.matchAll(/^\s*from\s+(\.+)([\w.]*)\s+import\s+([\w]+)/gm) :
@@ -204,6 +198,11 @@ export function staticCheck(test: GeneratedTest, framework: TestgenFramework, fi
     }
   }
   return errors;
+}
+
+export function isLiteral(literal: string, framework: TestgenFramework): boolean {
+  const value = literal.trim();
+  return framework === "PYTEST" ? pythonLiteral(value) !== null : numberLiteral.test(value) || stringLiteral.test(value) || /^(true|false|null)$/.test(value) || jsonLiteral(value) !== null;
 }
 
 export function literalMatches(literal: string, briefValue: string, framework: TestgenFramework = "VITEST"): boolean {

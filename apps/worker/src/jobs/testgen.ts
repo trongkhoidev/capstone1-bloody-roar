@@ -7,7 +7,7 @@ import { readArchiveFile } from "@bloody-roar/shared/source-archive";
 import { classifyFailure } from "@bloody-roar/shared/test-verdict";
 import {
   BugBrief, GeneratedTests, GENERATE_MESSAGE, LITERAL_ERROR, REPAIR_MESSAGE, briefHash, buildMessages, buildRepoContext,
-  instantiate, literalMatches, parseAIJson, receivedFromMessage, staticCheck, type GeneratedTest,
+  instantiate, isLiteral, literalMatches, parseAIJson, receivedFromMessage, staticCheck, type GeneratedTest,
 } from "@bloody-roar/shared/testgen";
 import { notifyNotificationCreated } from "../indexer/notify";
 import { dependencyCacheDir, runInSandbox } from "../runner/sandbox";
@@ -130,11 +130,12 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
       if (expired()) throw new BudgetExceeded();
       return result;
     };
-    const judge = (result: Awaited<ReturnType<typeof sandbox>>, id: string) => {
-      const obs = result.results.find((item) => item.testCaseId === `obs-${id}`);
-      const fin = result.results.find((item) => item.testCaseId === `fin-${id}`);
-      const kind = (test: typeof obs) => result.status === "timeout" ? "TIMEOUT" : classifyFailure(test?.message);
-      return { obs, fin, obsKind: kind(obs), finKind: kind(fin) };
+    const judge = (result: Awaited<ReturnType<typeof sandbox>>, test: GeneratedTest) => {
+      const obs = result.results.find((item) => item.testCaseId === `obs-${test.exampleId}`);
+      const fin = result.results.find((item) => item.testCaseId === `fin-${test.exampleId}`);
+      const kind = (variant: typeof obs) => result.status === "timeout" ? "TIMEOUT" : classifyFailure(variant?.message);
+      const received = receivedFromMessage(fin?.message ?? "");
+      return { obs, fin, obsKind: kind(obs), finKind: kind(fin), mismatch: isLiteral(received, framework) && !literalMatches(received, test.actualLiteral, framework) };
     };
 
     const verify = async (output: ReturnType<typeof parseOutput>, ids: string[]) => {
@@ -172,8 +173,8 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
       for (const test of tests) {
         const id = test.exampleId;
         const example = brief.examples.find((item) => item.id === id)!;
-        const { obs, fin, obsKind, finKind } = judge(result, id);
-        if (obs?.status === "passed" && fin?.status === "failed" && finKind === "ASSERTION") {
+        const { obs, fin, obsKind, finKind, mismatch } = judge(result, test);
+        if (obs?.status === "passed" && fin?.status === "failed" && finKind === "ASSERTION" && !mismatch) {
           examples.set(id, { id, status: "verified" });
           verified.set(id, { test, observed: example.actual, evidence: mask(receivedFromMessage(fin.message ?? "")), stable: false });
         } else if (obs?.status === "failed" && obsKind === "ASSERTION") {
@@ -181,7 +182,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
           needsInfo.push({ exampleId: id, received: mask(receivedFromMessage(obs.message ?? "")), clientActual: example.actual });
         } else {
           const failed = obs?.status === "passed" ? fin : obs;
-          const kind = obs?.status === "passed" ? fin?.status === "passed" ? "FIN_PASSED" : finKind : obsKind;
+          const kind = obs?.status === "passed" ? fin?.status === "passed" ? "FIN_PASSED" : mismatch && finKind === "ASSERTION" ? "EVIDENCE_MISMATCH" : finKind : obsKind;
           failures.push({ exampleId: id, kind, log: mask((failed?.message ?? "") + "\n" + result.log.slice(-2000)).slice(0, 4000) });
         }
       }
@@ -234,8 +235,8 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
       await save({ stage: "RERUNNING" });
       const rerun = await sandbox([...verified.values()].map(({ test }) => test));
       for (const [id, verifiedCase] of verified) {
-        const { obs, fin, finKind } = judge(rerun, id);
-        if (obs?.status === "passed" && fin?.status === "failed" && finKind === "ASSERTION") verifiedCase.stable = true;
+        const { obs, fin, finKind, mismatch } = judge(rerun, verifiedCase.test);
+        if (obs?.status === "passed" && fin?.status === "failed" && finKind === "ASSERTION" && !mismatch) verifiedCase.stable = true;
         else {
           verified.delete(id);
           examples.set(id, { id, status: "dropped", reason: "FLAKY" });

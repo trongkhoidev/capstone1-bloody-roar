@@ -164,6 +164,7 @@ test.each([
   ["parent path", `z.writestr('../escape.txt','x'); z.writestr('requirements.txt','pytest')`, "The archive has a path outside the project folder. Remove absolute and ../ paths, then upload again."],
   ["absolute path", `z.writestr('/tmp/escape.txt','x'); z.writestr('requirements.txt','pytest')`, "The archive has a path outside the project folder. Remove absolute and ../ paths, then upload again."],
   ["unsupported", `z.writestr('main.go','package main')`, "Unsupported project: need vitest or pytest"],
+  ["case-only duplicate", `z.writestr('billing/Rates.py','A=1'); z.writestr('billing/rates.py','A=2'); z.writestr('requirements.txt','pytest')`, "The archive lists the same file more than once. Create the archive again."],
   ["checksum", `z.writestr('requirements.txt','pytest')`, "The uploaded file did not match its checksum. Upload it again."],
   ["not an archive", "", "Could not process the source. Try uploading it again."],
 ])("snapshot error for %s is a short client message and the full error stays in the worker log", async (kind, entries, message) => {

@@ -23,7 +23,7 @@ def target(name, size, is_dir, is_regular):
         raise ValueError("Unsafe archive entry: " + name[:100])
     if not is_regular:
         raise ValueError("Archive contains a link or special file: " + name[:100])
-    key = "/".join(parts)
+    key = "/".join(parts).casefold()
     total += size
     if key in seen:
         raise ValueError("Archive has duplicate entries")

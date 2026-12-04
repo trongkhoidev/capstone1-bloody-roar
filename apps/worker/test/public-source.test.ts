@@ -76,6 +76,8 @@ test.each([
   ["src/auth.ts", "const token = readAuthorizationToken(request);", false],
   ["src/i18n.json", '{ "password": "Enter your password" }', false],
   ["src/tokenizer.py", 'tokenizer = "bert-base-uncased"', false],
+  ["sqlglot/parser.py", "        return self._parse_x(any_token=any_token)", false],
+  ["sqlglot/parsers/tsql.py", "        if self._match_text_seq(any_token=False)):", false],
 ] as const)("source privacy for %s with %s is %p", (key, content, sensitive) => {
   expect(sensitiveSourceFile(key, content)).toBe(sensitive);
 });

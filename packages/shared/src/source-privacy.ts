@@ -9,7 +9,7 @@ export function sensitiveSourceFile(key: string, content = ""): boolean {
     /\b(?:[A-Z0-9_]*PRIVATE_KEY|[A-Z0-9_]*API_KEY|[A-Z0-9_]*SECRET)\b["']?\s*[:=]/im.test(content) ||
     [...content.matchAll(credentialAssignment)].some(([, double, single, bare]) => {
       const value = double ?? single ?? bare!;
-      return !placeholder.test(value) && !(bare && code && /^[A-Za-z_$][\w$]*(?:\.[\w$]+)*(?:[([].*)?$/.test(value));
+      return !placeholder.test(value) && !(bare && code && /^[A-Za-z_$][\w$]*(?:\.[\w$]+)*(?:[([].*|[)\]}:,]+)?$/.test(value));
     });
 }
 

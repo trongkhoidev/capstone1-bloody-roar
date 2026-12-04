@@ -259,7 +259,8 @@ export async function runInSandbox(input: SandboxSource & { patchPath?: string; 
     log = (log + result.log).slice(-20_000);
     if (result.timedOut) return finish("timeout");
     const report = path.join(work, input.framework === "VITEST" ? ".br-results.json" : ".br-results.xml");
-    const stat = await lstat(report);
+    const stat = await lstat(report).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
+    if (!stat) { log = (log + "\nNo test report: the test process exited early").slice(-20_000); return finish("error"); }
     if (!stat.isFile() || stat.size > 2_000_000) throw new Error("Invalid or oversized test report");
     const text = await readFile(report, "utf8");
     const parsed = input.framework === "VITEST" ? parseVitest(text, input.files) : await parseJunit(report, input.files);

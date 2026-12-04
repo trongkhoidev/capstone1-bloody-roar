@@ -323,3 +323,19 @@ test.skipIf(!process.env.DOCKER_TESTS)("pytest keeps the allowed pythonpath of a
     expect(result.results).toMatchObject([{ testCaseId: "src", status: "passed" }]);
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("a test process that exits before writing its report does not leak worker paths", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-early-exit-")), source = path.join(root, "source");
+  try {
+    await mkdir(source);
+    await writeFile(path.join(source, "requirements.txt"), "pytest==8.3.5\n");
+    await writeFile(path.join(source, "boom.py"), "import os\nos._exit(1)\n");
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", files: [{ id: "exit", path: "__bloodyroar__/test_exit.py", code: 'import pytest\nimport boom\n@pytest.mark.parametrize("value", [1], ids=["TC:exit"])\ndef test_exit(value):\n    assert value == 1\n' }] });
+    expect(result.status).toBe("error");
+    expect(result.log).toContain("No test report: the test process exited early");
+    expect(result.log).not.toContain(tmpdir());
+    expect(result.log).not.toContain("br-run-");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);

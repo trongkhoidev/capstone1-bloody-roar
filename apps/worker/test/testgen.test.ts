@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { buildMessages, buildRepoContext, instantiate, literalMatches, parseAIJson, receivedFromMessage, staticCheck } from "@bloody-roar/shared/testgen";
+import { SYSTEM_TESTGEN_V1, buildMessages, buildRepoContext, instantiate, literalMatches, parseAIJson, receivedFromMessage, staticCheck } from "@bloody-roar/shared/testgen";
 import { fixtureCompletion } from "./testgen-fixture";
 
 const fileTree = [{ path: "src/fee.ts" }, { path: "src/other.ts" }, { path: "doc/notes.ts" }];
@@ -85,6 +85,13 @@ test("takes the value pytest substituted into the assertion, not the source expr
   expect(receivedFromMessage(message)).toBe("False");
   expect(receivedFromMessage(">       assert adjust(7) == 9\nE       assert 8 == 9\nE        +  where 8 = adjust(7)")).toBe("8");
   expect(receivedFromMessage("E       AssertionError: assert 'a' == 'b'")).toBe("'a'");
+});
+
+test("the system prompt shows a pytest test that keeps __BR_EXPECT__ in the assertion", () => {
+  const example = /pytest example:\n([\s\S]+?\n {4}assert [^\n]+\n)/.exec(SYSTEM_TESTGEN_V1)?.[1];
+  expect(example).toBeDefined();
+  expect(example).not.toMatch(/parametrize\([^)]*__BR_EXPECT__/);
+  expect(staticCheck({ ...row, testFilePath: "__bloodyroar__/test_fee.py", testCode: example! }, "PYTEST", fileTree)).toEqual([]);
 });
 
 test("rejects pytest file names that are not importable module names", () => {

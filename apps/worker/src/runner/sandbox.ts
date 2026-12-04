@@ -225,7 +225,10 @@ export async function runInSandbox(input: SandboxSource & { patchPath?: string; 
     if (!cached) {
       const installed = await installDependencies(work, input.framework, remaining(300_000));
       log = (log + installed.log).slice(-20_000);
-      if (installed.code) return finish(installed.timedOut ? "timeout" : "error");
+      if (installed.code) {
+        log = (log + "\nDependency install failed: " + (installed.timedOut ? "timed out" : installed.log.split("\n").map((line) => line.trim()).filter(Boolean).at(-1) ?? "no output").slice(0, 200)).slice(-20_000);
+        return finish(installed.timedOut ? "timeout" : "error");
+      }
       if (cacheDir) await publishCache(work, cacheDir, remaining(300_000)).catch(() => undefined);
     }
     for (const file of input.files) {

@@ -7,7 +7,7 @@ import { BugBrief, briefHash } from "@bloody-roar/shared/testgen";
 import { command } from "../src/runner/command";
 import type { JobContext } from "../src/runtime/scheduler";
 
-export async function testgenFixture(actual = "2", expected = "2.5", extra: Array<{ id: string; input: string; actual: string; expected: string }> = [], source = "export const fee = (a: number) => a * 0.02;\n") {
+export async function testgenFixture(actual = "2", expected = "2.5", extra: Array<{ id: string; input: string; actual: string; expected: string }> = [], source = "export const fee = (a: number) => a * 0.02;\n", packageJson = '{"type":"module","devDependencies":{"vitest":"2.1.9"}}') {
   const root = await mkdtemp(path.join(tmpdir(), "br-testgen-"));
   const wallet = randomUUID();
   const cleanup = async () => {
@@ -20,7 +20,7 @@ export async function testgenFixture(actual = "2", expected = "2.5", extra: Arra
     const directory = path.join(root, "source");
     await mkdir(path.join(directory, "src"), { recursive: true });
     await writeFile(path.join(directory, "src/fee.ts"), source);
-    await writeFile(path.join(directory, "package.json"), '{"type":"module","devDependencies":{"vitest":"2.1.9"}}');
+    await writeFile(path.join(directory, "package.json"), packageJson);
     const storagePath = path.join(root, "source.tar.gz");
     const tar = await command(["tar", "czf", storagePath, "-C", directory, "."], root);
     if (tar.code) throw new Error(tar.log);

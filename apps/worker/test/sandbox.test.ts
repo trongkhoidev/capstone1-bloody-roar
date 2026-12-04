@@ -339,3 +339,32 @@ test.skipIf(!process.env.DOCKER_TESTS)("a test process that exits before writing
     expect(result.log).not.toContain("br-run-");
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("a failed dependency install names its last log line", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-install-fail-")), source = path.join(root, "source");
+  try {
+    await mkdir(source);
+    await writeFile(path.join(source, "package.json"), JSON.stringify({ type: "module", devDependencies: { vitest: "2.1.9", "local-only": "file:./missing-package" } }));
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework: "VITEST", installCommand: "", files: [{ id: "x", path: "__bloodyroar__/x.test.ts", code: 'import {test,expect} from "vitest"; test("[TC:x] x",()=>expect(1).toBe(1));' }] });
+    expect(result.status).toBe("error");
+    const line = result.log.split("\n").find((entry) => entry.startsWith("Dependency install failed: "));
+    expect(line, result.log).toBeDefined();
+    expect(line!.length).toBeLessThanOrEqual("Dependency install failed: ".length + 200);
+    expect(line).not.toContain("bun install v");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("a timed out dependency install says it timed out", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-install-timeout-")), source = path.join(root, "source");
+  try {
+    await mkdir(source);
+    await writeFile(path.join(source, "package.json"), JSON.stringify({ type: "module", devDependencies: { vitest: "2.1.9" } }));
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework: "VITEST", installCommand: "", deadlineMs: Date.now() + 2_000, files: [{ id: "x", path: "__bloodyroar__/x.test.ts", code: 'import {test,expect} from "vitest"; test("[TC:x] x",()=>expect(1).toBe(1));' }] });
+    expect(result.status).toBe("timeout");
+    expect(result.log).toContain("Dependency install failed: timed out");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);

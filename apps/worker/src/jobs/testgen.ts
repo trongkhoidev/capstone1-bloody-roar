@@ -228,7 +228,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
     }
     for (const { exampleId: id, kind, log: failureLog } of failures) {
       const lines = failureLog.split("\n").map((line) => line.trim()).filter(Boolean);
-      const detail = (lines.find((line) => /\b\w*(?:Error|Exception)\b/.test(line)) ?? lines[0])?.slice(0, 300);
+      const detail = (lines.find((line) => line.startsWith("Dependency install failed")) ?? lines.find((line) => /\b\w*(?:Error|Exception)\b/.test(line)) ?? lines[0])?.slice(0, 300);
       examples.set(id, { id, status: "dropped", reason: kind, ...(detail && { detail }) });
     }
 

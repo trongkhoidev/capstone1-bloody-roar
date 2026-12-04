@@ -11,7 +11,7 @@ const props = { brief: null, busy: false, canGenerate: true, onCancel() {}, onRe
 
 it("explains which expected values are supported when the brief value was not a literal", () => {
   render(<TestGenerationProgress run={failed("STATIC_LITERAL")} {...props} />);
-  expect(screen.getByRole("alert")).toHaveTextContent("The expected value must be one concrete value: a number, a quoted string, true, false or null, or JSON for Vitest.");
+  expect(screen.getByRole("alert")).toHaveTextContent("The expected value must be one concrete value: a number, a BigInt such as 1000001n, a quoted string, true, false or null, or JSON for Vitest.");
 });
 
 it("keeps the general message for other dropped reasons", () => {

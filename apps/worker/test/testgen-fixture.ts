@@ -7,7 +7,7 @@ import { BugBrief, briefHash } from "@bloody-roar/shared/testgen";
 import { command } from "../src/runner/command";
 import type { JobContext } from "../src/runtime/scheduler";
 
-export async function testgenFixture(actual = "2", expected = "2.5", extra: Array<{ id: string; input: string; actual: string; expected: string }> = [], source = "export const fee = (a: number) => a * 0.02;\n", packageJson = '{"type":"module","devDependencies":{"vitest":"2.1.9"}}') {
+export async function testgenFixture(actual = "2", expected = "2.5", extra: Array<{ id: string; input: string; actual: string; expected: string }> = [], source = "export const fee = (a: number) => a * 0.02;\n", packageJson = '{"type":"module","devDependencies":{"vitest":"2.1.9"}}', input = "fee(100)") {
   const root = await mkdtemp(path.join(tmpdir(), "br-testgen-"));
   const wallet = randomUUID();
   const cleanup = async () => {
@@ -29,7 +29,7 @@ export async function testgenFixture(actual = "2", expected = "2.5", extra: Arra
       kind: "BUG", actual: "The fee is too low for an amount of 100.",
       expected: "The fee should be 2.5 for an amount of 100.",
       focusFiles: ["src/fee.ts"], steps: ["Call fee(100)"],
-      examples: [{ id: "EX-1", input: "fee(100)", actual, expected }, ...extra],
+      examples: [{ id: "EX-1", input, actual, expected }, ...extra],
     });
     const hash = briefHash(brief);
     const user = await prisma.user.create({ data: { walletAddress: wallet } });

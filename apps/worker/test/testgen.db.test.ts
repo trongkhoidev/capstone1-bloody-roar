@@ -197,7 +197,24 @@ test.skipIf(!process.env.TEST_DATABASE_URL)("stores a short error code when gene
   }
 });
 
+test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("verifies the observed micro-USDC bigint against the source", async () => {
+  const actual = "1000000n", expected = "1000001n";
+  const input = 'toMicroUsdc("1.000001")';
+  const source = "export function toMicroUsdc(value) { return BigInt(Math.floor(Number(value) * 1_000_000)); }";
+  const fixture = await testgenFixture(actual, expected, [], source, undefined, input);
+  const reply = JSON.parse(fixtureCompletion(actual, "../src/fee", expected));
+  reply.cases[0].testCode = reply.cases[0].testCode.replace("{ fee }", "{ toMicroUsdc }").replace("expect(fee(100))", `expect(${input})`);
+  try {
+    await runTestGeneration(fixture.ctx, async () => ({ text: JSON.stringify(reply), model: "fixture", provider: "fixture", latencyMs: 0, promptTokens: 1, cacheHitTokens: 0, completionTokens: 1, status: "SUCCESS" }));
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
+    expect(result.examples).toEqual([{ id: "EX-1", status: "verified" }]);
+  } finally {
+    await fixture.cleanup();
+  }
+}, 300_000);
+
 for (const [name, actual, expected, message, status] of [
+  ["rejects bigint", "999999n", "1000001n", "expected 1000000n to deeply equal 1000001n", "FAILED"],
   ["rejects", "909", "1000", "expected 900 to deeply equal 1000", "FAILED"],
   ["accepts", "900", "1000", "expected 900 to deeply equal 1000", "DONE"],
   ["keeps a truncated object for", '{"tags":["a"],"visible":true}', '{"tags":["a"],"visible":false}', "expected { Object (tags, visible) } to deeply equal { tags: [ 'a' ], visible: false }", "DONE"],

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { SYSTEM_TESTGEN_V1, buildMessages, buildRepoContext, instantiate, literalMatches, parseAIJson, receivedFromMessage, staticCheck } from "@bloody-roar/shared/testgen";
+import { SYSTEM_TESTGEN_V1, buildMessages, buildRepoContext, instantiate, isLiteral, literalMatches, parseAIJson, receivedFromMessage, staticCheck } from "@bloody-roar/shared/testgen";
 import { fixtureCompletion } from "./testgen-fixture";
 
 const fileTree = [{ path: "src/fee.ts" }, { path: "src/other.ts" }, { path: "doc/notes.ts" }];
@@ -128,4 +128,15 @@ test("accepts python list, tuple and dict literals for pytest and compares them 
   expect(rejected("VITEST", "[True]")).toBe(true);
   expect(literalMatches("[1,2]", "[1, 2]", "VITEST")).toBe(true);
   expect(literalMatches("[1, 2]", "(1, 2)", "VITEST")).toBe(false);
+});
+
+test("Vitest preserves bigint literal types and precision", () => {
+  expect(isLiteral("1000001n", "VITEST")).toBe(true);
+  expect(isLiteral("1000001n", "PYTEST")).toBe(false);
+  expect(literalMatches("1000001n", "1000001n")).toBe(true);
+  expect(literalMatches("-0n", "0n")).toBe(true);
+  expect(literalMatches("1000001n", "1000001")).toBe(false);
+  expect(literalMatches('"1000001n"', "1000001n")).toBe(false);
+  expect(literalMatches("9007199254740993n", "9007199254740994n")).toBe(false);
+  expect(receivedFromMessage("expected 1000000n to deeply equal 1000001n")).toBe("1000000n");
 });

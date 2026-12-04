@@ -159,6 +159,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
         if (test && (!literalMatches(test.actualLiteral, example.actual, framework) || !literalMatches(test.expectedLiteral, example.expected, framework))) issues.push("Test literals do not match the example");
         if (test && [instantiate(test, "obs").path, test.testFilePath].some((file) => paths.has(file))) issues.push("Test path is already in use");
         if (!test || issues.length) {
+          log.warn({ runId: run.id, exampleId: id, issues, testCode: mask(test?.testCode ?? "").slice(0, 2000) }, "Generated test failed the static check");
           failures.push({ exampleId: id, kind: issues.length === 1 && issues[0] === LITERAL_ERROR ? "STATIC_LITERAL" : "STATIC", log: mask(issues.join("\n")).slice(0, 4000) });
           continue;
         }

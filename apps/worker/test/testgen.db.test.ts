@@ -130,7 +130,7 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("accept
     expect(cases).toHaveLength(1);
     expect(cases[0]).toMatchObject({ criterionRef: "EX-1", validation: { rerun: "stable" } });
     expect(cases[0]?.testCode).toContain(`[TC:${cases[0]?.id}]`);
-    expect(warnings).toEqual([[{ runId: fixture.run.id, response: expect.stringContaining("not json from") }, "Test generation reply was not valid JSON"]]);
+    expect(warnings.filter((args) => args[1] !== "Generated test failed the static check")).toEqual([[{ runId: fixture.run.id, response: expect.stringContaining("not json from") }, "Test generation reply was not valid JSON"]]);
     expect(JSON.stringify(warnings)).not.toContain("leak@example.com");
   } finally {
     if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
@@ -222,3 +222,27 @@ for (const [name, actual, expected, message, status] of [
     }
   }, 300_000);
 }
+
+test.skipIf(!process.env.TEST_DATABASE_URL)("logs a masked copy of generated code that fails the static check", async () => {
+  const fixture = await testgenFixture();
+  const warnings: unknown[][] = [];
+  const ctx = { ...fixture.ctx, log: { warn: (...args: unknown[]) => warnings.push(args) } } as typeof fixture.ctx;
+  const secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+  const key = process.env.DEEPSEEK_API_KEY, custom = process.env.AI_BASE_URL;
+  process.env.DEEPSEEK_API_KEY = "test-provider-key";
+  delete process.env.AI_BASE_URL;
+  let call = 0;
+  try {
+    await runTestGeneration(ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async () =>
+      Response.json({ choices: [{ message: { content: call++ ? "not json" : fixtureCompletion().replace("__BR_EXPECT__", JSON.stringify(secret).replaceAll('"', '\\"')) } }], usage: { prompt_tokens: 44, completion_tokens: 32 } }) }));
+    const rejected = warnings.filter((args) => args[1] === "Generated test failed the static check");
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]![0]).toMatchObject({ runId: fixture.run.id, exampleId: "EX-1", issues: expect.arrayContaining(["Expected a test marker and exactly one __BR_EXPECT__"]), testCode: expect.stringContaining("[REDACTED]") });
+    expect(JSON.stringify(warnings)).not.toContain(secret);
+  } finally {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+    if (custom !== undefined) process.env.AI_BASE_URL = custom;
+    await fixture.cleanup();
+  }
+}, 300_000);

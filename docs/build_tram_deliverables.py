@@ -473,89 +473,96 @@ def build_12():
 # =========================================================================== #15
 DOCS = [
     ["#0", "Registration Form", "0-CAPSTONE PROJECT REGISTRATION FORM-C1SE25.docx", "-", "25-Nov-2026", "Khoi", "Submitted"],
-    ["#1", "Final Report", "Not on the drive yet", "-", "-", "Hieu", "Not started"],
-    ["#2", "Proposal", "2. C1SE25-Proposal_Bloody-Roar.docx", "1.3", "27-Nov-2026", "Khoi", "Updated"],
-    ["#2", "AI Usage Disclosure", "2-AI USAGE DISCLOSURE STATEMENT (CMU)-C1SE25.docx", "-", "25-Nov-2026", "Khoi", "Change list in Drafts (Khoi)"],
-    ["#3", "Project Plan", "3. C1SE25_ProjectPlan_BloodyRoar_ver1.1.docx", "1.3", "27-Nov-2026", "Khoi", "Updated; file name says ver1.1"],
-    ["#3", "Product Backlog", "3. C1SE25_ProductBacklog_BloodyRoar_ver1.0.docx", "1.0", "27-Nov-2026", "Khoi", "New (not checked in this pass)"],
-    ["#3", "Sprint Backlog", "3. C1SE25_SprintBacklog_BloodyRoar_ver1.0.docx", "1.0", "27-Nov-2026", "Khoi", "New (not checked in this pass)"],
-    ["#4", "Requirements", "4. C1SE25_Requirements_BloodyRoar_ver1.0.docx", "1.0", "26-Nov-2026", "Khoi", "Final; the _DRAFT file can be removed"],
-    ["#5", "Architecture Design", "5. ArchitectureDesign_Caps1_BloodyRoar_v1.1.docx", "1.3", "25-Nov-2026", "Kien", "Needs update (QA01-QA10, FR-01..FR-26)"],
-    ["#6", "UI Design", "6. UI_Design_v1.docx", "1", "25-Nov-2026", "Hieu", "Needs update (FR per screen, missing screens)"],
-    ["#7", "Test Plan", "7. C1SE25-TestPlan_Bloody-Roar.docx", "1.4", "25-Nov-2026", "Han", "Needs update (FR-01..FR-26, D-21)"],
-    ["#8", "Test Cases and Test Data", "8. TestCases (folder)", "-", "25-Nov-2026", "Han", "Needs update (not checked in this pass)"],
-    ["#9", "Test Report and Bug Report", "Not on the drive yet", "-", "-", "Han", "Not started"],
-    ["#9", "Client Flow Test Report (US-103), input for #9", "C1SE25_ClientFlowTestReport_US-103_BloodyRoar_ver1.0.docx", "1.0", "04-Dec-2026", "Tram", "Automated checks done; manual checks pending"],
-    ["#10", "Management", "10. C1SE25_Management_BloodyRoar_ver1.0.docx", "1.2", "27-Nov-2026", "Khoi", "Updated; file name says ver1.0"],
-    ["#11", "Code Standards", "Not on the drive yet", "-", "-", "Kien", "Not started"],
-    ["#12", "Reflection and 360 Peer Evaluation", "12. C1SE25_Reflection_BloodyRoar_ver3.0.docx", "3.0", "04-Dec-2026", "Tram", "Team evaluation and sprint retrospective added; 4 reflections, 5 rating sheets and the Sprint 9 review pending"],
-    ["#12", "Team retrospective", "Reflection_Caps1_BloodyRoar_v1.0.docx", "1.1", "25-Nov-2026", "Khoi", "Separate file; ends at 9 Nov; see finding F-14"],
-    ["#13", "Technical Report", "13. Technical_Report_v1.docx", "1", "25-Nov-2026", "Hieu", "Needs update (not checked in this pass)"],
-    ["#14", "Source Code", "origin/main 252a500 (latest, 29 Nov); ecbd513 and f1bd0c2 cited in documents", "-", "29-Nov-2026", "Kien", "Reference commit differs between files"],
-    ["#15", "Revised Documents and Defense Slides", "15. C1SE25_RevisedDocuments_BloodyRoar_ver1.2.docx", "1.2", "04-Dec-2026", "Tram", "This document; slides draft v1.0 (15. C1SE25_DefenseSlides_BloodyRoar_ver1.0.pptx)"],
+    ["#1", "Final Report", "1. C1SE25_FinalReport_BloodyRoar_ver1.2.docx", "1.2", "04-Dec-2026", "Hieu", "New; Table 2 and Table 6 out of date, one mentor (F-21 to F-23)"],
+    ["#2", "Proposal", "2. C1SE25-Proposal_Bloody-Roar.docx", "1.3", "27-Nov-2026", "Khoi", "Unchanged since 1 Dec; F-07 open"],
+    ["#2", "AI Usage Disclosure", "2-AI USAGE DISCLOSURE STATEMENT (CMU)-C1SE25.docx", "-", "25-Nov-2026", "Khoi", "To update (#1 Appendix B)"],
+    ["#3", "Project Plan", "3. C1SE25_ProjectPlan_BloodyRoar_ver1.1.docx", "1.3", "27-Nov-2026", "Khoi", "Unchanged; file name says ver1.1 (F-12)"],
+    ["#3", "Product Backlog", "3. C1SE25_ProductBacklog_BloodyRoar_ver1.0.docx", "1.0", "27-Nov-2026", "Khoi", "Not read in this pass"],
+    ["#3", "Sprint Backlog", "3. C1SE25_SprintBacklog_BloodyRoar_ver1.2.docx", "1.2", "04-Dec-2026", "Khoi", "Updated: daily burndown per sprint, Jira-to-baseline sprint mapping, two mentors"],
+    ["#4", "Requirements", "4. C1SE25_Requirements_BloodyRoar_ver1.0.docx", "1.0", "26-Nov-2026", "Khoi", "Unchanged; F-01 and F-17 open"],
+    ["#5", "Architecture Design", "ArchitectureDesign_Caps1_BloodyRoar_v1.6.docx", "1.6", "04-Dec-2026", "Kien",
+     "Updated: FR-01..FR-26, QA01..QA10, worker sandbox, Issue and intent states; end date, mentors, FR-02 and file name still open (F-02, F-12, F-21, F-24)"],
+    ["#6", "UI Design", "6. C1SE25_UIDesign_BloodyRoar_ver1.7.docx", "1.7", "04-Dec-2026", "Hieu", "Updated (not read in this pass)"],
+    ["#7", "Test Plan", "7. C1SE25_TestPlan_BloodyRoar_ver1.6.docx", "1.6", "04-Dec-2026", "Han", "Updated: FR-01..FR-26, D-21 roles, 15 Dec end date, tester per module"],
+    ["#8", "Test Cases and Test Data", "8. TestCases/testCase_Sprint-1..4.xlsx", "1.1", "04-Dec-2026", "Han", "296 cases (not read in this pass)"],
+    ["#9", "Test Report and Bug Report", "9. C1SE25_TestReport_BloodyRoar_ver1.2.docx, 9. C1SE25_BugReport_BloodyRoar_ver1.2.docx", "1.2", "04-Dec-2026", "Han",
+     "250 Pass, 7 Fail, 2 Blocked, 37 Not Run of 296; 29 bugs, 14 open"],
+    ["#9", "Client Flow Test Report (US-103), input for #9", "C1SE25_ClientFlowTestReport_US-103_BloodyRoar_ver1.0.docx", "1.0", "04-Dec-2026", "Tram",
+     "40 scenarios: 32 Pass, 8 manual checks pending; US-103 In Progress"],
+    ["#10", "Management", "10. C1SE25_Management_BloodyRoar_ver1.0.docx", "1.2", "27-Nov-2026", "Khoi", "Unchanged; F-05, F-10 and F-12 open"],
+    ["#11", "Code Standards", "11. CodeStandards_Caps1_BloodyRoar_v1.0.docx", "1.0", "01-Dec-2026", "Kien", "On the drive; file name outside the #1 rule (F-12); not read in this pass"],
+    ["#12", "Reflection and 360 Peer Evaluation", "12. C1SE25_Reflection_BloodyRoar_ver3.1.docx", "3.1", "04-Dec-2026", "Tram",
+     "Team evaluation, sprint retrospective, progress of 4 Dec; 4 reflections, 5 rating sheets and the Sprint 9 review pending"],
+    ["#12", "Team retrospective", "Reflection_Caps1_BloodyRoar_v1.0.docx", "1.1", "25-Nov-2026", "Khoi", "Replaced by #12 Section 3 (F-14)"],
+    ["#13", "Technical Report", "13. C1SE25_TechnicalReport_BloodyRoar_ver1.8.docx", "1.8", "04-Dec-2026", "Hieu", "Updated (not read in this pass)"],
+    ["#14", "Source Code and Contract QA", "origin/main ac7caf5 (4 Dec, PR #63); 14. ContractQAResults_Caps1_BloodyRoar_v1.0.docx", "1.0", "04-Dec-2026", "Kien",
+     "Tag pending; reference commit differs between files (F-11)"],
+    ["#15", "Revised Documents and Defense Slides", "15. C1SE25_RevisedDocuments_BloodyRoar_ver1.3.docx", "1.3", "04-Dec-2026", "Tram",
+     "This document; slides draft v1.1 (15. C1SE25_DefenseSlides_BloodyRoar_ver1.1.pptx)"],
 ]
 
 FINDINGS = [
-    ["F-01", "Dates", "#4 Requirements: End Date 05 Dec 2026, Defense 'December 2026', Sprint 7 16-25 Nov, no Sprint 9. "
-     "#2, #3, #10: defense 15 Dec 2026. Jira: Sprint 7 18-25 Nov, Sprint 9 06-15 Dec.",
-     "Khoi to decide the release date and whether Sprint 9 exists; then #4 and Jira follow #2/#3/#10.", "Khoi", "Open"],
-    ["F-02", "Dates", "#5 and #7 still show End Date 30 Oct 2026; #5 business constraints end on 30 Oct / 15 Nov.",
-     "Use '15 Dec 2026 (defense)' as in #2, #3, #10.", "Kien, Han", "Open"],
-    ["F-03", "FR IDs", "#5 Section 3.1 and #7 cite FR-01..FR-18 and USR-01..USR-10 in 'the SRS' (document #12). Document #12 no longer holds requirements.",
-     "Cite #4 (FR-01..FR-26, USR-01..USR-26).", "Kien, Han", "Open"],
-    ["F-04", "QA IDs", "#5 defines QA01-QA05 (QA04 Performance and QA05 Privacy describe the Target Platform Assistant and Knowledge Base). "
-     "#4 Table 8 defines QA01-QA10 with different names (QA02 is Authentication security, not AI advisory boundary).",
-     "#5 adopts the QA01-QA10 list of #4; old QA04/QA05 move to a 'Target' appendix.", "Kien", "Open"],
-    ["F-05", "Review window", "Contract: review deadline = submittedAt + REVIEW_PERIOD (7 days from the latest submission). "
-     "#10 D-03 and #7 FC16 say '7 days after the delivery deadline'. #4 USR-16 is correct.",
-     "Fix #7 FC16 and #7 Sprint 2 limit; add a note to D-03 in #10.", "Han, Khoi", "Open"],
-    ["F-06", "Sandbox", "#5 describes Verification Runs on GitHub Actions (Target). Code runs tests in a Docker sandbox in the worker "
-     "(worker/runner/sandbox.ts, TestRun, SourceSnapshot), as #2, #3 and #4 state.",
-     "#5 adds the worker sandbox to the C&C, module and allocation views.", "Kien", "Open"],
-    ["F-07", "Actors", "#7 FC01 and role table, and #2 Section 4.2 (context description), still use separate Client and Developer roles.",
-     "Use Guest, User, Admin, Arbiter Safe (D-21).", "Han, Khoi", "Open"],
-    ["F-08", "Stack", "#7 role table: Han 'shadcn/ui components', Tram 'React Hook Form + Zod'. "
-     "Code: no shadcn/ui package (only its CSS variable naming), react-hook-form installed but unused, Zod runs server-side.",
-     "Remove shadcn/ui and React Hook Form from role descriptions.", "Han", "Open"],
-    ["F-09", "Tests", "#7 FC32 and Table 1 cite suite E32 and 'E01 to E32'. tests/e2e at ecbd513 has 33 suites: e01-e31, e33, e35 (no e32, no e34).",
-     "Cite the real suites; drop or rename FC32.", "Han", "Open"],
-    ["F-10", "Tests", "Contract test count: #5 QA01 '35 Hardhat unit tests'; #10 and #3 '39 passing on 27 Nov 2026'.",
-     "Use the latest run (39) with its date, or re-run on the reference commit (#9).", "Kien, Han", "Open"],
-    ["F-11", "Reference commit", "Status note and #4 use ecbd513 (454 commits, PR #38). #3 and #10 use f1bd0c2 (PR #48). "
-     "origin/main is now 252a500 (499 commits, PR #60, 29 Nov 2026).",
-     "Pick one reference commit for the final set and cite it in every document.", "Khoi", "Open"],
-    ["F-12", "Version labels", "Cover version and file name differ: #3 (v1.3 / ver1.1), #5 (v1.3 / v1.1), #10 (v1.2 / ver1.0).",
-     "Rename the files to the cover version before the final upload.", "Owners", "Open"],
-    ["F-13", "Jira status", "#3 and #10 note that US-106, US-107, US-108 are still To Do in Jira although PR #34 merged them on 25 Nov.",
-     "Move the three stories to Done.", "Khoi", "Open"],
-    ["F-14", "Reflection", "Two reflection files: this #12 (individual reflections) and Reflection_Caps1_BloodyRoar_v1.0 (sprint retrospective "
-     "to 9 Nov, still cites the Target AI layer, 'Docker sandbox to v2' and End Date 30 Oct).",
-     "Fixed in #12 v3.0: Section 3 holds a retrospective for Sprints 1 to 9 from the Jira board of 3 Dec 2026; "
-     "the separate retrospective file can be dropped.", "Khoi, Tram", "Closed"],
-    ["F-15", "Time log", "docs/management/time-log.csv has only its header; actual cost cannot be computed (#3 Section 4.3).",
+    ["F-01", "Dates", "#4 Requirements: End Date 05 Dec 2026, Defense 'December 2026', no Sprint 9. "
+     "#1, #2, #3, #7, #9, #10: defense 15 Dec 2026. Jira and #3 Sprint Backlog: Sprint 9 06-15 Dec.",
+     "Update #4 to the dates of #1 Appendix A.", "Khoi", "Open"],
+    ["F-02", "Dates", "#7 v1.6 now uses 15 Dec 2026. #5 v1.6 still shows End Date 30/10/2026 and BC01 ends on 30 Oct / 15 Nov.",
+     "Use '15 Dec 2026 (defense)' in #5 as in #1 Appendix A.", "Kien", "Open (#5 only)"],
+    ["F-03", "FR IDs", "#5 v1.6 and #7 v1.6 cite FR-01..FR-26 from #4 and the Product Backlog; no reference to the SRS in #12 is left.",
+     "-", "Kien, Han", "Closed"],
+    ["F-04", "QA IDs", "#5 v1.6 defines QA01-QA10 with the names used in #1 Table 4 (QA02 Authentication, QA04 Files, QA05 Sandbox); "
+     "the old Target QA04/QA05 are gone.", "-", "Kien", "Closed"],
+    ["F-05", "Review window", "Contract: 7 days from the latest submission (#1 Appendix A, #4 USR-16). #7 v1.6 FC16 now says "
+     "'7 days after the delivery'. #10 D-03 still says '7 days after the delivery deadline'.",
+     "Add the note to D-03 in #10.", "Khoi", "Open (#10 only)"],
+    ["F-06", "Sandbox", "#5 v1.6 shows the worker Docker sandbox in the C&C, module and allocation views and states that tests do not run in GitHub Actions.",
+     "-", "Kien", "Closed"],
+    ["F-07", "Actors", "#7 v1.6 Table 9 and #1 Table 1 use Guest, User, Admin, Arbiter Safe (D-21). #2 Section 4.2 and the #5 context "
+     "description still use separate Client and Developer actors.",
+     "Align #2 and #5, or note that Client and Developer are roles of a User per issue.", "Khoi, Kien", "Open"],
+    ["F-08", "Stack", "#7 v1.6 role table no longer lists shadcn/ui or React Hook Form; #1 Section 3.3 states that the code has no shadcn/ui.",
+     "-", "Han", "Closed"],
+    ["F-09", "Tests", "E32 and E34 exist on main in apps/web/ui-e2e (e32-ui-flow, e34-inbox); tests/e2e holds E01 to E35 without E32 and E34. "
+     "#7 v1.6 FC32 and FC35 cite them correctly.", "-", "Han", "Closed"],
+    ["F-10", "Tests", "Contract tests: 44 passing in #1, #5 v1.6 and #9 v1.2. #10 and #3 Project Plan still say 39 (27 Nov).",
+     "Update #10 and #3 Project Plan to 44, or cite #9.", "Khoi", "Open (#3, #10)"],
+    ["F-11", "Reference commit", "#5 and #1 use 6f64ebf (3 Dec); #9 uses 252a500 with retest on a73a8a2; the US-103 report uses f9583a5; "
+     "#4 uses ecbd513. origin/main is now ac7caf5 (594 commits, PR #63 merged 4 Dec).",
+     "Pick one reference commit and tag it for #14; cite it in every document.", "Khoi", "Open"],
+    ["F-12", "File names", "#1 Section 2.2 sets '<No>. C1SE25_<Name>_BloodyRoar_ver<X.Y>'. Still outside it: #3 Project Plan (ver1.1, cover 1.3), "
+     "#10 (ver1.0, cover 1.2), #5 (no '5.' prefix, Caps1 pattern), #11 and #14 (Caps1 pattern).",
+     "Rename before the final upload.", "Owners", "Open"],
+    ["F-13", "Jira status", "US-107 and US-108 were moved to Done on 28 Nov. US-106 (Google sign-in) is still To Do; see F-24.",
+     "-", "Khoi", "Closed (US-106 in F-24)"],
+    ["F-14", "Reflection", "Two reflection files: #12 and Reflection_Caps1_BloodyRoar_v1.0 (sprint retrospective to 9 Nov).",
+     "Fixed in #12 v3.0 and v3.1: Section 3 holds the retrospective of Sprints 1 to 9.", "Khoi, Tram", "Closed"],
+    ["F-15", "Time log", "docs/management/time-log.csv on origin/main ac7caf5 still has only its header; #1 Section 4.3 and #12 say the same.",
      "Every member logs hours before the final upload.", "All", "Open"],
-    ["F-16", "Document #12", "Earlier #12 (v1.4) claimed 'high test coverage' and React Hook Form forms; coverage was never measured.",
-     "Fixed in #12 v2.0.", "Tram", "Closed"],
-    ["F-17", "ERD and class diagram", "The new ERD and class diagram show 40 tables and 28 enums. Schema on origin/main 252a500 has 38 models "
-     "and 25 enums. Extra: TestGenRun and enum TestGenStatus (only in plan AI_TESTGEN_DESIGN_2026-11-22, not on any pushed branch); "
-     "Credential with CredentialKind and CredentialStatus (only on unmerged branch feat/US-2.4-profile-credentials). Fields not on main: "
-     "Issue.brief, Issue.briefHash, TestCase.generationRunId, criterionRef, baseFailureKind, validation.",
-     "Either draw from main (38/25) or keep the extra tables labelled [Target] and change the '38 models, 25 enums' figure everywhere.",
-     "Hieu, Khoi", "Open"],
-    ["F-18", "Actors in diagrams", "D-21 (team meeting 25 Nov) sets actors Guest, User, Admin, Arbiter Safe. The diagram assignment of "
-     "25 Nov sets Client, Developer, Admin, Arbiter Safe, and the schema enum UserRole is CLIENT, DEVELOPER, ADMIN. "
-     "Tram's context diagram and DFDs follow the assignment (Client, Developer).",
-     "Khoi to choose one actor list for all diagrams (#4 use cases, context, DFD, sequence). Tram redraws if D-21 wins.",
-     "Khoi", "Open"],
-    ["F-19", "Class diagram content", "Each class lists the Prisma client API (count, create, findMany, upsert ...) instead of domain "
-     "methods; the ERD is one figure of 40 tables, unreadable on an A4 page. The assignment asked for domain methods and 5 group "
-     "figures plus one overview.",
-     "Replace generated methods with domain operations (fund, submit, release, raiseDispute ...); split the ERD into 5 groups.",
-     "Hieu", "Open"],
-    ["F-20", "Target document for BFD/DFD", "The assignment places the BFD and DFDs in 'SRS (doc 12)'. #12 v2.0 no longer holds the SRS; "
-     "requirements are in #4 and the context diagram in #2 Section 4.1.",
-     "Khoi to choose #4 or #13 for the BFD and DFDs, and #2 4.1 for the context diagram. Figures are in Appendix A.",
-     "Khoi", "Open"],
+    ["F-16", "Document #12", "Earlier #12 (v1.4) claimed 'high test coverage' and React Hook Form forms.", "Fixed in #12 v2.0.", "Tram", "Closed"],
+    ["F-17", "Schema", "origin/main ac7caf5 has 40 models, 28 enums and 47 migrations, matching the ERD and class diagram, #1 and #5 v1.6 "
+     "(46 migrations at 6f64ebf). #4 still says 38 models and 25 enums.",
+     "Update the figure in #4.", "Khoi", "Open (#4 only)"],
+    ["F-18", "Actors in diagrams", "D-21 sets actors Guest, User, Admin, Arbiter Safe. The #5 v1.6 context diagram and Tram's context "
+     "diagram and DFDs use Client and Developer; the schema enum UserRole is CLIENT, DEVELOPER, ADMIN.",
+     "Khoi to choose one actor list for all diagrams; Tram redraws if D-21 wins.", "Khoi", "Open"],
+    ["F-19", "Class diagram content", "Checked on 30 Nov: classes list the Prisma client API instead of domain methods; ERD is one figure. "
+     "#13 v1.8 states the diagrams were redrawn; not rechecked in this pass.",
+     "Recheck against #13 v1.8.", "Hieu", "To recheck"],
+    ["F-20", "Target document for BFD/DFD", "The BFD and DFDs were assigned to 'SRS (doc 12)', which no longer holds the SRS.",
+     "Khoi to choose #4 or #13 for the BFD and DFDs. Figures are in Appendix A.", "Khoi", "Open"],
+    ["F-21", "Mentors", "#3 Sprint Backlog v1.2, #7 v1.6, #9 v1.2 and #12 list two mentors (Hoang, Le Kim; Sanh, Tran Kim). "
+     "#1 v1.2 (cover and Appendix A) and #5 v1.6 list only Hoang, Le Kim.",
+     "Add Sanh, Tran Kim to #1 Appendix A and to the covers of #1 and #5.", "Hieu, Kien", "Open"],
+    ["F-22", "Final Report status table", "#1 v1.2 Table 2 shows the drive of 30 Nov: #5 v1.3, #7 v1.4, #9 not renamed, #12 'two files to merge' "
+     "(ver2.0) and #15 'not on drive yet'. On 4 Dec the drive holds #5 v1.6, #7 v1.6, #9 v1.2, #12 v3.1 and #15 v1.3.",
+     "Refresh Table 2 from Section 2 of this document before the final upload.", "Hieu", "Open"],
+    ["F-23", "Manual test figures", "#1 v1.2 Table 6 gives 239 cases (213 Pass, 2 Fail, 24 Not Run, 3 Nov). #9 v1.2 gives 296 cases "
+     "(250 Pass, 7 Fail, 2 Blocked, 37 Not Run, 4 Dec).",
+     "Use the #9 v1.2 figures in #1 Section 3.4.", "Hieu, Han", "Open"],
+    ["F-24", "FR-02 and FR-07 status", "FR-02: Google sign-in code is on main (apps/web/src/lib/web3/in-app.ts) and #1 says Implemented, "
+     "but #5 v1.6 says 'not implemented', Jira US-106 is To Do and #9 GSI-002/005 are Not Run (no Thirdweb client ID). "
+     "FR-07: #1 counts it Implemented through PR #74, which is still open; #9 MC-015 is Not Run.",
+     "Fix #5; move US-106 after a real Google sign-in test; state in #1 that FR-07 depends on PR #74 until it is merged.",
+     "Kien, Khoi, Tram", "Open"],
 ]
 
 DIAGRAMS = [
@@ -578,14 +585,18 @@ TRAM_FIGURES = [
 FIGURES = [
     ["Platform fee", "10% paid by the client on the developer share; 100 USDC bounty -> 110 USDC deposit", "#2, #3, #4, #10", "-", "Consistent"],
     ["Reuse price", "50% of listed bounty; 100 -> 50 + 5 = 55 USDC deposit (REUSE_PRICE_BPS 5000)", "#2, #3, #4", "-", "Consistent"],
-    ["Schema", "38 models, 25 enums", "#4, #5", "New ERD and class diagram (40 tables, 28 enums)", "See F-17"],
-    ["Review window", "7 days from the latest submission", "#4", "#7 FC16, #10 D-03", "See F-05"],
+    ["Schema", "40 models, 28 enums, 47 migrations (origin/main ac7caf5)", "#1, #5, ERD and class diagram", "#4 (38 models, 25 enums)", "See F-17"],
+    ["Contract tests", "44 Hardhat tests passing; fuzz 4/4, invariant 3/3, Slither 0 High (#14)", "#1, #5, #9", "#3 Project Plan, #10 (39)", "See F-10"],
+    ["Manual test cases", "296 cases: 250 Pass, 7 Fail, 2 Blocked, 37 Not Run (4 Dec)", "#9", "#1 Table 6 (239 cases, 3 Nov)", "See F-23"],
+    ["End-to-end tests", "45 tests in 33 files pass; UI E32 and E34 pass (3 tests)", "#1, #9, US-103 report", "-", "Consistent"],
+    ["Mentors", "Hoang, Le Kim and Sanh, Tran Kim", "#3 Sprint Backlog, #7, #9, #12", "#1, #5", "See F-21"],
+    ["Review window", "7 days from the latest submission", "#1, #4, #7", "#10 D-03", "See F-05"],
     ["Dispute timing", "Evidence 72 h, challenge 7 days, final notice 24 h, arbiter stall 30 days (50/50)", "#4, #5, #7, #10", "-", "Consistent"],
     ["AI Guard", "21 local checks (20 regex + 1 BIP-39); model optional", "#2, #3, #4", "#5 does not state the count", "Consistent"],
     ["Upload limits", "File 50 MB, image 5 MB, avatar 256 KB, chat file 10 MB", "#4", "-", "Only in #4"],
     ["Test runs", "At most 20 per issue per 24 hours", "#4", "-", "Only in #4"],
     ["Budget", "1,050 hours, USD 2,670", "#2, #3, #5, #10", "-", "Consistent"],
-    ["Defense date", "15 Dec 2026", "#2, #3, #10", "#4 (Dec 2026, end 05 Dec), #5, #7 (30 Oct)", "See F-01, F-02"],
+    ["Defense date", "15 Dec 2026", "#1, #2, #3, #7, #9, #10", "#4 (Dec 2026, end 05 Dec), #5 (30 Oct)", "See F-01, F-02"],
 ]
 
 
@@ -593,13 +604,16 @@ def build_15():
     global TODAY, MENTORS
     TODAY = "December 4th, 2026"
     MENTORS = ["Hoang, Le Kim", "Sanh, Tran Kim"]
-    fname = "15. C1SE25_RevisedDocuments_BloodyRoar_ver1.2.docx"
-    new_doc("Capstone Project 1 - Revised Documents v1.2 - Bloody-Roar")
-    cover("Revised Documents", "1.2", fname, "Tram, Nguyen Thi Bao", "UI/UX Designer & Tester", [
+    fname = "15. C1SE25_RevisedDocuments_BloodyRoar_ver1.3.docx"
+    new_doc("Capstone Project 1 - Revised Documents v1.3 - Bloody-Roar")
+    cover("Revised Documents", "1.3", fname, "Tram, Nguyen Thi Bao", "UI/UX Designer & Tester", [
         ["1.0", "28-Nov-2026", "Version table of deliverables #0 to #15; cross-check of IDs, figures and dates between the files on the shared drive", "Tram, Nguyen Thi Bao"],
         ["1.1", "30-Nov-2026", "Check of the new ERD and class diagram against the schema (F-17 to F-20); diagram status; Tram's BFD, context and DFD figures in Appendix A; reference commit updated to 252a500", "Tram, Nguyen Thi Bao"],
         ["1.2", "04-Dec-2026", "Tram's rows updated: #12 v3.0, Client Flow Test Report US-103 v1.0 (input for #9), F-14 closed; "
                                "mentor Sanh, Tran Kim added; draft defense slides v1.0", "Tram, Nguyen Thi Bao"],
+        ["1.3", "04-Dec-2026", "All rows rechecked against the drive of 4 Dec (#1 v1.2, #3 Sprint Backlog v1.2, #5 v1.6, #7 v1.6, #9 v1.2, "
+                               "#11, #12 v3.1, #13 v1.8, #14), origin/main ac7caf5 and Jira: F-03, F-04, F-06, F-08, F-09, F-13 closed; "
+                               "F-21 to F-24 added; slides v1.1", "Tram, Nguyen Thi Bao"],
     ])
     heading("1. Introduction", 1)
     heading("1.1. Purpose", 2)
@@ -611,15 +625,16 @@ def build_15():
     bullet("Values were checked against the code at origin/main ecbd513 (for example the review window in "
            "apps/contracts/contracts/BloodyRoarEscrow.sol, the suites in tests/e2e and the packages in apps/web/package.json).")
     bullet("Version 1.1 (30 Nov 2026) adds the check of the new ERD and class diagram against the schema on origin/main 252a500.")
-    bullet("Version 1.2 (4 Dec 2026) updates only Tram's rows (#9 input, #12, #15) and finding F-14. The other rows are "
-           "still from the check of 28 to 30 Nov 2026 and are rechecked before the final upload.")
+    bullet("Version 1.2 (4 Dec 2026) updated only Tram's rows (#9 input, #12, #15) and finding F-14.")
+    bullet("Version 1.3 (4 Dec 2026, evening) rechecks every row against the drive of 4 Dec 2026, origin/main ac7caf5 "
+           "(schema, tests/e2e, apps/web/ui-e2e, time log, Google sign-in code) and the Jira board of 4 Dec 2026.")
     bullet("Shared rules from the team meeting of 25 Nov 2026: FR and USR IDs from #4; QA01 to QA10; actors Guest, "
            "User, Admin and Arbiter Safe (D-21).")
-    bullet("#3 Product and Sprint Backlog, #6, #8 and #13 were not read in this pass; their known gaps are in the "
-           "team task list of 26 Nov 2026.")
+    bullet("#3 Product Backlog, #6, #8, #11 and #13 were not read in this pass; their version comes from the drive. "
+           "Documents not re-uploaded since 1 Dec (#2, #3 Project Plan, #4, #10) keep the findings of 28 to 30 Nov.")
 
     heading("2. Document Version Table", 1)
-    caption("Version of each deliverable on 28 Nov 2026 (Tram's rows on 4 Dec 2026)")
+    caption("Version of each deliverable on 4 Dec 2026")
     table([["No", "Document", "File on the drive", "Version", "Date", "Owner", "Status"]] + DOCS,
           (1.0, 2.8, 5.0, 1.3, 2.1, 1.3, 3.5), size=9)
 
@@ -631,7 +646,7 @@ def build_15():
     heading("4. Shared Figures", 1)
     para("The figures below were checked against the code and must read the same in every document.")
     caption("Shared figures and where they appear")
-    table([["Item", "Value in code", "Correct in", "Wrong or missing in", "Status"]] + FIGURES,
+    table([["Item", "Agreed value", "Correct in", "Wrong or missing in", "Status"]] + FIGURES,
           (2.4, 5.6, 2.8, 3.8, 2.4), size=9)
 
     heading("5. Diagrams", 1)
@@ -641,8 +656,9 @@ def build_15():
     table([["No", "Owner", "Diagram", "Status", "Findings"]] + DIAGRAMS, (1.2, 1.6, 7.0, 4.8, 2.4), size=9)
 
     heading("6. Defense Slides", 1)
-    para("A first draft of the defense slides (15. C1SE25_DefenseSlides_BloodyRoar_ver1.0.pptx, 4 Dec 2026) follows "
-         "the outline below. Values that findings F-01 to F-06 still question are marked on the slides and are "
+    para("The draft defense slides (15. C1SE25_DefenseSlides_BloodyRoar_ver1.1.pptx, 4 Dec 2026) follow the outline "
+         "below. Version 1.1 takes its figures from Section 4 (schema 40/28, 44 contract tests, 45 end-to-end tests, 296 "
+         "manual cases, Sprint 8 at 19 of 30). Values that open findings still question are marked in the speaker notes and are "
          "checked again once those findings are closed. Outline:")
     for s in ["Problem and solution (#2)", "Actors and main flow: post, select, fund, submit, review, claim (#4)",
               "Architecture: web, worker with Docker sandbox, escrow contract, Arbiter Safe (#5)",
@@ -662,6 +678,12 @@ def build_15():
 
     out = os.path.join(OUT_DIR, fname)
     doc.core_properties.title = "Bloody-Roar - Revised Documents"
+    for part in [doc.part] + [h.part for sec in doc.sections for h in (sec.header, sec.footer, sec.first_page_header,
+                                                                      sec.first_page_footer, sec.even_page_header, sec.even_page_footer)]:
+        used = part.element.xml
+        for rid, rel in list(part.rels.items()):
+            if rel.reltype.endswith("/image") and f'"{rid}"' not in used:
+                part.rels.pop(rid)
     doc.save(out)
     print("saved", out)
 

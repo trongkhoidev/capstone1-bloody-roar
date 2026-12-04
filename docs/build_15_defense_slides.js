@@ -1,7 +1,7 @@
 const path = require("path");
 const pptxgen = require("pptxgenjs");
 
-const OUT = path.join(__dirname, "submit-document", "tram", "15. C1SE25_DefenseSlides_BloodyRoar_ver1.0.pptx");
+const OUT = path.join(__dirname, "submit-document", "tram", "15. C1SE25_DefenseSlides_BloodyRoar_ver1.1.pptx");
 const APPLY_THEME = process.env.PPTX_APPLY_THEME;
 
 const THEME = {
@@ -18,12 +18,12 @@ const HEX = THEME.colors;
 
 const pres = new pptxgen();
 pres.layout = "LAYOUT_WIDE";
-pres.title = "Bloody-Roar - Defense Slides (draft v1.0)";
+pres.title = "Bloody-Roar - Defense Slides (draft v1.1)";
 pres.author = "Tram, Nguyen Thi Bao";
 pres.company = "Team C1SE.25, International School, Duy Tan University";
 pres.theme = { headFontFace: THEME.headFontFace, bodyFontFace: THEME.bodyFontFace };
 const C = pres.SchemeColor;
-const FOOT = "Team C1SE.25 · Bloody-Roar · Defense draft v1.0 (4 Dec 2026)";
+const FOOT = "Team C1SE.25 · Bloody-Roar · Defense draft v1.1 (4 Dec 2026)";
 
 pres.defineSlideMaster({
   title: "Dark title",
@@ -71,7 +71,7 @@ s.addText([
   { text: "Mentors: Hoang, Le Kim · Sanh, Tran Kim", options: { breakLine: true } },
   { text: "International School, Duy Tan University" },
 ], { placeholder: "body" });
-s.addNotes("Draft v1.0 by Tram, 4 Dec 2026. Open with the question on the next slide: who pays first?");
+s.addNotes("Draft v1.1 by Tram, 4 Dec 2026. Open with the question on the next slide: who pays first?");
 
 s = slide("Five members, one product", "Opening");
 const team = [
@@ -144,7 +144,7 @@ s = slide("Architecture: web, API, worker and contract", "Design");
 const boxes = [
   [0.6, 1.8, "Web app", "Next.js 14 · thirdweb wallet · interface for all roles"],
   [4.75, 1.8, "API", "GraphQL Yoga + Pothos · SIWE sessions"],
-  [8.9, 1.8, "Database", "PostgreSQL + Prisma · 38 models, 25 enums (F-17)"],
+  [8.9, 1.8, "Database", "PostgreSQL + Prisma · 40 models, 28 enums"],
   [0.6, 4.2, "Worker", "Indexer, notices, test runs in a Docker sandbox"],
   [4.75, 4.2, "Escrow contract", "Solidity 0.8.24 · local Hardhat chain; target Base Sepolia"],
   [8.9, 4.2, "Arbiter Safe", "Rules on disputes inside the contract's time windows"],
@@ -158,7 +158,7 @@ boxes.forEach(([x, y, h, b], i) => {
   s.addShape(pres.shapes.LINE, { x, y, w: 0.3, h: 0, line: { color: C.accent5, width: 2, endArrowType: "triangle" } }));
 text(s, "The backend prepares a transaction, the user signs it in the wallet, and the interface waits for the chain before reporting success.",
   { x: 0.6, y: 6.35, w: 12.1, h: 0.5, fontSize: 14, color: C.text2 });
-s.addNotes("Schema count: the new ERD shows 40 tables / 28 enums, main has 38 / 25 (#15 F-17). Use the number the team agrees on.");
+s.addNotes("Schema on origin/main ac7caf5 (4 Dec 2026): 40 models, 28 enums, 47 migrations; matches the ERD, #1 and #5. #4 still says 38 / 25 (#15 F-17).");
 
 s = slide("Money rules, checked against the code", "Design");
 const stats = [["10%", "Platform fee, paid by the client", "100 USDC bounty → 110 USDC deposit"],
@@ -182,9 +182,9 @@ s.addNotes("Fee follows decision D-33. Source: #15 Section 4, Shared Figures.");
 
 pres.addSection({ title: "Quality" });
 s = slide("Testing: contract, end to end and the interface", "Quality");
-const tests = [["39", "contract tests passing", "Hardhat, run of 27 Nov 2026 (F-10)"],
-  ["33", "end-to-end suites", "tests/e2e: the full money flow on a local chain (F-09)"],
-  ["296", "manual test cases run", "by Han on 30 Nov 2026"],
+const tests = [["44", "contract tests passing", "Hardhat (#1, #5, #9); fuzz 4/4, invariant 3/3 (#14)"],
+  ["45", "end-to-end tests passing", "33 files, full money flow on a local chain, 4 Dec 2026"],
+  ["296", "manual test cases", "250 Pass, 7 Fail, 2 Blocked, 37 Not Run (#9 v1.2)"],
   ["21", "local AI Guard checks", "20 patterns + 1 seed-phrase check; model optional"]];
 tests.forEach(([n, h, b], i) => {
   const x = 0.6 + (i % 2) * 3.1, y = 1.7 + Math.floor(i / 2) * 2.45;
@@ -196,17 +196,17 @@ tests.forEach(([n, h, b], i) => {
 card(s, 7.0, 1.7, 5.7, 4.7, C.background2);
 text(s, "Client flow test report (US-103)", { x: 7.35, y: 1.95, w: 5.0, h: 0.5, fontSize: 20, bold: true });
 s.addText(bullets([
-  "Checks the client path in the interface: post, select, fund, review and release.",
-  "Automated checks done on 4 Dec 2026.",
-  "Manual checks still pending; results go into #9 Test Report.",
-  "Bugs found are tracked in Jira project US.",
+  "40 client scenarios, from sign-in to payout, on commit f9583a5.",
+  "32 Pass; 8 Pass on the automated part with a manual MetaMask or visual check pending.",
+  "No product defect found by the automated suites; cited by #9 Test Report v1.2.",
+  "US-103 is In Progress until the manual checks are filled in.",
 ]), { isTextBox: true, x: 7.35, y: 2.6, w: 5.0, h: 3.6, color: C.text1, valign: "top", margin: 0 });
-s.addNotes("Re-run contract and e2e tests on the agreed reference commit before the defense (#15 F-10, F-11) and update the numbers.");
+s.addNotes("Contract and manual figures come from #9 v1.2 (build 252a500, retest a73a8a2); e2e from #1 and the US-103 report (4 Dec). Re-run on the agreed reference commit before the defense (#15 F-11).");
 
 pres.addSection({ title: "Process" });
 s = slide("Nine sprints tracked on one Jira board", "Process");
 const labels = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9"];
-const done = [10, 9, 9, 11, 10, 15, 9, 17, 7];
+const done = [10, 9, 9, 11, 10, 15, 9, 19, 7];
 const total = [10, 9, 9, 11, 10, 15, 9, 30, 19];
 s.addChart(pres.charts.BAR, [
   { name: "Done", labels, values: done },
@@ -219,7 +219,7 @@ s.addChart(pres.charts.BAR, [
   catAxisLabelColor: HEX.dk2, valAxisLabelColor: HEX.accent5, catAxisLabelFontFace: "+mn-lt", valAxisLabelFontFace: "+mn-lt",
   catAxisLabelFontSize: 12, valAxisLabelFontSize: 11,
   valGridLine: { color: "E6E1E2", size: 0.5 }, catGridLine: { style: "none" },
-  showTitle: true, title: "Jira issues per sprint, 3 Dec 2026", titleFontSize: 14, titleColor: HEX.dk1, titleFontFace: "+mn-lt",
+  showTitle: true, title: "Jira issues per sprint, 4 Dec 2026", titleFontSize: 14, titleColor: HEX.dk1, titleFontFace: "+mn-lt",
 });
 card(s, 8.6, 1.6, 4.1, 4.9, C.background2);
 text(s, "165", { x: 8.9, y: 1.8, w: 3.5, h: 0.9, fontSize: 48, bold: true, color: C.accent1, fontFace: THEME.headFontFace });
@@ -229,7 +229,7 @@ s.addText(bullets([
   "Decisions D-01 to D-33 recorded with their reason (#10).",
   "Sprints 1–6 were entered after the fact; from Sprint 7 the board is updated live.",
 ], 14), { isTextBox: true, x: 8.9, y: 3.3, w: 3.5, h: 3.0, color: C.text1, valign: "top", margin: 0 });
-s.addNotes("Sprint 8 is 17 of 30 Done on 3 Dec and closes 5 Dec; update the chart after the Sprint 8 review. Source: #12 v3.0 Section 3.");
+s.addNotes("Sprint 8 is 19 of 30 Done on 4 Dec and closes 5 Dec; update the chart after the Sprint 8 review. Source: #12 v3.1 Section 3.");
 
 s = slide("Live demonstration on a local chain", "Process");
 const demo = ["Client signs in and posts a bounty", "Developer applies; client selects", "Client funds escrow (110 USDC)",

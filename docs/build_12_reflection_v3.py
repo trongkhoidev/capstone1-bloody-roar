@@ -3,7 +3,8 @@
     python docs/build_12_reflection_v3.py
 
 Reuses the layout helpers of build_tram_deliverables.py. Sprint figures come from the Jira project US
-exported on 3 Dec 2026 and from docs/management/TEAM_EVIDENCE.md on origin/main.
+read on 4 Dec 2026 (after moving US-38 and US-39 to Done and US-103 to In Progress), from the GitHub repository (main and pull requests) and
+from the team Drive documents of 4 Dec 2026.
 """
 import os
 
@@ -25,13 +26,15 @@ MEMBER_WORK = [
      "runner environment, dispute opening rules, ERD, class and module diagrams.",
      "Final Report, UI Design, Technical Report"],
     ["Han, Doan Thi Ngoc", "UI/UX Designer, QA",
-     "Sign-in and home page interface, screen designs, Playwright setup, manual test run (296 cases on 30 Nov).",
+     "Sign-in and home page interface, screen designs, Playwright setup, manual test run (296 cases on 30 Nov), "
+     "retest and Test Report v1.2 (250 pass, 7 fail, 2 blocked, 37 not run on 4 Dec).",
      "Test Plan, Test Cases, Test Report, Bug Report"],
     ["Tram, Nguyen Thi Bao", "UI/UX Designer, Tester",
-     "thirdweb sign-in and marketplace shell, shared form components, escrow flow in the interface, manual testing.",
+     "thirdweb sign-in and marketplace shell, shared form components, escrow flow in the interface, client flow test "
+     "report for US-103 (40 scenarios, 4 Dec).",
      "Reflection, 360 Peer Evaluation"],
 ]
-FNAME = "12. C1SE25_Reflection_BloodyRoar_ver3.0.docx"
+FNAME = "12. C1SE25_Reflection_BloodyRoar_ver3.1.docx"
 CATEGORIES = ["Requirements", "Process", "Project Management", "Technology"]
 OTHERS = "Kien, Nguyen Huu Tam\nHieu, Do Van\nHan, Doan Thi Ngoc\nTram, Nguyen Thi Bao"
 NOT_RECORDED = "Meeting hours: not recorded (the repository holds no meeting minutes)"
@@ -185,7 +188,7 @@ SPRINTS = [
         ],
     },
     {
-        "name": "Sprint 8: Interface flows and AI", "dates": "26 Nov – 05 Dec 2026 (in progress)", "jira": "17 of 30 issues Done on 3 Dec", "commits": "134 by 4 Dec",
+        "name": "Sprint 8: Interface flows and AI", "dates": "26 Nov – 05 Dec 2026 (in progress)", "jira": "19 of 30 issues Done on 4 Dec", "commits": "136 by 4 Dec",
         "well": [
             "Interface stories had detailed specifications: role panels, three-step bounty wizard, review and submission screens.",
             "The backend exposes availableActions, so the interface shows the reason a button is locked instead of guessing.",
@@ -193,13 +196,15 @@ SPRINTS = [
             "Draft bounties and publishIssue, AI scope check, AI chat catch-up, focus files for AI test generation.",
         ],
         "bad": [
-            "On 3 Dec, the interface stories of Tram (0 of 5 Done) and Han (0 of 6 Done) were still open.",
-            "Review screens and countdowns (US-38, US-39, US-85) waited in review while later stories depended on them.",
+            "On 4 Dec, Tram had 0 of 5 stories Done and Han 2 of 6; Tram's pull "
+            "requests #73, #74 and #75 and Han's #68 to #71, opened on 3 Dec, were waiting for review.",
+            "The review and submission screens (US-38, US-39) were merged on 29 Nov (pull requests #55, #56, #59), "
+            "but were moved to Done in Jira only on 4 Dec, so the board under-reported the sprint for five days.",
             "Stories were not always marked In Progress when work started, so progress was hard to see on the board.",
             "Front-end tests depend on mocks for wallets and sockets, which take time to write.",
         ],
         "lessons": [
-            "Move a story to In Progress the day work starts.",
+            "Move a story to In Progress the day work starts, and to Done the day its pull request is merged.",
             "Split stories that block others and merge the blocking part first.",
             "Review small pull requests within a day.",
             "Share one set of test mocks for wallets and sockets.",
@@ -257,16 +262,20 @@ def member_section(idx, num):
 
 TRAM_ANSWERS = [list(a) for a in b.TRAM_ANSWERS]
 TRAM_ANSWERS[1][3] = ("For the team: the full money flow, from funding to claim, works end to end on a local Hardhat chain "
-                      "and is covered by the backend end-to-end suites in tests/e2e, and the Jira board tracked 165 "
-                      "issues on 3 Dec 2026.")
-TRAM_ANSWERS[0][3] =("Balancing coursework with sprint deadlines. On 3 Dec 2026 my Sprint 8 interface stories were not "
-                      "Done yet: US-37 (role panels) was in progress, US-42 (bounty wizard) and US-101 (English strings) "
-                      "were in review, and US-103 (client flow testing) was still to do.")
+                      "and is covered by the backend end-to-end suites in tests/e2e (45 of 45 passed on 4 Dec), and the "
+                      "Jira board tracked 165 issues on 4 Dec 2026.")
+TRAM_ANSWERS[0][3] = ("Balancing coursework with sprint deadlines. On 4 Dec 2026 none of my Sprint 8 stories was Done "
+                      "in Jira. US-37 (role panels), US-42 (bounty wizard) and US-101 (English strings) have pull "
+                      "requests #75, #74 and #73, opened on 3 Dec and not yet reviewed. For US-103 I ran the client "
+                      "flow test on 4 Dec; the story is In Progress until the manual wallet checks are filled in.")
+TRAM_ANSWERS[1].insert(3, "The client flow test report for US-103 (4 Dec 2026, commit f9583a5): all 40 client scenarios, "
+                       "from sign-in to payout, have automated evidence that passed; 8 of them still need a manual "
+                       "check with a real MetaMask window. The team Test Report v1.2 cites it.")
 
 
 def build():
-    b.new_doc("Capstone Project 1 - Reflection and 360 Peer Evaluation v3.0 - Bloody-Roar")
-    b.cover("Reflection and 360 Peer Evaluation", "3.0", FNAME, "Tram, Nguyen Thi Bao", "UI/UX Designer & Tester", [
+    b.new_doc("Capstone Project 1 - Reflection and 360 Peer Evaluation v3.1 - Bloody-Roar")
+    b.cover("Reflection and 360 Peer Evaluation", "3.1", FNAME, "Tram, Nguyen Thi Bao", "UI/UX Designer & Tester", [
         ["1.0", "19-Oct-2026", "Initial baseline: requirements specification and testing outline", "Tram, Nguyen Thi Bao"],
         ["1.1", "27-Oct-2026", "Updated UI/UX design tokens, form validation and Vitest test matrix", "Tram, Nguyen Thi Bao"],
         ["1.2", "09-Nov-2026", "Integrated SRS, UI/UX, Test Plan and Individual Reflection", "Tram, Nguyen Thi Bao"],
@@ -280,6 +289,10 @@ def build():
                                "and documents of each member from the Scrum Master's member evaluation draft. Team "
                                "sections are a draft for the team to confirm.",
          "Tram, Nguyen Thi Bao"],
+        ["3.1", "04-Dec-2026", "Progress checked again on 4 Dec 2026 against Jira, GitHub and the team Drive: Sprint 8 "
+                               "commits and open pull requests, US-38 and US-39 merged but still In Review in Jira, "
+                               "the US-103 client flow test report, and Test Report v1.2. Jira updated the same day: US-38 and US-39 "
+                               "to Done, US-103 to In Progress.", "Tram, Nguyen Thi Bao"],
     ])
 
     b.heading("1. Introduction", 1)
@@ -309,7 +322,9 @@ def build():
         ["BFD, DFD level 0 and level 1", "#5 Architecture Design or #13 Technical Report", "Images in docs/diagrams/tram/"],
     ], (5.6, 5.0, 6.4))
     b.heading("1.4. Sources", 2)
-    b.bullet("Jira project US, exported on 3 Dec 2026: 165 issues, of which 154 are not epics.")
+    b.bullet("Jira project US, read on 4 Dec 2026: 165 issues, of which 154 are not epics. US-38 and US-39 were moved to Done and US-103 to In Progress that day.")
+    b.bullet("GitHub repository trongkhoidev/capstone1-bloody-roar: commits on main and pull requests up to #75.")
+    b.bullet("Team Drive documents of 4 Dec 2026: Sprint Backlog v1.2, Test Report v1.2 and the US-103 client flow test report.")
     b.bullet("Git history of main and docs/management/TEAM_EVIDENCE.md for commit counts per sprint window.")
     b.bullet("Decision log QĐ-01 to QĐ-33 in docs/management/MEETING_MINUTES.md.")
     b.bullet("Meeting hours and personal hours are not given: the repository holds no meeting minutes and the time "
@@ -411,16 +426,17 @@ def build():
     b.para("Raters can check their scores against the records below. Issue counts measure tickets, not effort: pair "
            "work, design, reviews and work merged by another member do not show in them. The time log has no "
            "entries, so hours cannot be compared.")
-    b.caption("Jira issues per member on 3 Dec 2026")
+    b.caption("Jira issues per member on 4 Dec 2026")
     b.table([
         ["Member", "Issues assigned", "Issues Done", "Sprint 8 Done"],
         ["Khoi, Nguyen Trong", "61", "37", "5 of 7"],
         ["Kien, Nguyen Huu Tam", "28", "21", "9 of 9"],
         ["Hieu, Do Van", "24", "24", "3 of 3"],
-        ["Han, Doan Thi Ngoc", "23 (two Jira accounts)", "12", "0 of 6"],
+        ["Han, Doan Thi Ngoc", "23 (two Jira accounts)", "14", "2 of 6"],
         ["Tram, Nguyen Thi Bao", "18", "8", "0 of 5"],
     ], (5.0, 4.0, 4.0, 4.0))
-    b.para("Source: Jira project US exported on 3 Dec 2026, epics excluded.", italic=True)
+    b.para("Source: Jira project US read on 4 Dec 2026, epics excluded. US-38 and US-39 were moved to Done on 4 Dec, "
+           "after their merge on 29 Nov. Pull requests still in review (#68 to #75) are not counted as Done.", italic=True)
     b.caption("Role, work and documents of each member")
     b.table([["Member", "Role", "Main work", "Documents owned"]] + MEMBER_WORK, (3.6, 3.2, 6.8, 3.4), size=10)
     b.para("Source: DRAFT - C1SE25_MemberEvaluation_BloodyRoar.docx by the Scrum Master (team Drive, 1 Dec 2026). "
@@ -429,6 +445,12 @@ def build():
     os.makedirs(b.OUT_DIR, exist_ok=True)
     out = os.path.join(b.OUT_DIR, FNAME)
     b.doc.core_properties.title = "Bloody-Roar - Reflection and 360 Peer Evaluation"
+    for part in [b.doc.part] + [s.part for sec in b.doc.sections for s in (sec.header, sec.footer, sec.first_page_header,
+                                                                       sec.first_page_footer, sec.even_page_header, sec.even_page_footer)]:
+        used = part.element.xml
+        for rid, rel in list(part.rels.items()):
+            if rel.reltype.endswith("/image") and f'"{rid}"' not in used:
+                part.rels.pop(rid)
     b.doc.save(out)
     print("saved", out)
 

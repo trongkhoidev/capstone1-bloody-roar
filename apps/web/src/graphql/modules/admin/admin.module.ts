@@ -3,6 +3,7 @@ import {
   IssueStatus,
   UserRole,
   type AdminLog,
+  type Prisma,
   type ContractConfig,
   type Issue,
   type ProjectionCheckpoint,
@@ -15,6 +16,7 @@ import { requireAdmin } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
 import { disconnectUserSockets } from "../../../socket/handlers";
 import { TransactionIntentRef } from "../escrow/intent.module";
+import { ReportReasonEnum } from "../chat/chat.module";
 
 const AdminUserRef = builder.objectRef<User>("AdminUser").implement({
   fields: (t) => ({
@@ -176,10 +178,50 @@ const ContractConfigRef = builder.objectRef<ContractConfig>("ContractConfig").im
   }),
 });
 
+const REPORT_INCLUDE = {
+  reporter: { select: { name: true, walletAddress: true } },
+  attachment: { select: { fileName: true, fileMime: true, fileSize: true, issue: { select: { id: true, title: true } } } },
+} satisfies Prisma.ReportInclude;
+
+const AdminReportRef = builder.objectRef<Prisma.ReportGetPayload<{ include: typeof REPORT_INCLUDE }>>("AdminReport").implement({
+  fields: (t) => ({
+    id: t.id({ resolve: (row) => row.id }),
+    reason: t.field({ type: ReportReasonEnum, resolve: (row) => row.reason }),
+    status: t.string({ resolve: (row) => row.status }),
+    createdAt: t.string({ resolve: (row) => row.createdAt.toISOString() }),
+    reporterName: t.string({ nullable: true, resolve: (row) => row.reporter.name }),
+    reporterAddress: t.string({ resolve: (row) => row.reporter.walletAddress }),
+    fileName: t.string({ nullable: true, resolve: (row) => row.attachment?.fileName ?? null }),
+    fileMime: t.string({ nullable: true, resolve: (row) => row.attachment?.fileMime ?? null }),
+    fileSize: t.int({ nullable: true, resolve: (row) => row.attachment?.fileSize ?? null }),
+    issueId: t.id({ nullable: true, resolve: (row) => row.attachment?.issue?.id ?? null }),
+    issueTitle: t.string({ nullable: true, resolve: (row) => row.attachment?.issue?.title ?? null }),
+  }),
+});
+
 // Ops views for the admin console: indexer lag, reconciliation findings, stuck transactions, contract config.
 const STUCK_INTENT_AGE_MS = 30 * 60_000;
 const pageSize = (first?: number | null) => Math.min(Math.max(first ?? 20, 1), 100);
 const pageCursor = (after?: string | null): { cursor?: { id: string }; skip?: number } => (after ? { cursor: { id: String(after) }, skip: 1 } : {});
+
+builder.queryField("adminReports", (t) =>
+  t.field({
+    type: [AdminReportRef],
+    args: {
+      first: t.arg.int({ required: false }),
+      after: t.arg.id({ required: false }),
+    },
+    resolve: (_root, args, ctx) => {
+      requireAdmin(ctx);
+      return ctx.db.report.findMany({
+        include: REPORT_INCLUDE,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: pageSize(args.first),
+        ...pageCursor(args.after),
+      });
+    },
+  }),
+);
 
 builder.queryField("indexerStatus", (t) =>
   t.field({

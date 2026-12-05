@@ -1,0 +1,193 @@
+erDiagram
+  Issue {
+    String id PK
+    String tokenId FK "ref Token"
+    String clientId FK "ref User"
+    String developerId FK "ref User; nullable"
+    IssueCategory category
+    IssueStatus status
+    EscrowResolutionKind outcome "nullable"
+    String title
+    String description
+    Decimal bountyAmount
+    String[] requiredSkills
+    Boolean isDraft
+    more fields "+18 more, see Appendix A"
+  }
+  Token {
+    String id PK
+    String symbol
+    String name
+    String address
+    Int decimals
+    Int chainId
+    Boolean isActive
+    Boolean isNative
+    Int sortOrder
+    String logoUrl "nullable"
+    DateTime createdAt
+    DateTime updatedAt
+  }
+  Application {
+    String id PK
+    String issueId FK "ref Issue"
+    String developerId FK "ref User"
+    String reuseOfIssueId FK "ref Issue; nullable"
+    ApplicationStatus status
+    String message "nullable"
+    DateTime createdAt
+    DateTime updatedAt
+  }
+  IssueComment {
+    String id PK
+    String issueId FK "ref Issue"
+    String userId FK "ref User"
+    String body
+    DateTime createdAt
+    DateTime updatedAt
+  }
+  IssueView {
+    String id PK
+    String issueId FK "ref Issue"
+    String userId FK "ref User"
+    DateTime viewedAt
+  }
+  IssueSimilarity {
+    String id PK
+    String issueId FK "ref Issue"
+    String similarIssueId FK "ref Issue"
+    String developerId FK "ref User"
+    Float score
+    DateTime createdAt
+  }
+  TestCase {
+    String id PK
+    String issueId FK "ref Issue"
+    TestCasePriority priority
+    TestCaseSource source "nullable"
+    Boolean expectBaseFail
+    String title
+    String description
+    String given
+    String when
+    String then
+    Boolean isEdgeCase
+    Boolean isApproved
+    more fields "+6 more, see Appendix A"
+  }
+  Submission {
+    String id PK
+    String issueId FK "ref Issue"
+    String developerId FK "ref User"
+    String deliveryHash UK "nullable"
+    PRState prState "nullable"
+    SubmissionStatus status
+    DateTime submittedAt
+    Boolean changesRequested
+    String description "nullable"
+    String pullRequestUrl "nullable"
+    Int prNumber "nullable"
+    String commitSha "nullable"
+    more fields "+6 more, see Appendix A"
+  }
+  SourceSnapshot {
+    String id PK
+    String issueId FK, UK "ref Issue"
+    TestFramework framework "nullable"
+    SourceSnapshotStatus status
+    Int attempts
+    String repoUrl "nullable"
+    String ref "nullable"
+    String commitSha "nullable"
+    String attachmentId "nullable"
+    String installCommand "nullable"
+    String storagePath "nullable"
+    String sha256 "nullable"
+    more fields "+6 more, see Appendix A"
+  }
+  TestRun {
+    String id PK
+    String issueId FK "ref Issue"
+    String submissionId FK "ref Submission; nullable"
+    TestRunKind kind
+    TestRunStatus status
+    String bundleSha256
+    String patchSha256 "nullable"
+    Json results "nullable"
+    String log "nullable"
+    DateTime startedAt "nullable"
+    DateTime finishedAt "nullable"
+    DateTime createdAt
+  }
+  User {
+    String id PK
+  }
+  Message {
+    String id PK
+  }
+  Attachment {
+    String id PK
+  }
+  Dispute {
+    String id PK
+  }
+  Review {
+    String id PK
+  }
+  Conversation {
+    String id PK
+  }
+  FundingReservation {
+    String id PK
+  }
+  TransactionIntent {
+    String id PK
+  }
+  EscrowProjection {
+    String id PK
+  }
+  EvidenceManifest {
+    String id PK
+  }
+  RulingDraft {
+    String id PK
+  }
+  AILog {
+    String id PK
+  }
+  Token ||--o{ Issue : "tokenId"
+  User ||--o{ Issue : "clientId"
+  User |o--o{ Issue : "developerId"
+  Issue ||--o{ IssueSimilarity : "issueId"
+  Issue ||--o{ IssueSimilarity : "similarIssueId"
+  User ||--o{ IssueSimilarity : "developerId"
+  Issue ||--o{ Application : "issueId"
+  User ||--o{ Application : "developerId"
+  Issue |o--o{ Application : "reuseOfIssueId"
+  Issue ||--o{ Message : "issueId"
+  Issue |o--o{ Attachment : "issueId"
+  Issue ||--o| Dispute : "issueId"
+  Issue ||--o{ TestCase : "issueId"
+  Issue ||--o{ Submission : "issueId"
+  User ||--o{ Submission : "developerId"
+  Issue ||--o| Review : "issueId"
+  Issue ||--o{ IssueComment : "issueId"
+  User ||--o{ IssueComment : "userId"
+  Issue ||--o{ IssueView : "issueId"
+  User ||--o{ IssueView : "userId"
+  Issue ||--o| SourceSnapshot : "issueId"
+  Issue ||--o{ TestRun : "issueId"
+  Submission |o--o{ TestRun : "submissionId"
+  Issue ||--o{ Conversation : "issueId"
+  Application |o--o| Conversation : "applicationId"
+  Issue ||..o{ FundingReservation : "issueId"
+  Application ||..o{ FundingReservation : "applicationId"
+  Issue |o..o{ TransactionIntent : "issueId"
+  Issue |o..o| EscrowProjection : "issueId"
+  Issue ||..o{ EvidenceManifest : "issueId"
+  Issue ||..o{ RulingDraft : "issueId"
+  Issue |o..o{ AILog : "issueId"
+  classDef gfff4dc fill:#fff4dc,stroke:#455
+  class Issue,Token,Application,IssueComment,IssueView,IssueSimilarity,TestCase,Submission,SourceSnapshot,TestRun gfff4dc
+  classDef ext fill:#f2f2f2,stroke:#999
+  class User,Message,Attachment,Dispute,Review,Conversation,FundingReservation,TransactionIntent,EscrowProjection,EvidenceManifest,RulingDraft,AILog ext

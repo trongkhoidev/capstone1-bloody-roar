@@ -1,0 +1,149 @@
+erDiagram
+  FundingReservation {
+    String id PK
+    String issueId FK "ref Issue (logical)"
+    String applicationId FK "ref Application (logical)"
+    String clientId FK "ref User (logical)"
+    String developerId FK "ref User (logical)"
+    String escrowKey UK
+    String escrowIdHash UK
+    String intentNonce UK "nullable"
+    ReservationStatus status
+    Int chainId
+    String contractAddress
+    String tokenAddress
+    more fields "+10 more, see Appendix A"
+  }
+  TransactionIntent {
+    String id PK
+    String userId FK "ref User (logical)"
+    String issueId FK "ref Issue (logical); nullable"
+    String txHash UK "nullable"
+    IntentStatus status
+    Int chainId
+    String contractAddress
+    String method
+    Json args
+    DateTime expiresAt
+    String escrowKey "nullable"
+    DateTime submittedAt "nullable"
+    more fields "+4 more, see Appendix A"
+  }
+  ChainEvent {
+    String id PK
+    String escrowIdHash FK "ref EscrowProjection (logical); nullable"
+    Int chainId
+    String contractAddress
+    String txHash
+    Int logIndex
+    BigInt blockNumber
+    String blockHash
+    Int txIndex
+    String eventName
+    Json args
+    Int decoderVersion
+    more fields "+3 more, see Appendix A"
+  }
+  ProjectionCheckpoint {
+    Int chainId PK
+    String contractAddress PK
+    BigInt lastScannedBlock
+    BigInt lastSafeBlock
+    String lastCanonicalBlockHash
+    Json canonicalBlockHashes
+    Boolean reorgAlerted
+    Int decoderVersion
+    String replayStatus
+    DateTime updatedAt
+  }
+  EscrowProjection {
+    String id PK
+    String issueId FK, UK "ref Issue (logical); nullable"
+    String reservationId FK, UK "ref FundingReservation (logical); nullable"
+    String escrowIdHash UK
+    EscrowPhase phase
+    EscrowResolutionKind resolutionKind
+    Int chainId
+    String contractAddress
+    String client
+    String developer
+    String arbiter
+    String feeRecipient
+    more fields "+23 more, see Appendix A"
+  }
+  SettlementProposal {
+    String id PK
+    String escrowIdHash FK "ref EscrowProjection (logical)"
+    String proposedEventId UK
+    String proposer
+    Int clientBps
+    String status
+    String closedEventId "nullable"
+  }
+  RulingRecord {
+    String id PK
+    String escrowIdHash FK "ref EscrowProjection (logical)"
+    String chainEventId UK
+    String kind
+    Int clientBps
+    String decisionHash
+    String arbiter
+    DateTime postedAt
+    DateTime noticeEndsAt
+  }
+  ClaimableBalance {
+    Int chainId PK
+    String contractAddress PK
+    String address PK
+    Decimal amountRaw
+    String autoClaimTxHash "nullable"
+    DateTime autoClaimAt "nullable"
+    DateTime updatedAt
+  }
+  ContractConfig {
+    Int chainId PK
+    String contractAddress PK
+    Boolean paused
+    String owner
+    String arbiter
+    String feeRecipient
+    String pendingOwner "nullable"
+    String pendingArbiter "nullable"
+    String pendingFeeRecipient "nullable"
+    DateTime updatedAt
+  }
+  ReconciliationFinding {
+    String id PK
+    String escrowIdHash FK "ref EscrowProjection (logical); nullable"
+    String kind
+    Json expected
+    Json actual
+    BigInt blockNumber
+    DateTime resolvedAt "nullable"
+    DateTime createdAt
+  }
+  Issue {
+    String id PK
+  }
+  Application {
+    String id PK
+  }
+  User {
+    String id PK
+  }
+  Issue ||..o{ FundingReservation : "issueId"
+  Application ||..o{ FundingReservation : "applicationId"
+  User ||..o{ FundingReservation : "clientId"
+  User ||..o{ FundingReservation : "developerId"
+  User ||..o{ TransactionIntent : "userId"
+  Issue |o..o{ TransactionIntent : "issueId"
+  Issue |o..o| EscrowProjection : "issueId"
+  FundingReservation |o..o| EscrowProjection : "reservationId"
+  EscrowProjection |o..o{ ChainEvent : "escrowIdHash"
+  EscrowProjection ||..o{ RulingRecord : "escrowIdHash"
+  EscrowProjection ||..o{ SettlementProposal : "escrowIdHash"
+  EscrowProjection |o..o{ ReconciliationFinding : "escrowIdHash"
+  classDef gf3e8fd fill:#f3e8fd,stroke:#455
+  class FundingReservation,TransactionIntent,ChainEvent,ProjectionCheckpoint,EscrowProjection,SettlementProposal,RulingRecord,ClaimableBalance,ContractConfig,ReconciliationFinding gf3e8fd
+  classDef ext fill:#f2f2f2,stroke:#999
+  class Issue,Application,User ext

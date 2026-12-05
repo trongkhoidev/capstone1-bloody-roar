@@ -26,6 +26,7 @@ it.each([
       if (query.includes("AdminStats")) return { adminStats: { users: 0, openTasks: 0, activeTasks: 0, completedTasks: 0, openDisputes: 0, completedBounties: [] } };
       if (query.includes("AdminIssues")) return { adminIssues: [] };
       if (query.includes("AdminUsers")) return { adminUsers: [] };
+      if (query.includes("AdminReports")) return { adminReports: [] };
       return { draftRuling: { decisionHash: "hash", safeTransactionJson: "{}" } };
     });
     render(<AdminView />);

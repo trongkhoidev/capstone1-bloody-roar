@@ -12,6 +12,13 @@ import { dependencyCacheDir, runInSandbox } from "../runner/sandbox";
 import { notifyNotificationCreated } from "../indexer/notify";
 import type { Job } from "../runtime/scheduler";
 
+const testRunBody: Record<string, string> = {
+  passed: "All automated checks passed.",
+  failed: "Some automated checks failed. Open the bounty to see which ones.",
+  error: "The automated checks could not run. Open the bounty to see the log.",
+  timeout: "The automated checks took too long and were stopped.",
+};
+
 export const testRunsJob: Job = {
   name: "test-runs", everyMs: 5_000,
   async run({ db, config, now, log }) {
@@ -68,7 +75,7 @@ export const testRunsJob: Job = {
         const issue = await tx.issue.findUniqueOrThrow({ where: { id: run.issueId }, select: { clientId: true, developerId: true } });
         const userId = run.kind === "BASE_CHECK" ? issue.clientId : issue.developerId;
         if (userId) {
-          const notification = await createNotificationIdempotent(tx, { userId, type: "TEST_RUN_FINISHED", title: "Test run finished", body: `${run.kind}: ${result.status}`, link: `/issues/${run.issueId}`, dedupeKey: `test-run:${run.id}`, data: { issueId: run.issueId, testRunId: run.id } });
+          const notification = await createNotificationIdempotent(tx, { userId, type: "TEST_RUN_FINISHED", title: run.kind === "SUBMISSION" ? "Checks finished on the submitted work" : "Checks finished on the source code", body: testRunBody[result.status] ?? "The automated checks finished.", link: `/issues/${run.issueId}`, dedupeKey: `test-run:${run.id}`, data: { issueId: run.issueId, testRunId: run.id } });
           if (notification) await notifyNotificationCreated(tx, { userId, id: notification.id });
         }
       });

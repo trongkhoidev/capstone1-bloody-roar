@@ -525,7 +525,6 @@ enum ReportStatus {
   RESOLVED
 }
 
-// Report — a user's moderation report on a chat file (US-97), later messages and users (S-302)
 model Report {
   id           String       @id @default(cuid())
   reporterId   String

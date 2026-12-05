@@ -47,7 +47,7 @@ type HistoryResponse = {
   };
 };
 
-type DisplayMessage = ChatMessagePayload & { attachmentId?: string; fileSize?: number; fileMime?: string };
+type DisplayMessage = ChatMessagePayload & { fileSize?: number; fileMime?: string };
 type ConnectionState = "connecting" | "joining" | "ready" | "offline";
 
 function mergeMessages(...groups: DisplayMessage[][]): DisplayMessage[] {
@@ -89,17 +89,17 @@ const REPORT_REASONS = ["MALWARE", "NSFW", "SPAM", "OTHER"] as const;
 function FileReport({ attachmentId }: { attachmentId: string }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<(typeof REPORT_REASONS)[number]>("SPAM");
-  const [state, setState] = useState<"idle" | "sending" | "Reported" | "Already reported">("idle");
+  const [state, setState] = useState<"idle" | "sending" | "reported" | "duplicate">("idle");
   const [error, setError] = useState<string | null>(null);
-  if (state === "Reported" || state === "Already reported") return <p className="mt-1 px-1 text-[10px] text-[color:var(--ink-3)]">{state}</p>;
+  if (state === "reported" || state === "duplicate") return <p className="mt-1 px-1 text-[10px] text-[color:var(--ink-3)]">{state === "reported" ? "Reported" : "Already reported"}</p>;
   if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-1 px-1 text-[10px] text-[color:var(--ink-3)] underline-offset-2 hover:underline">Report</button>;
   const submit = async () => {
     setState("sending"); setError(null);
     try {
       await graphqlRequest(`mutation ReportAttachment($attachmentId: ID!, $reason: ReportReason!) { reportAttachment(attachmentId: $attachmentId, reason: $reason) }`, { attachmentId, reason });
-      setState("Reported");
+      setState("reported");
     } catch (cause) {
-      if (cause instanceof GraphQLRequestError && cause.code === "CONFLICT") { setState("Already reported"); return; }
+      if (cause instanceof GraphQLRequestError && cause.code === "CONFLICT") { setState("duplicate"); return; }
       setState("idle");
       setError(cause instanceof Error ? cause.message : "Could not report this file.");
     }

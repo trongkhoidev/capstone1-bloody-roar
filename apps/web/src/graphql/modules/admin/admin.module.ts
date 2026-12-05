@@ -16,7 +16,7 @@ import { requireAdmin } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
 import { disconnectUserSockets } from "../../../socket/handlers";
 import { TransactionIntentRef } from "../escrow/intent.module";
-import { ReportReasonEnum } from "../chat/chat.module";
+import { ReportReasonEnum, ReportStatusEnum } from "../chat/chat.module";
 
 const AdminUserRef = builder.objectRef<User>("AdminUser").implement({
   fields: (t) => ({
@@ -187,7 +187,7 @@ const AdminReportRef = builder.objectRef<Prisma.ReportGetPayload<{ include: type
   fields: (t) => ({
     id: t.id({ resolve: (row) => row.id }),
     reason: t.field({ type: ReportReasonEnum, resolve: (row) => row.reason }),
-    status: t.string({ resolve: (row) => row.status }),
+    status: t.field({ type: ReportStatusEnum, resolve: (row) => row.status }),
     createdAt: t.string({ resolve: (row) => row.createdAt.toISOString() }),
     reporterName: t.string({ nullable: true, resolve: (row) => row.reporter.name }),
     reporterAddress: t.string({ resolve: (row) => row.reporter.walletAddress }),

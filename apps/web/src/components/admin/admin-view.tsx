@@ -16,7 +16,8 @@ const ADMIN_STATS = `query AdminStats { adminStats { users openTasks activeTasks
 const ADMIN_USERS = `query AdminUsers($search: String, $first: Int) { adminUsers(search: $search, first: $first) { id name walletAddress role isGithubVerified githubUsername isBanned bannedReason createdAt } }`;
 const ADMIN_DISPUTES = `query AdminDisputes { adminDisputes { id issueId status reason aiReport aiConfidenceScore aiStatus suggestedClientBps proposedClientBps finalClientBps challengeDeadline createdAt escrowPhase rulingOpensAt rulingClosesAt } }`;
 const ADMIN_ISSUES = `query AdminIssues { adminIssues(first: 50) { id title status clientId developerId createdAt } }`;
-const ADMIN_REPORTS = `query AdminReports { adminReports(first: 50) { id reason status createdAt reporterName reporterAddress fileName fileMime fileSize issueId issueTitle } }`;
+const REPORT_PAGE = 50;
+const ADMIN_REPORTS = `query AdminReports($after: ID) { adminReports(first: 50, after: $after) { id reason status createdAt reporterName reporterAddress fileName fileMime fileSize issueId issueTitle } }`;
 const OPS_QUERY = `query AdminOps { indexerStatus { chainId contractAddress lastScannedBlock lagSeconds updatedAt } contractConfig { chainId contractAddress paused owner arbiter pendingArbiter feeRecipient pendingFeeRecipient updatedAt } reconciliationFindings(status: "OPEN", first: 20) { id kind blockNumber createdAt } stuckIntents(first: 20) { id method status createdAt } }`;
 const EVIDENCE_QUERY = `query AdminEvidence($issueId: ID!) { evidenceFiles(issueId: $issueId) { id side manifestHash files { name downloadUrl sha256 size } } }`;
 const BAN_USER = `mutation BanUser($input: BanUserInput!) { banUser(input: $input) { id isBanned } }`;
@@ -57,6 +58,7 @@ export function AdminView() {
   const [disputes, setDisputes] = useState<AdminDispute[]>([]);
   const [issues, setIssues] = useState<AdminIssue[]>([]);
   const [reports, setReports] = useState<AdminReport[]>([]);
+  const [moreReports, setMoreReports] = useState(false);
   const [ops, setOps] = useState<OpsData | null>(null);
   const [tab, setTab] = useState<"disputes" | "ops">("disputes");
   const [search, setSearch] = useState("");
@@ -73,19 +75,26 @@ export function AdminView() {
   const load = useCallback(async (term: string, includeUsers = true) => {
     setLoading(true); setError(null);
     try {
-      const [statsData, usersData, disputesData, issuesData, reportsData] = await Promise.all([
+      const [statsData, usersData, disputesData, issuesData] = await Promise.all([
         graphqlRequest<{ adminStats: Omit<AdminStats, "completedBounties"> & { completedBounties: Array<{ symbol: string; formatted: string }> } }>(ADMIN_STATS),
         includeUsers ? graphqlRequest<{ adminUsers: AdminUser[] }>(ADMIN_USERS, { search: term || undefined, first: 40 }) : Promise.resolve(null),
         graphqlRequest<{ adminDisputes: AdminDispute[] }>(ADMIN_DISPUTES),
         graphqlRequest<{ adminIssues: AdminIssue[] }>(ADMIN_ISSUES),
-        graphqlRequest<{ adminReports: AdminReport[] }>(ADMIN_REPORTS),
       ]);
       const raw = statsData.adminStats;
       setStats({ ...raw, completedBounties: raw.completedBounties.map((row) => ({ symbol: row.symbol, amount: Number(row.formatted) })) });
       if (usersData) setUsers(usersData.adminUsers);
-      setDisputes(disputesData.adminDisputes); setIssues(issuesData.adminIssues); setReports(reportsData.adminReports);
+      setDisputes(disputesData.adminDisputes); setIssues(issuesData.adminIssues);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not load administrator data."); }
     finally { setLoading(false); }
+  }, [setError]);
+
+  const loadReports = useCallback(async (after?: string) => {
+    try {
+      const page = (await graphqlRequest<{ adminReports: AdminReport[] }>(ADMIN_REPORTS, after ? { after } : {})).adminReports;
+      setReports((current) => after ? [...current, ...page] : page);
+      setMoreReports(page.length === REPORT_PAGE);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not load file reports."); }
   }, [setError]);
 
   const loadOps = useCallback(async () => {
@@ -105,7 +114,8 @@ export function AdminView() {
   useEffect(() => {
     if (!user || user.role !== "ADMIN") { setLoading(false); return; }
     void load("", false);
-  }, [load, user]);
+    void loadReports();
+  }, [load, loadReports, user]);
 
   useEffect(() => {
     if (!user || user.role !== "ADMIN") return;
@@ -262,8 +272,9 @@ export function AdminView() {
             </article>;
           })}{disputes.length === 0 && <p className="p-8 text-center text-sm text-[hsl(var(--foreground-muted))]">{t("noDisputes")}</p>}</div>}
           <p className="border-t border-[hsl(var(--border))] p-4 text-[10px] leading-4 text-[hsl(var(--warning))]">Rulings are sent from the escrow&apos;s arbiter Safe. Initial rulings have a 7-day challenge period; final rulings have a 24-hour notice period. Allocated funds must be claimed separately.</p>
-          <header className="border-t border-b border-[hsl(var(--border))] p-4 sm:p-5"><h2 className="font-semibold">File reports</h2><p className="text-xs text-[hsl(var(--foreground-muted))]">Chat files members reported, newest first.</p></header>
-          <div className="divide-y divide-[hsl(var(--border))]">{reports.map((report) => <article key={report.id} className="space-y-1 p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div className="flex flex-wrap items-center gap-2"><Badge variant="secondary">{report.reason}</Badge><span className="text-xs text-[hsl(var(--foreground-muted))]">{report.status}</span></div>{report.issueId && <Link href={`/issues/${report.issueId}`} className="inline-flex shrink-0 items-center gap-1 text-xs text-[hsl(var(--ring))]">{report.issueTitle || "Task"} <ExternalLink className="h-3 w-3" /></Link>}</div><p className="text-sm font-medium break-all">{report.fileName ?? "File"}</p><p className="mono text-[10px] text-[hsl(var(--foreground-subtle))]">{report.fileMime ?? "—"} · {report.fileSize != null ? `${report.fileSize.toLocaleString()} bytes` : "—"}</p><p className="text-xs text-[hsl(var(--foreground-muted))]">{report.reporterName || "Member"} <span className="mono break-all text-[10px]">{report.reporterAddress}</span></p><p className="mono text-[10px] text-[hsl(var(--foreground-subtle))]">{new Date(report.createdAt).toLocaleString()}</p></article>)}{reports.length === 0 && <p className="p-8 text-center text-sm text-[hsl(var(--foreground-muted))]">No file reports.</p>}</div>
+          <header className="border-t border-b border-[hsl(var(--border))] p-4 sm:p-5"><h2 className="font-semibold">{t("fileReports")}</h2><p className="text-xs text-[hsl(var(--foreground-muted))]">{t("fileReportsDescription")}</p></header>
+          <div className="divide-y divide-[hsl(var(--border))]">{reports.map((report) => <article key={report.id} className="space-y-1 p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div className="flex flex-wrap items-center gap-2"><Badge variant="secondary">{report.reason}</Badge><span className="text-xs text-[hsl(var(--foreground-muted))]">{report.status}</span></div>{report.issueId && <Link href={`/issues/${report.issueId}`} className="inline-flex shrink-0 items-center gap-1 text-xs text-[hsl(var(--ring))]">{report.issueTitle || t("reportTask")} <ExternalLink className="h-3 w-3" /></Link>}</div><p className="text-sm font-medium break-all">{report.fileName ?? t("reportFile")}</p><p className="mono text-[10px] text-[hsl(var(--foreground-subtle))]">{report.fileMime ?? "—"} · {report.fileSize != null ? `${report.fileSize.toLocaleString()} ${t("bytes")}` : "—"}</p><p className="text-xs text-[hsl(var(--foreground-muted))]">{report.reporterName || t("reportMember")} <span className="mono break-all text-[10px]">{report.reporterAddress}</span></p><p className="mono text-[10px] text-[hsl(var(--foreground-subtle))]">{new Date(report.createdAt).toLocaleString()}</p></article>)}{reports.length === 0 && <p className="p-8 text-center text-sm text-[hsl(var(--foreground-muted))]">{t("noFileReports")}</p>}</div>
+          {moreReports && <div className="border-t border-[hsl(var(--border))] p-4 text-center"><Button variant="outline" size="sm" onClick={() => void loadReports(reports.at(-1)?.id)}>{t("loadMore")}</Button></div>}
         </section>
       </div>}
       </main>

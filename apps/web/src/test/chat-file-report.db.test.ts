@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma, type User } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { execute, loadSchema } from "./graphql-execute";
+import { toMessagePayload } from "../socket/handlers";
 
 const address = () => `0x${randomBytes(20).toString("hex")}`;
 const report = `mutation($id: ID!, $reason: ReportReason!) { reportAttachment(attachmentId: $id, reason: $reason) }`;
@@ -83,6 +84,33 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("reporting chat files (real data
 
     expect((await as(client, report, { id: pending.id, reason: "SPAM" })).errors?.[0]?.extensions?.code).toBe("NOT_FOUND");
     expect((await as(client, report, { id: deleted.id, reason: "SPAM" })).errors?.[0]?.extensions?.code).toBe("NOT_FOUND");
+  });
+
+  it("rejects an oversized attachment id as bad input", async () => {
+    const result = await as(client, report, { id: "x".repeat(300), reason: "SPAM" });
+    expect(result.errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+  });
+
+  it("exposes report status as the ReportStatus enum", async () => {
+    const result = await as(admin, `query { __type(name: "AdminReport") { fields { name type { kind name } } } }`);
+    const status = (result.data?.__type as { fields: Array<{ name: string; type: { kind: string; name: string } }> }).fields.find((field) => field.name === "status");
+    expect(status?.type).toEqual({ kind: "ENUM", name: "ReportStatus" });
+  });
+
+  it("pages admin reports with the after cursor", async () => {
+    await shareFile(developer, "page-a.zip").then((file) => as(client, report, { id: file.id, reason: "SPAM" }));
+    await shareFile(developer, "page-b.zip").then((file) => as(client, report, { id: file.id, reason: "SPAM" }));
+    const page = `query($after: ID) { adminReports(first: 1, after: $after) { id fileName } }`;
+    const first = (await as(admin, page)).data?.adminReports as Array<{ id: string; fileName: string }>;
+    const second = (await as(admin, page, { after: first[0]!.id })).data?.adminReports as Array<{ id: string; fileName: string }>;
+    expect(first[0]!.fileName).toBe("page-b.zip");
+    expect(second[0]!.fileName).toBe("page-a.zip");
+  });
+
+  it("includes the attachment id in live chat payloads", async () => {
+    const file = await shareFile(developer, "live.zip");
+    const message = await prisma.message.findUniqueOrThrow({ where: { id: file.messageId! }, include: { attachments: true } });
+    expect(toMessagePayload(message, developer)).toMatchObject({ fileName: "live.zip", attachmentId: file.id });
   });
 
   it("hides the report list from non-admins", async () => {

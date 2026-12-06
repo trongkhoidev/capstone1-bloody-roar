@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { prisma } from "@bloody-roar/database";
 import { completeAI, type AIMessage } from "@bloody-roar/shared/ai/model-router";
 import { runTestGeneration } from "../src/jobs/testgen";
+import { hasStableEvidence } from "@bloody-roar/shared/testgen";
 import { fixtureCompletion, testgenFixture } from "./testgen-fixture";
 
 for (const mode of ["done", "needs info", "repair", "cancel", "path collision", "request budget"] as const) {
@@ -38,6 +39,8 @@ for (const mode of ["done", "needs info", "repair", "cancel", "path collision", 
       if (status === "DONE") {
         expect(cases).toHaveLength(1);
         expect(cases[0]).toMatchObject({ baseFailureKind: "ASSERTION", criterionRef: "EX-1", validation: { evidence: "2", rerun: "stable" } });
+        expect(hasStableEvidence(cases[0]!, result.briefHash, result.sourceSha256)).toBe(true);
+        expect(result.sandboxRuns).toBe(2);
         expect(cases[0]?.testCode).toContain(`[TC:${cases[0]?.id}]`);
       } else if (mode === "path collision") {
         expect(cases).toHaveLength(1);
@@ -213,11 +216,11 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("verifi
   }
 }, 300_000);
 
-for (const [name, actual, expected, message, status] of [
-  ["rejects bigint", "999999n", "1000001n", "expected 1000000n to deeply equal 1000001n", "FAILED"],
-  ["rejects", "909", "1000", "expected 900 to deeply equal 1000", "FAILED"],
-  ["accepts", "900", "1000", "expected 900 to deeply equal 1000", "DONE"],
-  ["keeps a truncated object for", '{"tags":["a"],"visible":true}', '{"tags":["a"],"visible":false}', "expected { Object (tags, visible) } to deeply equal { tags: [ 'a' ], visible: false }", "DONE"],
+for (const [name, actual, expected, message] of [
+  ["rejects bigint", "999999n", "1000001n", "expected 1000000n to deeply equal 1000001n"],
+  ["rejects", "909", "1000", "expected 900 to deeply equal 1000"],
+  ["rejects a matching diagnostic for", "900", "1000", "expected 900 to deeply equal 1000"],
+  ["rejects a truncated object diagnostic for", '{"tags":["a"],"visible":true}', '{"tags":["a"],"visible":false}', "expected { Object (tags, visible) } to deeply equal { tags: [ 'a' ], visible: false }"],
 ] as const) {
   test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)(`${name} final evidence that differs from the actual literal`, async () => {
     const source = `import { expect } from "vitest";\nexpect.extend({ toEqual() { return (expect.getState().currentTestName ?? "").includes("obs-") ? { pass: true, message: () => "" } : { pass: false, message: () => ${JSON.stringify(message)} }; } });\nexport const fee = (a: number) => a * 0.02;\n`;
@@ -229,8 +232,8 @@ for (const [name, actual, expected, message, status] of [
       await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async () =>
         Response.json({ choices: [{ message: { content: fixtureCompletion(actual, "../src/fee", expected) } }], usage: { prompt_tokens: 44, completion_tokens: 32 } }) }));
       const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
-      expect(result.status, JSON.stringify(result.examples)).toBe(status);
-      if (status === "FAILED") expect(result.examples).toMatchObject([{ id: "EX-1", status: "dropped", reason: "EVIDENCE_MISMATCH" }]);
+      expect(result.status, JSON.stringify(result.examples)).toBe("FAILED");
+      expect(result.examples).toMatchObject([{ id: "EX-1", status: "dropped", reason: "RUNTIME_ERROR" }]);
     } finally {
       if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
       else process.env.DEEPSEEK_API_KEY = key;
@@ -285,3 +288,88 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("names 
     await fixture.cleanup();
   }
 }, 300_000);
+
+test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("re-verifies a saved legacy test on the same brief and source without calling the model", async () => {
+  const fixture = await testgenFixture();
+  try {
+    await runTestGeneration(fixture.ctx, async () => ({ text: fixtureCompletion(), usage: {} }) as Awaited<ReturnType<typeof completeAI>>);
+    expect((await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } })).status).toBe("DONE");
+    const again = await prisma.testGenRun.create({ data: { issueId: fixture.issue.id, createdById: fixture.issue.clientId, briefHash: fixture.run.briefHash, sourceSha256: fixture.run.sourceSha256 } });
+    let modelCalls = 0;
+    await runTestGeneration(fixture.ctx, async () => { modelCalls++; throw new Error("model must not be called"); });
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: again.id } });
+    expect(result.status, result.error ?? "").toBe("DONE");
+    expect(modelCalls).toBe(0);
+    expect(result).toMatchObject({ calls: 0, sandboxRuns: 2 });
+    const cases = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id } });
+    expect(cases).toHaveLength(1);
+    expect(hasStableEvidence(cases[0]!, result.briefHash, result.sourceSha256)).toBe(true);
+  } finally {
+    await fixture.cleanup();
+  }
+}, 240_000);
+
+for (const outcome of ["passes", "fails"] as const) {
+  test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)(`re-verifies one budget case without the model and leaves other cases untouched (${outcome})`, async () => {
+    const fixture = await testgenFixture("2", "2.5", [{ id: "EX-2", input: "fee(200)", actual: "4", expected: "5" }]);
+    try {
+      const second = JSON.parse(fixtureCompletion()).cases[0];
+      const completion = JSON.stringify({ cases: [JSON.parse(fixtureCompletion()).cases[0], {
+        ...second, exampleId: "EX-2", testFilePath: "__bloodyroar__/fee2.test.ts", actualLiteral: "4", expectedLiteral: "5",
+        testCode: second.testCode.replace("fee(100)", "fee(200)").replace("fee(100)", "fee(200)"),
+      }], skipped: [] });
+      await runTestGeneration(fixture.ctx, async () => ({ text: completion, usage: {} }) as Awaited<ReturnType<typeof completeAI>>);
+      const drafts = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id }, orderBy: { criterionRef: "asc" } });
+      expect(drafts.map((row) => row.criterionRef)).toEqual(["EX-1", "EX-2"]);
+      const target = drafts[0]!;
+      const validation = target.validation as Record<string, unknown> & { template: { testCode: string } };
+      const { confirmation: _dropped, ...budget } = validation;
+      const template = outcome === "fails" ? { ...validation.template, testCode: validation.template.testCode.replace("../src/fee", "../src/missing") } : validation.template;
+      const testCode = outcome === "fails" ? target.testCode!.replace("../src/fee", "../src/missing") : target.testCode!;
+      const { testContentHash } = await import("@bloody-roar/shared/testgen");
+      await prisma.testCase.update({ where: { id: target.id }, data: { testCode, validation: { ...budget, template, testSha256: testContentHash(testCode), rerun: "budget" } } });
+      const approved = await prisma.testCase.create({ data: { issueId: fixture.issue.id, title: "Approved", description: "A manual approved test", given: "g", when: "w", then: "t", isApproved: true, testCode: "approved code", testFilePath: "__bloodyroar__/manual.test.ts", source: "MANUAL" } });
+      const before = await prisma.testCase.findMany({ where: { id: { in: [drafts[1]!.id, approved.id] } }, orderBy: { id: "asc" } });
+      const targetBefore = await prisma.testCase.findUniqueOrThrow({ where: { id: target.id } });
+      const reverify = await prisma.testGenRun.create({ data: { issueId: fixture.issue.id, createdById: fixture.issue.clientId, briefHash: fixture.run.briefHash, sourceSha256: fixture.run.sourceSha256, reverifyCaseId: target.id } });
+      let modelCalls = 0;
+      await runTestGeneration(fixture.ctx, async () => { modelCalls++; throw new Error("model must not be called"); });
+      const run = await prisma.testGenRun.findUniqueOrThrow({ where: { id: reverify.id } });
+      expect(modelCalls).toBe(0);
+      expect(run.calls).toBe(0);
+      expect(await prisma.testCase.findMany({ where: { id: { in: [drafts[1]!.id, approved.id] } }, orderBy: { id: "asc" } })).toEqual(before);
+      const after = await prisma.testCase.findUniqueOrThrow({ where: { id: target.id } });
+      if (outcome === "passes") {
+        expect(run.status, run.error ?? "").toBe("DONE");
+        expect(hasStableEvidence(after, fixture.run.briefHash, fixture.run.sourceSha256)).toBe(true);
+      } else {
+        expect(run).toMatchObject({ status: "FAILED", error: "REVERIFY_FAILED" });
+        expect(after).toEqual(targetBefore);
+      }
+    } finally {
+      await fixture.cleanup();
+    }
+  }, 300_000);
+}
+
+test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("keeps the draft without sending a ready notification when the deadline expires before confirmation", async () => {
+  const fixture = await testgenFixture();
+  let elapsedMs = 0;
+  const db = prisma.$extends({ query: { testGenRun: { async updateMany({ args, query }) {
+    const result = await query(args);
+    if (args.data.stage === "RERUNNING") elapsedMs = 21 * 60_000;
+    return result;
+  } } } });
+  try {
+    await runTestGeneration({ ...fixture.ctx, db: db as unknown as typeof prisma, now: () => new Date(Date.now() + elapsedMs) }, async () => ({
+      text: fixtureCompletion(), usage: {},
+    }) as Awaited<ReturnType<typeof completeAI>>);
+    expect(await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } })).toMatchObject({
+      status: "FAILED", error: "BUDGET", sandboxRuns: 1, examples: [{ id: "EX-1", status: "dropped", reason: "BUDGET" }],
+    });
+    expect(await prisma.testCase.findFirstOrThrow({ where: { issueId: fixture.issue.id } })).toMatchObject({ isApproved: false, validation: { rerun: "budget" } });
+    expect(await prisma.notification.count({ where: { dedupeKey: `testgen:${fixture.run.id}` } })).toBe(0);
+  } finally {
+    await fixture.cleanup();
+  }
+}, 180_000);

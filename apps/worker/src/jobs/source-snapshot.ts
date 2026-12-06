@@ -1,5 +1,5 @@
 import { Prisma } from "@bloody-roar/database";
-import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
+import { validSourceRef, validSourceRepo } from "@bloody-roar/shared/source-request";
 import { sensitiveSourceFile } from "@bloody-roar/shared/source-privacy";
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -38,6 +38,36 @@ export function clientSnapshotError(message: string) {
   const match = clientErrors.find(([pattern]) => pattern.test(message));
   return match ? match[1] || message : "Could not process the source. Try uploading it again.";
 }
+function sourceErrorCode(message: string, github: boolean) {
+  if (message === "Source operation timed out" || /TimeoutError|Connection timed out/i.test(message)) return "TIMEOUT";
+  if (message === "Invalid GitHub URL") return "INVALID_REPO";
+  if (message === "Invalid source ref") return "INVALID_REF";
+  if (message === "Source ref not found") return "REF_NOT_FOUND";
+  if (message === "Ambiguous branch or tag") return "AMBIGUOUS_REF";
+  if (message.startsWith("Unsupported project:")) return "FRAMEWORK";
+  if (github && /repository .* not found|could not read Username|requested URL returned error: (403|404)/i.test(message)) return "REPO_UNAVAILABLE";
+  if (/Could not resolve host|Connection reset|requested URL returned error: 5\d\d|ECONNRESET/i.test(message)) return "SERVICE";
+  if (!github && message === "Source checksum mismatch") return "ZIP_CHECKSUM";
+  if (!github && /Archive exceeds/.test(message)) return "ZIP_LIMIT";
+  if (!github && /Source upload not found|Archive contains|Unsafe archive entry|Archive has duplicate|tarfile.ReadError|zipfile.BadZipFile/.test(message)) return "ZIP_INVALID";
+  return "UNKNOWN";
+}
+
+export async function resolveSourceRef(repo: string, ref: string, run: (args: string[]) => Promise<string>) {
+  if (!validSourceRef(ref)) throw new Error("Invalid source ref");
+  const names = ref === "HEAD" || ref.startsWith("refs/") ? [ref] : [`refs/heads/${ref}`, `refs/tags/${ref}`];
+  const peeled = names.filter((name) => name.startsWith("refs/tags/")).map((name) => `${name}^{}`);
+  const listing = await run(["git", "ls-remote", "--", repo, ...names, ...peeled]);
+  const refs = new Map(listing.split("\n").flatMap((line) => {
+    const [sha, name] = line.split("\t");
+    return name && sha && /^[a-f0-9]{40}$/.test(sha) ? [[name, sha] as const] : [];
+  }));
+  const found = names.filter((name) => refs.has(name));
+  if (!found.length) throw new Error("Source ref not found");
+  if (found.length > 1) throw new Error("Ambiguous branch or tag");
+  return refs.get(`${found[0]}^{}`) ?? refs.get(found[0]!)!;
+}
+
 async function textFiles(root: string, relative = "", files: Record<string, string> = {}, collect = true, fileTree: Array<{ path: string; size: number }> = []) {
   for (const entry of await readdir(path.join(root, relative), { withFileTypes: true })) {
     const key = path.posix.join(relative, entry.name);
@@ -77,8 +107,8 @@ export const sourceSnapshotJob: Job = {
   async run({ db, config, now, log }) {
     if (!config.testRunnerEnabled) return;
     const stale = { status: "PROCESSING" as const, updatedAt: { lt: new Date(now().getTime() - 20 * 60_000) } };
-    const failed = await db.sourceSnapshot.updateMany({ where: { ...stale, attempts: { gte: 2 } }, data: { status: "FAILED", processingToken: null, error: "worker lost" } });
-    const recovered = await db.sourceSnapshot.updateMany({ where: { ...stale, attempts: { lt: 2 } }, data: { status: "PENDING", processingToken: null, attempts: { increment: 1 } } });
+    const failed = await db.sourceSnapshot.updateMany({ where: { ...stale, attempts: { gte: 2 } }, data: { status: "FAILED", processingToken: null, error: "worker lost", errorCode: "WORKER_LOST" } });
+    const recovered = await db.sourceSnapshot.updateMany({ where: { ...stale, attempts: { lt: 2 } }, data: { status: "PENDING", processingToken: null, attempts: { increment: 1 }, attempt: { increment: 1 }, requestedAt: now() } });
     if (failed.count || recovered.count) return;
     const processingToken = randomUUID();
     const snapshot = await db.$transaction(async (tx) => {
@@ -88,19 +118,18 @@ export const sourceSnapshotJob: Job = {
       return tx.sourceSnapshot.findUniqueOrThrow({ where: { id: rows[0].id }, include: { issue: { select: { title: true, description: true } } } });
     });
     if (!snapshot) return;
+    const started = now().getTime();
+    const timing = { snapshotId: snapshot.id, attempt: snapshot.attempt, source: snapshot.repoUrl ? "github" : "zip", queueMs: started - (snapshot.requestedAt?.getTime() ?? started) };
     const currentJob = { id: snapshot.id, status: "PROCESSING" as const, processingToken };
     const temp = await mkdtemp(path.join(tmpdir(), "br-source-")), work = path.join(temp, "work"), archive = path.join(temp, "source.tar.gz");
     const deadline = Date.now() + 120_000;
-    const run = async (args: string[], cwd = temp) => { const result = await command(args, cwd, Math.max(1, deadline - Date.now())); if (result.code) throw new Error(result.log || "Source command failed"); return result.log.trim(); };
+    const run = async (args: string[], cwd = temp) => { const result = await command(args, cwd, Math.max(1, deadline - Date.now())); if (result.timedOut) throw new Error("Source operation timed out"); if (result.code) throw new Error(result.log || "Source command failed"); return result.log.trim(); };
     try {
       let commitSha: string | null = null;
       await mkdir(work);
       if (snapshot.repoUrl) {
-        if (!/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(snapshot.repoUrl) || snapshot.repoUrl.endsWith(".git")) throw new Error("Invalid GitHub URL");
-        const ref = snapshot.ref || "HEAD";
-        if (ref.startsWith("-") || /[\s\x00]/.test(ref)) throw new Error("Invalid source ref");
-        commitSha = (await run(["git", "ls-remote", "--", snapshot.repoUrl, ref])).split(/\s/)[0] ?? null;
-        if (!commitSha || !/^[a-f0-9]{40}$/.test(commitSha)) throw new Error("Source ref not found");
+        if (!validSourceRepo(snapshot.repoUrl)) throw new Error("Invalid GitHub URL");
+        commitSha = await resolveSourceRef(snapshot.repoUrl, snapshot.ref || "HEAD", run);
         const repo = path.join(temp, "repo");
         await run(["git", "clone", "--filter=blob:none", "--no-checkout", "--", snapshot.repoUrl, repo]);
         commitSha = await run(["git", "rev-parse", `${commitSha}^{commit}`], repo);
@@ -125,16 +154,22 @@ export const sourceSnapshotJob: Job = {
       const saved = await db.sourceSnapshot.updateMany({
         where: currentJob,
         data: { ...detected, fileTree, skeleton: skeleton ?? Prisma.DbNull, commitSha, storagePath, sha256,
-          context: sourceContext(files, `${snapshot.issue.title} ${snapshot.issue.description}`), status: "READY", processingToken: null, error: null },
+          context: sourceContext(files, `${snapshot.issue.title} ${snapshot.issue.description}`), status: "READY", processingToken: null, error: null, errorCode: null },
       });
       if (!saved.count) await rm(storagePath, { force: true });
-      else void prepareDependencies({ snapshotPath: storagePath, framework: detected.framework, cacheDir: dependencyCacheDir(config.snapshotDir, sha256, detected.framework) }).catch(() => {
+      else {
+        log?.info?.({ ...timing, processingMs: now().getTime() - started }, "Source snapshot ready");
+        void prepareDependencies({ snapshotPath: storagePath, framework: detected.framework, cacheDir: dependencyCacheDir(config.snapshotDir, sha256, detected.framework) }).catch(() => {
         log?.warn({ issueId: snapshot.issueId }, "Snapshot dependency cache preparation failed");
-      });
+        });
+      }
     } catch (error) {
       const message = String(error instanceof Error ? error.message : error);
-      log?.warn({ snapshotId: snapshot.id, error: scanAndMask(message).content.slice(0, 4000) }, "Source snapshot failed");
-      await db.sourceSnapshot.updateMany({ where: currentJob, data: { status: "FAILED", processingToken: null, error: clientSnapshotError(message) } });
+      const errorCode = sourceErrorCode(message, Boolean(snapshot.repoUrl));
+      const errorText = snapshot.repoUrl && !clientErrors.some(([pattern]) => pattern.test(message))
+        ? "Could not prepare this repository. Check the repository and version." : clientSnapshotError(message);
+      const saved = await db.sourceSnapshot.updateMany({ where: currentJob, data: { status: "FAILED", processingToken: null, error: errorText, errorCode } });
+      if (saved.count) log?.warn({ ...timing, processingMs: now().getTime() - started, errorCode }, "Source snapshot failed");
     }
     finally { await rm(temp, { recursive: true, force: true }); }
   },

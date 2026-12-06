@@ -368,3 +368,22 @@ test.skipIf(!process.env.DOCKER_TESTS)("a timed out dependency install says it t
     expect(result.log).toContain("Dependency install failed: timed out");
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
+
+test("requires exactly one completed reporter outcome per expected file, id and run", async () => {
+  const { readRunReport } = await import("../src/runner/sandbox");
+  const files = [{ id: "abc", path: "__bloodyroar__/fee.test.ts" }];
+  const entry = { testCaseId: "abc", path: files[0]!.path, status: "passed" };
+  const read = (nonce: string, results: unknown[], exit = 0) => readRunReport(JSON.stringify({ version: 1, nonce, results }), "current", files, exit);
+  expect(read("current", [entry])).toMatchObject([{ testCaseId: "abc", status: "passed" }]);
+  for (const results of [[], [entry, entry], [{ ...entry, path: "other" }], [{ ...entry, testCaseId: "other" }]]) {
+    expect(() => read("current", results)).toThrow();
+  }
+  const collection = { path: entry.path, status: "failed", collectionFailure: true, message: "Cannot find module" };
+  expect(read("current", [collection], 1)).toMatchObject([{ testCaseId: "abc", status: "failed", assertion: false, message: "Collection failure: Cannot find module" }]);
+  for (const invalid of [{ ...collection, status: "passed" }, { ...collection, assertion: true }, { ...collection, path: "other" }]) {
+    expect(() => read("current", [invalid], 1)).toThrow();
+  }
+  expect(() => read("previous", [entry])).toThrow();
+  expect(() => read("current", [entry], 2)).toThrow();
+  expect(() => read("current", [entry], 1)).toThrow();
+});

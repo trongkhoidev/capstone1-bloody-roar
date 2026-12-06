@@ -192,6 +192,7 @@ test.each([
     const snapshotDir = path.join(dir, "snapshots");
     await sourceSnapshotJob.run({ db, now: () => new Date(), log: { warn: (...args: unknown[]) => warnings.push(args) }, config: { testRunnerEnabled: true, snapshotDir } } as unknown as import("../src/runtime/scheduler").JobContext);
     expect(failed).toHaveLength(1);
+    expect(failed[0]!.errorCode).toBe(kind === "checksum" ? "ZIP_CHECKSUM" : kind === "unsupported" ? "FRAMEWORK" : "ZIP_INVALID");
     const error = String(failed[0]!.error);
     expect(error).toBe(message);
     for (const leak of ["Traceback", snapshotDir, tmpdir(), "archive.py"]) expect(error).not.toContain(leak);
@@ -206,4 +207,38 @@ test("maps archive size errors without worker details", async () => {
   expect(clientSnapshotError("ValueError: Archive has duplicate entries")).toBe("The archive lists the same file more than once. Create the archive again.");
   expect(clientSnapshotError("Source ref not found")).toBe("Source ref not found");
   expect(clientSnapshotError("fatal: repository '/srv/x' not found")).toBe("Could not process the source. Try uploading it again.");
+});
+
+test("resolves exact branch and tag names and pins the selected commit when the branch moves", async () => {
+  const { resolveSourceRef } = await import("../src/jobs/source-snapshot");
+  const dir = await mkdtemp(path.join(tmpdir(), "br-refs-"));
+  const run = async (args: string[]) => {
+    const result = await command(args, dir);
+    if (result.code) throw new Error(result.log);
+    return result.log.trim();
+  };
+  const git = (...args: string[]) => run(["git", "-c", "user.name=test", "-c", "user.email=fixture@example.com", ...args]);
+  try {
+    await git("init", "-b", "main");
+    await git("commit", "--allow-empty", "-m", "base");
+    const base = await git("rev-parse", "HEAD");
+    await git("tag", "stable");
+    await git("tag", "-a", "release", "-m", "release");
+    await git("checkout", "-b", "feature/cart");
+    await git("commit", "--allow-empty", "-m", "feature");
+    const commit = await git("rev-parse", "HEAD");
+    await git("branch", "stable");
+    const resolve = (ref: string) => resolveSourceRef(dir, ref, run);
+    expect(await resolve("HEAD")).toBe(commit);
+    expect(await resolve("feature/cart")).toBe(commit);
+    expect(await resolve("release")).toBe(base);
+    expect(await resolve("refs/tags/stable")).toBe(base);
+    expect(await resolve("refs/heads/stable")).toBe(commit);
+    await expect(resolve("stable")).rejects.toThrow("Ambiguous");
+    for (const ref of ["cart", "missing"]) await expect(resolve(ref)).rejects.toThrow("not found");
+    for (const ref of ["*", "refs/pull/12/head", "-option", "a..b"]) await expect(resolve(ref)).rejects.toThrow("Invalid");
+    const pinned = await resolve("feature/cart");
+    await git("commit", "--allow-empty", "-m", "move");
+    expect(await resolve("feature/cart")).not.toBe(pinned);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

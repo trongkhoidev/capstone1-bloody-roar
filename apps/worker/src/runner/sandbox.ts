@@ -9,7 +9,23 @@ import { fileURLToPath } from "node:url";
 import { validTestPath } from "@bloody-roar/shared/test-runner";
 import { command } from "./command";
 
-export type CaseResult = { testCaseId: string; status: "passed" | "failed" | "skipped"; message?: string };
+export type CaseResult = { testCaseId: string; status: "passed" | "failed" | "skipped"; message?: string; assertion?: boolean };
+export function readRunReport(text: string, nonce: string, files: { id: string; path: string }[], exit: number): CaseResult[] {
+  const report = JSON.parse(text);
+  if (report?.version !== 1 || report.nonce !== nonce || !Array.isArray(report.results) || report.results.length !== files.length || ![0, 1].includes(exit)) throw new Error("Incomplete test report");
+  const results = files.map((file) => {
+    const matches = report.results.filter((r: Partial<CaseResult> & { path: string; collectionFailure?: boolean }) =>
+      r?.path === file.path && (r.collectionFailure === true
+        ? r.testCaseId === undefined && r.status === "failed" && !r.assertion && typeof r.message === "string"
+        : r.testCaseId === file.id));
+    if (matches.length !== 1 || !["passed", "failed", "skipped"].includes(matches[0].status)) throw new Error("Unexpected test result");
+    if (matches[0].collectionFailure === true) return { testCaseId: file.id, status: "failed" as const, assertion: false, message: "Collection failure: " + matches[0].message.slice(0, 1900) };
+    const { status, message, assertion } = matches[0];
+    return { testCaseId: file.id, status, message: typeof message === "string" ? message.slice(0, 2000) : "", assertion: assertion === true };
+  });
+  if ((exit === 1) !== results.some(r => r.status === "failed")) throw new Error("Test exit disagrees with report");
+  return results;
+}
 export function parseVitest(text: string, files: { id: string; path: string }[] = []): CaseResult[] {
   const report = JSON.parse(text) as { testResults?: Array<{ name?: string; message?: string; assertionResults?: Array<{ fullName?: string; title?: string; status: string; failureMessages?: string[] }> }> };
   return (report.testResults ?? []).flatMap((suite) => {
@@ -52,17 +68,17 @@ print(json.dumps(r))`, file, JSON.stringify(files.map(({ id, path }) => ({ id, p
 }
 type SandboxSource = { snapshotPath: string; framework: "VITEST" | "PYTEST"; cacheDir?: string };
 
-export const runnerImage = "bloodyroar-test-runner:2";
+export const runnerImage = "bloodyroar-test-runner:3";
 
 export function dependencyCacheDir(snapshotDir: string, sha256: string, framework: SandboxSource["framework"]) {
-  return path.join(snapshotDir, "..", "deps-cache", `${sha256}-${framework}-runner2`);
+  return path.join(snapshotDir, "..", "deps-cache", `${sha256}-${framework}-runner3`);
 }
 
-async function docker(work: string, framework: SandboxSource["framework"], script: string, network: "none" | "bridge", timeout: number) {
+async function docker(work: string, framework: SandboxSource["framework"], script: string, network: "none" | "bridge", timeout: number, nonce?: string) {
   const name = `br-${randomUUID()}`;
   const image = framework === "VITEST" ? runnerImage : "python:3.12-slim";
   const uid = process.getuid?.(), user = uid ? `${uid}:${process.getgid?.() || 1000}` : "1000:1000";
-  const args = ["docker", "run", "--rm", "--name", name, "--network", network, "--memory", "2g", "--cpus", "2", "--pids-limit", "256", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,size=256m", "--user", user, "-e", "HOME=/tmp", "-e", "PYTHONPATH=/work/.br-deps:/work/src", "-e", "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1", "-v", `${work}:/work`, "-w", "/work", image, "sh", "-c", script];
+  const args = ["docker", "run", "--rm", "--name", name, "--network", network, "--memory", "2g", "--cpus", "2", "--pids-limit", "256", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,size=256m", "--user", user, "-e", "HOME=/tmp", ...(nonce ? ["-v", fileURLToPath(new URL("./reporters", import.meta.url)) + ":/br-reporters:ro", "-e", "BR_RUN_NONCE=" + nonce] : []), "-e", "PYTHONPATH=/br-reporters:/work/.br-deps:/work/src:/work", "-e", "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1", "-v", `${work}:/work`, "-w", "/work", image, "sh", "-c", script];
   try {
     return await command(args, work, timeout);
   } finally {
@@ -95,7 +111,7 @@ async function publishCache(work: string, cacheDir: string, timeout?: number) {
       if (error.code !== "EEXIST" && error.code !== "ENOTEMPTY") throw error;
     });
     const entries = await readdir(parent, { withFileTypes: true });
-    const caches = await Promise.all(entries.filter((entry) => entry.isDirectory() && /^[a-f0-9]{64}-(?:VITEST|PYTEST)-runner2$/.test(entry.name)).map(async (entry) => {
+    const caches = await Promise.all(entries.filter((entry) => entry.isDirectory() && /^[a-f0-9]{64}-(?:VITEST|PYTEST)-runner[23]$/.test(entry.name)).map(async (entry) => {
       const dir = path.join(parent, entry.name);
       return { dir, time: (await lstat(dir).catch(() => null))?.mtimeMs ?? 0 };
     }));
@@ -149,12 +165,14 @@ async function installCache({ snapshotPath, framework, cacheDir }: Required<Sand
   }
 }
 
-export async function runInSandbox(input: SandboxSource & { patchPath?: string; files: { id: string; path: string; code: string }[]; installCommand: string; timeoutMs?: number; deadlineMs?: number }) {
+export async function runInSandbox(input: SandboxSource & { probe?: boolean; patchPath?: string; files: { id: string; path: string; code: string }[]; installCommand: string; timeoutMs?: number; deadlineMs?: number }) {
+  const nonce = randomUUID();
   const root = await mkdtemp(path.join(tmpdir(), "br-run-")), work = path.join(root, "work");
   const cacheDir = input.patchPath ? undefined : input.cacheDir;
   const remaining = (limit: number) => Math.min(limit, Math.max(1, (input.deadlineMs ?? Infinity) - Date.now()));
   let log = "";
-  const finish = (status: "passed" | "failed" | "error" | "timeout", results: CaseResult[] = []) => ({ status, results, log: log.slice(-20_000) });
+  let measurement: { actual: string } | { error: string } | undefined;
+  const finish = (status: "passed" | "failed" | "error" | "timeout", results: CaseResult[] = []) => ({ nonce, status, results, measurement, log: log.slice(-20_000) });
   try {
     if (!input.files.length || input.files.some((f) => !validTestPath(f.path)) || new Set(input.files.map((f) => f.path)).size !== input.files.length) throw new Error("Invalid test file paths");
     await mkdir(work);
@@ -258,21 +276,25 @@ export async function runInSandbox(input: SandboxSource & { patchPath?: string; 
       await writeFile(path.join(work, testConfig), pytestConfig);
     }
     const testPaths = input.files.map((file) => `'${file.path.replaceAll("'", "'\\''")}'`).join(" ");
-    const result = await docker(work, input.framework, input.framework === "VITEST" ? `node node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths} --reporter=json --outputFile=/work/.br-results.json` : `python -S -m pytest -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} --junitxml=/work/.br-results.xml -q`, "none", remaining(input.timeoutMs ?? 600_000));
+    const result = await docker(work, input.framework, input.framework === "VITEST" ? `node /opt/br-runner/node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths} --reporter=/br-reporters/vitest.mjs` : `python -P -S -m pytest -p br_report -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} -q`, "none", remaining(input.timeoutMs ?? 600_000), nonce);
     log = (log + result.log).slice(-20_000);
     if (result.timedOut) return finish("timeout");
-    const report = path.join(work, input.framework === "VITEST" ? ".br-results.json" : ".br-results.xml");
+    const report = path.join(work, `.br-results-${nonce}.json`);
     const stat = await lstat(report).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
     if (!stat) { log = (log + "\nNo test report: the test process exited early").slice(-20_000); return finish("error"); }
     if (!stat.isFile() || stat.size > 2_000_000) throw new Error("Invalid or oversized test report");
     const text = await readFile(report, "utf8");
-    const parsed = input.framework === "VITEST" ? parseVitest(text, input.files) : await parseJunit(report, input.files);
-    if (input.framework === "VITEST") {
-      const suites = (JSON.parse(text) as { testResults?: Array<{ message?: string }> }).testResults ?? [];
-      for (const suite of suites) if (suite.message) log = (log + "\n" + suite.message).slice(-20_000);
+    const results = readRunReport(text, nonce, input.files, result.code);
+    if (input.probe && result.code === 0 && results.length === 1 && results[0]?.status === "passed") {
+      const output = path.join(work, `.br-probe-${nonce}.json`);
+      const stat = await lstat(output);
+      if (!stat.isFile() || stat.size > 4096) throw new Error("Invalid probe output");
+      const value = JSON.parse(await readFile(output, "utf8"));
+      if (value?.nonce !== nonce) throw new Error("Invalid probe output");
+      if (typeof value.actual === "string" && value.actual.length <= 500) measurement = { actual: value.actual };
+      else if (["EXCEPTION", "VALUE_UNSUPPORTED"].includes(value.error)) measurement = { error: value.error };
+      else throw new Error("Invalid probe output");
     }
-    if (!parsed.length) log = (log + "\nNo assertion results: " + text.slice(-6000)).slice(-20_000);
-    const results = completeResults(input.files.map((f) => f.id), parsed);
     return finish(result.code === 0 && results.every((r) => r.status === "passed") ? "passed" : "failed", results);
   } catch (error) { log += `\n${error instanceof Error ? error.message : String(error)}`; return finish("error"); }
   finally { await rm(root, { recursive: true, force: true }); }

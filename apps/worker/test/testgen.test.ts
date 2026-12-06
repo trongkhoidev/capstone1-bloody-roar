@@ -140,3 +140,32 @@ test("Vitest preserves bigint literal types and precision", () => {
   expect(literalMatches("9007199254740993n", "9007199254740994n")).toBe(false);
   expect(receivedFromMessage("expected 1000000n to deeply equal 1000001n")).toBe("1000000n");
 });
+
+test("rejects process, thread, dynamic code and metadata operations in static fixtures", () => {
+  const python = { ...row, testFilePath: "__bloodyroar__/test_fee.py", testCode: '# [TC:{{ID}}]\nassert fee(100) == __BR_EXPECT__\n' };
+  for (const token of ["subprocess.run", "multiprocessing", "threading", "concurrent.futures", "ctypes", "os.system", "os.execv", "signal", "eval(", "exec(", "compile(", "__import__(", "importlib", "f.__defaults__ =", "f.__code__ =", "f.__globals__ ="]) {
+    expect(staticCheck({ ...python, testCode: python.testCode + token }, "PYTEST", fileTree), token).not.toEqual([]);
+  }
+  for (const token of ["node:child_process", "node:worker_threads", "node:vm", "Function("]) {
+    expect(staticCheck({ ...row, testCode: row.testCode + token }, "VITEST", fileTree), token).not.toEqual([]);
+  }
+});
+
+test("rejects generated tests that touch the process, the environment or the run report", () => {
+  const py = (body: string) => staticCheck({
+    exampleId: "EX-1", title: "fee", given: "g", when: "w", then: "t", actualLiteral: "2", expectedLiteral: "2.5", testFilePath: "__bloodyroar__/test_fee.py",
+    testCode: `import pytest\nfrom src.fee import fee\n@pytest.mark.parametrize("case", [0], ids=["[TC:{{ID}}]"])\ndef test_fee(case):\n${body}\n    assert fee(100) == __BR_EXPECT__\n`,
+  }, "PYTEST", fileTree);
+  const blocked = "Unsupported process, thread or dynamic code operation";
+  for (const body of [
+    "    import subprocess", "    import threading", "    fee.__defaults__ = (1,)", "    import ctypes",
+    "    import os\n    os.environ.get('X')", "    import os\n    os.getenv('BR_RUN_NONCE')", "    open('.br-results-x.json', 'w')",
+  ]) expect(py(body)).toContain(blocked);
+  expect(py("    pass")).not.toContain(blocked);
+  const ts = (line: string) => staticCheck({
+    exampleId: "EX-1", title: "fee", given: "g", when: "w", then: "t", actualLiteral: "2", expectedLiteral: "2.5", testFilePath: "__bloodyroar__/fee.test.ts",
+    testCode: `import { it, expect } from "vitest";\nimport { fee } from "../src/fee";\nit("[TC:{{ID}}] fee", () => {\n  ${line}\n  expect(fee(100)).toEqual(__BR_EXPECT__);\n});\n`,
+  }, "VITEST", fileTree);
+  for (const line of ["const n = process.env.BR_RUN_NONCE;", "require('child_process');", "new Function('return 1');"]) expect(ts(line)).toContain(blocked);
+  expect(ts("const x = 1;")).not.toContain(blocked);
+});

@@ -7,7 +7,7 @@ const failed = (reason: string): TestGenRun => ({
   id: "run1", status: "FAILED", stage: "REPAIRING", repairAttempt: 2, needsInfo: "[]", error: "NO_VERIFIED_TESTS",
   examples: JSON.stringify([{ id: "EX-1", status: "dropped", reason }]),
 });
-const props = { brief: null, busy: false, canGenerate: true, onCancel() {}, onRetry() {} };
+const props = { brief: null, busy: false, canRetry: true, onCancel() {}, onRetry() {} };
 
 it("explains which expected values are supported when the brief value was not a literal", () => {
   render(<TestGenerationProgress run={failed("STATIC_LITERAL")} {...props} />);

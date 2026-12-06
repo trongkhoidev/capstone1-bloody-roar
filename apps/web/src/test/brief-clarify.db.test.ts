@@ -57,6 +57,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("clarifyBugBrief on the test dat
     await prisma.issue.update({ where: { id: issueId }, data: { category: "BUG_FIX" } });
   });
 
+  it("suggests only calls inside the saved snapshot without accepting a model-supplied actual", async () => {
+    const call = { file: "src/fee.ts", export: "fee", args: ["100"] };
+    completeAI.mockResolvedValueOnce({ text: JSON.stringify({ calls: [call, { ...call, file: "missing.ts" }, { ...call, args: ["101"], actual: "9" }] }) });
+    const mutation = "mutation($id:String!){suggestBugCalls(issueId:$id,description:\"Fee rounds down at checkout\")}";
+    const denied = await execute(mutation, { user: other, db: prisma }, { id: issueId });
+    expect(denied.errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+    const result = await execute(mutation, { user: owner, db: prisma }, { id: issueId });
+    expect(result.errors).toBeUndefined();
+    expect(JSON.parse(String(result.data?.suggestBugCalls))).toEqual({ calls: [call] });
+  });
+
   it("reports an unsupported AI reply instead of returning junk", async () => {
     completeAI.mockResolvedValueOnce({ text: "{\"questions\":\"none\"}", model: "mock", provider: "mock", latencyMs: 1, promptTokens: null, completionTokens: null, cacheHitTokens: null, status: "SUCCESS" });
     expect((await run(owner)).errors?.[0]?.extensions?.code).toBe("AI_INVALID_RESPONSE");

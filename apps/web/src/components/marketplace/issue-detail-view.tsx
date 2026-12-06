@@ -1,7 +1,7 @@
 "use client";
 
 import { useToastState } from "@/lib/toast";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import Link from "next/link";
 import Markdown from "react-markdown";
@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat } from "@/lib/chat-access";
-import { AlertTriangle, ArrowLeft, ChevronDown, Eye, MessageSquare, Ellipsis, ShieldCheck, Users, ExternalLink, Clock } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Eye, MessageSquare, Ellipsis, ShieldCheck, Users, ExternalLink, Clock } from "lucide-react";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -179,15 +179,21 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [commitSha, setCommitSha] = useState("");
   const [reviewNotes, setReviewNotes] = useState("");
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
+  const setupFocus = useRef(false);
+  const [scopeRequest, setScopeRequest] = useState(0);
   useEffect(() => {
-    const saved = new URLSearchParams(window.location.search).get("tab");
+    const params = new URLSearchParams(window.location.search);
+    const saved = params.get("tab");
     setActiveTab(DETAIL_TABS.find((tab) => tab === saved) ?? "overview");
+    if (params.get("setup") !== "1") return;
+    setupFocus.current = true;
+    params.delete("setup");
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${params.size ? `?${params}` : ""}`);
   }, [issueId]);
   const [discussionFocus, setDiscussionFocus] = useState<{ commentId?: string; notificationIds?: string[] } | null>(null);
   const [discussionCount, setDiscussionCount] = useState<number>();
-  const [showChecks, setShowChecks] = useState(false);
   const bountyMenu = useRef<HTMLDetailsElement>(null);
-  const checksSection = useRef<HTMLDetailsElement>(null);
+  const checksSection = useRef<HTMLDivElement>(null);
   const editHeading = useRef<HTMLHeadingElement>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [actionsUnavailable, setActionsUnavailable] = useState(false);
@@ -274,7 +280,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   }, [issueId, queryClient, user?.id, setError]);
 
   const [testSource, setTestSource] = useState<Source | null>(null);
-  const [approvedChecks, setApprovedChecks] = useState<number | null>(null);
+  const [checkCounts, setCheckCounts] = useState<{ approved: number; drafts: number } | null>(null);
+  const onCheckCounts = useCallback((approved: number | null, drafts = 0) => {
+    if (approved !== null) setCheckCounts({ approved, drafts });
+  }, []);
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
       const menu = bountyMenu.current;
@@ -355,6 +364,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
   const isClient = Boolean(user && issue?.clientId === user.id);
   const canEditBounty = isClient && issue?.status === "OPEN";
+  const checksLoaded = canEditBounty && checkCounts !== null;
+  useEffect(() => {
+    if (!checksLoaded || !setupFocus.current) return;
+    setupFocus.current = false;
+    const heading = checksSection.current?.querySelector<HTMLElement>("#test-case-heading");
+    heading?.focus();
+    heading?.scrollIntoView?.({ block: "start" });
+  }, [checksLoaded]);
   const { data: unreadDiscussion } = useQuery({
     queryKey: ["notifications", user?.id, "discussion", issueId],
     queryFn: ({ signal }) => graphqlRequest<{ unreadNotificationIds: string[] }>(UNREAD_DISCUSSION, { issueId }, signal),
@@ -384,6 +401,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     const url = new URL(window.location.href);
     url.searchParams.set("tab", tab);
     window.history.replaceState(window.history.state, "", url);
+  };
+  const openChecks = (target?: "source" | "criteria") => {
+    openTab("overview");
+    requestAnimationFrame(() => {
+      const box = target && checksSection.current?.querySelector<HTMLElement>(`[data-setup="${target}"]`);
+      (box ? box.querySelector<HTMLElement>("textarea:not(:disabled), input:not(:disabled), select:not(:disabled)") ?? box : checksSection.current?.querySelector<HTMLElement>("#test-case-heading"))?.focus();
+    });
   };
   // The server's availability entry for an action; absent means the action does not apply to this task right now.
   const actionOf = (name: string) => issue?.escrow?.availableActions?.find((item) => item.action === name) ?? null;
@@ -737,10 +761,19 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const canFundEscrow = isClient && Boolean(reservationId && issue.viewerCapabilities?.canFund);
   const canReviewDelivery = isClient && issue.status === "IN_PROGRESS" && submissions.some((submission) => submission.status === "SUBMITTED" || submission.status === "UNDER_REVIEW");
   const unreadDiscussionIds = unreadDiscussion?.unreadNotificationIds ?? [];
-  const testPanels = <>
-    <SourcePanel key={issue.id} issueId={issue.id} repository={issue.githubRepo ?? null} editable={canEditBounty} onSourceChange={setTestSource} />
-    <TestCasePanel key={`criteria:${issue.id}`} issueId={issue.id} owner={isClient} issueStatus={issue.status} category={issue.category} source={testSource} onExecutableChange={onExecutableChange} onApprovedCountChange={setApprovedChecks} />
-  </>;
+  const sourcePanel = <SourcePanel key={issue.id} issueId={issue.id} repository={issue.githubRepo ?? null} editable={canEditBounty} bare={canEditBounty} onSourceChange={setTestSource} />;
+  const testCasePanel = <TestCasePanel key={`criteria:${issue.id}`} issueId={issue.id} owner={isClient} issueStatus={issue.status} category={issue.category} source={testSource}
+    issue={{ description: issue.description, imageCount: issue.attachments?.filter((attachment) => attachment.fileMime.startsWith("image/")).length ?? 0, skills: issue.requiredSkills }}
+    sourceSlot={canEditBounty ? sourcePanel : undefined} scopeRequest={scopeRequest} onExecutableChange={onExecutableChange} onApprovedCountChange={onCheckCounts} />;
+  const checksBlock = canEditBounty
+    ? <div key="checks" ref={checksSection} data-setup="criteria">{testCasePanel}</div>
+    : <Fragment key="checks">{sourcePanel}{testCasePanel}</Fragment>;
+  const sourceReady = testSource?.status === "READY";
+  const drafts = checkCounts?.drafts ?? 0;
+  const nextStepText = checkCounts?.approved ? "Wait for applicants, then select a developer."
+    : drafts ? "Review and approve the tests."
+    : !sourceReady && issue.category === "BUG_FIX" ? "Add your source code so submissions can be tested automatically."
+    : issue.category === "BUG_FIX" ? "Describe what should happen, then generate tests." : "Add criteria or draft them from the description.";
 
   const isTestDraft = (sub: Submission) => !sub.onChain && (sub.status === "DRAFT" || sub.status === "SUPERSEDED");
   const deliveries = submissions.filter(sub => !isTestDraft(sub));
@@ -890,10 +923,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <button type="button" disabled={isWorking} onClick={startEditing}>Edit bounty</button>
                     <button type="button" onClick={() => {
                       if (bountyMenu.current) bountyMenu.current.open = false;
-                      openTab("overview");
-                      setShowChecks(true);
-                      requestAnimationFrame(() => checksSection.current?.querySelector("summary")?.focus());
+                      openChecks();
                     }}>Manage source &amp; checks</button>
+                    <button type="button" onClick={() => {
+                      if (bountyMenu.current) bountyMenu.current.open = false;
+                      setScopeRequest((count) => count + 1);
+                      openChecks();
+                    }}>Check my scope</button>
                     <button type="button" className="border-t border-[var(--line)] text-[var(--bad)]" disabled={isWorking} onClick={() => {
                       if (bountyMenu.current) bountyMenu.current.open = false;
                       bountyMenu.current?.querySelector("summary")?.focus();
@@ -905,7 +941,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
             </div>
           </header>
 
-          {issue.noExecutableTests === true && (
+          {issue.noExecutableTests === true && !isClient && (
             <aside role="alert" aria-label="Automated checks warning" style={{ display: "flex", gap: 12, padding: 18, borderRadius: 10, border: "1px solid var(--gold-line)", background: "var(--warn-bg)", color: "var(--warn)" }}>
               <AlertTriangle aria-hidden="true" style={{ width: 24, height: 24, flexShrink: 0 }} />
               <div>
@@ -1086,11 +1122,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     </section>
                   )}
 
-                  <IssueComments key={user?.id ?? "guest"} issueId={issue.id} ownerId={issue.clientId} focus={discussionFocus} refreshKey={unreadDiscussionIds.join(",")} onCountChange={setDiscussionCount} onViewed={markDiscussionRead} />
-
-                  {/* Client: Review Applicants */}
-                  {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
-                    <section className="card">
+                  {[checksBlock,
+                  <IssueComments key={user?.id ?? "guest"} issueId={issue.id} ownerId={issue.clientId} focus={discussionFocus} refreshKey={unreadDiscussionIds.join(",")} onCountChange={setDiscussionCount} onViewed={markDiscussionRead} />,
+                  isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
+                    <section key="applicants" className="card">
                       <div className="card-h">
                         <h2>Review Applicants</h2>
                         <span className="badge b-open" style={{ marginLeft: "auto" }}>
@@ -1098,6 +1133,12 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         </span>
                       </div>
                       <div className="card-b">
+                        {issue.status === "OPEN" && checkCounts?.approved === 0 && (
+                          <p className="mut" style={{ margin: "0 0 12px", fontSize: 12 }}>
+                            No approved checks yet. Submissions will be reviewed manually.{" "}
+                            <button type="button" className="text-[var(--link)] underline" onClick={() => openChecks(sourceReady ? "criteria" : "source")}>Set up checks</button>
+                          </p>
+                        )}
                         {issue.status === "OPEN" && (
                           <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, marginBottom: 12 }}>
                             Delivery deadline
@@ -1184,19 +1225,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         ))}
                       </div>
                     </section>
-                  )}
-
-                  {canEditBounty ? (
-                    <details ref={checksSection} className="card group" open={showChecks} onToggle={(event) => setShowChecks(event.currentTarget.open)}>
-                      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 p-4 text-sm [&::-webkit-details-marker]:hidden">
-                        <ChevronDown className="h-4 w-4 group-open:rotate-180" aria-hidden="true" />
-                        <span className="font-semibold">Source &amp; checks</span>
-                        {testSource?.status === "READY" && <span className="text-[var(--ok)]">Source ready</span>}
-                        {approvedChecks !== null && <span className="text-[var(--ink-3)]">{approvedChecks} approved {approvedChecks === 1 ? "check" : "checks"}</span>}
-                      </summary>
-                      <div className="px-4 pb-4">{testPanels}</div>
-                    </details>
-                  ) : testPanels}
+                  )]}
                 </>
               )}
 
@@ -1666,6 +1695,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   )}
                 </div>
               </section>
+              {canEditBounty && checkCounts !== null && (
+                <section className="card" aria-label="Next step">
+                  <div className="card-b">
+                    <p style={{ margin: "0 0 6px", fontSize: 13, fontWeight: 600 }}>Next step</p>
+                    <p className="mut" style={{ margin: 0, fontSize: 13 }}>{nextStepText}</p>
+                  </div>
+                </section>
+              )}
 
               {/* Members Panel */}
               <section className="panel">

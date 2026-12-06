@@ -150,7 +150,7 @@ export function CreateIssueForm() {
         setError(`Bounty posted, but these images failed to upload: ${failed.join(", ")}. Open the bounty to continue.`);
         return;
       }
-      router.push(`/issues/${result.createIssue.id}`);
+      router.push(`/issues/${result.createIssue.id}?setup=1`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create the bounty.");
     } finally {
@@ -301,8 +301,8 @@ export function CreateIssueForm() {
             </div>
 
             <div className="field">
-              <span className="flab">{t("difficultyLabel")}</span>
-              <div className="seg" role="radiogroup">
+              <span id="difficulty-label" className="flab">{t("difficultyLabel")}</span>
+              <div className="seg seg-difficulty" role="radiogroup" aria-labelledby="difficulty-label">
                 {ISSUE_DIFFICULTY.map((diff) => (
                   <button
                     key={diff}

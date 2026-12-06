@@ -11,7 +11,7 @@ vi.mock("../lib/upload", () => ({ uploadFile }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
 vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light", t: (key: string) => key === "comments" ? "Discussion" : key }) }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), disconnect: vi.fn() }) }));
-vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => null }));
+vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => <input aria-label="Repository URL" /> }));
 vi.mock("../components/issues/test-run-panel", () => ({ TestRunPanel: () => null }));
 vi.mock("../components/chat/chat-room", () => ({ IssueChatRoom: () => null }));
 
@@ -30,6 +30,7 @@ async function showIssue() {
 
 beforeEach(() => {
   noChecks = true; cases = []; session.user = { ...session.user, id: "client", role: "CLIENT" };
+  window.localStorage.clear();
   request.mockReset();
   replace.mockReset();
   request.mockImplementation(async (query: string) => {
@@ -50,6 +51,7 @@ beforeEach(() => {
     if (query.includes("UnreadMessages")) return { unreadMessageCount: 0 };
     if (query.includes("UnreadDiscussion")) return { unreadNotificationIds: ["notice"] };
     if (query.includes("MarkDiscussionRead")) return { markAllNotificationsRead: 1 };
+    if (query.includes("CheckIssueScope")) return { checkIssueScope: { status: "OK", ambiguities: ["Which rounding?"], openQuestions: [], difficulty: "EASY" } };
     if (query.includes("query IssueComments")) return { issueComments: [{ id: "comment-1", body: "Are decimals in scope?", createdAt: "2026-11-17T00:00:00Z", user: person("developer") }] };
     throw new Error(`Unexpected query: ${query}`);
   });
@@ -84,16 +86,21 @@ describe("workroom discussion and bounty management", () => {
     expect(wallet).toHaveTextContent("0x1111…1111");
   });
 
-  it("puts Discussion before the collapsed management controls and opens them from the owner menu", async () => {
+  it("keeps the checks card between Description and Discussion and reaches it and the scope check from the owner menu", async () => {
+    noChecks = false; cases = [{ ...criterion, isApproved: true }];
     await showIssue();
+    await screen.findByText("Addition works");
     const discussion = await screen.findByRole("heading", { name: "Discussion" });
-    expect(screen.getByText("Are decimals in scope?")).toBeVisible();
-    const summary = screen.getByText("Source & checks");
-    expect(discussion.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(summary.closest("details")).not.toHaveAttribute("open");
+    const card = screen.getByRole("heading", { name: "Automated checks" });
+    expect(screen.getByRole("heading", { name: "Description" }).compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(discussion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(card.closest("section")!).queryByRole("button", { name: "Check my scope" })).toBeNull();
     fireEvent.click(screen.getByLabelText("Manage bounty"));
     fireEvent.click(screen.getByRole("button", { name: "Manage source & checks" }));
-    expect(summary.closest("details")).toHaveAttribute("open");
+    await waitFor(() => expect(card).toHaveFocus());
+    fireEvent.click(screen.getByLabelText("Manage bounty"));
+    fireEvent.click(screen.getByRole("button", { name: "Check my scope" }));
+    expect(await screen.findByText("Which rounding?")).toBeVisible();
     fireEvent.click(screen.getByLabelText("Manage bounty"));
     fireEvent.click(screen.getByRole("button", { name: "Edit bounty" }));
     expect(screen.getByRole("heading", { name: "Edit Bounty" })).toBeVisible();
@@ -205,11 +212,14 @@ describe("workroom discussion and bounty management", () => {
 });
 
 describe("automated checks warning on the issue page", () => {
-  it.each(["client", "developer"])("shows the warning and explanation for the %s across tabs", async (viewer) => {
-    session.user = { ...session.user, id: viewer, role: viewer === "client" ? "CLIENT" : "DEVELOPER" };
+  it("shows the warning and explanation to a developer across tabs without the setup card", async () => {
+    session.user = { ...session.user, id: "developer", role: "DEVELOPER" };
     await showIssue();
     expect(await screen.findByText(headline)).toBeInTheDocument();
     expect(screen.getByText(explanation)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Set up checks" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Automated checks" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Next step" })).not.toBeInTheDocument();
     expect(request).toHaveBeenCalledWith(expect.stringContaining("noExecutableTests"), { id: "issue", initial: true, includeApplications: true });
     await act(async () => { fireEvent.click(screen.getByRole("tab", { name: /delivery/i })); });
     expect(screen.getByText(headline)).toBeInTheDocument();
@@ -248,21 +258,21 @@ describe("automated checks warning on the issue page", () => {
     expect(screen.getByText("Bounty actions could not be loaded.")).toBeInTheDocument();
   });
 
-  it("does not warn about missing checks when approved code exists", async () => {
+  it("does not warn about missing checks or show the setup card when approved code exists", async () => {
     noChecks = false; cases = [{ ...criterion, isApproved: true }];
     await showIssue();
     await screen.findByText("Fix addition");
     await screen.findByText("Addition works");
     expect(screen.queryByText(headline)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Set up checks" })).not.toBeInTheDocument();
   });
 
-  it("refreshes the server field and removes the warning after approving executable code", async () => {
+  it("never shows the owner the warning and refreshes the server field after approving executable code", async () => {
     cases = [criterion];
     await showIssue();
-    expect(await screen.findByText(headline)).toBeInTheDocument();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Approve" })); });
-    await waitFor(() => expect(screen.queryByText(headline)).not.toBeInTheDocument());
-    expect(request).toHaveBeenCalledWith(expect.stringContaining("query IssueDetail"), { id: "issue", initial: false, includeApplications: false });
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Approve" })); });
+    await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("query IssueDetail"), { id: "issue", initial: false, includeApplications: false }));
+    expect(screen.queryByText(headline)).not.toBeInTheDocument();
   });
 
   it("keeps cached applicants visible after an overview-only refresh", async () => {
@@ -280,19 +290,19 @@ describe("automated checks warning on the issue page", () => {
     expect(await screen.findByText("Applicant cover note")).toBeInTheDocument();
     const approve = await screen.findByRole("button", { name: "Approve" });
     await act(async () => { fireEvent.click(approve); });
-    await waitFor(() => expect(screen.queryByText(headline)).not.toBeInTheDocument());
+    await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("query IssueDetail"), { id: "issue", initial: false, includeApplications: false }));
     view.unmount();
     deferInitialLoad = true;
     await act(async () => { renderIssue(queryClient); });
     expect(screen.getByText("Applicant cover note")).toBeInTheDocument();
   });
 
-  it("shows the warning again after deleting the last approved executable check", async () => {
+  it("reopens setup after deleting the last approved executable check", async () => {
     noChecks = false; cases = [{ ...criterion, isApproved: true }];
     await showIssue();
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Delete" })); });
+    expect(await screen.findByText("Add your source code so submissions can be tested automatically.")).toBeVisible();
     expect(screen.queryByText(headline)).not.toBeInTheDocument();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete" })); });
-    expect(await screen.findByText(headline)).toBeInTheDocument();
   });
 
   it("keeps the server field authoritative when loading criteria fails", async () => {
@@ -305,6 +315,52 @@ describe("automated checks warning on the issue page", () => {
     await showIssue();
     expect(screen.getByText("Fix addition")).toBeInTheDocument();
     expect(screen.queryByText(headline)).not.toBeInTheDocument();
+  });
+});
+
+describe("set up checks for the bounty owner", () => {
+  it("opens one Automated checks card with the source step above Discussion instead of a checklist or warning", async () => {
+    await showIssue();
+    const heading = await screen.findByRole("heading", { name: "Automated checks" });
+    const card = heading.closest("section")!;
+    expect(within(card).getByLabelText("Repository URL")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Set up checks" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Source & checks")).not.toBeInTheDocument();
+    expect(screen.queryByText(headline)).not.toBeInTheDocument();
+    const discussion = await screen.findByRole("heading", { name: "Discussion" });
+    expect(heading.compareDocumentPosition(discussion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const next = screen.getByRole("region", { name: "Next step" });
+    expect(next).toHaveTextContent("Add your source code so submissions can be tested automatically.");
+  });
+
+  it("points the next step at review once drafts exist and at applicants once a check is approved", async () => {
+    cases = [criterion];
+    await showIssue();
+    const next = await screen.findByRole("region", { name: "Next step" });
+    await waitFor(() => expect(next).toHaveTextContent("Review and approve the tests."));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Approve" })); });
+    await waitFor(() => expect(next).toHaveTextContent("Wait for applicants, then select a developer."));
+  });
+
+  it("focuses the checks card after posting and drops setup=1 from the URL", async () => {
+    window.history.replaceState(null, "", "/issues/issue?setup=1");
+    await showIssue();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Automated checks" })).toHaveFocus());
+    expect(window.location.search).toBe("");
+  });
+
+  it("notes manual review next to developer selection while no check is approved", async () => {
+    const handler = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: { includeApplications?: boolean }) => {
+      const result = await handler(query);
+      if (!query.includes("query IssueDetail") || !variables?.includeApplications) return result;
+      return { issue: { ...result.issue, ownerApplications: [{ id: "app", status: "PENDING", message: "Applicant cover note", developer: person("developer") }] } };
+    });
+    await showIssue();
+    const applicants = (await screen.findByRole("heading", { name: "Review Applicants" })).closest("section")!;
+    await waitFor(() => expect(applicants).toHaveTextContent("No approved checks yet. Submissions will be reviewed manually."));
+    fireEvent.click(within(applicants).getByRole("button", { name: "Set up checks" }));
+    await waitFor(() => expect(screen.getByLabelText("Repository URL")).toHaveFocus());
   });
 });
 

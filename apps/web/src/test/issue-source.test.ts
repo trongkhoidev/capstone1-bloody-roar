@@ -12,7 +12,7 @@ function database(fileTree: unknown = tree) {
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([]),
     issue: { findUnique: vi.fn(async () => issue), update: vi.fn().mockResolvedValue(issue) },
-    sourceSnapshot: { findUnique: vi.fn(async () => source), upsert: vi.fn(async () => ({ ...source, status: "PENDING", fileTree: null })) },
+    sourceSnapshot: { findUnique: vi.fn(async () => source), findUniqueOrThrow: vi.fn(async () => source), upsert: vi.fn(async () => ({ ...source, status: "PENDING", fileTree: null })) },
     fundingReservation: { findFirst: vi.fn().mockResolvedValue(null) },
     testCase: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     testRun: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -54,4 +54,13 @@ describe("snapshot file tree", () => {
       update: expect.objectContaining({ fileTree: Prisma.DbNull, skeleton: Prisma.DbNull }),
     }));
   });
+});
+
+it("returns the active source attempt for duplicate requests without invalidating terms", async () => {
+  const db = database();
+  Object.assign(await db.sourceSnapshot.findUnique(), { status: "PROCESSING", repoUrl: "https://github.com/example/project", ref: "HEAD", attempt: 2 });
+  const result = await execute(`mutation { setIssueSource(issueId: "issue", repoUrl: "https://github.com/example/project") { id attempt status } }`, { user: owner, db });
+  expect(result.errors).toBeUndefined();
+  expect(result.data?.setIssueSource).toEqual({ id: "snapshot", attempt: 2, status: "PROCESSING" });
+  expect(db.tx.issue.update).not.toHaveBeenCalled();
 });

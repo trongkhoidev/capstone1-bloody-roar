@@ -1,7 +1,7 @@
 const path = require("path");
 const pptxgen = require("pptxgenjs");
 
-const OUT = path.join(__dirname, "submit-document", "tram", "15. C1SE25_DefenseSlides_BloodyRoar_ver1.1.pptx");
+const OUT = path.join(__dirname, "submit-document", "tram", "15. C1SE25_DefenseSlides_BloodyRoar_ver1.2.pptx");
 const APPLY_THEME = process.env.PPTX_APPLY_THEME;
 
 const THEME = {
@@ -23,7 +23,7 @@ pres.author = "Tram, Nguyen Thi Bao";
 pres.company = "Team C1SE.25, International School, Duy Tan University";
 pres.theme = { headFontFace: THEME.headFontFace, bodyFontFace: THEME.bodyFontFace };
 const C = pres.SchemeColor;
-const FOOT = "Team C1SE.25 · Bloody-Roar · Defense draft v1.1 (4 Dec 2026)";
+const FOOT = "Team C1SE.25 · Bloody-Roar · Defense draft v1.2 (6 Dec 2026)";
 
 pres.defineSlideMaster({
   title: "Dark title",
@@ -71,7 +71,7 @@ s.addText([
   { text: "Mentors: Hoang, Le Kim · Sanh, Tran Kim", options: { breakLine: true } },
   { text: "International School, Duy Tan University" },
 ], { placeholder: "body" });
-s.addNotes("Draft v1.1 by Tram, 4 Dec 2026. Open with the question on the next slide: who pays first?");
+s.addNotes("Draft v1.2 by Tram, 6 Dec 2026. Open with the question on the next slide: who pays first?");
 
 s = slide("Five members, one product", "Opening");
 const team = [
@@ -158,7 +158,7 @@ boxes.forEach(([x, y, h, b], i) => {
   s.addShape(pres.shapes.LINE, { x, y, w: 0.3, h: 0, line: { color: C.accent5, width: 2, endArrowType: "triangle" } }));
 text(s, "The backend prepares a transaction, the user signs it in the wallet, and the interface waits for the chain before reporting success.",
   { x: 0.6, y: 6.35, w: 12.1, h: 0.5, fontSize: 14, color: C.text2 });
-s.addNotes("Schema on origin/main ac7caf5 (4 Dec 2026): 40 models, 28 enums, 47 migrations; matches the ERD, #1 and #5. #4 still says 38 / 25 (#15 F-17).");
+s.addNotes("Schema on origin/main eae113a (6 Dec 2026): 40 models, 28 enums, 47 migrations; matches the ERD, #1 and #5. #4 still says 38 / 25 (#15 F-17).");
 
 s = slide("Money rules, checked against the code", "Design");
 const stats = [["10%", "Platform fee, paid by the client", "100 USDC bounty → 110 USDC deposit"],
@@ -206,7 +206,7 @@ s.addNotes("Contract and manual figures come from #9 v1.2 (build 252a500, retest
 pres.addSection({ title: "Process" });
 s = slide("Nine sprints tracked on one Jira board", "Process");
 const labels = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9"];
-const done = [10, 9, 9, 11, 10, 15, 9, 19, 7];
+const done = [10, 9, 9, 11, 10, 15, 9, 20, 10];
 const total = [10, 9, 9, 11, 10, 15, 9, 30, 19];
 s.addChart(pres.charts.BAR, [
   { name: "Done", labels, values: done },
@@ -219,17 +219,17 @@ s.addChart(pres.charts.BAR, [
   catAxisLabelColor: HEX.dk2, valAxisLabelColor: HEX.accent5, catAxisLabelFontFace: "+mn-lt", valAxisLabelFontFace: "+mn-lt",
   catAxisLabelFontSize: 12, valAxisLabelFontSize: 11,
   valGridLine: { color: "E6E1E2", size: 0.5 }, catGridLine: { style: "none" },
-  showTitle: true, title: "Jira issues per sprint, 4 Dec 2026", titleFontSize: 14, titleColor: HEX.dk1, titleFontFace: "+mn-lt",
+  showTitle: true, title: "Jira issues per sprint, 6 Dec 2026", titleFontSize: 14, titleColor: HEX.dk1, titleFontFace: "+mn-lt",
 });
 card(s, 8.6, 1.6, 4.1, 4.9, C.background2);
 text(s, "165", { x: 8.9, y: 1.8, w: 3.5, h: 0.9, fontSize: 48, bold: true, color: C.accent1, fontFace: THEME.headFontFace });
 text(s, "issues on the board", { x: 8.9, y: 2.7, w: 3.5, h: 0.4, fontSize: 16, bold: true });
 s.addText(bullets([
-  "Sprints since 18 Aug 2026; Sprint 9 runs 6–15 Dec.",
+  "Sprints since 18 Aug 2026; Sprint 9 runs 8–15 Dec.",
   "Decisions D-01 to D-33 recorded with their reason (#10).",
   "Sprints 1–6 were entered after the fact; from Sprint 7 the board is updated live.",
 ], 14), { isTextBox: true, x: 8.9, y: 3.3, w: 3.5, h: 3.0, color: C.text1, valign: "top", margin: 0 });
-s.addNotes("Sprint 8 is 19 of 30 Done on 4 Dec and closes 5 Dec; update the chart after the Sprint 8 review. Source: #12 v3.1 Section 3.");
+s.addNotes("Sprint 8 is 20 of 30 Done on 6 Dec and closes 7 Dec; update the chart after the Sprint 8 review. US-37 and US-85 leave Sprint 9 by CR-09 (#1 v2.3; Jira not yet moved, #15 F-25). Source: #12 v3.3 Section 3.");
 
 s = slide("Live demonstration on a local chain", "Process");
 const demo = ["Client signs in and posts a bounty", "Developer applies; client selects", "Client funds escrow (110 USDC)",

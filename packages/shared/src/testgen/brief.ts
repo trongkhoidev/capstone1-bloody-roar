@@ -20,7 +20,34 @@ export const BugBrief = z.object({
 
 export type BugBrief = z.infer<typeof BugBrief>;
 
-export function briefHash(brief: BugBrief): string {
+export const CallTarget = z.object({
+  file: z.string().min(1).max(500),
+  export: z.string().regex(/^[A-Za-z_][A-Za-z_0-9]*$/),
+  args: z.array(z.string().min(1).max(500)).max(16),
+}).strict();
+export type CallTarget = z.infer<typeof CallTarget>;
+
+export const BugBriefV2 = z.object({
+  version: z.literal(2),
+  kind: z.literal("BUG"),
+  description: z.string().trim().min(1).max(4000),
+  expectedResult: z.string().trim().min(1).max(2000).optional(),
+  examples: z.array(z.object({
+    id: z.string().regex(/^EX-[1-5]$/),
+    kind: z.enum(["bug", "guard"]),
+    call: CallTarget,
+    probeId: z.string().min(1),
+    actualSource: z.literal("probe"),
+    actual: z.string().min(1).max(500),
+    expected: z.string().min(1).max(500),
+  }).strict()).min(1).max(5).refine(examples => new Set(examples.map(e => e.id)).size === examples.length, "Duplicate example IDs")
+    .refine(examples => examples.some(e => e.kind === "bug"), "Include at least one bug example"),
+}).strict();
+export type BugBriefV2 = z.infer<typeof BugBriefV2>;
+export const StoredBugBrief = z.union([BugBrief, BugBriefV2]);
+export type StoredBugBrief = z.infer<typeof StoredBugBrief>;
+
+export function briefHash(brief: StoredBugBrief): string {
   return createHash("sha256").update(canonicalize(brief)!).digest("hex");
 }
 

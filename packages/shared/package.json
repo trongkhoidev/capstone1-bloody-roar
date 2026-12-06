@@ -18,6 +18,7 @@
     "./ai/scanner": "./src/ai/scanner.ts",
     "./testgen": "./src/testgen/index.ts",
     "./testgen/gaps": "./src/testgen/gaps.ts",
+    "./source-request": "./src/source-request.ts",
     "./source-archive": "./src/source-archive.ts"
   },
   "devDependencies": {

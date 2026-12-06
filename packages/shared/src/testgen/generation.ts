@@ -82,7 +82,7 @@ function jsonLiteral(value: string) {
 
 type PythonValue = [string, ...unknown[]];
 
-function pythonLiteral(text: string): string | null {
+export function pythonLiteral(text: string, typed = false): string | null {
   let i = 0;
   const space = () => { while (/\s/.test(text[i] ?? "")) i++; };
   const eat = (token: string) => { space(); if (!text.startsWith(token, i)) return false; i += token.length; return true; };
@@ -146,7 +146,7 @@ function pythonLiteral(text: string): string | null {
     if (/^[a-z]/i.test(word)) return null;
     const number = Number(word);
     if (!Number.isFinite(number) || /^[+-]?0\d*[1-9]\d*$/.test(word)) return null;
-    return ["n", /^[+-]?\d+$/.test(word) ? BigInt(word).toString() : Number.isInteger(number) ? BigInt(number).toString() : String(number)];
+    return [typed && /[.e]/i.test(word) ? "f" : "n", /^[+-]?\d+$/.test(word) ? BigInt(word).toString() : Number.isInteger(number) ? BigInt(number).toString() : String(number)];
   };
   const parsed = value();
   space();
@@ -186,6 +186,10 @@ export function staticCheck(test: GeneratedTest, framework: TestgenFramework, fi
   if (/\b(?:fetch\s*\(|https?\.|https?:\/\/|axios\b|requests\.|socket\b|urllib\b|Date\.now\s*\(|new\s+Date\s*\(|Math\.random\s*\(|random\.|time\.time\s*\()/.test(testCode)) {
     errors.push("Network, current time and randomness are not allowed");
   }
+  const unsupported = python
+    ? /\b(?:subprocess|multiprocessing|threading|ctypes|signal|importlib|__defaults__|__code__|__globals__|environ|getenv|BR_RUN_NONCE|br_report)\b|\.br-results|\bconcurrent\s*\.\s*futures\b|\bos\s*\.\s*(?:system|exec\w*)\b|\b(?:eval|exec|compile|__import__)\s*\(/
+    : /\b(?:child_process|worker_threads|vm|BR_RUN_NONCE)\b|\.br-results|\bprocess\s*\.\s*env\b|\bFunction\s*\(/;
+  if (unsupported.test(testCode)) errors.push("Unsupported process, thread or dynamic code operation");
   if ([test.actualLiteral, test.expectedLiteral].some((literal) => !isLiteral(literal, framework))) errors.push(LITERAL_ERROR);
   const paths = new Set(sourceFilePaths(fileTree));
   const directory = path.posix.dirname(testFilePath);
@@ -224,8 +228,7 @@ export function literalMatches(literal: string, briefValue: string, framework: T
   return numberLiteral.test(text) && numberLiteral.test(b) ? Number(text) === Number(b) : text === b;
 }
 
-export function instantiate(test: GeneratedTest, which: "obs" | "fin") {
-  const id = `${which}-${test.exampleId}`;
+export function instantiate(test: GeneratedTest, which: "obs" | "fin", id = `${which}-${test.exampleId}`) {
   const file = which === "fin" ? test.testFilePath : test.testFilePath.replace(/(\.test\.[jt]sx?|\.py)$/, (_, extension: string) => extension === ".py" ? "_obs.py" : ".obs" + extension);
   const literal = which === "obs" ? test.actualLiteral : test.expectedLiteral;
   return { id, path: file, code: test.testCode.replaceAll("{{ID}}", id).replace("__BR_EXPECT__", () => literal.trim()) };

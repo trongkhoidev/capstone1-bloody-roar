@@ -2,12 +2,13 @@ import { AILogStatus, prisma } from "@bloody-roar/database";
 import { auditHash } from "./hash";
 import { scanAndMask } from "./scanner";
 
-export type AIWorkload = "GUARD" | "TESTGEN" | "DEBATE" | "SIMILARITY" | "SUMMARY";
+export type AIWorkload = "GUARD" | "TESTGEN" | "DEBATE" | "SIMILARITY" | "SUMMARY" | "VISION";
 export type AIMessage = { role: "system" | "user" | "assistant"; content: string };
+export type AIContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 
 export interface AICompletionInput {
   task: AIWorkload;
-  messages: AIMessage[];
+  messages: Array<AIMessage | { role: "user"; content: AIContentPart[] }>;
   issueId?: string;
   disputeId?: string;
   runId?: string;
@@ -65,7 +66,7 @@ class RequestStopped extends Error {
 
 const tokenCount = (value?: number) => Number.isSafeInteger(value) && value! >= 0 ? value! : null;
 
-const GROQ_MODELS: Record<AIWorkload, string> = {
+const GROQ_MODELS: Partial<Record<AIWorkload, string>> = {
   GUARD: "openai/gpt-oss-20b",
   SIMILARITY: "openai/gpt-oss-20b",
   TESTGEN: "openai/gpt-oss-120b",
@@ -79,6 +80,7 @@ const OPENAI_MODELS: Record<AIWorkload, string> = {
   TESTGEN: "gpt-4.1-mini",
   DEBATE: "gpt-4.1-mini",
   SUMMARY: "gpt-4.1-mini",
+  VISION: "gpt-4.1-mini",
 };
 
 
@@ -94,7 +96,7 @@ function buildProviders(task: AIWorkload): AIProvider[] {
       name: "custom",
       endpoint: customBaseUrl.endsWith("/chat/completions") ? customBaseUrl : `${customBaseUrl}/chat/completions`,
       ...(process.env.AI_API_KEY ? { apiKey: process.env.AI_API_KEY } : {}),
-      model: modelOverride("AI", task) || "openai/gpt-oss-20b",
+      model: modelOverride("AI", task) || (task === "VISION" ? "" : "openai/gpt-oss-20b"),
     });
   }
 
@@ -112,7 +114,7 @@ function buildProviders(task: AIWorkload): AIProvider[] {
       name: "groq",
       endpoint: "https://api.groq.com/openai/v1/chat/completions",
       apiKey: process.env.GROQ_API_KEY,
-      model: modelOverride("GROQ", task) || GROQ_MODELS[task],
+      model: modelOverride("GROQ", task) || GROQ_MODELS[task] || "",
     });
   }
 
@@ -125,7 +127,7 @@ function buildProviders(task: AIWorkload): AIProvider[] {
     });
   }
 
-  return providers;
+  return providers.filter((provider) => provider.model);
 }
 
 export function isAIConfigured(task: AIWorkload) {
@@ -163,9 +165,10 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
   const providers = buildProviders(input.task);
   if (!providers.length) throw new Error("No AI provider is configured. Set DEEPSEEK_API_KEY, GROQ_API_KEY, OPENAI_API_KEY, or AI_BASE_URL.");
 
+  if (input.task !== "VISION" && input.messages.some((message) => typeof message.content !== "string")) throw new Error("Image content is only sent with the VISION workload");
   const fetcher = dependencies.fetcher ?? fetch;
   const audit = dependencies.audit ?? persistAudit;
-  const inputHash = auditHash(input.messages.map((message) => `${message.role}:${message.content}`).join("\n"));
+  const inputHash = auditHash(input.messages.map((message) => `${message.role}:${typeof message.content === "string" ? message.content : message.content.map((part) => part.type === "text" ? part.text : part.image_url.url).join("\n")}`).join("\n"));
   const errors: string[] = [];
   const deadline = Date.now() + (input.timeoutMs ?? timeoutFor(input.task));
 

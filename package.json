@@ -16,6 +16,7 @@
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
     "db:generate": "bun run --cwd packages/database db:generate",
     "db:migrate": "bun run --cwd packages/database db:migrate",
+    "db:migrate:test": "bun run --cwd packages/database db:migrate:test",
     "db:studio": "bun run --cwd packages/database db:studio",
     "db:seed": "bun run --cwd packages/database db:seed",
     "db:seed:demo": "bun run --cwd packages/database db:seed:demo",

@@ -384,6 +384,7 @@ model Issue {
   dispute      Dispute?
   testCases    TestCase[]
   testGenRuns  TestGenRun[]
+  bugProbes    BugProbe[]
   submissions  Submission[]
   review       Review?
   comments     IssueComment[]
@@ -1112,6 +1113,30 @@ enum TestGenStatus {
   CANCELLED
 }
 
+model BugProbe {
+  id            String @id @default(cuid())
+  issueId       String
+  issue         Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  ownerId       String
+  snapshotId    String
+  sourceAttempt Int
+  sourceSha256  String
+  framework     TestFramework
+  version       String
+  call          Json
+  callHash      String
+  status        String @default("QUEUED")
+  actual        String?
+  error         String?
+  sandboxRuns   Int @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([issueId, callHash, createdAt])
+  @@index([status, createdAt])
+  @@map("bug_probes")
+}
+
 model TestGenRun {
   id               String        @id @default(cuid())
   issueId          String
@@ -1123,6 +1148,7 @@ model TestGenRun {
   briefHash        String
   sourceSha256     String
   contextSha256    String?
+  reverifyCaseId   String?
   examples         Json?
   candidates       Json?
   needsInfo        Json?
@@ -1160,6 +1186,9 @@ model SourceSnapshot {
   status SourceSnapshotStatus @default(PENDING)
   processingToken String?
   attempts Int @default(0)
+  attempt Int @default(1)
+  requestedAt DateTime @default(now())
+  errorCode String?
   error String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

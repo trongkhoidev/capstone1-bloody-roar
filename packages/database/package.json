@@ -5,6 +5,7 @@
   "scripts": {
     "db:generate": "bun --env-file=../../.env run prisma generate",
     "db:migrate": "bun --env-file=../../.env --env-file=.env run scripts/assert-local-db.ts && bun --env-file=.env --env-file=../../.env run scripts/assert-local-db.ts && bun --env-file=../../.env run prisma migrate dev",
+    "db:migrate:test": "bun run scripts/migrate-test.ts",
     "db:migrate:prod": "bun --env-file=../../.env run prisma migrate deploy",
     "db:studio": "bun --env-file=../../.env run prisma studio",
     "db:seed": "bun --env-file=../../.env run scripts/assert-local-db.ts && bun --env-file=../../.env run src/seed.ts",

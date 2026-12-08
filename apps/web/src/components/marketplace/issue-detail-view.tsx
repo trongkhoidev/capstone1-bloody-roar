@@ -9,12 +9,16 @@ import remarkGfm from "remark-gfm";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { issueStatus } from "@/lib/issue-status";
-import { canWriteIssueChat } from "@/lib/chat-access";
-import { AlertTriangle, ArrowLeft, ChevronDown, Eye, MessageSquare, Ellipsis, ShieldCheck, Users, ExternalLink, Clock } from "lucide-react";
+import { canWriteIssueChat, chatReadOnlyReason } from "@/lib/chat-access";
+import { AlertTriangle, ArrowLeft, ChevronDown, Eye, MessageSquare, Ellipsis, Users, Clock } from "lucide-react";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { IssueChatRoom as ChatRoom } from "@/components/chat/chat-room";
+import { ChatContextBar } from "@/components/chat/chat-context-bar";
+import { ApplicantsPanel, type Application } from "@/components/issues/applicants-panel";
+import { DeliveriesPanel, type Submission } from "@/components/issues/deliveries-panel";
+import { EscrowActionsPanel, visibleEscrowActions, type EscrowAction } from "@/components/issues/escrow-actions-panel";
 import { SourcePanel, type Source } from "@/components/issues/source-panel";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { TransactionStatus } from "@/components/escrow/transaction-status";
@@ -48,7 +52,7 @@ const ISSUE_QUERY = `
     issue(id: $id) {
       id title description category status githubRepo bountyAmount { formatted raw decimals } requiredSkills difficulty timeEstimate
       expiresAt viewCount applicationCount commentCount createdAt clientId developerId noExecutableTests
-      escrow { amountRaw }
+      escrow { amountRaw deliveryDeadline reviewDeadline deliveryHash }
       reservation @include(if: $initial) { id status amountRaw }
       ownerApplications @include(if: $includeApplications) {
         id status message createdAt reuseOfIssueId
@@ -93,17 +97,6 @@ const REQUEST_CHANGES = `mutation RequestChanges($id: ID!, $notes: String!) { re
 const CREATE_EVIDENCE = `mutation CreateEvidence($issue: ID!, $statement: String!, $files: [ID!]) { createEvidenceManifest(issueId: $issue, statement: $statement, attachmentIds: $files) { id } }`;
 const SUBMIT_COUNTERPARTY = `mutation PrepareCounterparty($issue: ID!, $manifest: ID!) { prepareSubmitCounterpartyEvidence(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const SUBMIT_REVIEW = `mutation SubmitReview($issue: ID!, $rating: Int!, $comment: String) { submitReview(issueId: $issue, rating: $rating, comment: $comment) { id } }`;
-// Escrow actions the server allows for this viewer. Each row names the capability flag, the prepare mutation, and its arguments.
-const ESCROW_ACTIONS: Array<{ action: string; flag: keyof ViewerCapabilities; label: string; mutation: string; field: string; needsPercent?: boolean }> = [
-  { action: "revokeSettlement", flag: "canRevokeSettlement", label: "Revoke settlement", mutation: "mutation($issue: ID!) { prepareRevokeSettlement(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareRevokeSettlement" },
-  { action: "acceptSettlement", flag: "canAcceptSettlement", label: "Accept settlement", mutation: "mutation($issue: ID!) { prepareAcceptSettlement(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareAcceptSettlement" },
-  { action: "challengeRuling", flag: "canChallengeRuling", label: "Challenge ruling", mutation: "mutation($issue: ID!) { prepareChallengeRuling(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareChallengeRuling" },
-  { action: "finalizeRuling", flag: "canFinalizeRuling", label: "Finalize ruling", mutation: "mutation($issue: ID!) { prepareFinalizeRuling(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareFinalizeRuling" },
-  { action: "finalizeArbiterTimeoutSplit", flag: "canFinalizeArbiterTimeoutSplit", label: "Split after arbiter timeout", mutation: "mutation($issue: ID!) { prepareFinalizeArbiterTimeoutSplit(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareFinalizeArbiterTimeoutSplit" },
-  { action: "claimMissedDeliveryRefund", flag: "canClaimMissedDeliveryRefund", label: "Claim missed-delivery refund", mutation: "mutation($issue: ID!) { prepareClaimMissedDeliveryRefund(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareClaimMissedDeliveryRefund" },
-  { action: "claimReviewTimeout", flag: "canClaimReviewTimeout", label: "Claim review timeout", mutation: "mutation($issue: ID!) { prepareClaimReviewTimeout(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareClaimReviewTimeout" },
-  { action: "proposeSettlement", flag: "canProposeSettlement", label: "Propose settlement", mutation: "mutation($issue: ID!, $bps: Int!) { prepareProposeSettlement(issueId: $issue, clientBps: $bps) { intentId method contractAddress data value } }", field: "prepareProposeSettlement", needsPercent: true },
-];
 const PREPARE_RAISE_DISPUTE = `mutation PrepareRaise($issue: ID!, $manifest: ID!) { prepareRaiseDispute(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const CANCEL_MUTATION = `mutation Cancel($id: ID!) { cancelIssue(id: $id) { id status } }`;
 const SUBMISSIONS_QUERY = `query TaskSubmissions($issueId: String!) { submissions(issueId: $issueId) { id status deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes developer { name walletAddress } } }`;
@@ -119,8 +112,7 @@ type DetailTab = (typeof DETAIL_TABS)[number];
 type ReservationRow = { id: string; status: string; chainId: number; contractAddress: string; tokenAddress: string; escrowKey: string; termsHash: string; amountRaw: string; deliveryDeadline: string; clientWallet: string; developerWallet: string };
 
 type ViewerCapabilities = { canApply?: boolean; canSelect: boolean; canFund: boolean; canSubmit: boolean; canRelease: boolean; canRequestChanges: boolean; canDispute: boolean; canProposeSettlement: boolean; canRevokeSettlement: boolean; canAcceptSettlement: boolean; canSubmitEvidence: boolean; canChallengeRuling: boolean; canFinalizeRuling: boolean; canFinalizeArbiterTimeoutSplit: boolean; canClaimMissedDeliveryRefund: boolean; canClaimReviewTimeout: boolean; similarFixIssueId?: string | null; canDeclineReuseOffer?: boolean; reuseOfferUntil?: string | null };
-type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
-type Application = { id: string; status: string; message?: string | null; createdAt: string; reuseOfIssueId?: string | null; developer: IssueItem["client"] & { skills?: string[]; disputesLost?: number } };
+type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
 
 type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" | "bountyDecimals"> & {
   bountyAmount: { formatted: string; raw: string; decimals: number };
@@ -130,7 +122,6 @@ type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" |
   viewerSubmissions?: Submission[];
 }) | null };
 
-type Submission = { id: string; status: string; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; developer: { name?: string | null; walletAddress: string } };
 type SubmissionResponse = { submissions: Submission[] };
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -153,8 +144,6 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [reservedRaw, setReservedRaw] = useState<string | null>(null);
   const [disputeReason, setDisputeReason] = useState("");
   const [reservationId, setReservationId] = useState<string | null>(null);
-  const [settlementPercent, setSettlementPercent] = useState("50");
-  const [counterStatement, setCounterStatement] = useState("");
   const [deliveryFiles, setDeliveryFiles] = useState<string[]>([]);
   const [evidenceFiles, setEvidenceFiles] = useState<string[]>([]);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
@@ -256,7 +245,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
         setError("Bounty not found.");
       }
     } catch (reason) {
-      if (isCurrent()) setError(reason instanceof Error ? reason.message : "Bounty not found.");
+      if (isCurrent()) setError(errorMessage(reason, "Could not load this bounty. Refresh the page."));
     } finally {
       if (isCurrent()) setIsLoading(false);
     }
@@ -391,7 +380,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const actionEnabled = (name: string) => { const entry = actionOf(name); return Boolean(entry && !entry.reasonDisabled); };
   const reasonLine = (name: string) => { const reason = actionOf(name)?.reasonDisabled; return reason ? <p className="mut" style={{ fontSize: 12 }}>{reason}</p> : null; };
   // The card shows only when the server lists an action or evidence step for this viewer; the status check lives there.
-  const escrowCardVisible = Boolean(issue?.viewerCapabilities?.canSubmitEvidence || ESCROW_ACTIONS.some((action) => issue?.viewerCapabilities?.[action.flag] && actionOf(action.action)));
+  const escrowActions = visibleEscrowActions(issue?.viewerCapabilities, issue?.escrow?.availableActions);
+  const escrowCardVisible = Boolean(issue?.viewerCapabilities?.canSubmitEvidence || escrowActions.length);
 
   const isDeveloper = Boolean(user && issue?.developerId === user.id);
   const isAdmin = user?.role === "ADMIN";
@@ -528,7 +518,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const openNewVersion = () => { setSeenLatestId(latestDelivery?.id ?? null); setDeliveryChanged(false); };
 
   // Runs one prepare mutation from ESCROW_ACTIONS: the server builds the call, the wallet sends it.
-  const runEscrowAction = async (action: (typeof ESCROW_ACTIONS)[number], percent?: string) => {
+  const runEscrowAction = async (action: EscrowAction, percent?: string) => {
     setIsWorking(true); setError(null); setNotice(null);
     try {
       const variables: Record<string, unknown> = action.needsPercent
@@ -542,14 +532,15 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     finally { setIsWorking(false); }
   };
 
-  const submitCounterpartyEvidence = async (event: React.FormEvent) => {
-    event.preventDefault(); setIsWorking(true); setError(null); setNotice(null);
+  const submitCounterpartyEvidence = async (statement: string) => {
+    setIsWorking(true); setError(null); setNotice(null);
     try {
-      const evidence = await graphqlRequest<{ createEvidenceManifest: { id: string } }>(CREATE_EVIDENCE, { issue: issueId, statement: counterStatement.trim(), files: [] });
+      const evidence = await graphqlRequest<{ createEvidenceManifest: { id: string } }>(CREATE_EVIDENCE, { issue: issueId, statement, files: [] });
       const prepared = await graphqlRequest<{ prepareSubmitCounterpartyEvidence: PreparedStep }>(SUBMIT_COUNTERPARTY, { issue: issueId, manifest: evidence.createEvidenceManifest.id });
       await sendTracked([prepared.prepareSubmitCounterpartyEvidence]);
-      setCounterStatement(""); setNotice("Counterparty evidence sent on-chain."); awaitChain();
-    } catch (reason) { setError(errorMessage(reason, "Could not submit evidence. Please try again.")); }
+      setNotice("Counterparty evidence sent on-chain."); awaitChain();
+      return true;
+    } catch (reason) { setError(errorMessage(reason, "Could not submit evidence. Please try again.")); return false; }
     finally { setIsWorking(false); }
   };
 
@@ -558,7 +549,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     try {
       await graphqlRequest(SUBMIT_REVIEW, { issue: issueId, rating: reviewRating, comment: reviewComment.trim() || null });
       setNotice("Thanks for the review."); setReviewComment(""); await load();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not save the review."); }
+    } catch (reason) { setError(errorMessage(reason, "Could not save the review. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -572,7 +563,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       setNotice("Application sent. The client will be notified.");
       setApplicationText("");
       await load("applications");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not apply."); }
+    } catch (reason) { setError(errorMessage(reason, "Could not apply. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -582,7 +573,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       await graphqlRequest(DECLINE_REUSE_OFFER, { issueId });
       setNotice("Offer declined. The bounty is now open to everyone.");
       await load("applications");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not decline the offer."); }
+    } catch (reason) { setError(errorMessage(reason, "Could not decline the offer. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -592,7 +583,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       await graphqlRequest(WITHDRAW_APPLICATION, { id: applicationId });
       setNotice("Application withdrawn.");
       await load("applications");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not withdraw application."); }
+    } catch (reason) { setError(errorMessage(reason, "Could not withdraw the application. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -602,7 +593,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       await graphqlRequest(REJECT_APPLICATION, { id: applicationId });
       setNotice("Applicant rejected.");
       await load("applications");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not reject applicant."); }
+    } catch (reason) { setError(errorMessage(reason, "Could not reject the applicant. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -634,7 +625,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       setNotice("Task updated successfully.");
       setIsEditing(false);
       await load();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not update task."); }
+    } catch (reason) { setError(errorMessage(reason, "Could not update the bounty. Please try again.")); }
     finally { setIsWorking(false); }
   };
 
@@ -683,6 +674,12 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       void load();
     } catch (reason) { setError(errorMessage(reason, "Could not cancel the reservation. Please try again.")); }
     finally { setIsWorking(false); }
+  };
+
+  const openApplicationChat = (applicationId: string) => {
+    void graphqlRequest<{ openApplicationChat: string }>(`mutation OpenChat($id: ID!) { openApplicationChat(applicationId: $id) }`, { id: applicationId })
+      .then((result) => router.push(`/messages?c=${result.openApplicationChat}`))
+      .catch((reason) => setError(errorMessage(reason, "Could not open the conversation. Please try again.")));
   };
 
   const cancel = async () => {
@@ -999,102 +996,23 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
                   <IssueComments key={user?.id ?? "guest"} issueId={issue.id} ownerId={issue.clientId} focus={discussionFocus} refreshKey={unreadDiscussionIds.join(",")} onCountChange={setDiscussionCount} onViewed={markDiscussionRead} />
 
-                  {/* Client: Review Applicants */}
                   {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
-                    <section className="card">
-                      <div className="card-h">
-                        <h2>Review Applicants</h2>
-                        <span className="badge b-open" style={{ marginLeft: "auto" }}>
-                          {applications.filter((a) => a.status === "PENDING").length} pending
-                        </span>
-                      </div>
-                      <div className="card-b">
-                        {issue.status === "OPEN" && (
-                          <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, marginBottom: 12 }}>
-                            Delivery deadline
-                            <input
-                              type="date"
-                              className="inp"
-                              style={{ height: 32, fontSize: 12 }}
-                              value={deliveryDeadline}
-                              min={new Date().toISOString().slice(0, 10)}
-                              onChange={(e) => setDeliveryDeadline(e.target.value)}
-                            />
-                          </label>
-                        )}
-                        {canFundEscrow && (
-                          <button type="button" className="btn btn-o btn-sm" style={{ marginBottom: 12 }} disabled={isWorking} onClick={() => void cancelFunding()}>
-                            Cancel reservation
-                          </button>
-                        )}
-                        {applications.map((app) => (
-                          <div
-                            key={app.id}
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              gap: 12,
-                              padding: "12px 14px",
-                              border: "1px solid var(--line)",
-                              borderRadius: 6,
-                              background: "var(--surface-2)",
-                              alignItems: "center",
-                              flexWrap: "wrap",
-                            }}
-                          >
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                <b>{app.developer.name || app.developer.walletAddress.slice(0, 10)}</b>
-                                {app.developer.isGithubVerified && <ShieldCheck className="ico" style={{ color: "var(--ok)", width: 15, height: 15 }} />}
-                                <span className="mono" style={{ fontSize: 12, color: "var(--ink-3)" }}>
-                                  {app.developer.reputationScore} rep
-                                  {!!app.developer.disputesLost && ` · ${app.developer.disputesLost} dispute${app.developer.disputesLost === 1 ? "" : "s"} lost`}
-                                </span>
-                                {app.status === "REJECTED" && (
-                                  <span className="badge b-closed" style={{ fontSize: 11 }}>Rejected</span>
-                                )}
-                                {app.status === "WITHDRAWN" && (
-                                  <span className="badge b-closed" style={{ fontSize: 11 }}>Withdrawn</span>
-                                )}
-                              </div>
-                              <p style={{ margin: "4px 0 0 0", fontSize: 13, color: "var(--ink-2)" }}>
-                                {app.message || "No cover letter provided."}
-                              </p>
-                              {app.reuseOfIssueId && (
-                                <p data-testid="reuse-price" style={{ margin: "4px 0 0 0", fontSize: 12, color: "var(--ink-2)" }}>
-                                  Reuses their fix of <Link href={`/issues/${app.reuseOfIssueId}`}>a similar issue</Link>. Bounty{" "}
-                                  <b className="mono">{issue.bountyAmount} {issue.token.symbol}</b>, reuse price{" "}
-                                  <b className="mono">{reusePrice} {issue.token.symbol}</b>, you deposit{" "}
-                                  <b className="mono">{reuseDeposit} {issue.token.symbol}</b> with the fee.
-                                </p>
-                              )}
-                            </div>
-                            <Button type="button" variant="outline" size="sm" onClick={() => { void graphqlRequest<{ openApplicationChat: string }>(`mutation OpenChat($id: ID!) { openApplicationChat(applicationId: $id) }`, { id: app.id }).then((r) => router.push(`/messages?c=${r.openApplicationChat}`)).catch((e) => setError(e.message)); }}>Message</Button>
-                            {app.status === "PENDING" && issue.status === "OPEN" && issue.viewerCapabilities?.canSelect && (
-                              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                                <button
-                                  type="button"
-                                  className="btn btn-p btn-sm"
-                                  disabled={isWorking}
-                                  onClick={() => void assign(app.id)}
-                                >
-                                  Select developer
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-o btn-sm"
-                                  style={{ color: "var(--err, #ef4444)", borderColor: "var(--err, #ef4444)" }}
-                                  disabled={isWorking}
-                                  onClick={() => void reject(app.id)}
-                                >
-                                  Reject
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </section>
+                    <ApplicantsPanel
+                      applications={applications}
+                      issueOpen={issue.status === "OPEN"}
+                      canSelect={Boolean(issue.viewerCapabilities?.canSelect)}
+                      isWorking={isWorking}
+                      deliveryDeadline={deliveryDeadline}
+                      onDeadlineChange={setDeliveryDeadline}
+                      onCancelReservation={canFundEscrow ? () => void cancelFunding() : null}
+                      onMessage={openApplicationChat}
+                      onSelect={(id) => void assign(id)}
+                      onReject={(id) => void reject(id)}
+                      bounty={issue.bountyAmount}
+                      reusePrice={reusePrice}
+                      reuseDeposit={reuseDeposit}
+                      symbol={issue.token.symbol}
+                    />
                   )}
 
                   {canEditBounty ? (
@@ -1173,7 +1091,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                                 try {
                                   const ids = await Promise.all(picked.map((file) => attachFile(file, "DELIVERY")));
                                   setDeliveryFiles((current) => [...current, ...ids]);
-                                } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not upload the file."); }
+                                } catch (reason) { setError(errorMessage(reason, "Could not upload the file. Please try again.")); }
                                 e.target.value = "";
                               }}
                             />
@@ -1181,7 +1099,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           </FormField>
                           {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}
                           {requiresTests && <>
-                            <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(e.message)).finally(() => setIsWorking(false)); }}>Save draft to run tests</Button>
+                            <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}>Save draft to run tests</Button>
                             {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
                             {!testsPassed && <p className="text-sm">Pass the approved tests on this draft before you prepare the submission.</p>}
                           </>}
@@ -1206,113 +1124,21 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     </section>
                   )}
 
-                  {/* Submissions list */}
-                  <section className="card">
-                    <div className="card-h">
-                      <h2>Work Submissions</h2>
-                      <span className="badge b-mut" style={{ marginLeft: "auto" }}>{submissions.length} total</span>
-                    </div>
-                    <div className="card-b">
-                      {newVersion && (
-                        <div className="banner bn-warn" role="alert">
-                          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                            <b>The developer submitted a new version. Review it before releasing.</b>
-                            <button type="button" className="btn btn-o btn-sm" onClick={openNewVersion}>Open the new version</button>
-                          </div>
-                        </div>
-                      )}
-                      {submissions.length === 0 ? (
-                        <p style={{ color: "var(--ink-3)", margin: 0 }}>No delivery submitted yet.</p>
-                      ) : (
-                        submissions.map((sub, idx) => (
-                          <div
-                            key={sub.id}
-                            style={{
-                              border: "1px solid var(--line)",
-                              borderRadius: 6,
-                              padding: 14,
-                              background: "var(--surface)",
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: 10,
-                            }}
-                          >
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                              <span style={{ fontWeight: 600, fontSize: "13.5px" }}>
-                                Delivery v{submissions.length - idx}
-                              </span>
-                              <span className="badge b-open">{sub.status.replaceAll("_", " ")}</span>
-                            </div>
-                            {sub.deliveryHash && (
-                              <p className="mono" style={{ margin: 0, fontSize: 12, color: "var(--ink-3)", wordBreak: "break-all" }}>
-                                deliveryHash <span style={{ color: "var(--ink-2)" }}>{sub.deliveryHash}</span>
-                              </p>
-                            )}
-
-                            {sub.pullRequestUrl && (
-                              <div className="pr">
-                                <span className="mono" style={{ fontSize: 13, color: "var(--link)" }}>
-                                  <ExternalLink className="ico" style={{ width: 14, height: 14, display: "inline" }} /> {sub.pullRequestUrl}
-                                </span>
-                              </div>
-                            )}
-
-                            {sub.description && (
-                              <p style={{ margin: 0, color: "var(--ink-2)", fontSize: 13, whiteSpace: "pre-wrap" }}>
-                                {sub.description}
-                              </p>
-                            )}
-
-                            {requiresTests && <>
-                              <TestRunPanel issueId={issueId} submissionId={sub.id} />
-                              <p className="mut" style={{ margin: 0, fontSize: 12 }}>Automated checks are a signal, not a guarantee.</p>
-                            </>}
-                            {sub.reviewNotes && (
-                              <div style={{ background: "var(--surface-2)", padding: 10, borderRadius: 6, fontSize: 12.5, color: "var(--ink-2)" }}>
-                                <b>Review notes:</b> {sub.reviewNotes}
-                              </div>
-                            )}
-
-                            {isClient && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canRelease && actionOf("releaseFunds") && (sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW") && (
-                              <div style={{ borderTop: "1px solid var(--line)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-                                <FormField label="Review notes" hint="Shown to the developer. Be specific when requesting changes.">
-                                  <textarea
-                                    className="inp"
-                                    rows={3}
-                                    maxLength={2000}
-                                    value={reviewNotes}
-                                    onChange={(e) => setReviewNotes(e.target.value)}
-                                    placeholder="e.g. Looks good, but please add a test for the zero-balance case."
-                                  />
-                                </FormField>
-                                <div style={{ display: "flex", gap: 8 }}>
-                                  <button
-                                    type="button"
-                                    className="btn btn-o btn-sm"
-                                    disabled={isWorking}
-                                    onClick={() => void reviewDelivery(sub.id, false)}
-                                  >
-                                    Request changes
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ok btn-sm"
-                                    disabled={isWorking || newVersion || !actionEnabled("releaseFunds") || !sub.deliveryHash}
-                                    title={actionOf("releaseFunds")?.reasonDisabled ?? undefined}
-                                    onClick={() => setReleaseTarget(sub)}
-                                  >
-                                    Release
-                                  </button>
-                                  {reasonLine("releaseFunds")}
-                                </div>
-                                <p className="mut" style={{ margin: 0, fontSize: 12 }}>Change requests are saved on Bloody-Roar only. Nothing is sent on-chain.</p>
-                              </div>
-                            )}
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </section>
+                  <DeliveriesPanel
+                    issueId={issueId}
+                    submissions={submissions}
+                    requiresTests={requiresTests}
+                    newVersion={newVersion}
+                    onOpenNewVersion={openNewVersion}
+                    review={isClient && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canRelease && actionOf("releaseFunds") ? {
+                      isWorking,
+                      releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? null,
+                      notes: reviewNotes,
+                      onNotesChange: setReviewNotes,
+                      onRequestChanges: (sub) => void reviewDelivery(sub.id, false),
+                      onRelease: setReleaseTarget,
+                    } : null}
+                  />
                   {releaseTarget?.deliveryHash && (
                     <div
                       role="presentation"
@@ -1346,37 +1172,15 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                 </>
               )}
 
-              {/* TAB 3: CHAT */}
               {escrowCardVisible && (
-                <section className="card">
-                  <div className="card-h"><h2>Escrow actions</h2></div>
-                  <div className="card-b" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                    {ESCROW_ACTIONS.filter((action) => issue.viewerCapabilities?.[action.flag] && actionOf(action.action)).map((action) => {
-                      const disabled = isWorking || !actionEnabled(action.action);
-                      const reason = actionOf(action.action)?.reasonDisabled;
-                      return action.needsPercent ? (
-                        <div key={action.flag} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                          <input className="inp" type="number" min={0} max={100} step="0.01" style={{ height: 32, width: 90, fontSize: 12 }} value={settlementPercent} onChange={(e) => setSettlementPercent(e.target.value)} aria-label="Client share (%)" />
-                          <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => void runEscrowAction(action, settlementPercent)}>{action.label}</button>
-                          {reason && <span className="mut" style={{ fontSize: 12 }}>{reason}</span>}
-                        </div>
-                      ) : (
-                        <div key={action.flag} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                          <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => void runEscrowAction(action)}>{action.label}</button>
-                          {reason && <span className="mut" style={{ fontSize: 12 }}>{reason}</span>}
-                        </div>
-                      );
-                    })}
-                    {issue.viewerCapabilities?.canSubmitEvidence && (
-                      <form onSubmit={submitCounterpartyEvidence} style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
-                        <FormField label="Your statement" hint="At least 10 characters. Be specific and factual." required>
-                          <textarea className="inp" rows={4} minLength={10} maxLength={5000} required value={counterStatement} onChange={(e) => setCounterStatement(e.target.value)} placeholder="Explain your side of the dispute and what the evidence shows." />
-                        </FormField>
-                        <button type="submit" className="btn btn-o btn-sm" disabled={isWorking || counterStatement.trim().length < 10}>Submit counterparty evidence</button>
-                      </form>
-                    )}
-                  </div>
-                </section>
+                <EscrowActionsPanel
+                  actions={escrowActions}
+                  available={issue.escrow?.availableActions}
+                  canSubmitEvidence={Boolean(issue.viewerCapabilities?.canSubmitEvidence)}
+                  isWorking={isWorking}
+                  onRun={(action, percent) => void runEscrowAction(action, percent)}
+                  onSubmitEvidence={submitCounterpartyEvidence}
+                />
               )}
               {isClient && issue.status === "COMPLETED" && (
                 <section className="card">
@@ -1407,6 +1211,16 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       issueId={issue.id}
                       issueTitle={issue.title}
                       readOnly={!user || !canWriteIssueChat({ clientId: issue.clientId, developerId: issue.developerId ?? null, status: issue.status }, user)}
+                      readOnlyReason={chatReadOnlyReason({ kind: "ISSUE_WORK", issueStatus: issue.status, isAdmin })}
+                      header={<ChatContextBar
+                        status={issue.status}
+                        viewer={isClient ? "client" : isDeveloper ? "developer" : "other"}
+                        delivered={Boolean(issue.escrow?.deliveryHash)}
+                        deliveryDeadline={issue.escrow?.deliveryDeadline ?? null}
+                        reviewDeadline={issue.escrow?.reviewDeadline ?? null}
+                        payout={`${devShare} ${issue.token.symbol}`}
+                        refund={`${clientTotal} ${issue.token.symbol}`}
+                      />}
                     />
                   </div>
                 </section>
@@ -1643,7 +1457,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             try {
                               const ids = await Promise.all(picked.map((file) => attachFile(file, "EVIDENCE")));
                               setEvidenceFiles((current) => [...current, ...ids]);
-                            } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not upload the file."); }
+                            } catch (reason) { setError(errorMessage(reason, "Could not upload the file. Please try again.")); }
                             e.target.value = "";
                           }}
                         />

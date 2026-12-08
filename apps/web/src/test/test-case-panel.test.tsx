@@ -113,6 +113,16 @@ describe("verified bug test generation", () => {
     render(<TestCasePanel issueId="verified" owner issueStatus="OPEN" category="BUG_FIX" source={source} />);
   }
 
+  it("flags a legacy approved red test for a base recheck", async () => {
+    request.mockResolvedValue({
+      testCases: [{ ...criterion, isApproved: true, baseFailureKind: null, criterionRef: null, validation: null }],
+    });
+    render(<TestCasePanel issueId="legacy" owner issueStatus="OPEN" />);
+
+    expect(await screen.findByText(/base: needs recheck/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Run base check again" })).toBeEnabled();
+  });
+
   it("shows stages and examples while running, hides approval and cancels the run", async () => {
     show("RUNNING");
     expect(await screen.findByText("Fixing tests (1/2)")).toBeVisible();

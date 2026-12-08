@@ -1,4 +1,5 @@
 import { Prisma } from "@bloody-roar/database";
+import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
 import { sensitiveSourceFile } from "@bloody-roar/shared/source-privacy";
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -24,6 +25,18 @@ export function sourceContext(files: Record<string, string>, description: string
     context += (`\n\n--- ${key} ---\n${files[key]}`).slice(0, 80_000 - context.length);
   }
   return context;
+}
+const clientErrors: Array<[RegExp, string]> = [
+  [/Archive contains a link or special file/, "The archive contains a symlink or special file. Upload regular files only."],
+  [/Unsafe archive entry/, "The archive has a path outside the project folder. Remove absolute and ../ paths, then upload again."],
+  [/Archive exceeds/, "The archive is too large. It must unpack to at most 200 MB and 20,000 files."],
+  [/Archive has duplicate entries/, "The archive lists the same file more than once. Create the archive again."],
+  [/^Source checksum mismatch$/, "The uploaded file did not match its checksum. Upload it again."],
+  [/^(?:Unsupported project: need vitest or pytest|Invalid GitHub URL|Invalid source ref|Source ref not found|Source upload not found)$/, ""],
+];
+export function clientSnapshotError(message: string) {
+  const match = clientErrors.find(([pattern]) => pattern.test(message));
+  return match ? match[1] || message : "Could not process the source. Try uploading it again.";
 }
 async function textFiles(root: string, relative = "", files: Record<string, string> = {}, collect = true, fileTree: Array<{ path: string; size: number }> = []) {
   for (const entry of await readdir(path.join(root, relative), { withFileTypes: true })) {
@@ -115,14 +128,13 @@ export const sourceSnapshotJob: Job = {
           context: sourceContext(files, `${snapshot.issue.title} ${snapshot.issue.description}`), status: "READY", processingToken: null, error: null },
       });
       if (!saved.count) await rm(storagePath, { force: true });
-      else await prepareDependencies({ snapshotPath: storagePath, framework: detected.framework, cacheDir: dependencyCacheDir(config.snapshotDir, sha256, detected.framework) }).catch(() => {
+      else void prepareDependencies({ snapshotPath: storagePath, framework: detected.framework, cacheDir: dependencyCacheDir(config.snapshotDir, sha256, detected.framework) }).catch(() => {
         log?.warn({ issueId: snapshot.issueId }, "Snapshot dependency cache preparation failed");
       });
     } catch (error) {
-      await db.sourceSnapshot.updateMany({
-        where: currentJob,
-        data: { status: "FAILED", processingToken: null, error: String(error instanceof Error ? error.message : error).slice(0, 500) },
-      });
+      const message = String(error instanceof Error ? error.message : error);
+      log?.warn({ snapshotId: snapshot.id, error: scanAndMask(message).content.slice(0, 4000) }, "Source snapshot failed");
+      await db.sourceSnapshot.updateMany({ where: currentJob, data: { status: "FAILED", processingToken: null, error: clientSnapshotError(message) } });
     }
     finally { await rm(temp, { recursive: true, force: true }); }
   },

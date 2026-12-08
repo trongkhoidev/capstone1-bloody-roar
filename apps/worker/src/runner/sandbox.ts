@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { validTestPath } from "@bloody-roar/shared/test-runner";
@@ -120,7 +121,18 @@ async function installDependencies(work: string, framework: SandboxSource["frame
   return docker(work, framework, install, "bridge", timeout);
 }
 
-export async function prepareDependencies({ snapshotPath, framework, cacheDir }: Required<SandboxSource>) {
+// shortcut: in-flight installs are shared only inside one worker process; add a file lock before running several workers.
+const preparing = new Map<string, Promise<void>>();
+
+export function prepareDependencies(source: Required<SandboxSource>) {
+  const pending = preparing.get(source.cacheDir);
+  if (pending) return pending;
+  const promise = installCache(source).finally(() => preparing.delete(source.cacheDir));
+  preparing.set(source.cacheDir, promise);
+  return promise;
+}
+
+async function installCache({ snapshotPath, framework, cacheDir }: Required<SandboxSource>) {
   if (await lstat(cacheDir).then((stat) => stat.isDirectory(), () => false)) {
     await touchCache(cacheDir);
     return;
@@ -147,6 +159,8 @@ export async function runInSandbox(input: SandboxSource & { patchPath?: string; 
     if (!input.files.length || input.files.some((f) => !validTestPath(f.path)) || new Set(input.files.map((f) => f.path)).size !== input.files.length) throw new Error("Invalid test file paths");
     await mkdir(work);
     let cached = false;
+    const pending = cacheDir && preparing.get(cacheDir);
+    if (pending) await Promise.race([pending.catch(() => undefined), sleep(remaining(300_000))]);
     if (cacheDir && await lstat(cacheDir).then((stat) => stat.isDirectory(), () => false)) {
       try {
         await copyDirectory(cacheDir, work, remaining(300_000));

@@ -24,6 +24,8 @@ const PROFILE_AVATAR_MAX_BYTES = 256 * 1024;
 const UPLOAD_PURPOSES = ["ISSUE_IMAGE", "DELIVERY", "EVIDENCE", "AVATAR", "COMMENT_IMAGE", "SOURCE", "CHAT"] as const;
 type UploadPurpose = (typeof UPLOAD_PURPOSES)[number];
 
+const INLINE_CHAT_IMAGES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
 const ISSUE_SELECT = { id: true, clientId: true, developerId: true, status: true, hiddenAt: true } as const;
 
 function safeFileName(value: string) {
@@ -251,17 +253,20 @@ export async function GET(request: Request) {
   };
   const s3 = getS3Storage();
   const safeName = safeFileName(attachment.fileName).replace(/["\\]/g, "_");
+  const inlineImage = attachment.purpose === "CHAT" && attachment.status === "ATTACHED" && Boolean(attachment.sha256) && INLINE_CHAT_IMAGES.includes(attachment.fileMime as never);
+  const contentType = inlineImage ? attachment.fileMime : "application/octet-stream";
+  const disposition = `${inlineImage ? "inline" : "attachment"}; filename="${safeName}"`;
   if (s3) {
     const downloadUrl = await getSignedUrl(
       s3.client,
       new GetObjectCommand({
         Bucket: s3.bucket,
         Key: key,
-        ResponseContentType: "application/octet-stream",
-        ResponseContentDisposition: `attachment; filename="${safeName}"`,
+        ResponseContentType: contentType,
+        ResponseContentDisposition: disposition,
         ResponseCacheControl: "private, no-store",
       }),
-      { expiresIn: 120 },
+      { expiresIn: 60 },
     );
     await auditEvidenceView();
     return NextResponse.redirect(downloadUrl, {
@@ -279,8 +284,8 @@ export async function GET(request: Request) {
     await auditEvidenceView();
     return new Response(bytes, {
       headers: {
-        "Content-Type": "application/octet-stream",
-        "Content-Disposition": `attachment; filename="${safeName}"`,
+        "Content-Type": contentType,
+        "Content-Disposition": disposition,
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, no-store",
       },

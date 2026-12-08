@@ -54,3 +54,15 @@ it("explains an incomplete GitHub repository URL before sending it", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Prepare from GitHub" }));
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("mutation SetSource"), { id: "issue1", repo: "https://github.com/bloody-roar/project", ref: "HEAD", file: null }));
 });
+
+it("says when a pending source takes longer than usual, with the wait time", async () => {
+  const pending = (seconds: number) => ({ status: "PENDING", updatedAt: new Date(Date.now() - seconds * 1000).toISOString(), framework: null, repoUrl: null, ref: null, commitSha: null, error: null });
+  request.mockResolvedValue({ issueSource: pending(30) });
+  const { unmount } = render(<SourcePanel issueId="issue1" editable />);
+  await screen.findByText(/Status: PENDING/);
+  expect(screen.queryByText(/taking longer than usual/)).not.toBeInTheDocument();
+  unmount();
+  request.mockResolvedValue({ issueSource: pending(190) });
+  render(<SourcePanel issueId="issue1" editable />);
+  expect(await screen.findByText(/Preparing the source is taking longer than usual/)).toHaveTextContent("Waiting for 3 min");
+});

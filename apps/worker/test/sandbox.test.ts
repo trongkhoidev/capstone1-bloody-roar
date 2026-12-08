@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { validTestPath } from "@bloody-roar/shared/test-runner";
-import { completeResults, parseJunit, parseVitest, runInSandbox } from "../src/runner/sandbox";
+import { completeResults, parseJunit, parseVitest, prepareDependencies, runInSandbox } from "../src/runner/sandbox";
 import { command } from "../src/runner/command";
 
 test("parses vitest results and never counts a missing or skipped test as passed", () => {
@@ -250,5 +250,37 @@ test.skipIf(!process.env.DOCKER_TESTS)("dependency cache is reused and stays iso
     expect(await readFile(path.join(cacheDir, "package.json"), "utf8")).toContain("vitest");
     expect(await Bun.file(path.join(cacheDir, "node_modules/x.txt")).exists()).toBe(false);
     expect(await Bun.file(path.join(cacheDir, input.files[0]!.path)).exists()).toBe(false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
+test("concurrent dependency preparation for one cache directory shares one install", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-deps-"));
+  try {
+    const input = { snapshotPath: path.join(root, "missing.tar.gz"), framework: "VITEST" as const, cacheDir: path.join(root, "cache") };
+    const first = prepareDependencies(input);
+    expect(prepareDependencies({ ...input })).toBe(first);
+    await first.catch(() => undefined);
+    const next = prepareDependencies(input);
+    expect(next).not.toBe(first);
+    await next.catch(() => undefined);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test.skipIf(!process.env.DOCKER_TESTS)("a test run waits for an in-flight dependency install instead of installing again", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-deps-"));
+  try {
+    const source = path.join(root, "source");
+    await mkdir(source);
+    await writeFile(path.join(source, "package.json"), JSON.stringify({ type: "module", devDependencies: { vitest: "2.1.9" } }));
+    const snapshotPath = path.join(root, "source.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const cacheDir = path.join(root, "deps-cache", `${"b".repeat(64)}-VITEST-runner2`);
+    const preparing = prepareDependencies({ snapshotPath, framework: "VITEST", cacheDir });
+    const result = await runInSandbox({ snapshotPath, framework: "VITEST", installCommand: "", cacheDir, files: [{
+      id: "waited", path: "__bloodyroar__/waited.test.ts", code: 'import {test,expect} from "vitest"; test("[TC:waited] runs",()=>expect(1).toBe(1));',
+    }] });
+    await preparing;
+    expect(result.status, result.log).toBe("passed");
+    expect(result.log).not.toContain("bun install");
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);

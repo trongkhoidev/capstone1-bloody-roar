@@ -158,3 +158,51 @@ test.each([true, false])("does not overwrite a replacement while finishing an ol
     await rm(upload, { recursive: true, force: true });
   }
 }, 120_000);
+
+test.each([
+  ["symlink", `i=zipfile.ZipInfo('link'); i.external_attr=(0o120777<<16); z.writestr(i,'/etc/passwd'); z.writestr('requirements.txt','pytest')`, "The archive contains a symlink or special file. Upload regular files only."],
+  ["parent path", `z.writestr('../escape.txt','x'); z.writestr('requirements.txt','pytest')`, "The archive has a path outside the project folder. Remove absolute and ../ paths, then upload again."],
+  ["absolute path", `z.writestr('/tmp/escape.txt','x'); z.writestr('requirements.txt','pytest')`, "The archive has a path outside the project folder. Remove absolute and ../ paths, then upload again."],
+  ["unsupported", `z.writestr('main.go','package main')`, "Unsupported project: need vitest or pytest"],
+  ["checksum", `z.writestr('requirements.txt','pytest')`, "The uploaded file did not match its checksum. Upload it again."],
+  ["not an archive", "", "Could not process the source. Try uploading it again."],
+])("snapshot error for %s is a short client message and the full error stays in the worker log", async (kind, entries, message) => {
+  const { createHash, randomUUID } = await import("node:crypto");
+  const { readFile, writeFile } = await import("node:fs/promises");
+  const { sourceSnapshotJob } = await import("../src/jobs/source-snapshot");
+  const dir = await mkdtemp(path.join(tmpdir(), "br-snapshot-error-"));
+  const upload = path.resolve(import.meta.dir, "../../web/.uploads", randomUUID());
+  try {
+    await mkdir(upload, { recursive: true });
+    const zip = path.join(upload, "source.zip");
+    if (entries) expect((await command(["python3", "-c", `import sys,zipfile\nz=zipfile.ZipFile(sys.argv[1],'w')\n${entries}\nz.close()`, zip], dir)).code).toBe(0);
+    else await writeFile(zip, "not a zip");
+    const snapshot = { id: "snapshot", issueId: "issue", attachmentId: "attachment", repoUrl: null, issue: { title: "t", description: "d" } };
+    const failed: Array<Record<string, unknown>> = [], warnings: unknown[] = [];
+    const db = {
+      $queryRaw: async () => [{ id: snapshot.id }],
+      sourceSnapshot: {
+        updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => { if ("updatedAt" in where) return { count: 0 }; if (data.status === "FAILED") failed.push(data); return { count: 1 }; },
+        update: async () => snapshot, findUniqueOrThrow: async () => snapshot,
+      },
+      attachment: { findFirst: async () => ({ fileUrl: `/api/uploads?key=${path.basename(upload)}/source.zip`, sha256: kind === "checksum" ? "0".repeat(64) : createHash("sha256").update(await readFile(zip)).digest("hex") }) },
+    };
+    Object.assign(db, { $transaction: async (fn: (tx: typeof db) => unknown) => fn(db) });
+    const snapshotDir = path.join(dir, "snapshots");
+    await sourceSnapshotJob.run({ db, now: () => new Date(), log: { warn: (...args: unknown[]) => warnings.push(args) }, config: { testRunnerEnabled: true, snapshotDir } } as unknown as import("../src/runtime/scheduler").JobContext);
+    expect(failed).toHaveLength(1);
+    const error = String(failed[0]!.error);
+    expect(error).toBe(message);
+    for (const leak of ["Traceback", snapshotDir, tmpdir(), "archive.py"]) expect(error).not.toContain(leak);
+    expect(error.replace(" need vitest or pytest", "").replace("../", "")).not.toContain("/");
+    expect(warnings).toHaveLength(1);
+  } finally { await rm(dir, { recursive: true, force: true }); await rm(upload, { recursive: true, force: true }); }
+}, 60_000);
+
+test("maps archive size errors without worker details", async () => {
+  const { clientSnapshotError } = await import("../src/jobs/source-snapshot");
+  expect(clientSnapshotError('Traceback (most recent call last):\n  File "/srv/worker/archive.py"\nValueError: Archive exceeds actual size limit')).toBe("The archive is too large. It must unpack to at most 200 MB and 20,000 files.");
+  expect(clientSnapshotError("ValueError: Archive has duplicate entries")).toBe("The archive lists the same file more than once. Create the archive again.");
+  expect(clientSnapshotError("Source ref not found")).toBe("Source ref not found");
+  expect(clientSnapshotError("fatal: repository '/srv/x' not found")).toBe("Could not process the source. Try uploading it again.");
+});

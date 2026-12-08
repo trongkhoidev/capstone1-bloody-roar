@@ -33,7 +33,7 @@ const SourceRef = builder.prismaObject("SourceSnapshot", { fields: (t) => ({
   } }),
   id: t.exposeID("id"), repoUrl: t.exposeString("repoUrl", { nullable: true }), ref: t.exposeString("ref", { nullable: true }),
   commitSha: t.exposeString("commitSha", { nullable: true }), framework: t.string({ nullable: true, resolve: (s) => s.framework }),
-  status: t.string({ resolve: (s) => s.status }), error: t.exposeString("error", { nullable: true }), context: t.exposeString("context", { nullable: true }),
+  status: t.string({ resolve: (s) => s.status }), updatedAt: t.field({ type: "DateTime", resolve: (s) => s.updatedAt }), error: t.exposeString("error", { nullable: true }), context: t.exposeString("context", { nullable: true }),
 }) });
 builder.queryField("issueSource", (t) => t.prismaField({
   type: SourceRef, nullable: true, args: { issueId: t.arg.id({ required: true }) },

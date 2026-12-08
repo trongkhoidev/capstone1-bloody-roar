@@ -6,8 +6,8 @@ import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
 import { readArchiveFile } from "@bloody-roar/shared/source-archive";
 import { classifyFailure } from "@bloody-roar/shared/test-verdict";
 import {
-  BugBrief, GeneratedTests, GENERATE_MESSAGE, REPAIR_MESSAGE, briefHash, buildMessages, buildRepoContext,
-  instantiate, literalMatches, receivedFromMessage, staticCheck, type GeneratedTest,
+  BugBrief, GeneratedTests, GENERATE_MESSAGE, LITERAL_ERROR, REPAIR_MESSAGE, briefHash, buildMessages, buildRepoContext,
+  instantiate, literalMatches, parseAIJson, receivedFromMessage, staticCheck, type GeneratedTest,
 } from "@bloody-roar/shared/testgen";
 import { notifyNotificationCreated } from "../indexer/notify";
 import { dependencyCacheDir, runInSandbox } from "../runner/sandbox";
@@ -18,12 +18,12 @@ class BudgetExceeded extends Error {}
 
 type Failure = { exampleId: string; kind: string; log: string };
 type NeedsInfo = { exampleId: string; received: string; clientActual: string };
-type Progress = { id: string; status: "checking" | "verified" | "needs_info" | "dropped"; reason?: string };
+type Progress = { id: string; status: "checking" | "verified" | "needs_info" | "dropped"; reason?: string; detail?: string };
 
 const mask = (text: string) => scanAndMask(text).content;
 
 function parseOutput(text: string) {
-  return GeneratedTests.parse(JSON.parse(text));
+  return GeneratedTests.parse(parseAIJson(text));
 }
 
 export async function runTestGeneration({ db, config, now, log }: JobContext, complete = completeAI) {
@@ -155,10 +155,10 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
         }
         const test = cases[0];
         const issues = test && cases.length === 1 ? staticCheck(test, framework, source.fileTree) : ["Expected one test for this example"];
-        if (test && (!literalMatches(test.actualLiteral, example.actual) || !literalMatches(test.expectedLiteral, example.expected))) issues.push("Test literals do not match the example");
+        if (test && (!literalMatches(test.actualLiteral, example.actual, framework) || !literalMatches(test.expectedLiteral, example.expected, framework))) issues.push("Test literals do not match the example");
         if (test && [instantiate(test, "obs").path, test.testFilePath].some((file) => paths.has(file))) issues.push("Test path is already in use");
         if (!test || issues.length) {
-          failures.push({ exampleId: id, kind: "STATIC", log: mask(issues.join("\n")).slice(0, 4000) });
+          failures.push({ exampleId: id, kind: issues.length === 1 && issues[0] === LITERAL_ERROR ? "STATIC_LITERAL" : "STATIC", log: mask(issues.join("\n")).slice(0, 4000) });
           continue;
         }
         paths.add(test.testFilePath);
@@ -194,6 +194,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
     try {
       output = parseOutput(response);
     } catch (error) {
+      log.warn({ runId: run.id, response: mask(response).slice(0, 4000) }, "Test generation reply was not valid JSON");
       history.push({ role: "assistant", content: mask(response) }, {
         role: "user", content: mask(`Your json did not match the schema: ${String(error).slice(0, 1000)}. Return the full json again.`),
       });
@@ -202,17 +203,32 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
     }
     await save({ stage: "RUNNING_BASE" });
     let failures = await verify(output, [...examples.keys()]);
+    let last = output;
     if (!output.cases.length && output.skipped.length) {
       terminalError = "NO_SUPPORTED_EXAMPLES";
     } else {
       for (let round = 1; round <= 2 && failures.length; round++) {
         await save({ stage: "REPAIRING", repairAttempt: round });
-        history.push({ role: "assistant", content: mask(response) }, { role: "user", content: mask(REPAIR_MESSAGE + JSON.stringify(failures)) });
+        history.push({ role: "assistant", content: JSON.stringify(last, (_key, value: unknown) => typeof value === "string" ? mask(value) : value) }, { role: "user", content: mask(REPAIR_MESSAGE + JSON.stringify(failures)) });
         response = await ask(4000);
-        failures = await verify(parseOutput(response), failures.map(({ exampleId }) => exampleId));
+        let repaired: ReturnType<typeof parseOutput>;
+        try {
+          repaired = parseOutput(response);
+        } catch {
+          log.warn({ runId: run.id, response: mask(response).slice(0, 4000) }, "Test generation reply was not valid JSON");
+          for (const { exampleId: id } of failures) examples.set(id, { id, status: "dropped", reason: "INVALID_JSON" });
+          failures = [];
+          break;
+        }
+        last = repaired;
+        failures = await verify(repaired, failures.map(({ exampleId }) => exampleId));
       }
     }
-    for (const { exampleId: id, kind } of failures) examples.set(id, { id, status: "dropped", reason: kind });
+    for (const { exampleId: id, kind, log: failureLog } of failures) {
+      const lines = failureLog.split("\n").map((line) => line.trim()).filter(Boolean);
+      const detail = (lines.find((line) => /\b\w*(?:Error|Exception)\b/.test(line)) ?? lines[0])?.slice(0, 300);
+      examples.set(id, { id, status: "dropped", reason: kind, ...(detail && { detail }) });
+    }
 
     if (verified.size) {
       await save({ stage: "RERUNNING" });
@@ -231,7 +247,8 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
       await db.testGenRun.updateMany({ where: live, data: { status: "CANCELLED", ...budget, candidates: Prisma.DbNull, finishedAt: now() } });
       return;
     }
-    terminalError = error instanceof BudgetExceeded ? "BUDGET" : mask(error instanceof Error ? error.message : String(error)).slice(0, 500);
+    if (!(error instanceof BudgetExceeded)) log.warn({ runId: run.id, error: mask(error instanceof Error ? error.message : String(error)).slice(0, 4000) }, "Test generation failed");
+    terminalError = error instanceof BudgetExceeded ? "BUDGET" : "GENERATION_FAILED";
     if (terminalError !== "BUDGET") verified.clear();
   }
 
@@ -284,9 +301,10 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
       }).catch(() => log.warn({ runId: run.id }, "Could not notify the test generation owner"));
     }
   } catch (error) {
+    if (!(error instanceof Cancelled)) log.warn({ runId: run.id, error: mask(String(error)).slice(0, 4000) }, "Test generation failed");
     await db.testGenRun.updateMany({ where: live, data: {
       ...budget, status: error instanceof Cancelled ? "CANCELLED" : "FAILED",
-      error: error instanceof Cancelled ? null : mask(String(error)).slice(0, 500), candidates: Prisma.DbNull, finishedAt: now(),
+      error: error instanceof Cancelled ? null : "GENERATION_FAILED", candidates: Prisma.DbNull, finishedAt: now(),
     } });
   }
 }

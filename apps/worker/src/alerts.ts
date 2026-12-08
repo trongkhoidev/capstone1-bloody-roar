@@ -48,6 +48,7 @@ export const alertsJob: Job = {
     }
     try {
       health.queuedTestRuns = await db.testRun.count({ where: { status: "QUEUED" } });
+      health.pendingSnapshots = await db.sourceSnapshot.count({ where: { status: "PENDING" } });
       const overdue = await db.testRun.findMany({
         where: { status: "QUEUED", createdAt: { lt: new Date(now().getTime() - 15 * 60_000) }, OR: [{ log: null }, { log: { not: { contains: QUEUED_RUN_ALERT } } }] },
         select: { id: true, log: true },

@@ -6,8 +6,8 @@ import { uploadFile } from "@/lib/upload";
 import { useAuthStore, useAuthStoreApi } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
 
-export type Source = { fileTree?: { path: string }[] | null; downloadUrl?: string | null; archiveName?: string | null; status: string; framework: string | null; repoUrl: string | null; ref: string | null; commitSha: string | null; error: string | null };
-const SOURCE_FIELDS = "status framework repoUrl ref commitSha error downloadUrl archiveName fileTree { path }";
+export type Source = { updatedAt?: string | null; fileTree?: { path: string }[] | null; downloadUrl?: string | null; archiveName?: string | null; status: string; framework: string | null; repoUrl: string | null; ref: string | null; commitSha: string | null; error: string | null };
+const SOURCE_FIELDS = "status updatedAt framework repoUrl ref commitSha error downloadUrl archiveName fileTree { path }";
 const QUERY = `query Source($id: ID!) { issueSource(issueId: $id) { ${SOURCE_FIELDS} } }`;
 export function SourcePanel({ issueId, repository, editable, onSourceChange }: { issueId: string; repository?: string | null; editable: boolean; onSourceChange?: (source: Source | null) => void }) {
   const authStore = useAuthStoreApi();
@@ -35,11 +35,13 @@ export function SourcePanel({ issueId, repository, editable, onSourceChange }: {
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save source"); }
     finally { setOperation(null); }
   };
+  const waitMinutes = source?.status === "PENDING" && source.updatedAt ? Math.floor((Date.now() - Date.parse(source.updatedAt)) / 60_000) : 0;
   if (!editable && !source) return null;
   return <section className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--surface)] p-5">
     <h3 className="text-sm font-semibold">Source code for testing</h3>
     <p className="mt-1 text-sm text-[var(--ink-3)]">Choose a public GitHub repository or upload a ZIP to prepare the source for testing.</p>
     {source && <p className="mt-3 text-sm text-[var(--ink-2)]">Status: {source.status}{source.framework && ` · ${source.framework}`}{source.commitSha && ` · ${source.commitSha.slice(0, 12)}`}{source.repoUrl && ` · ${source.repoUrl}`}</p>}
+    {waitMinutes >= 2 && <p role="status" className="mt-2 text-sm text-[var(--warn)]">Preparing the source is taking longer than usual. Waiting for {waitMinutes} min.</p>}
     {editable && source && <p className="mt-2 text-xs text-[var(--ink-3)]">Preparing a new source resets approval of automated test cases.</p>}
     {source?.downloadUrl && <a href={source.downloadUrl} className="mt-2 inline-block text-sm text-[var(--link)] underline">Download source snapshot</a>}
     {source?.error && <p role="alert" className="mt-2 text-sm text-[var(--bad)]">{source.error}</p>}

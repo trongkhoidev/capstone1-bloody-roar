@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { Play } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { Button } from "@/components/ui/button";
 
@@ -60,7 +61,7 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, onPassed }
     <div className="flex flex-wrap items-center gap-2">
       {status ? <span className={`badge ${status.badge}`}>{status.label}</span> : <span className="text-[var(--ink-3)]">No checks have run on this draft yet.</span>}
       {results.length > 0 && <span className="mono text-xs text-[var(--ink-2)]">{passed} of {results.length} checks passed</span>}
-      {canRun && submissionId && <Button type="button" variant="outline" size="sm" className="ml-auto" disabled={busy || ACTIVE.includes(latest?.status ?? "")} onClick={() => void run()}>Run tests</Button>}
+      {canRun && submissionId && <Button type="button" variant="outline" size="sm" className="ml-auto" disabled={busy || ACTIVE.includes(latest?.status ?? "")} onClick={() => void run()}><Play />Run tests</Button>}
     </div>
     {error && <p role="alert" className="mt-2 text-[var(--bad)]">{error}</p>}
     {results.length > 0 && <ul className="mt-2 flex flex-col gap-1.5">

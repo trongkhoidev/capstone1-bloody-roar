@@ -4,7 +4,7 @@ import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { uploadFile } from "@/lib/upload";
 import { io, type Socket } from "socket.io-client";
-import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X } from "lucide-react";
+import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
 import Image from "next/image";
 import { CHAT_FILE_TYPES } from "@bloody-roar/shared/constants";
 import { graphqlRequest } from "@/lib/graphql-client";
@@ -293,7 +293,7 @@ export function ChatRoom({
         aria-live="polite"
         aria-relevant="additions text"
       >
-        {hasOlderMessages && <div className="text-center"><Button type="button" size="sm" variant="ghost" disabled={isLoadingHistory} onClick={() => void loadOlderMessages()}>{isLoadingHistory ? "Loading earlier messages…" : "Load earlier messages"}</Button></div>}
+        {hasOlderMessages && <div className="text-center"><Button type="button" size="sm" variant="ghost" disabled={isLoadingHistory} onClick={() => void loadOlderMessages()}><ChevronUp />{isLoadingHistory ? "Loading earlier messages…" : "Load earlier messages"}</Button></div>}
         {messages.length === 0 && <div className="flex min-h-[230px] flex-col items-center justify-center text-center"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-[hsl(var(--card))] text-[hsl(var(--foreground-muted))]"><CircleHelp className="h-5 w-5" /></span><p className="mt-3 text-sm font-medium">No messages yet</p><p className="mt-1 max-w-xs text-xs leading-5 text-[hsl(var(--foreground-muted))]">Agree on scope, share progress and hand over the work here.</p></div>}
         {messages.map((message) => {
           if (message.type === "SYSTEM") return (
@@ -328,9 +328,9 @@ export function ChatRoom({
         {pendingFile && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]"><span className="truncate">Attached: {pendingFile.name}</span><button type="button" onClick={() => { setPendingFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Remove attachment"><X className="h-3.5 w-3.5" /></button></div>}
         <form onSubmit={send} className="flex items-end gap-2 border-t border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 sm:gap-3 sm:p-4">
           <input ref={fileInputRef} type="file" accept={CHAT_FILE_TYPES.join(",")} className="hidden" onChange={(event) => setPendingFile(event.target.files?.[0] ?? null)} aria-label="Attach file" />
-          <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label="Attach a file"><Paperclip className="h-4 w-4" /></Button>
+          <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label="Attach a file"><Paperclip /></Button>
           <textarea value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection === "ready" ? "Write a message…" : "Connecting to the private room…"} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-y rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
-          <Button type="submit" size="icon" disabled={sendDisabled} aria-label="Send message" title="Send message"><Send className="h-4 w-4" /></Button>
+          <Button type="submit" size="icon" disabled={sendDisabled} aria-label="Send message" title="Send message"><Send /></Button>
         </form>
         <p className="px-4 pb-3 text-[10px] text-[hsl(var(--foreground-subtle))]">Press Enter to send · Shift + Enter for a new line</p>
       </>}

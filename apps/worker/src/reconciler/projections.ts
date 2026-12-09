@@ -1,4 +1,4 @@
-import { type Prisma, type PrismaClient } from "@bloody-roar/database";
+import { Prisma, type PrismaClient } from "@bloody-roar/database";
 import { decodeFunctionResult, encodeFunctionData, type Abi } from "@bloody-roar/shared";
 import { compareProjectionWithChain, ESCROW_ABI, ESCROW_RESOLUTION_KINDS, type DisputeState, type EscrowPhase, type EscrowState, type Hex, type OnchainEscrowView } from "@bloody-roar/shared/escrow";
 import { getBlockByNumber, getSafeBlock, type RpcClient } from "../chain/client";
@@ -101,33 +101,41 @@ export async function reconcileProjections({ db, rpc, config, now }: { db: Prism
   if (!solvent) findings.push({ escrowIdHash: null, kind: solventKind, expected: { solvent: true }, actual: { solvent: false } });
   const verified = await getBlockByNumber(rpc, safe.number);
   if (!verified || verified.hash.toLowerCase() !== safe.hash.toLowerCase()) throw new Error("Chain head changed while reconciling");
-  await db.$transaction(async (tx) => {
-    await lockCheckpoint(tx, config, checkpoint);
-    await tx.$queryRaw`SELECT id FROM escrow_projections WHERE "chainId" = ${config.chainId} AND "contractAddress" = ${config.escrowAddress} FOR UPDATE`;
-    await tx.$queryRaw`SELECT address FROM claimable_balances WHERE "chainId" = ${config.chainId} AND "contractAddress" = ${config.escrowAddress} FOR UPDATE`;
-    const [currentProjections, currentBalances] = await Promise.all([
-      tx.escrowProjection.findMany({ where: { chainId: config.chainId, contractAddress: config.escrowAddress }, select: { id: true, updatedAt: true } }),
-      tx.claimableBalance.findMany({ where: { chainId: config.chainId, contractAddress: config.escrowAddress }, select: { address: true, updatedAt: true } }),
-    ]);
-    const projectionVersions = new Map(projections.map((row) => [row.id, row.updatedAt.getTime()]));
-    const balanceVersions = new Map(balances.map((row) => [row.address, row.updatedAt.getTime()]));
-    if (currentProjections.length !== projections.length || currentProjections.some((row) => projectionVersions.get(row.id) !== row.updatedAt.getTime()) ||
-        currentBalances.length !== balances.length || currentBalances.some((row) => balanceVersions.get(row.address) !== row.updatedAt.getTime())) {
-      throw new Error("Projection changed while reconciling; retry");
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await db.$transaction(async (tx) => {
+        await lockCheckpoint(tx, config, checkpoint);
+        await tx.$queryRaw`SELECT id FROM escrow_projections WHERE "chainId" = ${config.chainId} AND "contractAddress" = ${config.escrowAddress} FOR UPDATE`;
+        await tx.$queryRaw`SELECT address FROM claimable_balances WHERE "chainId" = ${config.chainId} AND "contractAddress" = ${config.escrowAddress} FOR UPDATE`;
+        const [currentProjections, currentBalances] = await Promise.all([
+          tx.escrowProjection.findMany({ where: { chainId: config.chainId, contractAddress: config.escrowAddress }, select: { id: true, updatedAt: true } }),
+          tx.claimableBalance.findMany({ where: { chainId: config.chainId, contractAddress: config.escrowAddress }, select: { address: true, updatedAt: true } }),
+        ]);
+        const projectionVersions = new Map(projections.map((row) => [row.id, row.updatedAt.getTime()]));
+        const balanceVersions = new Map(balances.map((row) => [row.address, row.updatedAt.getTime()]));
+        if (currentProjections.length !== projections.length || currentProjections.some((row) => projectionVersions.get(row.id) !== row.updatedAt.getTime()) ||
+            currentBalances.length !== balances.length || currentBalances.some((row) => balanceVersions.get(row.address) !== row.updatedAt.getTime())) {
+          throw new Error("Projection changed while reconciling; retry");
+        }
+        const open = await tx.reconciliationFinding.findMany({ where: { kind: { startsWith: prefix }, resolvedAt: null } });
+        for (const old of open) {
+          const scope = old.escrowIdHash ? `${prefix}escrow:${old.escrowIdHash}` : old.kind;
+          if (!checked.has(scope)) continue;
+          if (!findings.some((finding) => finding.escrowIdHash === old.escrowIdHash && finding.kind === old.kind)) {
+            await tx.reconciliationFinding.update({ where: { id: old.id }, data: { resolvedAt: now() } });
+          }
+        }
+        for (const finding of findings) {
+          const old = open.find((row) => row.escrowIdHash === finding.escrowIdHash && row.kind === finding.kind);
+          if (old) await tx.reconciliationFinding.update({ where: { id: old.id }, data: { expected: finding.expected, actual: finding.actual, blockNumber: safe.number } });
+          else await tx.reconciliationFinding.create({ data: { ...finding, blockNumber: safe.number } });
+        }
+      }, { timeout: 30_000, isolationLevel: "Serializable" });
+      return findings.length;
+    } catch (error) {
+      const retryable = error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2034" || (error.code === "P2010" && ["40001", "40P01"].includes(String(error.meta?.code))));
+      if (!retryable || attempt >= 4) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 20 * 2 ** attempt));
     }
-    const open = await tx.reconciliationFinding.findMany({ where: { kind: { startsWith: prefix }, resolvedAt: null } });
-    for (const old of open) {
-      const scope = old.escrowIdHash ? `${prefix}escrow:${old.escrowIdHash}` : old.kind;
-      if (!checked.has(scope)) continue;
-      if (!findings.some((finding) => finding.escrowIdHash === old.escrowIdHash && finding.kind === old.kind)) {
-        await tx.reconciliationFinding.update({ where: { id: old.id }, data: { resolvedAt: now() } });
-      }
-    }
-    for (const finding of findings) {
-      const old = open.find((row) => row.escrowIdHash === finding.escrowIdHash && row.kind === finding.kind);
-      if (old) await tx.reconciliationFinding.update({ where: { id: old.id }, data: { expected: finding.expected, actual: finding.actual, blockNumber: safe.number } });
-      else await tx.reconciliationFinding.create({ data: { ...finding, blockNumber: safe.number } });
-    }
-  }, { timeout: 30_000, isolationLevel: "Serializable" });
-  return findings.length;
+  }
 }

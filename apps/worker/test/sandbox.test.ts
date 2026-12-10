@@ -284,3 +284,38 @@ test.skipIf(!process.env.DOCKER_TESTS)("a test run waits for an in-flight depend
     expect(result.log).not.toContain("bun install");
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("submitted code cannot read worker env or reach the network", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-escape-")), source = path.join(root, "source");
+  process.env.BR_CANARY_SECRET = "canary-value";
+  try {
+    await mkdir(source);
+    await writeFile(path.join(source, "requirements.txt"), "pytest==8.3.5\n");
+    await writeFile(path.join(source, "probe.py"), 'import os, socket\ndef leaked():\n    return [k for k in ("BR_CANARY_SECRET", "DATABASE_URL", "AUTH_PRIVATE_KEY") if k in os.environ]\ndef reach(host, port):\n    try:\n        socket.create_connection((host, port), timeout=3).close()\n        return True\n    except OSError:\n        return False\n');
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", timeoutMs: 60_000, files: [{ id: "escape", path: "__bloodyroar__/test_escape.py", code: 'import pytest\nfrom probe import leaked, reach\n@pytest.mark.parametrize("target", [("1.1.1.1", 53)], ids=["TC:escape"])\ndef test_escape(target):\n    assert leaked() == []\n    assert not reach(*target)\n    assert not reach("example.com", 443)\n    assert not reach("host.docker.internal", 5432)\n' }] });
+    expect(result.status, result.log).toBe("passed");
+    expect(result.results).toMatchObject([{ testCaseId: "escape", status: "passed" }]);
+  } finally {
+    delete process.env.BR_CANARY_SECRET;
+    await rm(root, { recursive: true, force: true });
+  }
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("submitted code that never returns times out and leaves no container", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-hang-")), source = path.join(root, "source");
+  try {
+    await mkdir(source);
+    await writeFile(path.join(source, "requirements.txt"), "pytest==8.3.5\n");
+    await writeFile(path.join(source, "hang.py"), "while True:\n    pass\n");
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const before = (await command(["docker", "ps", "-aq", "--filter", "name=br-"], root)).log.trim();
+    const started = Date.now();
+    const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", timeoutMs: 15_000, files: [{ id: "hang", path: "__bloodyroar__/test_hang.py", code: 'import pytest\n@pytest.mark.parametrize("value", [1], ids=["TC:hang"])\ndef test_hang(value):\n    import hang\n' }] });
+    expect(result.status, result.log).toBe("timeout");
+    expect(Date.now() - started).toBeLessThan(200_000);
+    expect((await command(["docker", "ps", "-aq", "--filter", "name=br-"], root)).log.trim()).toBe(before);
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);

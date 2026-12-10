@@ -183,7 +183,10 @@ contract BloodyRoarEscrowFuzzTest is ForgeTest {
         assertEq(
             escrow.claimable(DEVELOPER), amount - amount * clientBps / escrow.MAX_BPS(), "developer share lost the fee"
         );
-        assertTrue(escrow.claimable(FEE_RECIPIENT) <= total - amount, "fee exceeds the deposited fee");
+        uint256 developerAmount = amount - amount * clientBps / escrow.MAX_BPS();
+        uint256 fee = developerAmount * escrow.PLATFORM_FEE_BPS() / escrow.MAX_BPS();
+        assertEq(escrow.claimable(FEE_RECIPIENT), fee, "fee must be charged on the developer share only");
+        assertEq(escrow.claimable(CLIENT), total - developerAmount - fee, "client must get the rest");
         assertEq(escrow.accountedBalance(), total, "accounted balance must equal deposit");
         assertTrue(escrow.isSolvent(), "resolved escrow must remain solvent");
     }

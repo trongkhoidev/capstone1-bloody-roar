@@ -34,7 +34,7 @@ const CHECK_SCOPE = `mutation CheckIssueScope($issueId: String!) { checkIssueSco
 const DRAFT_CRITERIA = `mutation DraftCriteria($issueId: String!, $focusFiles: [String!], $hint: String) { generateTestCases(issueId: $issueId, focusFiles: $focusFiles, hint: $hint) { id } }`;
 const PUBLISH_ISSUE = `mutation PublishIssue($id: ID!) { publishIssue(id: $id) { id } }`;
 type ScopeCheck = { status: "OK" | "AI_UNAVAILABLE"; ambiguities: string[]; openQuestions: string[]; difficulty: string | null };
-export const DRAFT_STORAGE_KEY = "bloody-roar:new-bounty";
+export const draftStorageKey = (userId: string) => `bloody-roar:new-bounty:${userId}`;
 const MAX_FOCUS_FILES = 3;
 const MAX_HINT = 500;
 const STEPS = ["Describe", "Source and criteria", "Review and publish"] as const;
@@ -52,6 +52,11 @@ const CATEGORY_NAMES: Record<(typeof ISSUE_CATEGORIES)[number], string> = {
 };
 
 export function CreateIssueForm() {
+  const userId = useAuthStore((state) => state.user?.id);
+  return <IssueWizard key={userId ?? "guest"} />;
+}
+
+function IssueWizard() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
@@ -127,9 +132,12 @@ export function CreateIssueForm() {
     };
   }, [setError]);
 
+  const storageKey = user?.id ? draftStorageKey(user.id) : null;
+
   useEffect(() => {
+    if (!storageKey) return;
     try {
-      const saved = JSON.parse(window.localStorage.getItem(DRAFT_STORAGE_KEY) ?? "null");
+      const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? "null");
       if (saved && typeof saved === "object") {
         if (typeof saved.title === "string") setTitle(saved.title);
         if (typeof saved.description === "string") setDescription(saved.description);
@@ -144,19 +152,19 @@ export function CreateIssueForm() {
         if (typeof saved.savedInput === "string") setSavedInput(saved.savedInput);
       }
     } catch {
-      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+      window.localStorage.removeItem(storageKey);
     }
     setRestored(true);
-  }, []);
+  }, [storageKey]);
 
   useEffect(() => {
-    if (!restored) return;
+    if (!restored || !storageKey) return;
     try {
-      window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ title, description, category, amount, skills, difficulty, timeEstimate, deadline, githubRepo, draftId: createdId, savedInput }));
+      window.localStorage.setItem(storageKey, JSON.stringify({ title, description, category, amount, skills, difficulty, timeEstimate, deadline, githubRepo, draftId: createdId, savedInput }));
     } catch {
       return;
     }
-  }, [restored, title, description, category, amount, skills, difficulty, timeEstimate, deadline, githubRepo, createdId, savedInput]);
+  }, [restored, storageKey, title, description, category, amount, skills, difficulty, timeEstimate, deadline, githubRepo, createdId, savedInput]);
 
   const addImages = (files: File[]) => {
     const picked = files.filter((file) => file.type.startsWith("image/") && file.size <= 5 * 1024 * 1024);
@@ -216,6 +224,12 @@ export function CreateIssueForm() {
       if (failed.length) setError(`Draft saved, but these images failed to upload: ${failed.join(", ")}.`);
       return id;
     } catch (reason) {
+      if (reason instanceof GraphQLRequestError && ["FORBIDDEN", "NOT_FOUND", "ISSUE_NOT_EDITABLE"].includes(reason.code ?? "")) {
+        setCreatedId(null);
+        setSavedInput(null);
+        setError("This draft can no longer be edited. Continue again to start a new one.");
+        return null;
+      }
       setError(reason instanceof Error ? reason.message : "Could not save the draft.");
       return null;
     } finally {
@@ -266,7 +280,7 @@ export function CreateIssueForm() {
     setPublishError(null);
     try {
       await graphqlRequest(PUBLISH_ISSUE, { id: createdId });
-      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+      if (storageKey) window.localStorage.removeItem(storageKey);
       void queryClient.invalidateQueries({ queryKey: ["marketplace-issues"] });
       router.push(`/issues/${createdId}`);
     } catch (reason) {

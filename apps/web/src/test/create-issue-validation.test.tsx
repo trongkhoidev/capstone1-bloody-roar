@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CreateIssueForm, DRAFT_STORAGE_KEY } from "@/components/issues/create-issue-form";
+import { CreateIssueForm, draftStorageKey } from "@/components/issues/create-issue-form";
 import { GraphQLRequestError } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -73,11 +73,31 @@ describe("post bounty wizard", () => {
   it("keeps typed content after a reload", async () => {
     const first = renderForm();
     await fillStepOne();
-    await waitFor(() => expect(window.localStorage.getItem(DRAFT_STORAGE_KEY)).toContain("A valid issue title"));
+    await waitFor(() => expect(window.localStorage.getItem(draftStorageKey("u"))).toContain("A valid issue title"));
     first.unmount();
     renderForm();
     await waitFor(() => expect(screen.getByLabelText("titleLabel")).toHaveValue("A valid issue title"));
     expect(screen.getByLabelText("descriptionLabel")).toHaveValue("A sufficiently detailed scope for this bounty.");
+  });
+
+  it("does not load another account's draft", async () => {
+    window.localStorage.setItem(draftStorageKey("someone-else"), JSON.stringify({ title: "Somebody else's bounty", draftId: "their-issue" }));
+    renderForm();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).not.toBeDisabled());
+    expect(screen.getByLabelText("titleLabel")).toHaveValue("");
+  });
+
+  it("starts a new draft when the saved one can no longer be edited", async () => {
+    window.localStorage.setItem(draftStorageKey("u"), JSON.stringify({ title: "A valid issue title", description: "A sufficiently detailed scope for this bounty.", draftId: "taken-issue", savedInput: "stale" }));
+    renderForm();
+    await waitFor(() => expect(screen.getByLabelText("titleLabel")).toHaveValue("A valid issue title"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).not.toBeDisabled());
+    request.mockImplementationOnce(async () => { throw new GraphQLRequestError({ message: "A bounty that has been taken cannot be edited", extensions: { code: "ISSUE_NOT_EDITABLE" } } as never); });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(calls("mutation UpdateIssue")).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("heading", { name: "Draft criteria with AI" })).toBeTruthy();
+    expect(calls("mutation CreateIssue")).toHaveLength(1);
   });
 
   it("goes back to step 1 without losing what was typed", async () => {
@@ -115,7 +135,7 @@ describe("post bounty wizard", () => {
     fireEvent.click(publish);
     await waitFor(() => expect(push).toHaveBeenCalledWith("/issues/new-issue"));
     expect(calls("mutation PublishIssue")[0]?.[1]).toEqual({ id: "new-issue" });
-    expect(window.localStorage.getItem(DRAFT_STORAGE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(draftStorageKey("u"))).toBeNull();
     expect(client.getQueryState(["marketplace-issues", { search: "test" }])?.isInvalidated).toBe(true);
   });
 

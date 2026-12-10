@@ -104,11 +104,12 @@ Khi test tay, chạy `bun run build && bun run start` để tải các route đ�
 
 ```bash
 bun install --frozen-lockfile
-AUTH_PRIVATE_KEY="0x$(openssl rand -hex 32)" AI_HASH_KEY=local-only-not-a-secret bun run test:e2e:local
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/bloody_roar_test \
+  AUTH_PRIVATE_KEY="0x$(openssl rand -hex 32)" bun run test:e2e:local
 cat tests/e2e/.run/last-run.txt
 ```
 
-Harness cần `AUTH_PRIVATE_KEY` và `AI_HASH_KEY`. Thiếu `AUTH_PRIVATE_KEY` thì endpoint nonce trả 500 và các test đăng nhập fail. Dùng khóa tạo một lần như trên, giống CI, không dùng khóa thật. Sau khi pull, chạy `bun install --frozen-lockfile` để worker không thiếu package đã khai báo.
+Harness cần `TEST_DATABASE_URL` trỏ tới database có tên kết thúc bằng `_test`, vì harness reset dữ liệu trong đó. Harness cũng cần `AUTH_PRIVATE_KEY`: thiếu khóa này thì endpoint nonce trả 500 và các test đăng nhập fail. Dùng khóa tạo một lần như trên, giống CI, không dùng khóa thật. `AI_HASH_KEY` không bắt buộc khi chạy local; đặt giống CI nếu muốn tắt cảnh báo. Sau khi pull, chạy `bun install --frozen-lockfile` để worker không thiếu package đã khai báo.
 
 Harness tự bật và tắt Hardhat, worker, web và AI mock trên các cổng 18545, 4011, 4012, 4019. `E2E_RPC_PORT` đổi cổng Hardhat của harness; node chạy tay vẫn mặc định 8545. Đọc `tests/e2e/.run/last-run.txt` để xem kết quả; các log nằm cùng thư mục đó.
 

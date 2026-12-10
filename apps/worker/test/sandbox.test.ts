@@ -287,18 +287,23 @@ test.skipIf(!process.env.DOCKER_TESTS)("a test run waits for an in-flight depend
 
 test.skipIf(!process.env.DOCKER_TESTS)("submitted code cannot read worker env or reach the network", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "br-escape-")), source = path.join(root, "source");
+  const saved = { BR_CANARY_SECRET: process.env.BR_CANARY_SECRET, AUTH_PRIVATE_KEY: process.env.AUTH_PRIVATE_KEY };
   process.env.BR_CANARY_SECRET = "canary-value";
+  process.env.AUTH_PRIVATE_KEY = "0xcanary";
   try {
     await mkdir(source);
     await writeFile(path.join(source, "requirements.txt"), "pytest==8.3.5\n");
-    await writeFile(path.join(source, "probe.py"), 'import os, socket\ndef leaked():\n    return [k for k in ("BR_CANARY_SECRET", "DATABASE_URL", "AUTH_PRIVATE_KEY") if k in os.environ]\ndef reach(host, port):\n    try:\n        socket.create_connection((host, port), timeout=3).close()\n        return True\n    except OSError:\n        return False\n');
+    await writeFile(path.join(source, "probe.py"), 'import errno, os, socket\ndef leaked():\n    return [k for k in ("BR_CANARY_SECRET", "DATABASE_URL", "AUTH_PRIVATE_KEY") if k in os.environ]\ndef connect_errno(host, port):\n    try:\n        socket.create_connection((host, port), timeout=3).close()\n        return 0\n    except OSError as error:\n        return error.errno\nUNREACHABLE = errno.ENETUNREACH\n');
     const snapshotPath = path.join(root, "base.tar.gz");
     expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
-    const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", timeoutMs: 60_000, files: [{ id: "escape", path: "__bloodyroar__/test_escape.py", code: 'import pytest\nfrom probe import leaked, reach\n@pytest.mark.parametrize("target", [("1.1.1.1", 53)], ids=["TC:escape"])\ndef test_escape(target):\n    assert leaked() == []\n    assert not reach(*target)\n    assert not reach("example.com", 443)\n    assert not reach("host.docker.internal", 5432)\n' }] });
+    const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", timeoutMs: 60_000, files: [{ id: "escape", path: "__bloodyroar__/test_escape.py", code: 'import pytest\nfrom probe import UNREACHABLE, connect_errno, leaked\n@pytest.mark.parametrize("value", [1], ids=["TC:escape"])\ndef test_escape(value):\n    assert leaked() == []\n    assert connect_errno("1.1.1.1", 53) == UNREACHABLE\n    assert connect_errno("172.17.0.1", 5432) == UNREACHABLE\n' }] });
     expect(result.status, result.log).toBe("passed");
     expect(result.results).toMatchObject([{ testCaseId: "escape", status: "passed" }]);
   } finally {
-    delete process.env.BR_CANARY_SECRET;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     await rm(root, { recursive: true, force: true });
   }
 }, 300_000);
@@ -311,11 +316,14 @@ test.skipIf(!process.env.DOCKER_TESTS)("submitted code that never returns times 
     await writeFile(path.join(source, "hang.py"), "while True:\n    pass\n");
     const snapshotPath = path.join(root, "base.tar.gz");
     expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
-    const before = (await command(["docker", "ps", "-aq", "--filter", "name=br-"], root)).log.trim();
+    const cacheDir = path.join(root, "deps-cache", `${"c".repeat(64)}-PYTEST-runner2`);
+    await prepareDependencies({ snapshotPath, framework: "PYTEST", cacheDir });
+    const containers = async () => new Set((await command(["docker", "ps", "-aq", "--filter", "name=^/br-"], root)).log.split("\n").filter(Boolean));
+    const before = await containers();
     const started = Date.now();
-    const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", timeoutMs: 15_000, files: [{ id: "hang", path: "__bloodyroar__/test_hang.py", code: 'import pytest\n@pytest.mark.parametrize("value", [1], ids=["TC:hang"])\ndef test_hang(value):\n    import hang\n' }] });
+    const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", cacheDir, timeoutMs: 15_000, files: [{ id: "hang", path: "__bloodyroar__/test_hang.py", code: 'import pytest\n@pytest.mark.parametrize("value", [1], ids=["TC:hang"])\ndef test_hang(value):\n    import hang\n' }] });
     expect(result.status, result.log).toBe("timeout");
-    expect(Date.now() - started).toBeLessThan(200_000);
-    expect((await command(["docker", "ps", "-aq", "--filter", "name=br-"], root)).log.trim()).toBe(before);
+    expect(Date.now() - started).toBeLessThan(45_000);
+    expect([...await containers()].filter((id) => !before.has(id))).toEqual([]);
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);

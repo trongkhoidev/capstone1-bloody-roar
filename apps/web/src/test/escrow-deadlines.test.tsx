@@ -12,7 +12,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("EscrowDeadlines (US-85)", () => {
   it("shows the delivery countdown but no review deadline before the developer submits", () => {
-    render(<EscrowDeadlines escrow={{ deliveryDeadline: at(2 * DAY + 3 * HOUR), reviewDeadline: at(9 * DAY), deliveryHash: null }} />);
+    render(<EscrowDeadlines status="IN_PROGRESS" escrow={{ deliveryDeadline: at(2 * DAY + 3 * HOUR), reviewDeadline: at(9 * DAY), deliveryHash: null }} />);
     expect(screen.getByText("Delivery due in")).toBeInTheDocument();
     expect(screen.getByText("2d 3h")).toBeInTheDocument();
     expect(screen.queryByText(/Review ends/)).toBeNull();
@@ -20,7 +20,7 @@ describe("EscrowDeadlines (US-85)", () => {
   });
 
   it("shows the review window counted from the latest submission once work is submitted", () => {
-    render(<EscrowDeadlines escrow={{ deliveryDeadline: at(-HOUR), reviewDeadline: at(7 * DAY), deliveryHash: "0xabc" }} />);
+    render(<EscrowDeadlines status="IN_PROGRESS" escrow={{ deliveryDeadline: at(-HOUR), reviewDeadline: at(7 * DAY), deliveryHash: "0xabc" }} />);
     expect(screen.getByText("Review ends in")).toBeInTheDocument();
     expect(screen.getByText("7d 0h")).toBeInTheDocument();
     expect(screen.getByText("7 days after the latest submission")).toBeInTheDocument();
@@ -28,7 +28,7 @@ describe("EscrowDeadlines (US-85)", () => {
   });
 
   it("counts down as time passes and shows an expired state instead of a negative number", () => {
-    render(<EscrowDeadlines escrow={{ deliveryDeadline: at(-DAY), reviewDeadline: at(90_000), deliveryHash: "0xabc" }} />);
+    render(<EscrowDeadlines status="IN_PROGRESS" escrow={{ deliveryDeadline: at(-DAY), reviewDeadline: at(90_000), deliveryHash: "0xabc" }} />);
     expect(screen.getByText("1m 30s")).toBeInTheDocument();
     act(() => { vi.advanceTimersByTime(60_000); });
     expect(screen.getByText("0m 30s")).toBeInTheDocument();
@@ -49,8 +49,13 @@ describe("EscrowDeadlines (US-85)", () => {
   });
 
   it("marks a missed delivery deadline", () => {
-    render(<EscrowDeadlines escrow={{ deliveryDeadline: at(-1), reviewDeadline: at(6 * DAY), deliveryHash: null }} />);
+    render(<EscrowDeadlines status="IN_PROGRESS" escrow={{ deliveryDeadline: at(-1), reviewDeadline: at(6 * DAY), deliveryHash: null }} />);
     expect(screen.getByText("Delivery deadline passed")).toBeInTheDocument();
+  });
+
+  it.each(["COMPLETED", "CANCELLED", "DISPUTED"])("hides the escrow deadlines once the bounty is %s", (status) => {
+    const { container } = render(<EscrowDeadlines status={status} escrow={{ deliveryDeadline: at(-DAY), reviewDeadline: at(-HOUR), deliveryHash: "0xabc" }} />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("renders nothing without escrow or reservation", () => {

@@ -3,13 +3,14 @@ import { useEffect, useState } from "react";
 
 type Escrow = { deliveryDeadline: string; reviewDeadline: string; deliveryHash: string | null };
 
-export function EscrowDeadlines({ escrow, fundBy }: { escrow?: Escrow | null; fundBy?: string | null }) {
+export function EscrowDeadlines({ status, escrow, fundBy }: { status?: string; escrow?: Escrow | null; fundBy?: string | null }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  const live = status === "IN_PROGRESS" ? escrow : null;
   const rows = [
     fundBy && { until: fundBy, label: "Fund within", expired: "Funding reservation expired" },
-    escrow && !escrow.deliveryHash && { until: escrow.deliveryDeadline, label: "Delivery due in", expired: "Delivery deadline passed" },
-    escrow?.deliveryHash && { until: escrow.reviewDeadline, label: "Review ends in", expired: "Review window closed", note: "7 days after the latest submission" },
+    live && !live.deliveryHash && { until: live.deliveryDeadline, label: "Delivery due in", expired: "Delivery deadline passed" },
+    live?.deliveryHash && { until: live.reviewDeadline, label: "Review ends in", expired: "Review window closed", note: "7 days after the latest submission" },
   ].filter((row) => !!row);
   if (!rows.length) return null;
   return <div className="flex flex-col gap-2 text-sm">

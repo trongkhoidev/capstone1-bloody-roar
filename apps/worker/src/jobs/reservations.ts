@@ -18,8 +18,8 @@ export async function expireReservations({ db, log, now }: Pick<JobContext, "db"
       if (!active) await tx.issue.updateMany({ where: { id: reservation.issueId, status: "AWAITING_FUNDING" }, data: { status: "OPEN" } });
       const notification = await createNotificationIdempotent(tx, {
         dedupeKey: `reservation:${reservation.id}:expired`, userId: reservation.developerId,
-        type: "RESERVATION_EXPIRED", title: "Giữ chỗ ký quỹ đã hết hạn",
-        body: "Khách hàng chưa nạp ký quỹ trong thời hạn giữ chỗ.", link: `/issues/${reservation.issueId}`,
+        type: "RESERVATION_EXPIRED", title: "Your reserved spot expired",
+        body: "The client did not fund the escrow in time, so the bounty is open again.", link: `/issues/${reservation.issueId}`,
         data: { issueId: reservation.issueId, reservationId: reservation.id },
       });
       if (notification) await notifyNotificationCreated(tx, { userId: reservation.developerId, id: notification.id });

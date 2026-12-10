@@ -5,9 +5,9 @@ import { accessibleConversation, workConversation } from "../../../lib/conversat
 import { gqlError, parseOrThrow } from "../../errors";
 import { rateLimit } from "../../../lib/rate-limit";
 import { z } from "zod";
-import type { Prisma } from "@bloody-roar/database";
+import { Prisma, ReportReason, ReportStatus } from "@bloody-roar/database";
 import { UserRef } from "../user/user.module";
-import type { GraphQLContext } from "../../context";
+import { requireAuth, type GraphQLContext } from "../../context";
 import { guardMessage } from "../../../ai/guard/service";
 import { getSocketIO, broadcastMessageModified } from "../../../socket/handlers";
 import { createLogger } from "../../../lib/logger";
@@ -19,6 +19,9 @@ const log = createLogger("chat");
 export const MessageTypeEnum = builder.enumType("MessageTypeEnum", {
   values: ["TEXT", "FILE", "SYSTEM"] as const,
 });
+
+export const ReportReasonEnum = builder.enumType(ReportReason, { name: "ReportReason" });
+export const ReportStatusEnum = builder.enumType(ReportStatus, { name: "ReportStatus" });
 
 export const AttachmentRef = builder.prismaObject("Attachment", {
   fields: (t) => ({
@@ -201,6 +204,7 @@ builder.queryFields((t) => ({
 }));
 
 const EditMessageSchema = z.object({ content: z.string().trim().min(1).max(4000) });
+const ReportAttachmentSchema = z.object({ attachmentId: z.string().trim().min(1).max(64), reason: z.nativeEnum(ReportReason) });
 
 // Edits and deletes belong to the sender while the task is open. Once a dispute opens, messages are evidence and stay fixed.
 async function findOwnWritableMessage(ctx: GraphQLContext, id: string, db: Prisma.TransactionClient = ctx.db) {
@@ -259,6 +263,31 @@ builder.mutationFields((t) => ({
       });
       broadcastModified(updated);
       return updated;
+    },
+  }),
+  reportAttachment: t.boolean({
+    args: {
+      attachmentId: t.arg.id({ required: true }),
+      reason: t.arg({ type: ReportReasonEnum, required: true }),
+    },
+    resolve: async (_root, args, ctx) => {
+      const user = requireAuth(ctx);
+      const input = parseOrThrow(ReportAttachmentSchema, { attachmentId: args.attachmentId, reason: args.reason });
+      if (!rateLimit(`report:${user.id}`, { limit: 10, windowMs: 60_000 }).ok) throw gqlError("Reporting too fast, try again later", "RATE_LIMITED");
+      const attachment = await ctx.db.attachment.findFirst({
+        where: { id: input.attachmentId, purpose: "CHAT", status: "ATTACHED", message: { isDeleted: false } },
+      });
+      if (!attachment?.conversationId) throw gqlError("File not found", "NOT_FOUND");
+      await accessibleConversation(ctx.db, attachment.conversationId, user);
+      if (attachment.uploaderId === user.id) throw gqlError("You cannot report your own file", "INVALID_STATE");
+      try {
+        await ctx.db.report.create({ data: { reporterId: user.id, attachmentId: attachment.id, messageId: attachment.messageId, reason: input.reason } });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
+          throw gqlError("You already reported this file", "CONFLICT");
+        throw error;
+      }
+      return true;
     },
   }),
   deleteMessage: t.boolean({

@@ -324,3 +324,19 @@ describe("approving a delivery", () => {
     expect(await screen.findByRole("button", { name: "Release" })).toBeDisabled();
   });
 });
+
+describe("funding reservation deadline", () => {
+  it("still shows an expired reservation to the client after a reload removes the fund action", async () => {
+    const handler = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string) => {
+      if (query.includes("query IssueDetail") || query.includes("query IssueActions")) {
+        const { issue } = await handler(query) as { issue: object };
+        return { issue: { ...issue, viewerCapabilities: { canFund: false }, reservation: { id: "reservation", status: "AWAITING_FUNDING", amountRaw: "100000000", expiresAt: "2026-11-17T00:00:00Z" } } };
+      }
+      return handler(query);
+    });
+    await showIssue();
+    expect(await screen.findByText("Funding reservation expired")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Fund escrow/ })).not.toBeInTheDocument();
+  });
+});

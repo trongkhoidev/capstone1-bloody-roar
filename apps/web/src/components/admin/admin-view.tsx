@@ -56,8 +56,9 @@ export function AdminView() {
   const [disputes, setDisputes] = useState<AdminDispute[]>([]);
   const [issues, setIssues] = useState<AdminIssue[]>([]);
   const [ops, setOps] = useState<OpsData | null>(null);
-  const initialTab = useSearchParams().get("tab") === "ops" ? "ops" : "disputes";
-  const [tab, setTab] = useState<"disputes" | "ops">(initialTab);
+  const urlTab = useSearchParams().get("tab") === "ops" ? "ops" : "disputes";
+  const [tab, setTab] = useState<"disputes" | "ops">(urlTab);
+  useEffect(() => setTab(urlTab), [urlTab]);
   const [search, setSearch] = useState("");
   const [banReasons, setBanReasons] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, DraftForm>>({});

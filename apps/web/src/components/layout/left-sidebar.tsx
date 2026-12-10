@@ -27,11 +27,11 @@ export function LeftSidebar() {
       </Link>
       {isAdmin ? <>
       <div className="lab">Admin console</div>
-      <Link href="/admin?tab=disputes" data-testid="left-nav-admin-disputes">
+      <Link href="/admin?tab=disputes" className={pathname === "/admin" && tab !== "ops" ? "on" : ""} data-testid="left-nav-admin-disputes">
         <Flag aria-hidden="true" />
         <span>Disputes</span>
       </Link>
-      <Link href="/admin?tab=ops" data-testid="left-nav-admin-ops">
+      <Link href="/admin?tab=ops" className={pathname === "/admin" && tab === "ops" ? "on" : ""} data-testid="left-nav-admin-ops">
         <Activity aria-hidden="true" />
         <span>Operations</span>
       </Link>

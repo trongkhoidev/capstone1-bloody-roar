@@ -10,6 +10,8 @@ const base: HealthState = {
   rpcLatencyMs: 42,
   rpcErrorStreak: 0,
   queuedTestRuns: 3,
+  testRunnerEnabled: false,
+  pendingSnapshots: 2,
 };
 
 test("healthy worker reports the fields the plan asks for", () => {
@@ -23,6 +25,8 @@ test("healthy worker reports the fields the plan asks for", () => {
     rpcLatencyMs: 42,
     rpcErrorStreak: 0,
     queuedTestRuns: 3,
+    testRunnerEnabled: false,
+    pendingSnapshots: 2,
     uptimeSeconds: 10,
   });
 });

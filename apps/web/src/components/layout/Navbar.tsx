@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { dashboardQueryOptions } from "@/components/dashboard/dashboard-query";
 import { MessagesLink } from "@/components/chat/messages-link";
-import { Plus } from "lucide-react";
+import { BookOpen, Compass, LayoutDashboard, Plus, Shield } from "lucide-react";
 import { UserMenu } from "@/components/layout/user-menu";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { GlobalSearch } from "@/components/layout/global-search";
@@ -30,6 +30,7 @@ export function Navbar() {
   const isMarketplace = pathname === "/" || pathname === "/marketplace";
   const isDashboard = pathname.startsWith("/dashboard");
   const isAdmin = pathname.startsWith("/admin");
+  const isGuide = pathname.startsWith("/guide");
   const prefetchDashboard = () => {
     if (user && user.role !== "ADMIN" && !isDashboard) {
       void queryClient.prefetchQuery(dashboardQueryOptions(user.id));
@@ -52,13 +53,15 @@ export function Navbar() {
               href="/marketplace"
               className={isMarketplace ? "on" : ""}
             >
+              <Compass aria-hidden="true" />
               {t("marketplace")}
             </Link>
             <Link
               href="/guide"
               prefetch
-              className=""
+              className={isGuide ? "on" : ""}
             >
+              <BookOpen aria-hidden="true" />
               Guide
             </Link>
             {isMounted && user && (
@@ -68,6 +71,7 @@ export function Navbar() {
                 onFocus={prefetchDashboard}
                 className={isAdmin || isDashboard ? "on" : ""}
               >
+                {user.role === "ADMIN" ? <Shield aria-hidden="true" /> : <LayoutDashboard aria-hidden="true" />}
                 {user.role === "ADMIN" ? t("admin") : t("dashboard")}
               </Link>
             )}

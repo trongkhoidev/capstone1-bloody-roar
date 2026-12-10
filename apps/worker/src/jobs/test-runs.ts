@@ -4,12 +4,20 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { createNotificationIdempotent } from "@bloody-roar/database";
 import { executableCases, submissionPatch, testBundleSha256 } from "@bloody-roar/shared/test-runner";
+import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
 import { classifyFailure } from "@bloody-roar/shared/test-verdict";
 import { sensitiveSourceFile } from "@bloody-roar/shared/source-privacy";
 import { readAttachment } from "../storage";
 import { dependencyCacheDir, runInSandbox } from "../runner/sandbox";
 import { notifyNotificationCreated } from "../indexer/notify";
 import type { Job } from "../runtime/scheduler";
+
+const testRunBody: Record<string, string> = {
+  passed: "All automated checks passed.",
+  failed: "Some automated checks failed. Open the bounty to see which ones.",
+  error: "The automated checks could not run. Open the bounty to see the log.",
+  timeout: "The automated checks took too long and were stopped.",
+};
 
 export const testRunsJob: Job = {
   name: "test-runs", everyMs: 5_000,
@@ -67,12 +75,15 @@ export const testRunsJob: Job = {
         const issue = await tx.issue.findUniqueOrThrow({ where: { id: run.issueId }, select: { clientId: true, developerId: true } });
         const userId = run.kind === "BASE_CHECK" ? issue.clientId : issue.developerId;
         if (userId) {
-          const notification = await createNotificationIdempotent(tx, { userId, type: "TEST_RUN_FINISHED", title: "Test run finished", body: `${run.kind}: ${result.status}`, link: `/issues/${run.issueId}`, dedupeKey: `test-run:${run.id}`, data: { issueId: run.issueId, testRunId: run.id } });
+          const notification = await createNotificationIdempotent(tx, { userId, type: "TEST_RUN_FINISHED", title: run.kind === "SUBMISSION" ? "Checks finished on the submitted work" : "Checks finished on the source code", body: testRunBody[result.status] ?? "The automated checks finished.", link: `/issues/${run.issueId}`, dedupeKey: `test-run:${run.id}`, data: { issueId: run.issueId, testRunId: run.id } });
           if (notification) await notifyNotificationCreated(tx, { userId, id: notification.id });
         }
       });
     } catch (error) {
-      await db.testRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: "ERROR", log: String(error instanceof Error ? error.message : error).slice(-20_000), finishedAt: now() } });
+      const message = String(error instanceof Error ? error.message : error);
+      const known = /^(?:Source is not ready|Criteria changed|Source checksum mismatch|Draft changed|No patch file|Patch checksum mismatch|Criteria or source changed|PATCH_CONTAINS_SECRET [\w:-]+)$/.test(message);
+      if (!known) log.warn({ runId: run.id, error: scanAndMask(message).content.slice(0, 4000) }, "Test run failed");
+      await db.testRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: "ERROR", log: known ? message : "The test run could not finish. Try again.", finishedAt: now() } });
     } finally { await rm(temp, { recursive: true, force: true }); }
   },
 };

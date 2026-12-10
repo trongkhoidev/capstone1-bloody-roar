@@ -189,6 +189,10 @@ Triệu chứng: worker `/health` trả `ok:false` với `rpcErrorStreak` tăng,
 2. Bắt buộc khởi động lại worker sau khi đổi `.env`. Deploy lại cho **địa chỉ escrow khác**; worker cũ vẫn báo `ok:true` sau `reorg detected; cursor rewound` nhưng đang theo dõi địa chỉ không còn contract.
 3. Chạy lại `runner-smoke.ts`. Bounty và escrow cũ trong DB thuộc chain đã mất; dùng bounty mới cho demo.
 
+## Tải file chat và `nosniff` trên S3 (US-95)
+
+`GET /api/uploads` chỉ phục vụ file chat cho thành viên phòng. Ảnh chat đã qua quick scan (PNG, JPEG, GIF, WebP) hiển thị inline; mọi file khác, kể cả SVG, tải về dạng `attachment` với `application/octet-stream`. URL ký S3 sống 60 giây cho mọi loại file, và `ResponseContentType`/`ResponseContentDisposition` được ghim trong URL. Đường local luôn gửi `X-Content-Type-Options: nosniff`, nhưng S3 không cho thêm header này vào phản hồi của presigned URL, nên bản S3 thiếu `nosniff`. Vẫn giữ redirect sang S3 vì file đi thẳng từ bucket, không qua server web; rủi ro được giảm bằng việc ghim kiểu nội dung và chỉ cho inline với ảnh đã xác minh. File không có `sha256` (file cũ, trước bước quét) luôn tải về dạng `attachment`.
+
 ## Egress (S-106, US-16)
 
 Máy worker gọi ra ngoài tới:

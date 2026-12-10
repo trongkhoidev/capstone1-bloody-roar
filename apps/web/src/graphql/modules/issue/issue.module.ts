@@ -666,16 +666,18 @@ const PUBLISH_BLOCK_MESSAGES = {
   NOT_FOUND: "Bounty not found",
   ISSUE_NOT_DRAFT: "This bounty is already published",
   ISSUE_EXPIRED: "This bounty has expired. Change its expiry date before publishing",
+  DELIVERY_DEADLINE_PASSED: "The delivery deadline has passed. Change it before publishing",
 } as const;
 
 export function publishBlockReason(
-  issue: { clientId: string; isDraft: boolean; expiresAt: Date | null },
+  issue: { clientId: string; isDraft: boolean; expiresAt: Date | null; deliveryDeadline: Date | null },
   userId: string | undefined,
   now: Date,
 ): keyof typeof PUBLISH_BLOCK_MESSAGES | null {
   if (issue.clientId !== userId) return "NOT_FOUND";
   if (!issue.isDraft) return "ISSUE_NOT_DRAFT";
   if (issue.expiresAt && issue.expiresAt <= now) return "ISSUE_EXPIRED";
+  if (issue.deliveryDeadline && issue.deliveryDeadline <= now) return "DELIVERY_DEADLINE_PASSED";
   return null;
 }
 
@@ -687,7 +689,7 @@ builder.mutationField("publishIssue", (t) =>
     resolve: async (_root, args, ctx) => {
       const user = requireAuth(ctx);
       const id = String(args.id);
-      const issue = await ctx.db.issue.findUnique({ where: { id }, select: { clientId: true, isDraft: true, expiresAt: true } });
+      const issue = await ctx.db.issue.findUnique({ where: { id }, select: { clientId: true, isDraft: true, expiresAt: true, deliveryDeadline: true } });
       const reason = issue ? publishBlockReason(issue, user.id, new Date()) : "NOT_FOUND";
       if (reason) throw gqlError(PUBLISH_BLOCK_MESSAGES[reason], reason);
       const published = await ctx.db.issue.updateMany({ where: { id, clientId: user.id, isDraft: true }, data: { isDraft: false, publishedAt: new Date() } });

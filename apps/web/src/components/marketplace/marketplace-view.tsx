@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { RotateCw, ChevronLeft, ChevronRight } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { MarketplaceFilterBar, type FilterState } from "./filter-bar";
@@ -213,7 +214,7 @@ export function MarketplaceView({ initialSearch = "", initialSkill }: { initialS
                     type="button"
                     onClick={() => void fetchPage(cursors[page] ?? null)}
                     className="btn btn-sm btn-o"
-                  >
+                  ><RotateCw aria-hidden="true" />
                     Try again
                   </button>
                 </div>
@@ -241,13 +242,13 @@ export function MarketplaceView({ initialSearch = "", initialSkill }: { initialS
                     Showing <span className="mono">{firstShown}–{lastShown}</span> of <span className="mono">{totalCount}</span> bounties
                   </span>
                   <div className="pages">
-                    <button type="button" onClick={() => goToPage(page - 1)} disabled={page === 0 || isLoading} data-testid="page-prev">
+                    <button type="button" onClick={() => goToPage(page - 1)} disabled={page === 0 || isLoading} data-testid="page-prev"><ChevronLeft aria-hidden="true" />
                       Prev
                     </button>
                     <span className="mono" aria-current="page">{page + 1} / {totalPages}</span>
                     <button type="button" onClick={() => goToPage(page + 1)} disabled={!hasNextPage || isLoading} data-testid="page-next">
                       Next
-                    </button>
+                    <ChevronRight aria-hidden="true" /></button>
                   </div>
                   <div className="pager-size">
                     <span>Per page</span>

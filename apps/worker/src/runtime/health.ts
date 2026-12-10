@@ -9,6 +9,8 @@ export type HealthState = {
   rpcLatencyMs: number | null;
   rpcErrorStreak: number;
   queuedTestRuns: number;
+  testRunnerEnabled: boolean;
+  pendingSnapshots: number;
 };
 
 export const RPC_ERROR_LIMIT = 5;
@@ -22,6 +24,8 @@ export const health: HealthState = {
   rpcLatencyMs: null,
   rpcErrorStreak: 0,
   queuedTestRuns: 0,
+  testRunnerEnabled: false,
+  pendingSnapshots: 0,
 };
 
 export function healthSnapshot(state: HealthState, nowMs: number) {
@@ -35,6 +39,8 @@ export function healthSnapshot(state: HealthState, nowMs: number) {
     rpcLatencyMs: state.rpcLatencyMs,
     rpcErrorStreak: state.rpcErrorStreak,
     queuedTestRuns: state.queuedTestRuns,
+    testRunnerEnabled: state.testRunnerEnabled,
+    pendingSnapshots: state.pendingSnapshots,
     uptimeSeconds: Math.round((nowMs - state.startedAt) / 1000),
   };
 }

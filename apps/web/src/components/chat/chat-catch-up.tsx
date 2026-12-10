@@ -26,7 +26,7 @@ export function ChatCatchUp({ conversationId }: { conversationId: string }) {
 
   return (
     <div className="space-y-2 border-b border-[var(--line)] px-4 py-2.5 sm:px-5">
-      <Button type="button" size="sm" variant="ghost" disabled={loading} aria-busy={loading} onClick={run}><Sparkles className="h-3.5 w-3.5" aria-hidden="true" />{loading ? "Catching up…" : "Catch up"}</Button>
+      <Button type="button" size="sm" variant="ghost" disabled={loading} aria-busy={loading} onClick={run}><Sparkles aria-hidden="true" />{loading ? "Catching up…" : "Catch up"}</Button>
       {error && <p role="alert" className="text-xs text-[var(--bad)]">{error}</p>}
       <div aria-live="polite" className="space-y-2">
         {message && <p className="text-xs text-[var(--ink-2)]">{message}</p>}

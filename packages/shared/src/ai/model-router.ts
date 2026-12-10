@@ -223,7 +223,11 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
         dependencies.onUsage?.(usage, maxTokens);
         return { ...body, usage };
       };
-      let body = await send();
+      let body = await send().catch((error: unknown) => {
+        const closed = error instanceof Error && ((error as NodeJS.ErrnoException).code === "ECONNRESET" || /socket connection was closed/i.test(error.message));
+        if (!closed || controller.signal.aborted) throw error;
+        return send();
+      });
       if (!body.choices?.[0]?.message?.content?.trim() && !controller.signal.aborted) body = await send();
       const text = body.choices?.[0]?.message?.content?.trim();
       if (!text) throw new Error("The provider returned an empty completion");

@@ -40,7 +40,7 @@ export function MobileNav() {
           className="lg:hidden text-[hsl(var(--foreground))]"
           aria-label="Open Navigation Menu"
         >
-          <Menu className="h-5 w-5" />
+          <Menu className="size-5" />
           <span className="sr-only">Toggle navigation menu</span>
         </Button>
       </SheetTrigger>

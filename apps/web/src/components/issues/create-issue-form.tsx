@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowRight, Settings, Rocket, Pencil, Eye, X, ScanSearch, Sparkles } from "lucide-react";
 import { ISSUE_CATEGORIES, ISSUE_DIFFICULTY, BOUNTY_MIN_AMOUNT, BOUNTY_MAX_AMOUNT } from "@bloody-roar/shared/constants";
 import { graphqlRequest, GraphQLRequestError } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -345,7 +345,7 @@ function IssueWizard() {
             {t("adminCannotCreateIssue")}
           </h1>
           <Button asChild className="mt-5" style={{ alignSelf: "flex-start" }}>
-            <Link href="/profile">{t("openProfileSettings")}</Link>
+            <Link href="/profile"><Settings />{t("openProfileSettings")}</Link>
           </Button>
         </section>
       </main>
@@ -504,7 +504,7 @@ function IssueWizard() {
                     role="tab"
                     className={editorTab === "write" ? "on" : ""}
                     onClick={() => setEditorTab("write")}
-                  >
+                  ><Pencil aria-hidden="true" />
                     Write
                   </button>
                   <button
@@ -512,7 +512,7 @@ function IssueWizard() {
                     role="tab"
                     className={editorTab === "preview" ? "on" : ""}
                     onClick={() => setEditorTab("preview")}
-                  >
+                  ><Eye aria-hidden="true" />
                     Preview
                   </button>
                 </div>
@@ -569,7 +569,7 @@ function IssueWizard() {
                 <div key={url} style={{ position: "relative" }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={url} alt={imageFiles[index]?.name ?? ""} style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }} />
-                  <button type="button" aria-label="Remove image" onClick={() => setImageFiles((current) => current.filter((_, i) => i !== index))} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}>×</button>
+                  <button type="button" aria-label="Remove image" onClick={() => setImageFiles((current) => current.filter((_, i) => i !== index))} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
                 </div>
               ))}
             </div>
@@ -682,14 +682,14 @@ function IssueWizard() {
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between", alignItems: "center", paddingTop: 8 }}>
           <Button asChild variant="outline">
-            <Link href="/marketplace">{t("cancel")}</Link>
+            <Link href="/marketplace"><ArrowLeft />{t("cancel")}</Link>
           </Button>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             <Button type="button" variant="outline" isLoading={checkingScope} disabled={saving || checkingScope || !tokenId} onClick={() => void checkScope()}>
-              Check my scope
+              <ScanSearch />Check my scope
             </Button>
             <Button type="submit" isLoading={saving && !checkingScope} disabled={!tokenId || loadingTokens || saving}>
-              Continue
+              Continue<ArrowRight />
             </Button>
           </div>
         </div>
@@ -727,7 +727,7 @@ function IssueWizard() {
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
             <Button type="button" variant="outline" isLoading={drafting} disabled={drafting} onClick={() => void draftCriteria()}>
-              {drafting ? "Drafting…" : "Draft criteria with AI"}
+              <Sparkles />{drafting ? "Drafting…" : "Draft criteria with AI"}
             </Button>
             {draftState === "done" && <span role="status" className="badge b-open">Drafts ready to review in the next step</span>}
             {draftState === "unavailable" && <span role="status" className="badge b-prog">AI unavailable. Add criteria by hand in the next step.</span>}
@@ -735,8 +735,8 @@ function IssueWizard() {
         </section>
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between" }}>
-          <Button type="button" variant="outline" onClick={() => setStep(1)}>Back</Button>
-          <Button type="button" onClick={() => setStep(3)}>Continue</Button>
+          <Button type="button" variant="outline" onClick={() => setStep(1)}><ArrowLeft />Back</Button>
+          <Button type="button" onClick={() => setStep(3)}>Continue<ArrowRight /></Button>
         </div>
       </>}
 
@@ -746,11 +746,11 @@ function IssueWizard() {
         {approvedCount !== null && !executable && <div className="banner" role="note">This bounty has no automated checks. Submissions will be reviewed by hand.</div>}
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between", alignItems: "center" }}>
-          <Button type="button" variant="outline" onClick={() => setStep(2)}>Back</Button>
+          <Button type="button" variant="outline" onClick={() => setStep(2)}><ArrowLeft />Back</Button>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "flex-end" }}>
             {(publishBlocked || publishError) && <span id="publish-reason" role={publishError ? "alert" : "status"} style={{ fontSize: 12.5, color: publishError ? "var(--bad)" : "var(--ink-3)" }}>{publishError ?? publishBlocked}</span>}
             <Button type="button" isLoading={publishing} disabled={Boolean(publishBlocked) || publishing} aria-describedby={publishBlocked || publishError ? "publish-reason" : undefined} onClick={() => void publish()}>
-              Publish bounty
+              <Rocket />Publish bounty
             </Button>
           </div>
         </div>

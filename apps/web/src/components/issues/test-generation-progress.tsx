@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Loader2 } from "lucide-react";
+import { Check, Loader2, X, Pencil, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { BugBrief } from "@bloody-roar/shared/testgen";
 
@@ -14,7 +14,7 @@ export type TestGenRun = {
   error: string | null;
 };
 
-type ExampleProgress = { id: string; status: "checking" | "verified" | "needs_info" | "dropped"; reason?: string };
+type ExampleProgress = { id: string; status: "checking" | "verified" | "needs_info" | "dropped"; reason?: string; detail?: string };
 type NeedsInfo = { exampleId: string; received: string; clientActual: string };
 
 const stageNames = ["GENERATING", "RUNNING_BASE", "REPAIRING", "RERUNNING"];
@@ -71,7 +71,7 @@ export function TestGenerationProgress({ run, brief, busy, canGenerate, onCancel
         })}
       </ul>}
       <p>You can close this page. We will notify you when the tests are ready.</p>
-      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onCancel}>Cancel generation</Button>
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onCancel}><X />Cancel generation</Button>
     </>}
     {(run.status === "NEEDS_INFO" || run.status === "DONE") && needsInfo.length > 0 && <>
       <ul className="space-y-1 rounded-md bg-[var(--warn-bg)] p-3 text-[var(--warn)]">
@@ -79,14 +79,16 @@ export function TestGenerationProgress({ run, brief, busy, canGenerate, onCancel
           On your current code, {exampleId} returns {received}, but your brief says {clientActual}. Update the example or the code you attached.
         </li>)}
       </ul>
-      <Button type="button" variant="outline" size="sm" onClick={editBrief}>Edit brief</Button>
+      <Button type="button" variant="outline" size="sm" onClick={editBrief}><Pencil />Edit brief</Button>
     </>}
     {run.status === "DONE" && dropped.length > 0 && <ul className="space-y-1">
-      {dropped.map(({ id, reason }) => <li key={id} className="break-words">No verified test for {id}: {reason}. Add a clearer example or write the test by hand.</li>)}
+      {dropped.map(({ id, reason, detail }) => <li key={id} className="break-words">No verified test for {id}: {reason}. Add a clearer example or write the test by hand.{detail && <span className="block text-xs text-[var(--ink-3)]">{detail}</span>}</li>)}
     </ul>}
     {run.status === "FAILED" && <>
-      <p role="alert" className="text-[var(--bad)]">{errors[run.error ?? ""] ?? "AI test generation failed. Try again or write the test by hand."}</p>
-      <Button type="button" variant="outline" size="sm" disabled={busy || !canGenerate} onClick={onRetry}>Retry</Button>
+      <p role="alert" className="text-[var(--bad)]">{run.error === "NO_VERIFIED_TESTS" && dropped.some(({ reason }) => reason === "STATIC_LITERAL")
+        ? "AI could not produce a verified test. The expected value must be one concrete value: a number, a quoted string, true, false or null, or JSON for Vitest."
+        : errors[run.error ?? ""] ?? "AI test generation failed. Try again or write the test by hand."}</p>
+      <Button type="button" variant="outline" size="sm" disabled={busy || !canGenerate} onClick={onRetry}><RotateCw />Retry</Button>
     </>}
   </section>;
 }

@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useState } from "react";
-import { LockKeyhole } from "lucide-react";
+import { LockKeyhole, RotateCw, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 
@@ -29,7 +29,7 @@ export function AuthRequiredPanel({
   if (status === "session_error") return (
     <section role="alert" className="rounded-xl border border-[hsl(var(--primary)/0.25)] bg-[hsl(var(--card))] p-6">
       <p>Could not verify your session. Check your connection and try again.</p>
-      <Button className="mt-5" onClick={() => void restoreSession()}>Try again</Button>
+      <Button className="mt-5" onClick={() => void restoreSession()}><RotateCw />Try again</Button>
     </section>
   );
 
@@ -39,6 +39,7 @@ export function AuthRequiredPanel({
       <h1 className={`${compact ? "mt-2 text-base" : "mt-4 text-2xl"} font-outfit font-bold`}>{title}</h1>
       <p className="mt-2 max-w-xl text-sm leading-6 text-[hsl(var(--foreground-muted))]">{description}</p>
       <Button className="mt-5" onClick={() => setOpen(true)}>
+        <Wallet />
         {actionLabel}
       </Button>
       {open && <ConnectModal isOpen onClose={() => setOpen(false)} />}

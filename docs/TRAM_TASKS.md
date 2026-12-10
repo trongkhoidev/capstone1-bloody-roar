@@ -488,8 +488,8 @@ graph LR
 | **S0** | S0-DSN-06 | Xây dựng Form components (React Hook Form + Zod) | 3h | 🔲 Chưa bắt đầu |
 | **S0** | T-1.4 | Xây dựng Layout components | 2h | 🔲 Chưa bắt đầu |
 | **S0** | T-1.5 | Xây dựng Data display components | 2h | 🔲 Chưa bắt đầu |
-| **S0** | S0-DSN-07 | Cấu hình a11y tools (axe-core) | 1h | 🔲 Chưa bắt đầu |
-| **S1** | S1-TST-01 | Setup Vitest + Testing Library | 1h | 🔲 Chưa bắt đầu |
+| **S0** | S0-DSN-07 | Cấu hình a11y tools (axe-core) | 1h | ✅ Xong (eslint-plugin-jsx-a11y + axe-core) |
+| **S1** | S1-TST-01 | Setup Vitest + Testing Library | 1h | ✅ Xong (vitest.config.ts, jsdom, alias @/*) |
 | **S1** | S1-MKP-16 | Implement Main Layout & Navigation | 3h | 🔲 Chưa bắt đầu |
 | **S1** | S1-AUTH-08 | Implement Auth Pages & ConnectWallet | 3h | 🔲 Chưa bắt đầu |
 | **S1** | S1-MKP-17 | Implement Profile Page | 2h | 🔲 Chưa bắt đầu |
@@ -500,7 +500,7 @@ graph LR
 | **S1** | S1-MKP-22 | Implement GitHub Auth KYC Badge UI | 1h | 🔲 Chưa bắt đầu |
 | **S2** | S2-CHAT-04 | Implement Realtime Chat UI | 4h | 🔲 Chưa bắt đầu |
 | **S2** | S2-CHAT-06 | Implement Escrow UI Components | 3h | 🔲 Chưa bắt đầu |
-| **S2** | S2-TST-03 | Vitest cho Base UI Components | 2h | 🔲 Chưa bắt đầu |
+| **S2** | S2-TST-03 | Vitest cho Base UI Components | 2h | 🟡 Một phần: Button, Input, Badge, Dialog, Tabs (FormField, StatusBadge chưa tồn tại) |
 | **S2** | S2-TST-04 | Vitest cho Auth Hooks | 2h | 🔲 Chưa bắt đầu |
 | **S2** | S2-TSTGEN-06 | UI Review AI Test Cases | 3h | 🔲 Chưa bắt đầu |
 | **S2** | S2-DSP-06 | Implement Admin Dispute Dashboard UI | 3h | 🔲 Chưa bắt đầu |
@@ -511,12 +511,12 @@ graph LR
 | **S3** | S3-ANL-14 | Hoàn thiện Notification UI | 2h | 🔲 Chưa bắt đầu |
 | **S3** | S3-GH-09 | GitHub Auth UI Verified Badge | 2h | 🔲 Chưa bắt đầu |
 | **S3** | S3-GH-10 | GitHub Repo Linking UI | 2h | 🔲 Chưa bắt đầu |
-| **S3** | S3-TST-03 | Vitest cho Zod Form Schemas | 2h | 🔲 Chưa bắt đầu |
+| **S3** | S3-TST-03 | Vitest cho Zod Form Schemas | 2h | 🟡 Một phần: ProfileInputSchema; schema create/apply ở packages/shared không được dùng |
 | **S3** | S3-TST-01 | Vitest cho Marketplace Queries/Hooks | 2h | 🔲 Chưa bắt đầu |
 | **S3** | S3-TST-02 | Vitest cho Chat Hooks | 2h | 🔲 Chưa bắt đầu |
 | **S3** | S3-TST-04 | Integration Test: Create -> Apply -> Assign | 3h | 🔲 Chưa bắt đầu |
-| **S3** | S3-TST-05 | Viết a11y Audit Tests với axe-core | 2h | 🔲 Chưa bắt đầu |
-| **S3** | T-4.9 | Cấu hình CI Vitest trên GitHub Actions | 1h | 🔲 Chưa bắt đầu |
+| **S3** | S3-TST-05 | Viết a11y Audit Tests với axe-core | 2h | 🟡 Một phần: component marketplace, auth, ui (chưa quét cả trang) |
+| **S3** | T-4.9 | Cấu hình CI Vitest trên GitHub Actions | 1h | ✅ Xong (ci.yml chạy apps/web test) |
 | **S4** | S4-POL-06 | Responsive Polish toàn bộ 13+ trang | 4h | 🔲 Chưa bắt đầu |
 | **S4** | S4-POL-07 | Loading Skeletons & Empty States | 3h | 🔲 Chưa bắt đầu |
 | **S4** | S4-POL-08 | Error Boundaries & Global Handling | 2h | 🔲 Chưa bắt đầu |

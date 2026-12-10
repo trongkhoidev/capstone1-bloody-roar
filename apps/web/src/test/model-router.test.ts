@@ -150,6 +150,26 @@ describe("DeepSeek provider", () => {
     });
   });
 
+  it("retries a closed socket once on the same provider", async () => {
+    vi.stubEnv("DEEPSEEK_API_KEY", "deepseek-test-key");
+    vi.stubEnv("GROQ_API_KEY", "");
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubEnv("AI_BASE_URL", "");
+    const closed = () => Object.assign(new Error("The socket connection was closed unexpectedly."), { code: "ECONNRESET" });
+    const fetcher = vi.fn().mockRejectedValueOnce(closed()).mockResolvedValueOnce(reply("ok"));
+    const result = await completeAI(input, { fetcher, audit: async () => undefined });
+    expect(result).toMatchObject({ text: "ok", status: "SUCCESS" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    const failing = vi.fn().mockRejectedValue(closed());
+    await expect(completeAI(input, { fetcher: failing, audit: async () => undefined })).rejects.toThrow("socket connection was closed");
+    expect(failing).toHaveBeenCalledTimes(2);
+
+    const refused = vi.fn().mockRejectedValue(new Error("HTTP 400"));
+    await expect(completeAI(input, { fetcher: refused, audit: async () => undefined })).rejects.toThrow("HTTP 400");
+    expect(refused).toHaveBeenCalledTimes(1);
+  });
+
   it("redacts a DeepSeek HTTP error and omits thinking fields from Groq and OpenAI", async () => {
     const secret = "sk-" + "f".repeat(48);
     vi.stubEnv("DEEPSEEK_API_KEY", "deepseek-test-key");

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Compass, Plus, Settings } from "lucide-react";
+import { getServerUser } from "@/lib/server-session";
 
 export const metadata: Metadata = {
   title: "Guide",
@@ -45,7 +47,8 @@ function Steps({ title, steps }: { title: string; steps: string[][] }) {
   );
 }
 
-export default function GuidePage() {
+export default async function GuidePage() {
+  const user = await getServerUser();
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8" style={{ display: "flex", flexDirection: "column", gap: 28 }}>
       <header>
@@ -55,9 +58,9 @@ export default function GuidePage() {
           Clients post GitHub issues with a USDC reward. Developers apply and deliver a pull request. An escrow contract holds the money, so neither side, nor the platform, can take it back unilaterally.
         </p>
         <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
-          <Link href="/marketplace" className="btn btn-p">Browse bounties</Link>
-          <Link href="/issues/create" className="btn btn-o">Post a bounty</Link>
-          <Link href="/profile" className="btn btn-o">Set up profile</Link>
+          <Link href="/marketplace" className="btn btn-p"><Compass aria-hidden="true" />Browse bounties</Link>
+          {user?.role !== "ADMIN" && <Link href="/issues/create" className="btn btn-o"><Plus aria-hidden="true" />Post a bounty</Link>}
+          <Link href="/profile" className="btn btn-o"><Settings aria-hidden="true" />Set up profile</Link>
         </div>
       </header>
 

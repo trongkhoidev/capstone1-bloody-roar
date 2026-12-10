@@ -25,6 +25,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("queued test run alerts", () => 
       issueIds.push(issue.id);
       runs.push(await prisma.testRun.create({ data: { issueId: issue.id, kind: "BASE_CHECK", bundleSha256: "test", createdAt: new Date(now.getTime() - minutes * 60_000) } }));
     }
+    await prisma.sourceSnapshot.create({ data: { issueId: issueIds[0]!, status: "PENDING" } });
     const warnings: unknown[] = [], posts: Array<{ alerts: string[] }> = [];
     const webhook = spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
       posts.push(JSON.parse(String(init?.body)));
@@ -40,7 +41,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("queued test run alerts", () => 
       expect(posts).toHaveLength(1);
       expect(posts[0]?.alerts).toEqual([`QUEUED_RUN_OVERDUE ${runs[0]!.id}`]);
       expect(warnings).toHaveLength(1);
-      expect(healthSnapshot(health, now.getTime()).queuedTestRuns).toBe(3);
+      expect(healthSnapshot(health, now.getTime())).toMatchObject({ queuedTestRuns: 3, pendingSnapshots: 1 });
       expect((await prisma.testRun.findMany({ where: { issueId: { in: issueIds } } })).every((run) => run.status === "QUEUED")).toBe(true);
 
       const restarted = await import(`../src/alerts.ts?restart=${randomUUID()}`);

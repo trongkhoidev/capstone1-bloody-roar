@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ImagePlus, MessageCircle, Send, X } from "lucide-react";
+import { ImagePlus, MessageCircle, Send, X, LogIn, Reply } from "lucide-react";
 import { uploadFile } from "@/lib/upload";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -72,7 +72,7 @@ function CommentItem({ comment, ownerId, onReply, busy }: { comment: IssueCommen
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 text-xs text-[var(--ink-3)]">
           <time dateTime={comment.createdAt}>{new Date(comment.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
-          {onReply && <button id={`reply-to-${comment.id}`} type="button" className="font-semibold text-[var(--link)] hover:underline disabled:opacity-50" disabled={busy} onClick={onReply}>Reply</button>}
+          {onReply && <button id={`reply-to-${comment.id}`} type="button" className="font-semibold text-[var(--link)] hover:underline disabled:opacity-50" disabled={busy} onClick={onReply}><Reply aria-hidden="true" />Reply</button>}
         </div>
       </div>
     </article>
@@ -232,8 +232,8 @@ export function IssueComments({ issueId, ownerId, focus, refreshKey, onCountChan
           {replyTo && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
             document.getElementById(`reply-to-${replyTo}`)?.focus();
             setReplyTo(null);
-          }}>{t("cancel")}</Button>}
-          <Button type="submit" size="sm" disabled={!canPost}><Send className="mr-2 h-3.5 w-3.5" />{replyTo ? "Post reply" : t("addComment")}</Button>
+          }}><X />{t("cancel")}</Button>}
+          <Button type="submit" size="sm" disabled={!canPost}><Send />{replyTo ? "Post reply" : t("addComment")}</Button>
         </div>
       </div>
     </form>
@@ -268,7 +268,7 @@ export function IssueComments({ issueId, ownerId, focus, refreshKey, onCountChan
       </div>
 
       {user ? !replyTo && composer : <div className="mt-5 border-t border-[hsl(var(--border))] pt-4">
-        <Button variant="outline" size="sm" onClick={() => setLoginOpen(true)}>{t("signInToComment")}</Button>
+        <Button variant="outline" size="sm" onClick={() => setLoginOpen(true)}><LogIn />{t("signInToComment")}</Button>
       </div>}
       {!user && loginOpen && <ConnectModal isOpen onClose={() => setLoginOpen(false)} />}
     </section>

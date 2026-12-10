@@ -266,6 +266,7 @@ model User {
   conversationMemberships ConversationParticipant[]
   issueViews       IssueView[]
   similarFixes     IssueSimilarity[]
+  reports          Report[]
 
   @@index([walletAddress])
   @@index([githubId])
@@ -476,6 +477,7 @@ model Message {
 
   createdAt   DateTime     @default(now())
   attachments Attachment[]
+  reports     Report[]
 
   @@index([conversationId, createdAt])
   @@index([issueId, createdAt]) // Load lịch sử chat theo room + đúng thứ tự
@@ -504,11 +506,43 @@ model Attachment {
   sha256     String? // Checked against the client value after upload (QĐ-28)
   status     AttachmentStatus @default(PENDING)
   createdAt  DateTime @default(now())
+  reports    Report[]
 
   @@index([issueId])
   @@index([messageId])
   @@index([uploaderId])
   @@map("attachments")
+}
+
+enum ReportReason {
+  MALWARE
+  NSFW
+  SPAM
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+}
+
+model Report {
+  id           String       @id @default(cuid())
+  reporterId   String
+  reporter     User         @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  attachmentId String?
+  attachment   Attachment?  @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+  messageId    String?
+  message      Message?     @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  reason       ReportReason
+  status       ReportStatus @default(OPEN)
+  createdAt    DateTime     @default(now())
+
+  @@unique([reporterId, attachmentId])
+  @@index([attachmentId])
+  @@index([messageId])
+  @@index([createdAt, id])
+  @@map("reports")
 }
 
 // Dispute — a formal dispute raised by Client or Developer

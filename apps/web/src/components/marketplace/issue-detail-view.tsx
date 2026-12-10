@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat } from "@/lib/chat-access";
-import { AlertTriangle, ArrowLeft, Eye, MessageSquare, Ellipsis, ShieldCheck, Users, ExternalLink, Clock } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, ShieldCheck, Users, ExternalLink, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, Package, Lock, X, UserCheck, UserX, PackageCheck, Send, PencilLine, HandCoins, FileUp, Star, ClipboardCheck, Undo2, Flag, Handshake, CircleCheck, TriangleAlert, Gavel, Split, Wallet, type LucideIcon } from "lucide-react";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -93,15 +93,15 @@ const CREATE_EVIDENCE = `mutation CreateEvidence($issue: ID!, $statement: String
 const SUBMIT_COUNTERPARTY = `mutation PrepareCounterparty($issue: ID!, $manifest: ID!) { prepareSubmitCounterpartyEvidence(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const SUBMIT_REVIEW = `mutation SubmitReview($issue: ID!, $rating: Int!, $comment: String) { submitReview(issueId: $issue, rating: $rating, comment: $comment) { id } }`;
 // Escrow actions the server allows for this viewer. Each row names the capability flag, the prepare mutation, and its arguments.
-const ESCROW_ACTIONS: Array<{ action: string; flag: keyof ViewerCapabilities; label: string; mutation: string; field: string; needsPercent?: boolean }> = [
-  { action: "revokeSettlement", flag: "canRevokeSettlement", label: "Revoke settlement", mutation: "mutation($issue: ID!) { prepareRevokeSettlement(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareRevokeSettlement" },
-  { action: "acceptSettlement", flag: "canAcceptSettlement", label: "Accept settlement", mutation: "mutation($issue: ID!) { prepareAcceptSettlement(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareAcceptSettlement" },
-  { action: "challengeRuling", flag: "canChallengeRuling", label: "Challenge ruling", mutation: "mutation($issue: ID!) { prepareChallengeRuling(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareChallengeRuling" },
-  { action: "finalizeRuling", flag: "canFinalizeRuling", label: "Finalize ruling", mutation: "mutation($issue: ID!) { prepareFinalizeRuling(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareFinalizeRuling" },
-  { action: "finalizeArbiterTimeoutSplit", flag: "canFinalizeArbiterTimeoutSplit", label: "Split after arbiter timeout", mutation: "mutation($issue: ID!) { prepareFinalizeArbiterTimeoutSplit(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareFinalizeArbiterTimeoutSplit" },
-  { action: "claimMissedDeliveryRefund", flag: "canClaimMissedDeliveryRefund", label: "Claim missed-delivery refund", mutation: "mutation($issue: ID!) { prepareClaimMissedDeliveryRefund(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareClaimMissedDeliveryRefund" },
-  { action: "claimReviewTimeout", flag: "canClaimReviewTimeout", label: "Claim review timeout", mutation: "mutation($issue: ID!) { prepareClaimReviewTimeout(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareClaimReviewTimeout" },
-  { action: "proposeSettlement", flag: "canProposeSettlement", label: "Propose settlement", mutation: "mutation($issue: ID!, $bps: Int!) { prepareProposeSettlement(issueId: $issue, clientBps: $bps) { intentId method contractAddress data value } }", field: "prepareProposeSettlement", needsPercent: true },
+const ESCROW_ACTIONS: Array<{ action: string; flag: keyof ViewerCapabilities; label: string; icon: LucideIcon; mutation: string; field: string; needsPercent?: boolean }> = [
+  { action: "revokeSettlement", flag: "canRevokeSettlement", label: "Revoke settlement", icon: Undo2, mutation: "mutation($issue: ID!) { prepareRevokeSettlement(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareRevokeSettlement" },
+  { action: "acceptSettlement", flag: "canAcceptSettlement", label: "Accept settlement", icon: CircleCheck, mutation: "mutation($issue: ID!) { prepareAcceptSettlement(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareAcceptSettlement" },
+  { action: "challengeRuling", flag: "canChallengeRuling", label: "Challenge ruling", icon: TriangleAlert, mutation: "mutation($issue: ID!) { prepareChallengeRuling(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareChallengeRuling" },
+  { action: "finalizeRuling", flag: "canFinalizeRuling", label: "Finalize ruling", icon: Gavel, mutation: "mutation($issue: ID!) { prepareFinalizeRuling(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareFinalizeRuling" },
+  { action: "finalizeArbiterTimeoutSplit", flag: "canFinalizeArbiterTimeoutSplit", label: "Split after arbiter timeout", icon: Split, mutation: "mutation($issue: ID!) { prepareFinalizeArbiterTimeoutSplit(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareFinalizeArbiterTimeoutSplit" },
+  { action: "claimMissedDeliveryRefund", flag: "canClaimMissedDeliveryRefund", label: "Claim missed-delivery refund", icon: Wallet, mutation: "mutation($issue: ID!) { prepareClaimMissedDeliveryRefund(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareClaimMissedDeliveryRefund" },
+  { action: "claimReviewTimeout", flag: "canClaimReviewTimeout", label: "Claim review timeout", icon: Wallet, mutation: "mutation($issue: ID!) { prepareClaimReviewTimeout(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareClaimReviewTimeout" },
+  { action: "proposeSettlement", flag: "canProposeSettlement", label: "Propose settlement", icon: Handshake, mutation: "mutation($issue: ID!, $bps: Int!) { prepareProposeSettlement(issueId: $issue, clientBps: $bps) { intentId method contractAddress data value } }", field: "prepareProposeSettlement", needsPercent: true },
 ];
 const PREPARE_RAISE_DISPUTE = `mutation PrepareRaise($issue: ID!, $manifest: ID!) { prepareRaiseDispute(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const CANCEL_MUTATION = `mutation Cancel($id: ID!) { cancelIssue(id: $id) { id status } }`;
@@ -845,7 +845,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               className="btn btn-o btn-sm"
               disabled={isWorking}
               onClick={() => void reviewDelivery(sub.id, false)}
-            >
+            ><PencilLine aria-hidden="true" />
               Request changes
             </button>
             <button
@@ -854,7 +854,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               disabled={isWorking || newVersion || !actionEnabled("releaseFunds") || !sub.deliveryHash}
               title={actionOf("releaseFunds")?.reasonDisabled ?? undefined}
               onClick={() => setReleaseTarget(sub)}
-            >
+            ><HandCoins aria-hidden="true" />
               Release
             </button>
             {reasonLine("releaseFunds")}
@@ -871,7 +871,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
         <div className="content" style={{ flexBasis: "100%", display: "flex", flexDirection: "column", gap: 16 }}>
           {actionsUnavailable && <div role="status" className="flex items-center gap-3 text-sm">
             <span>Bounty actions could not be loaded.</span>
-            <Button variant="outline" size="sm" onClick={() => void load()}>Try again</Button>
+            <Button variant="outline" size="sm" onClick={() => void load()}><RotateCw />Try again</Button>
           </div>}
           {/* Breadcrumbs */}
           <div style={{ fontSize: "12.5px", color: "var(--ink-3)" }}>
@@ -919,22 +919,22 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   <summary aria-label="Manage bounty" className="btn btn-o btn-sm list-none cursor-pointer [&::-webkit-details-marker]:hidden">
                     <Ellipsis className="h-4 w-4" aria-hidden="true" />
                   </summary>
-                  <div className="absolute right-0 z-20 mt-2 grid w-48 gap-1 rounded-md border border-[var(--line)] bg-[var(--surface)] p-1 shadow-lg [&>button]:rounded [&>button]:px-3 [&>button]:py-2 [&>button]:text-left [&>button]:text-sm [&>button:hover]:bg-[var(--surface-2)] [&>button:disabled]:opacity-50">
-                    <button type="button" disabled={isWorking} onClick={startEditing}>Edit bounty</button>
+                  <div className="absolute right-0 z-20 mt-2 grid w-48 gap-1 rounded-md border border-[var(--line)] bg-[var(--surface)] p-1 shadow-lg [&>button]:flex [&>button]:items-center [&>button]:gap-2 [&>button>svg]:size-4 [&>button]:shrink-0 [&>button]:rounded [&>button]:px-3 [&>button]:py-2 [&>button]:text-left [&>button]:text-sm [&>button:hover]:bg-[var(--surface-2)] [&>button:disabled]:opacity-50">
+                    <button type="button" disabled={isWorking} onClick={startEditing}><Pencil aria-hidden="true" />Edit bounty</button>
                     <button type="button" onClick={() => {
                       if (bountyMenu.current) bountyMenu.current.open = false;
                       openChecks();
-                    }}>Manage source &amp; checks</button>
+                    }}><GitBranch aria-hidden="true" />Manage source &amp; checks</button>
                     <button type="button" onClick={() => {
                       if (bountyMenu.current) bountyMenu.current.open = false;
                       setScopeRequest((count) => count + 1);
                       openChecks();
-                    }}>Check my scope</button>
+                    }}><ScanSearch aria-hidden="true" />Check my scope</button>
                     <button type="button" className="border-t border-[var(--line)] text-[var(--bad)]" disabled={isWorking} onClick={() => {
                       if (bountyMenu.current) bountyMenu.current.open = false;
                       bountyMenu.current?.querySelector("summary")?.focus();
                       void cancel();
-                    }}>Cancel bounty</button>
+                    }}><CircleX aria-hidden="true" />Cancel bounty</button>
                   </div>
                 </details>
               )}
@@ -959,7 +959,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               aria-selected={activeTab === "overview"}
               className={activeTab === "overview" ? "on" : ""}
               onClick={() => openTab("overview")}
-            >
+            ><FileText aria-hidden="true" />
               Overview &amp; Scope
             </button>
             <button
@@ -969,7 +969,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               aria-selected={activeTab === "delivery"}
               className={activeTab === "delivery" ? "on" : ""}
               onClick={() => openTab("delivery")}
-            >
+            ><Package aria-hidden="true" />
               Delivery &amp; Submissions {submissions.length > 0 && <span className="mono">({submissions.length})</span>}
             </button>
             {canChat && (
@@ -979,7 +979,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                 aria-selected={activeTab === "chat"}
                 className={activeTab === "chat" ? "on" : ""}
                 onClick={() => openTab("chat")}
-              >
+              ><MessageSquare aria-hidden="true" />
                 Bounty Chat
                 {chatUnread > 0 && (
                   <span className="tab-badge" aria-label={`${chatUnread} unread messages`}>{chatUnread > 99 ? "99+" : chatUnread}</span>
@@ -992,7 +992,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               aria-selected={activeTab === "escrow"}
               className={activeTab === "escrow" ? "on" : ""}
               onClick={() => openTab("escrow")}
-            >
+            ><Lock aria-hidden="true" />
               Escrow terms
             </button>
           </div>
@@ -1011,7 +1011,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <section className="card">
                       <div className="card-h">
                         <h2 ref={editHeading} tabIndex={-1}>Edit Bounty</h2>
-                        <button type="button" className="btn btn-o btn-sm" onClick={() => setIsEditing(false)}>
+                        <button type="button" className="btn btn-o btn-sm" onClick={() => setIsEditing(false)}><X aria-hidden="true" />
                           Cancel
                         </button>
                       </div>
@@ -1063,10 +1063,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             />
                           </FormField>
                           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 8 }}>
-                            <button type="button" className="btn btn-o" onClick={() => setIsEditing(false)}>
+                            <button type="button" className="btn btn-o" onClick={() => setIsEditing(false)}><X aria-hidden="true" />
                               Cancel
                             </button>
-                            <button type="submit" className="btn btn-p" disabled={isWorking}>
+                            <button type="submit" className="btn btn-p" disabled={isWorking}><Save aria-hidden="true" />
                               Save changes
                             </button>
                           </div>
@@ -1153,7 +1153,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           </label>
                         )}
                         {canFundEscrow && (
-                          <button type="button" className="btn btn-o btn-sm" style={{ marginBottom: 12 }} disabled={isWorking} onClick={() => void cancelFunding()}>
+                          <button type="button" className="btn btn-o btn-sm" style={{ marginBottom: 12 }} disabled={isWorking} onClick={() => void cancelFunding()}><X aria-hidden="true" />
                             Cancel reservation
                           </button>
                         )}
@@ -1199,7 +1199,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                                 </p>
                               )}
                             </div>
-                            <Button type="button" variant="outline" size="sm" onClick={() => { void graphqlRequest<{ openApplicationChat: string }>(`mutation OpenChat($id: ID!) { openApplicationChat(applicationId: $id) }`, { id: app.id }).then((r) => router.push(`/messages?c=${r.openApplicationChat}`)).catch((e) => setError(e.message)); }}>Message</Button>
+                            <Button type="button" variant="outline" size="sm" onClick={() => { void graphqlRequest<{ openApplicationChat: string }>(`mutation OpenChat($id: ID!) { openApplicationChat(applicationId: $id) }`, { id: app.id }).then((r) => router.push(`/messages?c=${r.openApplicationChat}`)).catch((e) => setError(e.message)); }}><MessageSquare />Message</Button>
                             {app.status === "PENDING" && issue.status === "OPEN" && issue.viewerCapabilities?.canSelect && (
                               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                                 <button
@@ -1207,7 +1207,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                                   className="btn btn-p btn-sm"
                                   disabled={isWorking}
                                   onClick={() => void assign(app.id)}
-                                >
+                                ><UserCheck aria-hidden="true" />
                                   Select developer
                                 </button>
                                 <button
@@ -1216,7 +1216,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                                   style={{ color: "var(--err, #ef4444)", borderColor: "var(--err, #ef4444)" }}
                                   disabled={isWorking}
                                   onClick={() => void reject(app.id)}
-                                >
+                                ><UserX aria-hidden="true" />
                                   Reject
                                 </button>
                               </div>
@@ -1299,7 +1299,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           </FormField>
                           {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}
                           {requiresTests && <>
-                            <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(e.message)).finally(() => setIsWorking(false)); }}>Save draft to run tests</Button>
+                            <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(e.message)).finally(() => setIsWorking(false)); }}><Save />Save draft to run tests</Button>
                             {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
                             {!testsPassed && <p className="text-sm">Pass the approved tests on this draft before you prepare the submission.</p>}
                           </>}
@@ -1310,10 +1310,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               disabled={isWorking || !hasDelivery || Boolean(preparedSubmit) || (requiresTests && (!draftId || !testsPassed)) || !actionEnabled("submitWork")}
                               title={actionOf("submitWork")?.reasonDisabled ?? undefined}
                               onClick={() => void prepareDelivery()}
-                            >
+                            ><PackageCheck aria-hidden="true" />
                               Prepare submission
                             </button>
-                            <button type="submit" className="btn btn-p" disabled={isWorking || !preparedSubmit}>
+                            <button type="submit" className="btn btn-p" disabled={isWorking || !preparedSubmit}><Send aria-hidden="true" />
                               Submit for review
                             </button>
                           </div>
@@ -1335,7 +1335,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         <div className="banner bn-warn" role="alert">
                           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                             <b>The developer submitted a new version. Review it before releasing.</b>
-                            <button type="button" className="btn btn-o btn-sm" onClick={openNewVersion}>Open the new version</button>
+                            <button type="button" className="btn btn-o btn-sm" onClick={openNewVersion}><ExternalLink aria-hidden="true" />Open the new version</button>
                           </div>
                         </div>
                       )}
@@ -1375,8 +1375,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           </dl>
                           {newVersion && <p className="banner bn-warn" style={{ margin: 0 }}>A newer version was submitted. Cancel and review it first.</p>}
                           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                            <button type="button" className="btn btn-o btn-sm" ref={cancelRelease} onClick={() => setReleaseTarget(null)}>Cancel</button>
-                            <button type="button" className="btn btn-ok btn-sm" disabled={newVersion} onClick={confirmRelease}>Confirm release</button>
+                            <button type="button" className="btn btn-o btn-sm" ref={cancelRelease} onClick={() => setReleaseTarget(null)}><X aria-hidden="true" />Cancel</button>
+                            <button type="button" className="btn btn-ok btn-sm" disabled={newVersion} onClick={confirmRelease}><HandCoins aria-hidden="true" />Confirm release</button>
                           </div>
                         </div>
                       </div>
@@ -1396,12 +1396,12 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       return action.needsPercent ? (
                         <div key={action.flag} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                           <input className="inp" type="number" min={0} max={100} step="0.01" style={{ height: 32, width: 90, fontSize: 12 }} value={settlementPercent} onChange={(e) => setSettlementPercent(e.target.value)} aria-label="Client share (%)" />
-                          <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => void runEscrowAction(action, settlementPercent)}>{action.label}</button>
+                          <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => void runEscrowAction(action, settlementPercent)}><action.icon aria-hidden="true" />{action.label}</button>
                           {reason && <span className="mut" style={{ fontSize: 12 }}>{reason}</span>}
                         </div>
                       ) : (
                         <div key={action.flag} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                          <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => void runEscrowAction(action)}>{action.label}</button>
+                          <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => void runEscrowAction(action)}><action.icon aria-hidden="true" />{action.label}</button>
                           {reason && <span className="mut" style={{ fontSize: 12 }}>{reason}</span>}
                         </div>
                       );
@@ -1411,7 +1411,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         <FormField label="Your statement" hint="At least 10 characters. Be specific and factual." required>
                           <textarea className="inp" rows={4} minLength={10} maxLength={5000} required value={counterStatement} onChange={(e) => setCounterStatement(e.target.value)} placeholder="Explain your side of the dispute and what the evidence shows." />
                         </FormField>
-                        <button type="submit" className="btn btn-o btn-sm" disabled={isWorking || counterStatement.trim().length < 10}>Submit counterparty evidence</button>
+                        <button type="submit" className="btn btn-o btn-sm" disabled={isWorking || counterStatement.trim().length < 10}><FileUp aria-hidden="true" />Submit counterparty evidence</button>
                       </form>
                     )}
                   </div>
@@ -1429,7 +1429,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <FormField label="Comment (optional)">
                       <textarea className="inp" rows={3} maxLength={2000} value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} placeholder="How was working with this developer? Quality, communication, speed." />
                     </FormField>
-                    <button type="submit" className="btn btn-p btn-sm" disabled={isWorking}>Submit review</button>
+                    <button type="submit" className="btn btn-p btn-sm" disabled={isWorking}><Star aria-hidden="true" />Submit review</button>
                   </form>
                 </section>
               )}
@@ -1519,11 +1519,11 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <span><i style={{ background: "var(--ok)" }} /> Developer: <b className="mono">{devShare}</b></span>
                     <span><i style={{ background: "var(--ink-3)" }} /> Fee: <b className="mono">{platformFee}</b></span>
                   </div>
-                  {canFundEscrow && <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => void fundEscrow()}>Fund escrow</button>}
+                  {canFundEscrow && <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => void fundEscrow()}><Lock aria-hidden="true" />Fund escrow</button>}
                   {canReviewDelivery && <button type="button" className="btn btn-p" onClick={() => {
                     openTab("delivery");
                     requestAnimationFrame(() => document.getElementById("workroom-delivery-tab")?.focus());
-                  }}>Review delivery</button>}
+                  }}><ClipboardCheck aria-hidden="true" />Review delivery</button>}
 
                   {/* Actions for Developer */}
                   {!user && issue.status === "OPEN" && (
@@ -1565,7 +1565,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               style={{ alignSelf: "flex-start", marginTop: 4 }}
                               disabled={isWorking}
                               onClick={() => void withdraw(myApplication.id)}
-                            >
+                            ><Undo2 aria-hidden="true" />
                               Withdraw application
                             </button>
                           )}
@@ -1611,10 +1611,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             </p>
                           )}
                           <button type="submit" className="btn btn-p" disabled={isWorking || issue.viewerCapabilities?.canApply !== true}>
-                            <MessageSquare className="ico" style={{ width: 14, height: 14 }} /> Apply to this task
+                            <Send aria-hidden="true" /> Apply to this task
                           </button>
                           {issue.viewerCapabilities?.canDeclineReuseOffer && (
-                            <button type="button" className="btn btn-o btn-sm" disabled={isWorking} onClick={declineReuseOffer}>
+                            <button type="button" className="btn btn-o btn-sm" disabled={isWorking} onClick={declineReuseOffer}><UserX aria-hidden="true" />
                               Decline and open to everyone
                             </button>
                           )}
@@ -1628,7 +1628,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       type="button"
                       className="btn btn-o btn-sm"
                       onClick={() => setShowDisputeForm((val) => !val)}
-                    >
+                    ><Flag aria-hidden="true" />
                       Raise dispute
                     </button>
                   )}
@@ -1649,8 +1649,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         </div>
                         <div className="mb">
                           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                            <button type="button" className="btn btn-o btn-sm" ref={cancelDispute} onClick={() => setDisputeConfirm(false)}>Cancel</button>
-                            <button type="button" className="btn btn-bad btn-sm" onClick={() => void raiseDispute()}>Freeze and raise dispute</button>
+                            <button type="button" className="btn btn-o btn-sm" ref={cancelDispute} onClick={() => setDisputeConfirm(false)}><X aria-hidden="true" />Cancel</button>
+                            <button type="button" className="btn btn-bad btn-sm" onClick={() => void raiseDispute()}><Flag aria-hidden="true" />Freeze and raise dispute</button>
                           </div>
                         </div>
                       </div>
@@ -1688,7 +1688,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         />
                         {evidenceFiles.length > 0 && <span className="mut"> {evidenceFiles.length} file(s) attached</span>}
                       </FormField>
-                      <button type="submit" className="btn btn-bad btn-sm" disabled={isWorking}>
+                      <button type="submit" className="btn btn-bad btn-sm" disabled={isWorking}><Flag aria-hidden="true" />
                         Confirm dispute
                       </button>
                     </form>

@@ -158,12 +158,32 @@ body.dark .mark,
 }
 
 .topnav a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--ink-2);
   font-size: 13px;
   padding: 6px 10px;
   border-radius: 999px;
   white-space: nowrap;
   transition: all 0.15s ease;
+}
+
+.topnav a svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--ink-3);
+  transition: color 0.15s ease;
+}
+
+.topnav a:hover svg {
+  color: var(--ink);
+}
+
+.topnav a.on svg {
+  color: var(--brand);
 }
 
 .topnav a:hover {
@@ -175,6 +195,47 @@ body.dark .mark,
   color: var(--ink);
   font-weight: 600;
   background: var(--sunk);
+}
+
+.topnav a::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--brand);
+  transform: scaleX(0);
+  transition: transform 0.2s ease;
+}
+
+.topnav a.on::after {
+  transform: scaleX(1);
+}
+
+.top .btn-p {
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--cta) 20%, transparent), 0 4px 12px color-mix(in srgb, var(--cta) 14%, transparent);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.top .btn-p:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 4px color-mix(in srgb, var(--cta) 22%, transparent), 0 8px 20px color-mix(in srgb, var(--cta) 18%, transparent);
+}
+
+.top .btn-p:active {
+  transform: translateY(0);
+}
+
+.top .ibtn:hover {
+  border-color: var(--line-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topnav a::after,
+  .top .btn-p { transition: none; }
+  .top .btn-p:hover { transform: none; }
 }
 
 .search {
@@ -323,6 +384,9 @@ body.dark .mark,
 }
 
 .pages button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: 1px solid var(--line-2);
   background: var(--surface);
   cursor: pointer;
@@ -691,6 +755,22 @@ body.dark .mark,
   transition: all 0.15s ease;
 }
 
+.lnav a svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--ink-3);
+  transition: color 0.15s ease;
+}
+
+.lnav a:hover svg {
+  color: var(--ink);
+}
+
+.lnav a.on svg {
+  color: var(--brand);
+}
+
 .lnav a:hover {
   background: var(--sunk);
   color: var(--ink);
@@ -761,6 +841,29 @@ body.dark .mark,
   margin-top: 4px;
 }
 
+.btn svg,
+.seg button svg,
+.pages button svg,
+.ed-tabs button svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.tabs button svg,
+.mtabs button svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--ink-3);
+  transition: color 0.15s ease;
+}
+
+.tabs button.on svg,
+.mtabs button.on svg {
+  color: var(--brand);
+}
+
 .seg {
   display: inline-flex;
   border: 1px solid var(--line-2);
@@ -770,6 +873,9 @@ body.dark .mark,
 }
 
 .seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 0;
   border-right: 1px solid var(--line-2);
   background: none;
@@ -1301,6 +1407,10 @@ body.dark .mark,
 }
 
 .mtabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   height: 38px;
   border: 0;
   background: var(--surface);
@@ -1601,6 +1711,10 @@ select.inp {
 }
 
 .ed-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   height: 30px;
   min-width: 30px;
   border: 0;
@@ -1663,6 +1777,9 @@ select.inp {
 }
 
 .tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   border: 0;
   background: none;
   padding: 9px 14px;

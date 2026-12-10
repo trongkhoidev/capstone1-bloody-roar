@@ -2,6 +2,7 @@
 // Trâm (UI/UX Designer) — Friendly Empty State Component
 
 import React from "react";
+import { RotateCcw } from "lucide-react";
 import { Button } from "../ui/button";
 
 interface MarketplaceEmptyProps {
@@ -28,6 +29,7 @@ export function MarketplaceEmpty({ onResetFilters }: MarketplaceEmptyProps) {
         className="mt-2"
         data-testid="reset-filters-btn"
       >
+        <RotateCcw />
         Reset filters
       </Button>
     </div>

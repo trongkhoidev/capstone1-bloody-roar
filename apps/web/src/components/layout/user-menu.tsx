@@ -19,6 +19,9 @@ import {
   PlusCircle,
   Shield,
   ChevronDown,
+  RotateCw,
+  LoaderCircle,
+  Wallet,
 } from "lucide-react";
 import { useAuthStore } from "../../lib/store/use-auth-store";
 import { shortenAddress } from "../../lib/utils";
@@ -71,10 +74,10 @@ export function UserMenu() {
   }
 
   if (!user && status === "session_error") {
-    return <Button variant="outline" onClick={() => void restoreSession()}>Retry session</Button>;
+    return <Button variant="outline" onClick={() => void restoreSession()}><RotateCw />Retry session</Button>;
   }
   if (!user && status === "restoring") {
-    return <Button variant="outline" disabled>Checking session…</Button>;
+    return <Button variant="outline" disabled><LoaderCircle className="animate-spin" />Checking session…</Button>;
   }
 
   // Common Network & Preferences JSX
@@ -142,6 +145,7 @@ export function UserMenu() {
           className="font-semibold"
           data-testid="connect-wallet-btn"
         >
+          <Wallet />
           <span>{t("connectWallet")}</span>
         </Button>
 

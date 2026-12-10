@@ -1,5 +1,6 @@
 "use client";
 
+import { X, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { StoredBugBrief } from "@bloody-roar/shared/testgen";
 
@@ -65,7 +66,7 @@ export function TestGenerationProgress({ run, brief, busy, canRetry, onCancel, o
         })}
       </ul>}
       <p>You can close this page. {run.reverifyCaseId ? "Return here to see the verification result." : "We will notify you when the tests are ready."}</p>
-      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onCancel}>{run.reverifyCaseId ? "Cancel verification" : "Cancel generation"}</Button>
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onCancel}><X />{run.reverifyCaseId ? "Cancel verification" : "Cancel generation"}</Button>
     </>}
     {(run.status === "NEEDS_INFO" || run.status === "DONE") && needsInfo.length > 0 && <>
       <ul className="space-y-1 rounded-md bg-[var(--warn-bg)] p-3 text-[var(--warn)]">
@@ -81,7 +82,7 @@ export function TestGenerationProgress({ run, brief, busy, canRetry, onCancel, o
       <p role="alert" className="text-[var(--bad)]">{run.error === "NO_VERIFIED_TESTS" && dropped.some(({ reason }) => reason === "STATIC_LITERAL")
         ? "AI could not produce a verified test. The expected value must be one concrete value: a number, a BigInt such as 1000001n, a quoted string, true, false or null, or JSON for Vitest."
         : errors[run.error ?? ""] ?? "AI test generation failed. Try again or write the test by hand."}</p>
-      <Button type="button" variant="outline" size="sm" disabled={busy || !canRetry} onClick={onRetry}>Retry</Button>
+      <Button type="button" variant="outline" size="sm" disabled={busy || !canRetry} onClick={onRetry}><RotateCw />Retry</Button>
     </>}
   </section>;
 }

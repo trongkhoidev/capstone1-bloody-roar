@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { BadgeCheck, ExternalLink, MapPin } from "lucide-react";
+import { BadgeCheck, ExternalLink, MapPin, Pencil } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { useUiPreferences } from "@/lib/ui-preferences";
@@ -48,7 +48,7 @@ export function PublicProfileView({ userId }: { userId: string }) {
               {u.location && <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{u.location}</span>}
             </p>
           </div>
-          {me?.id === u.id && <Link href="/profile" className="btn btn-sm">Edit profile</Link>}
+          {me?.id === u.id && <Link href="/profile" className="btn btn-sm"><Pencil aria-hidden="true" />Edit profile</Link>}
         </div>
 
         <div className="tiles">

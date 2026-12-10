@@ -3,7 +3,7 @@
 import { useUiPreferences } from "@/lib/ui-preferences";
 import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Check, Pencil, Sparkles, X } from "lucide-react";
+import { Check, Pencil, Sparkles, X, RefreshCw, RotateCw, Plus, Play, Save } from "lucide-react";
 import { graphqlRequest, GraphQLRequestError } from "@/lib/graphql-client";
 import { baseVerified } from "@bloody-roar/shared/test-verdict";
 import { Button } from "@/components/ui/button";
@@ -361,14 +361,14 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
       </div>}
 
       {verifiedFlow && runLoadFailed && <div className="mt-3 flex items-center gap-2 text-sm text-[var(--bad)]" role="alert">
-        Could not load test generation progress. <Button type="button" variant="outline" size="sm" onClick={() => setRunReload((count) => count + 1)}>Reload progress</Button>
+        Could not load test generation progress. <Button type="button" variant="outline" size="sm" onClick={() => setRunReload((count) => count + 1)}><RefreshCw />Reload progress</Button>
       </div>}
       {verifiedFlow && !runLoaded && !runLoadFailed && <p role="status" className="mt-3 text-sm text-[var(--ink-3)]">Loading test generation progress…</p>}
       {verifiedFlow && run && <TestGenerationProgress run={run} brief={savedBrief} busy={cancelling || generating} canRetry={run.reverifyCaseId ? !loadingVerifiedCases && testCases.some(item => item.id === run.reverifyCaseId && item.reverifyEligible) : canGenerate} onCancel={() => void cancelGeneration()} onRetry={() => void (run.reverifyCaseId ? reverify(run.reverifyCaseId) : generate())} />}
 
       {loadingVerifiedCases && (verifiedCasesLoadFailed
         ? <div className="mt-3 flex items-center gap-2 text-sm text-[var(--bad)]" role="alert">
-          Could not load the verified tests. <Button type="button" variant="outline" size="sm" onClick={() => setVerifiedCasesReload((count) => count + 1)}>Retry loading tests</Button>
+          Could not load the verified tests. <Button type="button" variant="outline" size="sm" onClick={() => setVerifiedCasesReload((count) => count + 1)}><RotateCw />Retry loading tests</Button>
         </div>
         : <p role="status" className="mt-3 text-sm text-[var(--ink-3)]">Loading verified tests…</p>)}
       {!hideCriteria && showList && <>
@@ -379,10 +379,10 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
           <label className="block text-xs font-medium">Title<input className={`${fieldClass} mt-1`} aria-label="New criterion title" placeholder="e.g. Wallet connects on mobile" required minLength={4} maxLength={160} value={manual.title} onChange={(event) => setManual({ ...manual, title: event.target.value })} /></label>
           <label className="block text-xs font-medium">What should be true?<textarea rows={2} className={`${fieldClass} mt-1`} aria-label="New criterion description" placeholder="One or two sentences" required minLength={8} maxLength={1000} value={manual.description} onChange={(event) => setManual({ ...manual, description: event.target.value })} /></label>
           <div className="grid gap-3 sm:grid-cols-3">{(["given", "when", "then"] as const).map((field) => <label key={field} className="block text-xs font-medium capitalize">{field}<textarea rows={3} className={`${fieldClass} mt-1 font-normal normal-case`} aria-label={`New criterion ${field}`} placeholder={field === "given" ? "Starting state" : field === "when" ? "Action taken" : "Expected result"} required minLength={4} maxLength={1000} value={manual[field]} onChange={(event) => setManual({ ...manual, [field]: event.target.value })} /></label>)}</div>
-          <div className="flex items-center justify-between gap-3"><label className="flex items-center gap-2 text-xs font-medium">Priority<select className={`${fieldClass} w-auto`} aria-label="New criterion priority" value={manual.priority} onChange={(event) => setManual({ ...manual, priority: event.target.value as TestCaseDraft["priority"] })}><option value="CRITICAL">Critical</option><option value="NORMAL">Normal</option><option value="LOW">Low</option></select></label><Button type="submit" size="sm" disabled={creating}>Add criterion</Button></div>
+          <div className="flex items-center justify-between gap-3"><label className="flex items-center gap-2 text-xs font-medium">Priority<select className={`${fieldClass} w-auto`} aria-label="New criterion priority" value={manual.priority} onChange={(event) => setManual({ ...manual, priority: event.target.value as TestCaseDraft["priority"] })}><option value="CRITICAL">Critical</option><option value="NORMAL">Normal</option><option value="LOW">Low</option></select></label><Button type="submit" size="sm" disabled={creating}><Plus />Add criterion</Button></div>
         </form>
       </details>}
-      {owner && issueStatus === "OPEN" && testCases.some((c) => c.testCode) && <Button type="button" variant="outline" className="mt-3" onClick={() => void rerun()}>Run base check again</Button>}
+      {owner && issueStatus === "OPEN" && testCases.some((c) => c.testCode) && <Button type="button" variant="outline" className="mt-3" onClick={() => void rerun()}><Play />Run base check again</Button>}
       {testCases.length === 0 && !loadFailed ? verifiedFlow ? null : <p className="mt-4 rounded-lg bg-[hsl(var(--background-secondary))] p-4 text-sm text-[hsl(var(--foreground-muted))]">No acceptance criteria have been added yet.</p> : testCases.length > 0 ? <div className="mt-4 divide-y divide-[hsl(var(--border))]">
         {testCases.map((testCase) => {
           const editing = editingId === testCase.id && draft;
@@ -401,7 +401,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
               {owner && issueStatus === "OPEN" ? <div className="mt-2 space-y-2">
                 <input aria-label={`Test path ${testCase.title}`} className={fieldClass} value={codeDrafts[testCase.id]?.path ?? testCase.testFilePath ?? ""} onChange={(e) => setCodeDrafts((d) => ({ ...d, [testCase.id]: { code: d[testCase.id]?.code ?? testCase.testCode!, path: e.target.value, expectBaseFail: d[testCase.id]?.expectBaseFail ?? testCase.expectBaseFail ?? true } }))} />
                 <textarea aria-label={`Test code ${testCase.title}`} rows={12} className={`${fieldClass} font-mono`} value={codeDrafts[testCase.id]?.code ?? testCase.testCode} onChange={(e) => setCodeDrafts((d) => ({ ...d, [testCase.id]: { code: e.target.value, path: d[testCase.id]?.path ?? testCase.testFilePath!, expectBaseFail: d[testCase.id]?.expectBaseFail ?? testCase.expectBaseFail ?? true } }))} />
-                <Button type="button" disabled={savingId === testCase.id || !codeDrafts[testCase.id]} onClick={() => void saveCode(testCase)}>Save test code</Button>
+                <Button type="button" disabled={savingId === testCase.id || !codeDrafts[testCase.id]} onClick={() => void saveCode(testCase)}><Save />Save test code</Button>
               </div> : <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap text-xs">{testCase.testCode}</pre>}
             </details>}
             {validation?.rerun === "budget" && <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--warn)]">{testCase.reverifyEligible ? t("incompleteStability") : "Stability check incomplete. Generate tests again for the current brief and source."}{verifiedFlow && testCase.reverifyEligible && !testCase.isApproved && <Button type="button" size="sm" variant="outline" disabled={generating || Boolean(activeRun)} onClick={() => void reverify(testCase.id)}>{t("verifyAgain")}</Button>}</p>}
@@ -412,7 +412,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
               <input className={fieldClass} aria-label="Criterion title" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
               <textarea className={fieldClass} aria-label="Criterion description" rows={2} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
               <div className="grid gap-2 sm:grid-cols-3"><textarea className={fieldClass} aria-label="Given" placeholder="Given" rows={3} value={draft.given} onChange={(event) => setDraft({ ...draft, given: event.target.value })} /><textarea className={fieldClass} aria-label="When" placeholder="When" rows={3} value={draft.when} onChange={(event) => setDraft({ ...draft, when: event.target.value })} /><textarea className={fieldClass} aria-label="Then" placeholder="Then" rows={3} value={draft.then} onChange={(event) => setDraft({ ...draft, then: event.target.value })} /></div>
-              <div className="flex flex-wrap items-center justify-between gap-3"><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={draft.isEdgeCase} onChange={(event) => setDraft({ ...draft, isEdgeCase: event.target.checked })} />Edge case</label><div className="flex gap-2"><select className={fieldClass} aria-label="Priority" value={draft.priority} onChange={(event) => setDraft({ ...draft, priority: event.target.value as TestCaseDraft["priority"] })}><option value="CRITICAL">Critical</option><option value="NORMAL">Normal</option><option value="LOW">Low</option></select><Button type="button" size="sm" variant="ghost" onClick={() => { setEditingId(null); setDraft(null); }}><X className="mr-1 h-3.5 w-3.5" />Cancel</Button><Button type="button" size="sm" disabled={savingId === testCase.id} onClick={() => void save(testCase.id)}>Save review</Button></div></div>
+              <div className="flex flex-wrap items-center justify-between gap-3"><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={draft.isEdgeCase} onChange={(event) => setDraft({ ...draft, isEdgeCase: event.target.checked })} />Edge case</label><div className="flex gap-2"><select className={fieldClass} aria-label="Priority" value={draft.priority} onChange={(event) => setDraft({ ...draft, priority: event.target.value as TestCaseDraft["priority"] })}><option value="CRITICAL">Critical</option><option value="NORMAL">Normal</option><option value="LOW">Low</option></select><Button type="button" size="sm" variant="ghost" onClick={() => { setEditingId(null); setDraft(null); }}><X />Cancel</Button><Button type="button" size="sm" disabled={savingId === testCase.id} onClick={() => void save(testCase.id)}><Save />Save review</Button></div></div>
             </div> : <dl className="mt-3 grid gap-2 sm:grid-cols-3"><Criterion label="Given" value={testCase.given} /><Criterion label="When" value={testCase.when} /><Criterion label="Then" value={testCase.bddThen} /></dl>}
           </article>;
         })}

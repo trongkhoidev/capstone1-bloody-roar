@@ -12,7 +12,7 @@ import { saveConversationMessage } from "../lib/chat-messages";
 
 const auth = vi.hoisted(() => ({ user: null as unknown }));
 vi.mock("../lib/auth", async (original) => ({ ...(await original<typeof AuthModule>()), verifyJWT: async () => auth.user }));
-import { POST as presign } from "../app/api/uploads/route";
+import { GET as download, POST as presign } from "../app/api/uploads/route";
 import { POST as complete } from "../app/api/uploads/complete/route";
 
 const address = () => `0x${randomBytes(20).toString("hex")}`;
@@ -20,7 +20,7 @@ const post = (url: string, body: unknown) => new Request(url, { method: "POST", 
 const MB = 1024 * 1024;
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("chat upload type and size limits (real database)", () => {
-  let client: Awaited<ReturnType<typeof prisma.user.create>>, developer: typeof client;
+  let client: Awaited<ReturnType<typeof prisma.user.create>>, developer: typeof client, outsider: typeof client, banned: typeof client;
   let issueId = "", tokenId = "", conversationId = "";
 
   beforeAll(async () => {
@@ -28,6 +28,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("chat upload type and size limit
     vi.stubEnv("AWS_S3_BUCKET", "");
     client = await prisma.user.create({ data: { walletAddress: address(), role: "CLIENT" } });
     developer = await prisma.user.create({ data: { walletAddress: address(), role: "DEVELOPER" } });
+    outsider = await prisma.user.create({ data: { walletAddress: address(), role: "DEVELOPER" } });
+    banned = await prisma.user.create({ data: { walletAddress: address(), role: "DEVELOPER", isBanned: true } });
     tokenId = (await prisma.token.create({ data: { symbol: "CUL", name: "Chat upload", address: address(), decimals: 6, chainId: 31337 } })).id;
     issueId = (await prisma.issue.create({ data: { title: "Chat upload limits", description: "Chat upload limits fixture", category: "BUG_FIX", clientId: client.id, developerId: developer.id, status: "IN_PROGRESS", tokenId, bountyAmount: "100" } })).id;
     conversationId = (await prisma.conversation.create({ data: { issueId, kind: "ISSUE_WORK", participants: { create: [{ userId: client.id, role: "CLIENT" }, { userId: developer.id, role: "DEVELOPER" }] } } })).id;
@@ -40,7 +42,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("chat upload type and size limit
     await prisma.attachment.deleteMany({ where: { uploaderId: { in: [client?.id, developer?.id].filter(Boolean) } } });
     await prisma.issue.deleteMany({ where: { id: issueId } });
     if (tokenId) await prisma.token.deleteMany({ where: { id: tokenId } });
-    await prisma.user.deleteMany({ where: { id: { in: [client?.id, developer?.id].filter(Boolean) } } });
+    await prisma.user.deleteMany({ where: { id: { in: [client?.id, developer?.id, outsider?.id, banned?.id].filter(Boolean) } } });
     await prisma.$disconnect();
   });
 
@@ -247,5 +249,53 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("chat upload type and size limit
     expect(response.status).toBe(200);
     expect((await prisma.attachment.findUniqueOrThrow({ where: { id } })).status).toBe("ATTACHED");
     expect(existsSync(destination)).toBe(true);
+  });
+
+  it("rejects a ZIP renamed to photo.png with FILE_CONTENT_MISMATCH and deletes it", async () => {
+    const { id, destination } = await stored("image/png", new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00]), "photo.png");
+    const response = await complete(post("http://localhost/api/uploads/complete", { attachmentId: id }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ code: "FILE_CONTENT_MISMATCH" });
+    expect((await prisma.attachment.findUniqueOrThrow({ where: { id } })).status).toBe("REJECTED");
+    expect(existsSync(destination)).toBe(false);
+  });
+
+  it("serves an HTML page renamed to notes.txt only as a download the browser cannot render or sniff", async () => {
+    const { id } = await stored("text/plain", new TextEncoder().encode("<html><script>alert(1)</script></html>"), "notes.txt");
+    expect((await complete(post("http://localhost/api/uploads/complete", { attachmentId: id }))).status).toBe(200);
+    const { fileUrl } = await prisma.attachment.findUniqueOrThrow({ where: { id } });
+    const response = await download(new Request(fileUrl, { headers: { authorization: "Bearer test" } }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/octet-stream");
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="notes.txt"');
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("lets only room members download a chat file: 403 for an outsider, 401 for a guest", async () => {
+    const { id } = await stored("text/plain", new TextEncoder().encode("room only"));
+    expect((await complete(post("http://localhost/api/uploads/complete", { attachmentId: id }))).status).toBe(200);
+    const { fileUrl } = await prisma.attachment.findUniqueOrThrow({ where: { id } });
+    auth.user = developer;
+    expect((await download(new Request(fileUrl, { headers: { authorization: "Bearer test" } }))).status).toBe(200);
+    auth.user = outsider;
+    expect((await download(new Request(fileUrl, { headers: { authorization: "Bearer test" } }))).status).toBe(403);
+    expect((await download(new Request(fileUrl))).status).toBe(401);
+  });
+
+  it("refuses a chat presign into a conversation the user is not part of with 403", async () => {
+    auth.user = outsider;
+    const response = await start("text/plain", 100);
+    expect(response.status).toBe(403);
+    expect(await prisma.attachment.count({ where: { uploaderId: outsider.id } })).toBe(0);
+  });
+
+  it("refuses a banned user at presign and at complete", async () => {
+    const { id } = await stored("text/plain", new TextEncoder().encode("before the ban"));
+    auth.user = banned;
+    expect((await start("text/plain", 100)).status).toBe(401);
+    auth.user = { ...client, isBanned: true };
+    expect((await complete(post("http://localhost/api/uploads/complete", { attachmentId: id }))).status).toBe(401);
+    expect((await prisma.attachment.findUniqueOrThrow({ where: { id } })).status).toBe("PENDING");
   });
 });

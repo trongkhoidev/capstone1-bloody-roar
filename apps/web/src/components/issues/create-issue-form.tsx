@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Settings, Rocket, Pencil, Eye, X } from "lucide-react";
 import { ISSUE_CATEGORIES, ISSUE_DIFFICULTY, BOUNTY_MIN_AMOUNT, BOUNTY_MAX_AMOUNT } from "@bloody-roar/shared/constants";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -209,7 +209,7 @@ export function CreateIssueForm() {
             {t("adminCannotCreateIssue")}
           </h1>
           <Button asChild className="mt-5" style={{ alignSelf: "flex-start" }}>
-            <Link href="/profile">{t("openProfileSettings")}</Link>
+            <Link href="/profile"><Settings />{t("openProfileSettings")}</Link>
           </Button>
         </section>
       </main>
@@ -374,7 +374,7 @@ export function CreateIssueForm() {
                     role="tab"
                     className={editorTab === "write" ? "on" : ""}
                     onClick={() => setEditorTab("write")}
-                  >
+                  ><Pencil aria-hidden="true" />
                     Write
                   </button>
                   <button
@@ -382,7 +382,7 @@ export function CreateIssueForm() {
                     role="tab"
                     className={editorTab === "preview" ? "on" : ""}
                     onClick={() => setEditorTab("preview")}
-                  >
+                  ><Eye aria-hidden="true" />
                     Preview
                   </button>
                 </div>
@@ -439,7 +439,7 @@ export function CreateIssueForm() {
                 <div key={url} style={{ position: "relative" }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={url} alt={imageFiles[index]?.name ?? ""} style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }} />
-                  <button type="button" aria-label="Remove image" onClick={() => setImageFiles((current) => current.filter((_, i) => i !== index))} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}>×</button>
+                  <button type="button" aria-label="Remove image" onClick={() => setImageFiles((current) => current.filter((_, i) => i !== index))} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
                 </div>
               ))}
             </div>
@@ -543,9 +543,10 @@ export function CreateIssueForm() {
         {/* Action Buttons */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8 }}>
           <Button asChild variant="outline">
-            <Link href="/marketplace">{t("cancel")}</Link>
+            <Link href="/marketplace"><ArrowLeft />{t("cancel")}</Link>
           </Button>
           <Button type="submit" isLoading={saving} disabled={!tokenId || loadingTokens || Boolean(createdId)}>
+            <Rocket />
             {t("publishBounty")}
           </Button>
         </div>

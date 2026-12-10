@@ -34,7 +34,6 @@ const MESSAGES: Record<string, string> = {
   ESCROW_KEY_INVALID: "Payments are not available right now.",
   DEADLINE_NOT_REACHED: "This action is not available yet. Check the deadline shown on the bounty.",
   DEADLINE_PASSED: "The deadline for this action has passed.",
-  DELIVERY_DEADLINE_INVALID: "The delivery deadline has passed.",
   DELIVERY_EXISTS: "Work was already delivered, so a refund is not possible. Review the work or open a dispute.",
   DELIVERY_CHANGED: "The developer sent newer work. Refresh and review it before releasing payment.",
   NO_DELIVERY: "A dispute can be opened only after work is delivered.",
@@ -58,8 +57,13 @@ const MESSAGES: Record<string, string> = {
 const WALLET_REJECTED = /user (rejected|denied|cancel)|rejected the request|request rejected/i;
 const RAW_CHAIN_ERROR = /execution reverted|revert|Request Arguments|Details:|Version:|0x[0-9a-f]{40}/i;
 
+const GENERIC_CODES = new Set(["INTERNAL_SERVER_ERROR", "BAD_USER_INPUT"]);
+
 export function errorMessage(reason: unknown, fallback: string) {
-  if (reason instanceof GraphQLRequestError) return (reason.code && MESSAGES[reason.code]) || fallback;
+  if (reason instanceof GraphQLRequestError) {
+    if (reason.code && MESSAGES[reason.code]) return MESSAGES[reason.code];
+    if (!reason.code || GENERIC_CODES.has(reason.code)) return fallback;
+  }
   if (!(reason instanceof Error)) return fallback;
   if (WALLET_REJECTED.test(reason.message)) return "You cancelled the request in your wallet.";
   return RAW_CHAIN_ERROR.test(reason.message) || reason.message.length > 200 ? fallback : reason.message;

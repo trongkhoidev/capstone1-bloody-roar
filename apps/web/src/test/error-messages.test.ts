@@ -9,8 +9,16 @@ describe("errorMessage", () => {
     expect(errorMessage(gql("INSUFFICIENT_BALANCE"), "Could not fund the escrow.")).toBe("Your wallet doesn't hold enough tokens for this deposit.");
   });
 
-  it("falls back to the general sentence for an unknown code", () => {
-    expect(errorMessage(gql("SOMETHING_NEW"), "Could not fund the escrow.")).toBe("Could not fund the escrow.");
+  it("keeps the server's own sentence for a code that is not mapped", () => {
+    expect(errorMessage(gql("CONFLICT", "This bounty already has a review"), "Could not save the review.")).toBe("This bounty already has a review");
+    expect(errorMessage(gql("DELIVERY_DEADLINE_INVALID", "The delivery deadline must be more than 72 hours away and within 180 days"), "Could not select developer.")).toBe("The delivery deadline must be more than 72 hours away and within 180 days");
+  });
+
+  it("falls back to the general sentence for internal, generic or missing codes", () => {
+    expect(errorMessage(gql("INTERNAL_SERVER_ERROR", "Unexpected error."), "Could not fund the escrow.")).toBe("Could not fund the escrow.");
+    expect(errorMessage(gql("BAD_USER_INPUT", "Invalid input"), "Could not fund the escrow.")).toBe("Could not fund the escrow.");
+    expect(errorMessage(new GraphQLRequestError({ message: "Unexpected error." } as never), "Could not fund the escrow.")).toBe("Could not fund the escrow.");
+    expect(errorMessage(gql("SOMETHING_NEW", "execution reverted: 0x4e487b71"), "Could not fund the escrow.")).toBe("Could not fund the escrow.");
   });
 
   it("hides raw chain errors", () => {

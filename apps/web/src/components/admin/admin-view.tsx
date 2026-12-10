@@ -3,7 +3,8 @@
 import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart3, ExternalLink, Search, ShieldAlert, Users } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { BarChart3, ExternalLink, Search, ShieldAlert, Users, Activity, RotateCcw, Ban, EyeOff, Eye, Sparkles, FileText, Gavel, Copy, Download, RefreshCw, Flag } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
@@ -60,7 +61,9 @@ export function AdminView() {
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [moreReports, setMoreReports] = useState(false);
   const [ops, setOps] = useState<OpsData | null>(null);
-  const [tab, setTab] = useState<"disputes" | "ops">("disputes");
+  const urlTab = useSearchParams().get("tab") === "ops" ? "ops" : "disputes";
+  const [tab, setTab] = useState<"disputes" | "ops">(urlTab);
+  useEffect(() => setTab(urlTab), [urlTab]);
   const [search, setSearch] = useState("");
   const [banReasons, setBanReasons] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, DraftForm>>({});
@@ -225,8 +228,8 @@ export function AdminView() {
       </section>}
 
       <nav className="mt-6 flex gap-2" aria-label="Admin sections">
-        <Button size="sm" variant={tab === "disputes" ? "default" : "outline"} onClick={() => setTab("disputes")}>{t("disputes")}</Button>
-        <Button size="sm" variant={tab === "ops" ? "default" : "outline"} onClick={() => setTab("ops")}>Operations</Button>
+        <Button size="sm" variant={tab === "disputes" ? "default" : "outline"} onClick={() => setTab("disputes")}><Flag />{t("disputes")}</Button>
+        <Button size="sm" variant={tab === "ops" ? "default" : "outline"} onClick={() => setTab("ops")}><Activity />Operations</Button>
       </nav>
 
       {tab === "ops" ? <OpsPanel ops={ops} onRefresh={() => void loadOps()} /> : <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
@@ -234,11 +237,11 @@ export function AdminView() {
           <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[hsl(var(--border))] p-4 sm:p-5"><div><h2 className="font-semibold">{t("accounts")}</h2><p className="text-xs text-[hsl(var(--foreground-muted))]">{users.length} {t("matchingAccounts")}</p></div><div className="relative w-full sm:max-w-xs"><Search className="absolute left-3 top-3 h-4 w-4 text-[hsl(var(--foreground-subtle))]" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={"Wallet or GitHub handle"} className="pl-9" /></div></header>
           {loading ? <RowsSkeleton /> : <div className="divide-y divide-[hsl(var(--border))]">{users.map((account) => <article key={account.id} className="p-4 sm:p-5 hover:bg-[hsl(var(--background-secondary)/0.5)] transition-colors">
             <div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><p className="font-medium">{account.name || account.walletAddress.slice(0, 12)}</p><Badge variant={account.isBanned ? "danger" : "secondary"}>{account.isBanned ? "Suspended" : account.role}</Badge>{account.isGithubVerified && <span className="text-xs text-[hsl(var(--success))]">GitHub @{account.githubUsername}</span>}</div><p className="mt-1 break-all font-mono text-[10px] text-[hsl(var(--foreground-subtle))]">{account.walletAddress}</p>{account.bannedReason && <p className="mt-1 text-xs text-[hsl(var(--destructive))]">{account.bannedReason}</p>}</div>
-              {account.isBanned ? <Button size="sm" variant="outline" disabled={working === account.id} onClick={() => void unbanUser(account)}>{t("restore")}</Button> : <div className="flex w-full gap-2 sm:w-auto"><Input value={banReasons[account.id] ?? ""} maxLength={500} onChange={(event) => setBanReasons((current) => ({ ...current, [account.id]: event.target.value }))} placeholder={"Reason to suspend"} className="h-8 text-xs" /><Button size="sm" variant="destructive" disabled={working === account.id || account.id === user.id} onClick={() => void banUser(account)}>{t("suspend")}</Button></div>}
+              {account.isBanned ? <Button size="sm" variant="outline" disabled={working === account.id} onClick={() => void unbanUser(account)}><RotateCcw />{t("restore")}</Button> : <div className="flex w-full gap-2 sm:w-auto"><Input value={banReasons[account.id] ?? ""} maxLength={500} onChange={(event) => setBanReasons((current) => ({ ...current, [account.id]: event.target.value }))} placeholder={"Reason to suspend"} className="h-8 text-xs" /><Button size="sm" variant="destructive" disabled={working === account.id || account.id === user.id} onClick={() => void banUser(account)}><Ban />{t("suspend")}</Button></div>}
             </div>
           </article>)}{users.length === 0 && <p className="p-8 text-center text-sm text-[hsl(var(--foreground-muted))]">{t("noAccounts")}</p>}</div>}
           <header className="border-t border-b border-[hsl(var(--border))] p-4 sm:p-5"><h2 className="font-semibold">Tasks</h2><p className="text-xs text-[hsl(var(--foreground-muted))]">Hide a task from the marketplace; the escrow is not touched.</p></header>
-          <div className="divide-y divide-[hsl(var(--border))]">{issues.map((issue) => <article key={issue.id} className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5"><div className="min-w-0"><p className="font-medium">{issue.title}</p><p className="text-xs text-[hsl(var(--foreground-muted))]">{issue.status}</p></div><div className="flex w-full gap-2 sm:w-auto"><Input value={hideReasons[issue.id] ?? ""} maxLength={500} onChange={(event) => setHideReasons((current) => ({ ...current, [issue.id]: event.target.value }))} placeholder="Reason to hide" className="h-8 text-xs" /><Button size="sm" variant="outline" disabled={working === issue.id} onClick={() => void setHidden(issue, true)}>Hide</Button><Button size="sm" variant="ghost" disabled={working === issue.id} onClick={() => void setHidden(issue, false)}>Unhide</Button></div></article>)}{issues.length === 0 && <p className="p-8 text-center text-sm text-[hsl(var(--foreground-muted))]">No tasks yet.</p>}</div>
+          <div className="divide-y divide-[hsl(var(--border))]">{issues.map((issue) => <article key={issue.id} className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5"><div className="min-w-0"><p className="font-medium">{issue.title}</p><p className="text-xs text-[hsl(var(--foreground-muted))]">{issue.status}</p></div><div className="flex w-full gap-2 sm:w-auto"><Input value={hideReasons[issue.id] ?? ""} maxLength={500} onChange={(event) => setHideReasons((current) => ({ ...current, [issue.id]: event.target.value }))} placeholder="Reason to hide" className="h-8 text-xs" /><Button size="sm" variant="outline" disabled={working === issue.id} onClick={() => void setHidden(issue, true)}><EyeOff />Hide</Button><Button size="sm" variant="ghost" disabled={working === issue.id} onClick={() => void setHidden(issue, false)}><Eye />Unhide</Button></div></article>)}{issues.length === 0 && <p className="p-8 text-center text-sm text-[hsl(var(--foreground-muted))]">No tasks yet.</p>}</div>
         </section>
 
         <section className="overflow-hidden glass rounded-xl animate-fade-in">
@@ -256,7 +259,7 @@ export function AdminView() {
               {aiSummary(dispute.aiReport) && <p className="text-xs text-[hsl(var(--foreground-muted))]">AI summary: {aiSummary(dispute.aiReport)}</p>}
               {dispute.aiStatus && <p className="text-xs text-[hsl(var(--foreground-muted))]">AI status: {dispute.aiStatus}</p>}
               {dispute.aiReport && <details className="rounded-md border border-[hsl(var(--border))] p-3"><summary className="cursor-pointer text-xs font-medium">Review AI evidence report</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-4 text-[hsl(var(--foreground-muted))]">{(() => { try { return JSON.stringify(JSON.parse(dispute.aiReport), null, 2); } catch { return dispute.aiReport; } })()}</pre></details>}
-              <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={working === dispute.id} onClick={() => void analyzeDispute(dispute)}>{dispute.aiReport ? "Reanalyze evidence" : "Analyze evidence with AI"}</Button><Button size="sm" variant="outline" disabled={working === dispute.issueId} onClick={() => void loadEvidence(dispute.issueId)}>Evidence files</Button></div>
+              <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={working === dispute.id} onClick={() => void analyzeDispute(dispute)}><Sparkles />{dispute.aiReport ? "Reanalyze evidence" : "Analyze evidence with AI"}</Button><Button size="sm" variant="outline" disabled={working === dispute.issueId} onClick={() => void loadEvidence(dispute.issueId)}><FileText />Evidence files</Button></div>
               {(evidence[dispute.issueId] ?? []).map((view) => <div key={view.id} className="rounded-md border border-[hsl(var(--border))] p-2.5 text-xs"><p className="font-medium">{view.side} · {view.manifestHash.slice(0, 12)}…</p><ul className="mt-1 space-y-1">{view.files.map((file) => <li key={file.downloadUrl}><a className="text-[hsl(var(--ring))] underline" href={file.downloadUrl}>{file.name}</a> <span className="font-mono text-[10px]">{file.sha256.slice(0, 12)}…</span></li>)}{view.files.length === 0 && <li>No files</li>}</ul></div>)}
               {dispute.challengeDeadline && <p className="text-[10px] text-[hsl(var(--foreground-subtle))]">Challenge deadline: {new Date(dispute.challengeDeadline).toLocaleString()}</p>}
               {kind && <div className="space-y-2">
@@ -266,9 +269,9 @@ export function AdminView() {
                 <label htmlFor={`client-percent-${dispute.id}`} className="block text-xs">Client share (%)</label>
                 <Input id={`client-percent-${dispute.id}`} type="number" min={0} max={100} step="0.01" value={form.clientPercent} onChange={(event) => setDrafts((current) => ({ ...current, [dispute.id]: { ...form, clientPercent: event.target.value } }))} />
                 <textarea value={form.rationale} onChange={(event) => setDrafts((current) => ({ ...current, [dispute.id]: { ...form, rationale: event.target.value } }))} minLength={20} maxLength={10000} rows={3} placeholder="Rationale for the ruling (at least 20 characters)" className="w-full rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] p-3 text-xs outline-none" />
-                <Button size="sm" disabled={!opensAt || !closesAt || Boolean(tooEarly || closed) || working === dispute.id || form.rationale.trim().length < 20} onClick={() => void draftRuling(dispute)}>Draft ruling</Button>
+                <Button size="sm" disabled={!opensAt || !closesAt || Boolean(tooEarly || closed) || working === dispute.id || form.rationale.trim().length < 20} onClick={() => void draftRuling(dispute)}><Gavel />Draft ruling</Button>
               </div>}
-              {draft && <div className="space-y-2"><p className="text-xs">Decision hash: <span className="font-mono text-[10px] break-all">{draft.decisionHash}</span></p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-[hsl(var(--background-secondary))] p-2 text-[10px]">{draft.safeTransactionJson}</pre><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => copyRuling(dispute.issueId)}>Copy</Button><Button size="sm" variant="outline" onClick={() => downloadRuling(dispute.issueId)}>Download ruling-{dispute.issueId}.json</Button></div></div>}
+              {draft && <div className="space-y-2"><p className="text-xs">Decision hash: <span className="font-mono text-[10px] break-all">{draft.decisionHash}</span></p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-[hsl(var(--background-secondary))] p-2 text-[10px]">{draft.safeTransactionJson}</pre><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => copyRuling(dispute.issueId)}><Copy />Copy</Button><Button size="sm" variant="outline" onClick={() => downloadRuling(dispute.issueId)}><Download />Download ruling-{dispute.issueId}.json</Button></div></div>}
             </article>;
           })}{disputes.length === 0 && <p className="p-8 text-center text-sm text-[hsl(var(--foreground-muted))]">{t("noDisputes")}</p>}</div>}
           <p className="border-t border-[hsl(var(--border))] p-4 text-[10px] leading-4 text-[hsl(var(--warning))]">Rulings are sent from the escrow&apos;s arbiter Safe. Initial rulings have a 7-day challenge period; final rulings have a 24-hour notice period. Allocated funds must be claimed separately.</p>
@@ -285,7 +288,7 @@ export function AdminView() {
 function OpsPanel({ ops, onRefresh }: { ops: OpsData | null; onRefresh: () => void }) {
   return (
     <section className="mt-6 grid gap-5 xl:grid-cols-3 animate-fade-in">
-      <div className="glass rounded-xl p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">Indexer</h2><Button size="sm" variant="outline" onClick={onRefresh}>Refresh</Button></div>
+      <div className="glass rounded-xl p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">Indexer</h2><Button size="sm" variant="outline" onClick={onRefresh}><RefreshCw />Refresh</Button></div>
         {(ops?.indexerStatus ?? []).map((row) => <p key={row.contractAddress} className="mt-2 text-xs">Block {row.lastScannedBlock} · lag {row.lagSeconds}s</p>)}
         {ops && ops.indexerStatus.length === 0 && <p className="mt-2 text-xs">No checkpoints yet.</p>}
         {(ops?.contractConfig ?? []).map((cfg) => (

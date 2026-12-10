@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, GitBranch } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { uploadFile } from "@/lib/upload";
 import { useAuthStore, useAuthStoreApi } from "@/lib/store/use-auth-store";
@@ -55,7 +55,7 @@ export function SourcePanel({ issueId, repository, editable, onSourceChange }: {
           <label className="block text-xs font-medium">Branch or tag<input className="mt-1 block h-10 w-full rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-sm" value={ref} onChange={(e) => setRef(e.target.value)} /></label>
         </div>
         <p id="source-repo-hint" role={repoError ? "alert" : undefined} className={`mt-2 text-xs ${repoError ? "text-[var(--bad)]" : "text-[var(--ink-3)]"}`}>Enter a full repository URL, such as https://github.com/owner/repo (without .git).</p>
-        <Button className="mt-3" type="button" isLoading={operation === "github"} disabled={busy || !(url ?? repository ?? "").trim()} onClick={() => void save()}>Prepare from GitHub</Button>
+        <Button className="mt-3" type="button" isLoading={operation === "github"} disabled={busy || !(url ?? repository ?? "").trim()} onClick={() => void save()}><GitBranch />Prepare from GitHub</Button>
       </div>
       <div className="rounded-md border border-[var(--line)] bg-[var(--surface-2)] p-4">
         <h4 className="text-sm font-semibold">Or upload a ZIP</h4>

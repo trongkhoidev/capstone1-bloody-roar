@@ -4,7 +4,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Search, Filter as FilterIcon, ChevronDown, ChevronUp } from "lucide-react";
+import { Search, Filter as FilterIcon, ChevronDown, ChevronUp, Clock, Coins, Hourglass, Eye, X } from "lucide-react";
 import { ISSUE_STATUS } from "@/lib/issue-status";
 
 export type SortOption = "NEWEST" | "HIGHEST_BOUNTY" | "MOST_VIEWED" | "DEADLINE";
@@ -75,7 +75,7 @@ export function MarketplaceFilterBar({
             className={filters.sortBy === "NEWEST" ? "on" : ""}
             onClick={() => onFilterChange({ sortBy: "NEWEST" })}
             data-testid="sort-tab-newest"
-          >
+          ><Clock aria-hidden="true" />
             Newest
           </button>
           <button
@@ -83,7 +83,7 @@ export function MarketplaceFilterBar({
             className={filters.sortBy === "HIGHEST_BOUNTY" ? "on" : ""}
             onClick={() => onFilterChange({ sortBy: "HIGHEST_BOUNTY" })}
             data-testid="sort-tab-highest_bounty"
-          >
+          ><Coins aria-hidden="true" />
             Highest reward
           </button>
           <button
@@ -91,7 +91,7 @@ export function MarketplaceFilterBar({
             className={filters.sortBy === "DEADLINE" ? "on" : ""}
             onClick={() => onFilterChange({ sortBy: "DEADLINE" })}
             data-testid="sort-tab-deadline"
-          >
+          ><Hourglass aria-hidden="true" />
             Ending soon
           </button>
           <button
@@ -99,7 +99,7 @@ export function MarketplaceFilterBar({
             className={filters.sortBy === "MOST_VIEWED" ? "on" : ""}
             onClick={() => onFilterChange({ sortBy: "MOST_VIEWED" })}
             data-testid="sort-tab-most_viewed"
-          >
+          ><Eye aria-hidden="true" />
             Most viewed
           </button>
         </div>
@@ -181,7 +181,7 @@ export function MarketplaceFilterBar({
                   onClick={() => onFilterChange({ selectedSkill: undefined })}
                   className="text-[var(--ink-3)] hover:text-[var(--ink)] font-bold px-1"
                 >
-                  ✕
+                  <X aria-hidden="true" className="size-3.5" />
                 </button>
               </div>
             ) : (

@@ -5,7 +5,7 @@ import { toast } from "@/lib/toast";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { X, AlertCircle } from "lucide-react";
+import { X, AlertCircle, RotateCw, Wallet, LogIn } from "lucide-react";
 import { WolfLogo } from "@/components/ui/wolf-logo";
 import { WalletLogo } from "./wallet-icons";
 import { useAuthStore } from "../../lib/store/use-auth-store";
@@ -220,7 +220,7 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
                   <p style={{ color: "var(--ink-2)", fontSize: "12.5px" }}>
                     Sign the one-time SIWE message in {selectedWallet?.name || "your wallet"}. No gas fee is charged.
                   </p>
-                  <button type="button" onClick={handleBack} className="btn btn-g btn-sm" style={{ alignSelf: "flex-start" }}>
+                  <button type="button" onClick={handleBack} className="btn btn-g btn-sm" style={{ alignSelf: "flex-start" }}><X aria-hidden="true" />
                     Cancel
                   </button>
                 </div>
@@ -258,7 +258,7 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
                     onClick={handleBack}
                     className="btn btn-o btn-sm"
                     style={{ alignSelf: "flex-start" }}
-                  >
+                  ><RotateCw aria-hidden="true" />
                     Try again
                   </button>
                 </div>
@@ -275,7 +275,7 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
                   aria-selected={activeTab === "web3"}
                   className={activeTab === "web3" ? "on" : ""}
                   onClick={() => setActiveTab("web3")}
-                >
+                ><Wallet aria-hidden="true" />
                   Wallet
                 </button>
                 <button
@@ -285,7 +285,7 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
                   aria-selected={activeTab === "social"}
                   className={activeTab === "social" ? "on" : ""}
                   onClick={() => setActiveTab("social")}
-                >
+                ><LogIn aria-hidden="true" />
                   Google
                 </button>
               </div>
@@ -353,6 +353,7 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
                     onClick={handleGoogleSignIn}
                     disabled={!isGoogleConfigured}
                   >
+                    <LogIn aria-hidden="true" />
                     Continue with Google
                   </button>
                   <p className="how">

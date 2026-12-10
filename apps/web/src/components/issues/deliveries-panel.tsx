@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, HandCoins, PencilLine } from "lucide-react";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { FormField } from "@/components/ui/form-field";
 
@@ -32,7 +32,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
           <div className="banner bn-warn" role="alert">
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
               <b>The developer submitted a new version. Review it before releasing.</b>
-              <button type="button" className="btn btn-o btn-sm" onClick={onOpenNewVersion}>Open the new version</button>
+              <button type="button" className="btn btn-o btn-sm" onClick={onOpenNewVersion}><ExternalLink aria-hidden="true" />Open the new version</button>
             </div>
           </div>
         )}
@@ -73,14 +73,14 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                     <textarea className="inp" rows={3} maxLength={2000} value={review.notes} onChange={(e) => review.onNotesChange(e.target.value)} placeholder="e.g. Looks good, but please add a test for the zero-balance case." />
                   </FormField>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking} onClick={() => review.onRequestChanges(sub)}>Request changes</button>
+                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking} onClick={() => review.onRequestChanges(sub)}><PencilLine aria-hidden="true" />Request changes</button>
                     <button
                       type="button"
                       className="btn btn-ok btn-sm"
                       disabled={review.isWorking || newVersion || Boolean(review.releaseReason) || !sub.deliveryHash}
                       title={review.releaseReason ?? undefined}
                       onClick={() => review.onRelease(sub)}
-                    >
+                    ><HandCoins aria-hidden="true" />
                       Release
                     </button>
                     {review.releaseReason && <p className="mut" style={{ fontSize: 12 }}>{review.releaseReason}</p>}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ChevronDown, ArrowLeft } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { io } from "socket.io-client";
 import { graphqlRequest } from "@/lib/graphql-client";
@@ -52,10 +53,10 @@ export function InboxView() {
           {row.lastMessageAt && <time className="mt-1 block text-xs text-[var(--ink-3)]" dateTime={row.lastMessageAt}>{new Date(row.lastMessageAt).toLocaleString()}</time>}
         </button>)}
         {!rows.length && <p className="text-sm text-[var(--ink-3)]">No conversations yet. Open a chat from an application or assigned task.</p>}
-        {more && <Button variant="outline" onClick={() => void load(rows.at(-1)?.id)}>Load more</Button>}
+        {more && <Button variant="outline" onClick={() => void load(rows.at(-1)?.id)}><ChevronDown />Load more</Button>}
       </aside>
       <section className={!selected ? "hidden md:block" : ""}>
-        {selected && <Button variant="ghost" className="mb-3 md:hidden" onClick={() => open(null)}>Back to conversations</Button>}
+        {selected && <Button variant="ghost" className="mb-3 md:hidden" onClick={() => open(null)}><ArrowLeft />Back to conversations</Button>}
         {active ? <ChatRoom key={active.id} issueId={active.issueId} conversationId={active.id} issueTitle={active.issue.title} readOnly={!active.canWrite} readOnlyReason={chatReadOnlyReason({ kind: active.kind, issueStatus: active.issue.status, applicationStatus: active.applicationStatus, isAdmin: user?.role === "ADMIN" })} kind={active.kind} /> : <p className="rounded-xl border border-[var(--line)] p-6 text-sm">{selected ? "This conversation is unavailable or on a later page." : "Choose a conversation."}</p>}
       </section>
     </div>

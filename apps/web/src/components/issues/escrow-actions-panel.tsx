@@ -1,21 +1,22 @@
 "use client";
 
 import { useState } from "react";
+import { CircleCheck, FileUp, Gavel, Handshake, Split, TriangleAlert, Undo2, Wallet, type LucideIcon } from "lucide-react";
 import { FormField } from "@/components/ui/form-field";
 
 export type CapabilityFlag = "canRevokeSettlement" | "canAcceptSettlement" | "canChallengeRuling" | "canFinalizeRuling" | "canFinalizeArbiterTimeoutSplit" | "canClaimMissedDeliveryRefund" | "canClaimReviewTimeout" | "canProposeSettlement";
-export type EscrowAction = { action: string; flag: CapabilityFlag; label: string; mutation: string; field: string; needsPercent?: boolean };
+export type EscrowAction = { action: string; flag: CapabilityFlag; label: string; icon: LucideIcon; mutation: string; field: string; needsPercent?: boolean };
 type ActionEntry = { action: string; reasonDisabled: string | null };
 
 export const ESCROW_ACTIONS: EscrowAction[] = [
-  { action: "revokeSettlement", flag: "canRevokeSettlement", label: "Revoke settlement", mutation: "mutation($issue: ID!) { prepareRevokeSettlement(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareRevokeSettlement" },
-  { action: "acceptSettlement", flag: "canAcceptSettlement", label: "Accept settlement", mutation: "mutation($issue: ID!) { prepareAcceptSettlement(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareAcceptSettlement" },
-  { action: "challengeRuling", flag: "canChallengeRuling", label: "Challenge ruling", mutation: "mutation($issue: ID!) { prepareChallengeRuling(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareChallengeRuling" },
-  { action: "finalizeRuling", flag: "canFinalizeRuling", label: "Finalize ruling", mutation: "mutation($issue: ID!) { prepareFinalizeRuling(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareFinalizeRuling" },
-  { action: "finalizeArbiterTimeoutSplit", flag: "canFinalizeArbiterTimeoutSplit", label: "Split after arbiter timeout", mutation: "mutation($issue: ID!) { prepareFinalizeArbiterTimeoutSplit(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareFinalizeArbiterTimeoutSplit" },
-  { action: "claimMissedDeliveryRefund", flag: "canClaimMissedDeliveryRefund", label: "Claim missed-delivery refund", mutation: "mutation($issue: ID!) { prepareClaimMissedDeliveryRefund(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareClaimMissedDeliveryRefund" },
-  { action: "claimReviewTimeout", flag: "canClaimReviewTimeout", label: "Claim review timeout", mutation: "mutation($issue: ID!) { prepareClaimReviewTimeout(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareClaimReviewTimeout" },
-  { action: "proposeSettlement", flag: "canProposeSettlement", label: "Propose settlement", mutation: "mutation($issue: ID!, $bps: Int!) { prepareProposeSettlement(issueId: $issue, clientBps: $bps) { intentId method contractAddress data value } }", field: "prepareProposeSettlement", needsPercent: true },
+  { action: "revokeSettlement", flag: "canRevokeSettlement", label: "Revoke settlement", icon: Undo2, mutation: "mutation($issue: ID!) { prepareRevokeSettlement(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareRevokeSettlement" },
+  { action: "acceptSettlement", flag: "canAcceptSettlement", label: "Accept settlement", icon: CircleCheck, mutation: "mutation($issue: ID!) { prepareAcceptSettlement(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareAcceptSettlement" },
+  { action: "challengeRuling", flag: "canChallengeRuling", label: "Challenge ruling", icon: TriangleAlert, mutation: "mutation($issue: ID!) { prepareChallengeRuling(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareChallengeRuling" },
+  { action: "finalizeRuling", flag: "canFinalizeRuling", label: "Finalize ruling", icon: Gavel, mutation: "mutation($issue: ID!) { prepareFinalizeRuling(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareFinalizeRuling" },
+  { action: "finalizeArbiterTimeoutSplit", flag: "canFinalizeArbiterTimeoutSplit", label: "Split after arbiter timeout", icon: Split, mutation: "mutation($issue: ID!) { prepareFinalizeArbiterTimeoutSplit(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareFinalizeArbiterTimeoutSplit" },
+  { action: "claimMissedDeliveryRefund", flag: "canClaimMissedDeliveryRefund", label: "Claim missed-delivery refund", icon: Wallet, mutation: "mutation($issue: ID!) { prepareClaimMissedDeliveryRefund(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareClaimMissedDeliveryRefund" },
+  { action: "claimReviewTimeout", flag: "canClaimReviewTimeout", label: "Claim review timeout", icon: Wallet, mutation: "mutation($issue: ID!) { prepareClaimReviewTimeout(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareClaimReviewTimeout" },
+  { action: "proposeSettlement", flag: "canProposeSettlement", label: "Propose settlement", icon: Handshake, mutation: "mutation($issue: ID!, $bps: Int!) { prepareProposeSettlement(issueId: $issue, clientBps: $bps) { intentId method contractAddress data value } }", field: "prepareProposeSettlement", needsPercent: true },
 ];
 
 export const visibleEscrowActions = (capabilities: Partial<Record<CapabilityFlag, boolean>> | null | undefined, available: ActionEntry[] | undefined) =>
@@ -41,7 +42,7 @@ export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWo
           return (
             <div key={action.flag} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               {action.needsPercent && <input className="inp" type="number" min={0} max={100} step="0.01" style={{ height: 32, width: 90, fontSize: 12 }} value={percent} onChange={(e) => setPercent(e.target.value)} aria-label="Client share (%)" />}
-              <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => onRun(action, action.needsPercent ? percent : undefined)}>{action.label}</button>
+              <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => onRun(action, action.needsPercent ? percent : undefined)}><action.icon aria-hidden="true" />{action.label}</button>
               {reason && <span className="mut" style={{ fontSize: 12 }}>{reason}</span>}
             </div>
           );
@@ -51,7 +52,7 @@ export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWo
             <FormField label="Your statement" hint="At least 10 characters. Be specific and factual." required>
               <textarea className="inp" rows={4} minLength={10} maxLength={5000} required value={statement} onChange={(e) => setStatement(e.target.value)} placeholder="Explain your side of the dispute and what the evidence shows." />
             </FormField>
-            <button type="submit" className="btn btn-o btn-sm" disabled={isWorking || statement.trim().length < 10}>Submit counterparty evidence</button>
+            <button type="submit" className="btn btn-o btn-sm" disabled={isWorking || statement.trim().length < 10}><FileUp aria-hidden="true" />Submit counterparty evidence</button>
           </form>
         )}
       </div>

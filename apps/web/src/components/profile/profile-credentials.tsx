@@ -1,6 +1,7 @@
 "use client";
 
 import type { CredentialKind, CredentialStatus } from "@bloody-roar/database";
+import { Pencil, Trash2, Save, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { graphqlRequest } from "@/lib/graphql-client";
@@ -124,8 +125,8 @@ export function ProfileCredentials({ initialCredentials, onScoreChange }: {
       <div className="card-h"><h2>{t("credentials")}</h2></div>
       <div className="card-b space-y-4">
         {credentials.length > 0 && <CredentialList credentials={credentials} actions={(row) => <>
-          <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => setEditing(row)}>{t("credentialEdit")}</Button>
-          <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => void remove(row.id)}>{t("credentialDelete")}</Button>
+          <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => setEditing(row)}><Pencil />{t("credentialEdit")}</Button>
+          <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => void remove(row.id)}><Trash2 />{t("credentialDelete")}</Button>
         </>} />}
         <form key={editing?.id ?? "new"} onSubmit={save}>
           <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
@@ -138,8 +139,8 @@ export function ProfileCredentials({ initialCredentials, onScoreChange }: {
             <label className="grid gap-1 text-sm">{t("credentialIssuer")}<input name="issuer" className="inp" required placeholder=" " maxLength={120} defaultValue={editing?.issuer} /></label>
             <label className="grid gap-1 text-sm">{t("credentialPrivateEvidence")}<input name="evidenceUrl" className="inp" type="url" maxLength={1000} defaultValue={editing?.evidenceUrl ?? ""} placeholder="https://" /></label>
             <div className="flex gap-2">
-              <Button type="submit" isLoading={saving}>{t(editing ? "credentialSave" : "credentialAdd")}</Button>
-              {editing && <Button type="button" variant="outline" onClick={() => setEditing(null)}>{t("credentialCancel")}</Button>}
+              <Button type="submit" isLoading={saving}>{editing ? <Save /> : <Plus />}{t(editing ? "credentialSave" : "credentialAdd")}</Button>
+              {editing && <Button type="button" variant="outline" onClick={() => setEditing(null)}><X />{t("credentialCancel")}</Button>}
             </div>
           </fieldset>
         </form>

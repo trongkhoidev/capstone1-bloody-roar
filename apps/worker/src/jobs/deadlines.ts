@@ -31,12 +31,12 @@ export type DeadlineKind =
 export type DueNotice = { kind: DeadlineKind; at: Date; dedupeKey: string };
 
 const noticeBody: Record<DeadlineKind, string> = {
-  MISSED_DELIVERY: "Đã đến hạn giao hàng nhưng chưa có bản giao trên chain.",
-  REVIEW_TIMEOUT: "Thời hạn xem xét bản giao đã kết thúc.",
-  EVIDENCE_ENDING: "Thời hạn bổ sung bằng chứng sắp kết thúc.",
-  CHALLENGE_ENDED: "Thời hạn phản đối quyết định ban đầu đã kết thúc.",
-  FINAL_NOTICE_ENDED: "Thời hạn công bố quyết định cuối cùng đã kết thúc.",
-  ARBITER_STALL: "Đã đến hạn xử lý tranh chấp khi trọng tài chưa ra quyết định.",
+  MISSED_DELIVERY: "The delivery deadline has passed and no work was submitted on-chain.",
+  REVIEW_TIMEOUT: "The review period for the submitted work has ended.",
+  EVIDENCE_ENDING: "The window to add dispute evidence is closing soon.",
+  CHALLENGE_ENDED: "The window to challenge the initial decision has ended.",
+  FINAL_NOTICE_ENDED: "The final decision period has ended.",
+  ARBITER_STALL: "The dispute deadline has passed without a decision from the arbiter.",
 };
 
 // Returns the notices whose exit has opened (or whose evidence window is about to close) by `now`.
@@ -102,7 +102,7 @@ async function runDeadlines({ db, log, now }: JobContext): Promise<void> {
         await db.$transaction(async (tx) => {
           const notification = await createNotificationIdempotent(tx, {
             dedupeKey: `${notice.dedupeKey}:${userId}`, userId, type: "DEADLINE_APPROACHING",
-            title: "Mốc thời gian ký quỹ", body: noticeBody[notice.kind],
+            title: "Escrow deadline update", body: noticeBody[notice.kind],
             link: `/issues/${p.issueId}`, data: { issueId: p.issueId!, escrowId: p.id, kind: notice.kind },
           });
           if (notification) await notifyNotificationCreated(tx, { userId, id: notification.id });

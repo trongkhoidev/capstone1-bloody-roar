@@ -180,7 +180,7 @@ export function ProfileView() {
               </article>)}</div>
             </section>}
 
-            <div className="sticky bottom-4 flex justify-end"><Button type="submit" isLoading={saving} className="shadow-lg"><Save className="mr-2 h-4 w-4" />{t("saveProfile")}</Button></div>
+            <div className="sticky bottom-4 flex justify-end"><Button type="submit" isLoading={saving} className="shadow-lg"><Save />{t("saveProfile")}</Button></div>
           </>}
         </form>
         {!loading && <ProfileCredentials key={profile.id} initialCredentials={profile.credentials} onScoreChange={updateScore} />}

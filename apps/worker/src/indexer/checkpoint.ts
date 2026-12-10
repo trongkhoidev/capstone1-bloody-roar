@@ -12,9 +12,8 @@ export const checkpointKey = (config: IndexerConfig) => ({
 });
 
 export async function loadCheckpoint(db: PrismaClient | Prisma.TransactionClient, config: IndexerConfig) {
-  return db.projectionCheckpoint.upsert({
-    where: checkpointKey(config),
-    create: {
+  await db.projectionCheckpoint.createMany({
+    data: {
       chainId: config.chainId,
       contractAddress: config.escrowAddress,
       lastScannedBlock: config.escrowDeployBlock - 1n,
@@ -23,8 +22,9 @@ export async function loadCheckpoint(db: PrismaClient | Prisma.TransactionClient
       decoderVersion: DECODER_VERSION,
       replayStatus: "IDLE",
     },
-    update: {},
+    skipDuplicates: true,
   });
+  return db.projectionCheckpoint.findUniqueOrThrow({ where: checkpointKey(config) });
 }
 
 

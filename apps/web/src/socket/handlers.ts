@@ -89,6 +89,7 @@ export function toMessagePayload(
     issueId: message.issueId,
     conversationId: message.conversationId ?? "",
     wasModified: message.wasModified,
+    ...(attachment ? { attachmentId: attachment.id } : {}),
     ...(attachment?.fileUrl ? { fileUrl: attachment.fileUrl } : {}),
     ...(attachment?.fileName ? { fileName: attachment.fileName } : {}),
     ...(message.replyToId ? { replyToId: message.replyToId } : {}),

@@ -61,7 +61,8 @@ const GENERIC_CODES = new Set(["INTERNAL_SERVER_ERROR", "BAD_USER_INPUT"]);
 
 export function errorMessage(reason: unknown, fallback: string) {
   if (reason instanceof GraphQLRequestError) {
-    if (reason.code && MESSAGES[reason.code]) return MESSAGES[reason.code];
+    const mapped = reason.code ? MESSAGES[reason.code] : undefined;
+    if (mapped) return mapped;
     if (!reason.code || GENERIC_CODES.has(reason.code)) return fallback;
   }
   if (!(reason instanceof Error)) return fallback;

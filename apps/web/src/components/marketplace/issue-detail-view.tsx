@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat, chatReadOnlyReason } from "@/lib/chat-access";
-import { AlertTriangle, ArrowLeft, ChevronDown, Eye, MessageSquare, Ellipsis, Users, Clock } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronDown, Eye, MessageSquare, Ellipsis, Users, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, Package, Lock, X, UserX, PackageCheck, Send, HandCoins, Star, ClipboardCheck, Undo2, Flag } from "lucide-react";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -746,7 +746,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
         <div className="content" style={{ flexBasis: "100%", display: "flex", flexDirection: "column", gap: 16 }}>
           {actionsUnavailable && <div role="status" className="flex items-center gap-3 text-sm">
             <span>Bounty actions could not be loaded.</span>
-            <Button variant="outline" size="sm" onClick={() => void load()}>Try again</Button>
+            <Button variant="outline" size="sm" onClick={() => void load()}><RotateCw />Try again</Button>
           </div>}
           {/* Breadcrumbs */}
           <div style={{ fontSize: "12.5px", color: "var(--ink-3)" }}>
@@ -794,19 +794,19 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   <summary aria-label="Manage bounty" className="btn btn-o btn-sm list-none cursor-pointer [&::-webkit-details-marker]:hidden">
                     <Ellipsis className="h-4 w-4" aria-hidden="true" />
                   </summary>
-                  <div className="absolute right-0 z-20 mt-2 grid w-48 gap-1 rounded-md border border-[var(--line)] bg-[var(--surface)] p-1 shadow-lg [&>button]:rounded [&>button]:px-3 [&>button]:py-2 [&>button]:text-left [&>button]:text-sm [&>button:hover]:bg-[var(--surface-2)] [&>button:disabled]:opacity-50">
-                    <button type="button" disabled={isWorking} onClick={startEditing}>Edit bounty</button>
+                  <div className="absolute right-0 z-20 mt-2 grid w-48 gap-1 rounded-md border border-[var(--line)] bg-[var(--surface)] p-1 shadow-lg [&>button]:flex [&>button]:items-center [&>button]:gap-2 [&>button>svg]:size-4 [&>button]:shrink-0 [&>button]:rounded [&>button]:px-3 [&>button]:py-2 [&>button]:text-left [&>button]:text-sm [&>button:hover]:bg-[var(--surface-2)] [&>button:disabled]:opacity-50">
+                    <button type="button" disabled={isWorking} onClick={startEditing}><Pencil aria-hidden="true" />Edit bounty</button>
                     <button type="button" onClick={() => {
                       if (bountyMenu.current) bountyMenu.current.open = false;
                       openTab("overview");
                       setShowChecks(true);
                       requestAnimationFrame(() => checksSection.current?.querySelector("summary")?.focus());
-                    }}>Manage source &amp; checks</button>
+                    }}><GitBranch aria-hidden="true" />Manage source &amp; checks</button>
                     <button type="button" className="border-t border-[var(--line)] text-[var(--bad)]" disabled={isWorking} onClick={() => {
                       if (bountyMenu.current) bountyMenu.current.open = false;
                       bountyMenu.current?.querySelector("summary")?.focus();
                       void cancel();
-                    }}>Cancel bounty</button>
+                    }}><CircleX aria-hidden="true" />Cancel bounty</button>
                   </div>
                 </details>
               )}
@@ -831,7 +831,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               aria-selected={activeTab === "overview"}
               className={activeTab === "overview" ? "on" : ""}
               onClick={() => openTab("overview")}
-            >
+            ><FileText aria-hidden="true" />
               Overview &amp; Scope
             </button>
             <button
@@ -841,7 +841,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               aria-selected={activeTab === "delivery"}
               className={activeTab === "delivery" ? "on" : ""}
               onClick={() => openTab("delivery")}
-            >
+            ><Package aria-hidden="true" />
               Delivery &amp; Submissions {submissions.length > 0 && <span className="mono">({submissions.length})</span>}
             </button>
             {canChat && (
@@ -851,7 +851,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                 aria-selected={activeTab === "chat"}
                 className={activeTab === "chat" ? "on" : ""}
                 onClick={() => openTab("chat")}
-              >
+              ><MessageSquare aria-hidden="true" />
                 Bounty Chat
                 {chatUnread > 0 && (
                   <span className="tab-badge" aria-label={`${chatUnread} unread messages`}>{chatUnread > 99 ? "99+" : chatUnread}</span>
@@ -864,7 +864,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               aria-selected={activeTab === "escrow"}
               className={activeTab === "escrow" ? "on" : ""}
               onClick={() => openTab("escrow")}
-            >
+            ><Lock aria-hidden="true" />
               Escrow terms
             </button>
           </div>
@@ -883,7 +883,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <section className="card">
                       <div className="card-h">
                         <h2 ref={editHeading} tabIndex={-1}>Edit Bounty</h2>
-                        <button type="button" className="btn btn-o btn-sm" onClick={() => setIsEditing(false)}>
+                        <button type="button" className="btn btn-o btn-sm" onClick={() => setIsEditing(false)}><X aria-hidden="true" />
                           Cancel
                         </button>
                       </div>
@@ -935,10 +935,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             />
                           </FormField>
                           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 8 }}>
-                            <button type="button" className="btn btn-o" onClick={() => setIsEditing(false)}>
+                            <button type="button" className="btn btn-o" onClick={() => setIsEditing(false)}><X aria-hidden="true" />
                               Cancel
                             </button>
-                            <button type="submit" className="btn btn-p" disabled={isWorking}>
+                            <button type="submit" className="btn btn-p" disabled={isWorking}><Save aria-hidden="true" />
                               Save changes
                             </button>
                           </div>
@@ -1099,7 +1099,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           </FormField>
                           {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}
                           {requiresTests && <>
-                            <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}>Save draft to run tests</Button>
+                            <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}><Save />Save draft to run tests</Button>
                             {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
                             {!testsPassed && <p className="text-sm">Pass the approved tests on this draft before you prepare the submission.</p>}
                           </>}
@@ -1110,10 +1110,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               disabled={isWorking || !hasDelivery || Boolean(preparedSubmit) || (requiresTests && (!draftId || !testsPassed)) || !actionEnabled("submitWork")}
                               title={actionOf("submitWork")?.reasonDisabled ?? undefined}
                               onClick={() => void prepareDelivery()}
-                            >
+                            ><PackageCheck aria-hidden="true" />
                               Prepare submission
                             </button>
-                            <button type="submit" className="btn btn-p" disabled={isWorking || !preparedSubmit}>
+                            <button type="submit" className="btn btn-p" disabled={isWorking || !preparedSubmit}><Send aria-hidden="true" />
                               Submit for review
                             </button>
                           </div>
@@ -1162,8 +1162,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           </dl>
                           {newVersion && <p className="banner bn-warn" style={{ margin: 0 }}>A newer version was submitted. Cancel and review it first.</p>}
                           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                            <button type="button" className="btn btn-o btn-sm" ref={cancelRelease} onClick={() => setReleaseTarget(null)}>Cancel</button>
-                            <button type="button" className="btn btn-ok btn-sm" disabled={newVersion} onClick={confirmRelease}>Confirm release</button>
+                            <button type="button" className="btn btn-o btn-sm" ref={cancelRelease} onClick={() => setReleaseTarget(null)}><X aria-hidden="true" />Cancel</button>
+                            <button type="button" className="btn btn-ok btn-sm" disabled={newVersion} onClick={confirmRelease}><HandCoins aria-hidden="true" />Confirm release</button>
                           </div>
                         </div>
                       </div>
@@ -1194,7 +1194,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <FormField label="Comment (optional)">
                       <textarea className="inp" rows={3} maxLength={2000} value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} placeholder="How was working with this developer? Quality, communication, speed." />
                     </FormField>
-                    <button type="submit" className="btn btn-p btn-sm" disabled={isWorking}>Submit review</button>
+                    <button type="submit" className="btn btn-p btn-sm" disabled={isWorking}><Star aria-hidden="true" />Submit review</button>
                   </form>
                 </section>
               )}
@@ -1294,11 +1294,11 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <span><i style={{ background: "var(--ok)" }} /> Developer: <b className="mono">{devShare}</b></span>
                     <span><i style={{ background: "var(--ink-3)" }} /> Fee: <b className="mono">{platformFee}</b></span>
                   </div>
-                  {canFundEscrow && <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => void fundEscrow()}>Fund escrow</button>}
+                  {canFundEscrow && <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => void fundEscrow()}><Lock aria-hidden="true" />Fund escrow</button>}
                   {canReviewDelivery && <button type="button" className="btn btn-p" onClick={() => {
                     openTab("delivery");
                     requestAnimationFrame(() => document.getElementById("workroom-delivery-tab")?.focus());
-                  }}>Review delivery</button>}
+                  }}><ClipboardCheck aria-hidden="true" />Review delivery</button>}
 
                   {/* Actions for Developer */}
                   {!user && issue.status === "OPEN" && (
@@ -1340,7 +1340,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               style={{ alignSelf: "flex-start", marginTop: 4 }}
                               disabled={isWorking}
                               onClick={() => void withdraw(myApplication.id)}
-                            >
+                            ><Undo2 aria-hidden="true" />
                               Withdraw application
                             </button>
                           )}
@@ -1386,10 +1386,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             </p>
                           )}
                           <button type="submit" className="btn btn-p" disabled={isWorking || issue.viewerCapabilities?.canApply !== true}>
-                            <MessageSquare className="ico" style={{ width: 14, height: 14 }} /> Apply to this task
+                            <Send aria-hidden="true" /> Apply to this task
                           </button>
                           {issue.viewerCapabilities?.canDeclineReuseOffer && (
-                            <button type="button" className="btn btn-o btn-sm" disabled={isWorking} onClick={declineReuseOffer}>
+                            <button type="button" className="btn btn-o btn-sm" disabled={isWorking} onClick={declineReuseOffer}><UserX aria-hidden="true" />
                               Decline and open to everyone
                             </button>
                           )}
@@ -1403,7 +1403,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       type="button"
                       className="btn btn-o btn-sm"
                       onClick={() => setShowDisputeForm((val) => !val)}
-                    >
+                    ><Flag aria-hidden="true" />
                       Raise dispute
                     </button>
                   )}
@@ -1424,8 +1424,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         </div>
                         <div className="mb">
                           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                            <button type="button" className="btn btn-o btn-sm" ref={cancelDispute} onClick={() => setDisputeConfirm(false)}>Cancel</button>
-                            <button type="button" className="btn btn-bad btn-sm" onClick={() => void raiseDispute()}>Freeze and raise dispute</button>
+                            <button type="button" className="btn btn-o btn-sm" ref={cancelDispute} onClick={() => setDisputeConfirm(false)}><X aria-hidden="true" />Cancel</button>
+                            <button type="button" className="btn btn-bad btn-sm" onClick={() => void raiseDispute()}><Flag aria-hidden="true" />Freeze and raise dispute</button>
                           </div>
                         </div>
                       </div>
@@ -1463,7 +1463,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         />
                         {evidenceFiles.length > 0 && <span className="mut"> {evidenceFiles.length} file(s) attached</span>}
                       </FormField>
-                      <button type="submit" className="btn btn-bad btn-sm" disabled={isWorking}>
+                      <button type="submit" className="btn btn-bad btn-sm" disabled={isWorking}><Flag aria-hidden="true" />
                         Confirm dispute
                       </button>
                     </form>

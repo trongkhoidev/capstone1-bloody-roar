@@ -4,10 +4,10 @@ import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { uploadFile } from "@/lib/upload";
 import { io, type Socket } from "socket.io-client";
-import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X } from "lucide-react";
+import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
 import Image from "next/image";
 import { CHAT_FILE_TYPES } from "@bloody-roar/shared/constants";
-import { graphqlRequest } from "@/lib/graphql-client";
+import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
 import type { ChatMessagePayload } from "@bloody-roar/shared/types";
@@ -37,7 +37,7 @@ type HistoryMessage = {
   replyToId?: string | null;
   createdAt: string;
   sender: { name?: string | null; avatar?: string | null };
-  attachments: Array<{ fileName: string; fileUrl: string; fileSize: number; fileMime: string }>;
+  attachments: Array<{ id: string; fileName: string; fileUrl: string; fileSize: number; fileMime: string }>;
 };
 
 type HistoryResponse = {
@@ -73,6 +73,7 @@ function toDisplayMessage(node: HistoryMessage): DisplayMessage {
     wasModified: node.wasModified,
     ...(node.replyToId ? { replyToId: node.replyToId } : {}),
     ...(attachment ? {
+      attachmentId: attachment.id,
       fileUrl: attachment.fileUrl,
       fileName: attachment.fileName,
       fileSize: attachment.fileSize,
@@ -82,6 +83,38 @@ function toDisplayMessage(node: HistoryMessage): DisplayMessage {
   };
 }
 
+
+const REPORT_REASONS = ["MALWARE", "NSFW", "SPAM", "OTHER"] as const;
+
+function FileReport({ attachmentId }: { attachmentId: string }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState<(typeof REPORT_REASONS)[number]>("SPAM");
+  const [state, setState] = useState<"idle" | "sending" | "reported" | "duplicate">("idle");
+  const [error, setError] = useState<string | null>(null);
+  if (state === "reported" || state === "duplicate") return <p className="mt-1 px-1 text-[10px] text-[color:var(--ink-3)]">{state === "reported" ? "Reported" : "Already reported"}</p>;
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-1 px-1 text-[10px] text-[color:var(--ink-3)] underline-offset-2 hover:underline">Report</button>;
+  const submit = async () => {
+    setState("sending"); setError(null);
+    try {
+      await graphqlRequest(`mutation ReportAttachment($attachmentId: ID!, $reason: ReportReason!) { reportAttachment(attachmentId: $attachmentId, reason: $reason) }`, { attachmentId, reason });
+      setState("reported");
+    } catch (cause) {
+      if (cause instanceof GraphQLRequestError && cause.code === "CONFLICT") { setState("duplicate"); return; }
+      setState("idle");
+      setError(cause instanceof Error ? cause.message : "Could not report this file.");
+    }
+  };
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[10px] text-[color:var(--ink-3)]">
+      <select aria-label="Report reason" value={reason} onChange={(event) => setReason(event.target.value as typeof reason)} className="rounded border border-[color:var(--line)] bg-[color:var(--surface)] px-1.5 py-1 text-[11px] text-[color:var(--ink)]">
+        {REPORT_REASONS.map((value) => <option key={value} value={value}>{value === "NSFW" ? "NSFW" : value.charAt(0) + value.slice(1).toLowerCase()}</option>)}
+      </select>
+      <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" disabled={state === "sending"} onClick={() => void submit()} aria-label="Confirm report">Report file</Button>
+      <button type="button" onClick={() => { setOpen(false); setError(null); }} className="hover:underline">Cancel</button>
+      {error && <span role="alert" className="text-[color:var(--bad)]">{error}</span>}
+    </div>
+  );
+}
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
@@ -298,7 +331,7 @@ export function ChatRoom({
         aria-live="polite"
         aria-relevant="additions text"
       >
-        {hasOlderMessages && <div className="text-center"><Button type="button" size="sm" variant="ghost" disabled={isLoadingHistory} onClick={() => void loadOlderMessages()}>{isLoadingHistory ? "Loading earlier messages…" : "Load earlier messages"}</Button></div>}
+        {hasOlderMessages && <div className="text-center"><Button type="button" size="sm" variant="ghost" disabled={isLoadingHistory} onClick={() => void loadOlderMessages()}><ChevronUp />{isLoadingHistory ? "Loading earlier messages…" : "Load earlier messages"}</Button></div>}
         {messages.length === 0 && <div className="flex min-h-[230px] flex-col items-center justify-center text-center"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-[hsl(var(--card))] text-[hsl(var(--foreground-muted))]"><CircleHelp className="h-5 w-5" /></span><p className="mt-3 text-sm font-medium">No messages yet</p><p className="mt-1 max-w-xs text-xs leading-5 text-[hsl(var(--foreground-muted))]">Agree on scope, share progress and hand over the work here.</p></div>}
         {messages.map((message) => {
           if (message.type === "SYSTEM") return (
@@ -322,6 +355,7 @@ export function ChatRoom({
                   {message.fileUrl && <a className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs underline-offset-2 hover:underline ${own ? "border-current/25 bg-current/10" : "border-[hsl(var(--border))] text-[hsl(var(--foreground))]"}`} href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || "Open attachment"}</span></a>}
                   {message.wasModified && <p className={`mt-2 flex items-center gap-1 text-[10px] ${own ? "opacity-75" : "text-[hsl(var(--warning))]"}`}><ShieldCheck className="h-3 w-3" />Sensitive details masked</p>}
                 </div>
+                {!own && message.attachmentId && <FileReport attachmentId={message.attachmentId} />}
                 {own && <p className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] text-[hsl(var(--foreground-subtle))]"><Check className="h-3 w-3" />Sent</p>}
               </div>
             </article>
@@ -333,9 +367,9 @@ export function ChatRoom({
         {pendingFile && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]"><span className="truncate">Attached: {pendingFile.name}</span><button type="button" onClick={() => { setPendingFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Remove attachment"><X className="h-3.5 w-3.5" /></button></div>}
         <form onSubmit={send} className="flex items-end gap-2 border-t border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 sm:gap-3 sm:p-4">
           <input ref={fileInputRef} type="file" accept={CHAT_FILE_TYPES.join(",")} className="hidden" onChange={(event) => setPendingFile(event.target.files?.[0] ?? null)} aria-label="Attach file" />
-          <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label="Attach a file"><Paperclip className="h-4 w-4" /></Button>
+          <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label="Attach a file"><Paperclip /></Button>
           <textarea value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection === "ready" ? "Write a message…" : "Connecting to the private room…"} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-y rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
-          <Button type="submit" size="icon" disabled={sendDisabled} aria-label="Send message" title="Send message"><Send className="h-4 w-4" /></Button>
+          <Button type="submit" size="icon" disabled={sendDisabled} aria-label="Send message" title="Send message"><Send /></Button>
         </form>
         <p className="px-4 pb-3 text-[10px] text-[hsl(var(--foreground-subtle))]">Press Enter to send · Shift + Enter for a new line</p>
       </>}

@@ -82,6 +82,7 @@ export interface ChatMessagePayload {
   senderAvatar?: string;
   issueId: string;
   wasModified: boolean;
+  attachmentId?: string;
   fileUrl?: string;
   fileName?: string;
   replyToId?: string;

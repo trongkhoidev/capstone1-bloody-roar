@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, MessageSquare, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquare, Users, Eye, Send } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -169,8 +169,8 @@ export function HomeBanner({ stats }: { stats: BannerStats }) {
                   {current.requiredSkills.slice(0, 3).map((sk) => <span key={sk} className="tag">{sk}</span>)}
                 </div>
                 <div className="hb-cta">
-                  <Link href={`/issues/${current.id}`} className="btn btn-o">View</Link>
-                  {current.client.id !== userId && <Link href={`/issues/${current.id}#apply`} className="btn btn-p">Apply</Link>}
+                  <Link href={`/issues/${current.id}`} className="btn btn-o"><Eye aria-hidden="true" />View</Link>
+                  {current.client.id !== userId && <Link href={`/issues/${current.id}#apply`} className="btn btn-p"><Send aria-hidden="true" />Apply</Link>}
                 </div>
               </article>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
+import { MessageSquare, ShieldCheck, UserCheck, UserX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { IssueItem } from "@/components/marketplace/issue-card";
 
@@ -46,7 +46,7 @@ export function ApplicantsPanel({ applications, issueOpen, canSelect, isWorking,
           </label>
         )}
         {onCancelReservation && (
-          <button type="button" className="btn btn-o btn-sm" style={{ marginBottom: 12 }} disabled={isWorking} onClick={onCancelReservation}>
+          <button type="button" className="btn btn-o btn-sm" style={{ marginBottom: 12 }} disabled={isWorking} onClick={onCancelReservation}><X aria-hidden="true" />
             Cancel reservation
           </button>
         )}
@@ -78,10 +78,10 @@ export function ApplicantsPanel({ applications, issueOpen, canSelect, isWorking,
                 </p>
               )}
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={() => onMessage(app.id)}>Message</Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => onMessage(app.id)}><MessageSquare />Message</Button>
             {app.status === "PENDING" && issueOpen && canSelect && (
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <button type="button" className="btn btn-p btn-sm" disabled={isWorking} onClick={() => onSelect(app.id)}>
+                <button type="button" className="btn btn-p btn-sm" disabled={isWorking} onClick={() => onSelect(app.id)}><UserCheck aria-hidden="true" />
                   Select developer
                 </button>
                 <button
@@ -90,7 +90,7 @@ export function ApplicantsPanel({ applications, issueOpen, canSelect, isWorking,
                   style={{ color: "var(--err, #ef4444)", borderColor: "var(--err, #ef4444)" }}
                   disabled={isWorking}
                   onClick={() => onReject(app.id)}
-                >
+                ><UserX aria-hidden="true" />
                   Reject
                 </button>
               </div>

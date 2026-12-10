@@ -387,3 +387,50 @@ test("requires exactly one completed reporter outcome per expected file, id and 
   expect(() => read("current", [entry], 2)).toThrow();
   expect(() => read("current", [entry], 1)).toThrow();
 });
+
+function newFilePatch(file: string, content: string) {
+  const lines = content.split("\n");
+  return `diff --git a/${file} b/${file}\nnew file mode 100644\n--- /dev/null\n+++ b/${file}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join("\n")}\n`;
+}
+
+test.skipIf(!process.env.DOCKER_TESTS)("submitted code cannot read worker env or reach the network", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-escape-")), source = path.join(root, "source");
+  const saved = { BR_CANARY_SECRET: process.env.BR_CANARY_SECRET, AUTH_PRIVATE_KEY: process.env.AUTH_PRIVATE_KEY };
+  process.env.BR_CANARY_SECRET = "canary-value";
+  process.env.AUTH_PRIVATE_KEY = "0xcanary";
+  try {
+    await mkdir(source);
+    await writeFile(path.join(source, "requirements.txt"), "pytest==8.3.5\n");
+    const snapshotPath = path.join(root, "base.tar.gz"), patchPath = path.join(root, "probe.patch");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    await writeFile(patchPath, newFilePatch("probe.py", 'import errno, os, socket\ndef leaked():\n    return [k for k in ("BR_CANARY_SECRET", "DATABASE_URL", "AUTH_PRIVATE_KEY") if k in os.environ]\ndef connect_errno(host, port):\n    try:\n        socket.create_connection((host, port), timeout=3).close()\n        return 0\n    except OSError as error:\n        return error.errno\nUNREACHABLE = errno.ENETUNREACH'));
+    const result = await runInSandbox({ snapshotPath, patchPath, framework: "PYTEST", installCommand: "", timeoutMs: 60_000, files: [{ id: "escape", path: "__bloodyroar__/test_escape.py", code: 'import pytest\nfrom probe import UNREACHABLE, connect_errno, leaked\n@pytest.mark.parametrize("value", [1], ids=["TC:escape"])\ndef test_escape(value):\n    assert leaked() == []\n    assert connect_errno("1.1.1.1", 53) == UNREACHABLE\n    assert connect_errno("172.17.0.1", 5432) == UNREACHABLE\n' }] });
+    expect(result.status, result.log).toBe("passed");
+    expect(result.results).toMatchObject([{ testCaseId: "escape", status: "passed" }]);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("submitted code that never returns times out and leaves no container", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-hang-")), source = path.join(root, "source");
+  try {
+    await mkdir(source);
+    await writeFile(path.join(source, "requirements.txt"), "pytest==8.3.5\n");
+    const snapshotPath = path.join(root, "base.tar.gz"), patchPath = path.join(root, "hang.patch");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    await writeFile(patchPath, newFilePatch("hang.py", "while True:\n    pass"));
+    const containers = async () => new Set((await command(["docker", "ps", "-aq", "--filter", "name=^/br-"], root)).log.split("\n").filter(Boolean));
+    const before = await containers();
+    const started = Date.now();
+    const result = await runInSandbox({ snapshotPath, patchPath, framework: "PYTEST", installCommand: "", timeoutMs: 15_000, files: [{ id: "hang", path: "__bloodyroar__/test_hang.py", code: 'import pytest\n@pytest.mark.parametrize("value", [1], ids=["TC:hang"])\ndef test_hang(value):\n    import hang\n' }] });
+    expect(result.status, result.log).toBe("timeout");
+    expect(result.log).not.toContain("Patch does not apply");
+    expect(Date.now() - started).toBeLessThan(120_000);
+    expect([...await containers()].filter((id) => !before.has(id))).toEqual([]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);

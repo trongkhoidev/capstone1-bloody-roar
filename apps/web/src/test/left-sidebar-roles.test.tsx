@@ -44,6 +44,7 @@ const adminData = async (query: string) => {
   if (query.includes("AdminDisputes")) return { adminDisputes: [] };
   if (query.includes("AdminIssues")) return { adminIssues: [] };
   if (query.includes("AdminUsers")) return { adminUsers: [] };
+  if (query.includes("adminReports")) return { adminReports: [] };
   return { indexerStatus: [], contractConfig: [], reconciliationFindings: [], stuckIntents: [] };
 };
 

@@ -34,6 +34,10 @@ Thiết kế tham chiếu: `docs/testcase/1 · Edit profile (sticky save bar).pn
 7. Thêm lại `PENDING` (đảo một phần migration 20261129): credential có bằng chứng là `PENDING`, không có bằng chứng là `SELF_REPORTED`. Cần người dùng xác nhận trước khi làm.
 8. Công thức mới cho `SELF_REPORTED` 0 điểm, nên profile score của user hiện có sẽ giảm. Chấp nhận, ghi vào PR.
 
+## Cập nhật 2026-12-11: P1 chỉ làm UI
+
+Commit `b1b6d92` (US-2.4, trongkhoi) đã cố ý bỏ việc duyệt credential, và `credential.db.test.ts` khẳng định không có `adminCredentials` hay `reviewCredential`. Vì vậy P1 chỉ làm lại tab Credentials, giữ nguyên BE và công thức `min(số credential SELF_REPORTED hoặc VERIFIED, 10) / 10`. Các bước 3, 5, 6 và quyết định 5 đến 8 bên dưới tạm hoãn cho đến khi nhóm đồng ý.
+
 ## Các bước
 
 | # | Mức | Commit | Phạm vi |

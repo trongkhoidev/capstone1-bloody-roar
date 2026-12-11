@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ProfileView } from "@/components/profile/profile-view";
 import { GraphQLRequestError } from "@/lib/graphql-client";
@@ -76,6 +76,27 @@ describe("profile validation", () => {
     fireEvent.click(screen.getByRole("button", { name: /saveProfile/ }));
     await screen.findByText(/Profile saved ·/);
     expect(request).toHaveBeenLastCalledWith(expect.stringContaining("mutation UpdateProfile"), { input: expect.objectContaining({ role: "CLIENT" }) });
+  });
+
+  it("explains the credential score and adapts the form to the credential type", async () => {
+    const user = { id: "score", role: "DEVELOPER", walletAddress: "0x123", reputationScore: 0, completedTaskCount: 0 };
+    const row = { kind: "CERTIFICATION", issuer: "AWS", evidenceUrl: null };
+    useAuthStore.setState({ user: user as never, status: "authenticated" });
+    request.mockReset();
+    request.mockResolvedValueOnce({ me: { ...user, skills: [], attestations: [], profileScore: 0.1, credentials: [
+      { ...row, id: "ok", title: "AWS Developer", status: "VERIFIED" },
+      { ...row, id: "no", title: "Hackathon", status: "REJECTED" },
+    ] } });
+    render(<ProfileView />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Credentials/ }));
+    expect(screen.getByText("How your profile score is built")).toBeInTheDocument();
+    expect(screen.getByText("1 counted of 2")).toBeInTheDocument();
+    expect(within(screen.getByText("AWS Developer").closest("li")!).getByText("+0.10")).toBeInTheDocument();
+    expect(within(screen.getByText("Hackathon").closest("li")!).getByText("0.00")).toBeInTheDocument();
+    expect(screen.getByLabelText("credentialTitle")).toHaveAttribute("placeholder", "e.g. Blockchain Basics course");
+    fireEvent.click(screen.getByRole("radio", { name: "credentialExperience" }));
+    expect(screen.getByLabelText("credentialTitle")).toHaveAttribute("placeholder", "e.g. Frontend Developer Intern");
+    expect(screen.getByLabelText("credentialIssuer")).toHaveAttribute("placeholder", "Employer");
   });
 
   it("keeps empty credential fields visually neutral and uses mutation responses for the score", async () => {

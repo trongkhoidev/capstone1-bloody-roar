@@ -256,7 +256,7 @@ export function ProfileView() {
           </div>
 
           <div role="tabpanel" id="panel-credentials" aria-labelledby="tab-credentials" hidden={tab !== "credentials"}>
-            <ProfileCredentials key={profile.id} initialCredentials={profile.credentials} onScoreChange={updateScore} />
+            <ProfileCredentials key={profile.id} initialCredentials={profile.credentials} score={profile.profileScore} onScoreChange={updateScore} />
           </div>
 
           <div role="tabpanel" id="panel-wallet" aria-labelledby="tab-wallet" hidden={tab !== "wallet"}>

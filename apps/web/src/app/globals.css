@@ -176,8 +176,8 @@
 
   /* Selection */
   ::selection {
-    background-color: hsl(var(--primary) / 0.3);
-    color: hsl(var(--foreground));
+    background-color: var(--link);
+    color: var(--surface);
   }
 
   /* Scrollbar */

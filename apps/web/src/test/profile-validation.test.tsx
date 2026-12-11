@@ -39,6 +39,29 @@ describe("profile validation", () => {
     expect(screen.queryByRole("button", { name: /saveProfile/ })).toBeNull();
   });
 
+  it("shows the save bar only while the form has unsaved changes", async () => {
+    const user = { id: "dirty", role: "DEVELOPER", walletAddress: "0x123", reputationScore: 0, completedTaskCount: 0 };
+    useAuthStore.setState({ user: user as never, status: "authenticated" });
+    request.mockReset();
+    request.mockResolvedValueOnce({ me: { ...user, name: "Ann", skills: [], attestations: [], profileScore: 0, credentials: [] } })
+      .mockResolvedValueOnce({ updateProfile: { ...user, name: "Bob", skills: [] } });
+    render(<ProfileView />);
+    const name = await screen.findByDisplayValue("Ann");
+    expect(screen.getByText("All changes saved")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /saveProfile/ })).toBeNull();
+
+    fireEvent.change(name, { target: { value: "Bob" } });
+    expect(screen.getByText("1 unsaved change")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(name).toHaveValue("Ann");
+    expect(screen.getByText("All changes saved")).toBeInTheDocument();
+
+    fireEvent.change(name, { target: { value: "Bob" } });
+    fireEvent.click(screen.getByRole("button", { name: /saveProfile/ }));
+    expect(await screen.findByText(/Profile saved ·/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /saveProfile/ })).toBeNull();
+  });
+
   it("keeps empty credential fields visually neutral and uses mutation responses for the score", async () => {
     const user = { id: "credentials", role: "DEVELOPER", walletAddress: "0x123", reputationScore: 0, completedTaskCount: 0 };
     const credential = { id: "cert", title: "Cloud Developer", issuer: "Example Academy", kind: "CERTIFICATE", status: "SELF_REPORTED", evidenceUrl: null };
@@ -49,6 +72,7 @@ describe("profile validation", () => {
       .mockResolvedValueOnce({ deleteCredential: { id: credential.id, profileScore: 0 } });
 
     render(<ProfileView />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Credentials/ }));
     const title = await screen.findByLabelText("credentialTitle");
     const issuer = screen.getByLabelText("credentialIssuer");
     for (const field of [title, issuer]) {
@@ -63,7 +87,7 @@ describe("profile validation", () => {
     fireEvent.click(add);
 
     expect(await screen.findByText("credentialSelfReported")).toBeInTheDocument();
-    expect(screen.getByText("0.1")).toBeInTheDocument();
+    expect(screen.getAllByText("0.10")).not.toHaveLength(0);
     expect(request).toHaveBeenCalledTimes(2);
     for (const field of [title, issuer]) {
       expect(field).toHaveValue("");
@@ -72,7 +96,7 @@ describe("profile validation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "credentialDelete" }));
     await waitFor(() => expect(screen.queryByText(credential.title)).toBeNull());
-    expect(screen.getByText("0.0")).toBeInTheDocument();
+    expect(screen.getAllByText("0.00")).not.toHaveLength(0);
     expect(request).toHaveBeenCalledTimes(3);
   });
 });

@@ -3,8 +3,9 @@
 import { useToastState } from "@/lib/toast";
 import { uploadFile } from "@/lib/upload";
 import { shrinkAvatar } from "@/lib/avatar-image";
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Camera, Save, ShieldCheck } from "lucide-react";
+import { Camera, Check, Circle, Save, ShieldCheck } from "lucide-react";
 import { graphqlRequest, GraphQLRequestError } from "@/lib/graphql-client";
 import { useAuthStore, useAuthStoreApi } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,15 @@ const ME_QUERY = `query MyProfile { me { id name avatar bio skills location role
 const UPDATE_PROFILE = `mutation UpdateProfile($input: UpdateProfileInput!) { updateProfile(input: $input) { id name avatar bio skills location role isGithubVerified githubUsername githubUrl linkedinUrl portfolioUrl } }`;
 type Profile = { id: string; name?: string | null; avatar?: string | null; bio?: string | null; skills: string[]; location?: string | null; role: "CLIENT" | "DEVELOPER" | "ADMIN"; walletAddress: string; reputationScore: number; profileScore: number; credentials: ProfileCredential[]; completedTaskCount: number; isGithubVerified: boolean; githubUsername?: string | null; githubUrl?: string | null; linkedinUrl?: string | null; portfolioUrl?: string | null; attestations: Array<{ attestationUid: string; schemaUid: string; type: string; chainId: number; attester: string; createdAt: string; revokedAt?: string | null }> };
 
+type Fields = { name: string; bio: string; skills: string[]; location: string; githubUrl: string; linkedinUrl: string; portfolioUrl: string; role: "CLIENT" | "DEVELOPER" };
+const fieldsOf = (profile: Pick<Profile, "name" | "bio" | "skills" | "location" | "githubUrl" | "linkedinUrl" | "portfolioUrl" | "role">): Fields => ({
+  name: profile.name ?? "", bio: profile.bio ?? "", skills: profile.skills, location: profile.location ?? "",
+  githubUrl: profile.githubUrl ?? "", linkedinUrl: profile.linkedinUrl ?? "", portfolioUrl: profile.portfolioUrl ?? "",
+  role: profile.role === "CLIENT" ? "CLIENT" : "DEVELOPER",
+});
+const sections = [["basic-info", "Basic info"], ["skills", "Skills"], ["links", "Links"], ["display-label", "Display label"]] as const;
+const tabs = [["profile", "Profile"], ["credentials", "Credentials"], ["wallet", "Wallet & eKYC"]] as const;
+
 export function ProfileView() {
   const authStore = useAuthStoreApi();
   const authUser = useAuthStore((state) => state.user);
@@ -26,20 +36,26 @@ export function ProfileView() {
   const authStatus = useAuthStore((state) => state.status);
   const { t, theme } = useUiPreferences();
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [name, setName] = useState("");
+  const [form, setForm] = useState(fieldsOf({ skills: [], role: "DEVELOPER" }));
   const [avatar, setAvatar] = useState("");
-  const [bio, setBio] = useState("");
-  const [skills, setSkills] = useState<string[]>([]);
-  const [githubUrl, setGithubUrl] = useState("");
-  const [linkedinUrl, setLinkedinUrl] = useState("");
-  const [portfolioUrl, setPortfolioUrl] = useState("");
-  const [location, setLocation] = useState("");
-  const [role, setRole] = useState<"CLIENT" | "DEVELOPER">("DEVELOPER");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useToastState("error");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [, setNotice] = useToastState("success");
+  const [saved, setSaved] = useState<Fields | null>(null);
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const [tab, setTab] = useState<(typeof tabs)[number][0]>("profile");
+  const changes = saved ? (Object.keys(form) as Array<keyof Fields>).filter((key) => JSON.stringify(form[key]) !== JSON.stringify(saved[key])).length : 0;
+  const dirty = changes > 0;
+  const set = <K extends keyof Fields>(key: K) => (value: Fields[K]) => setForm((current) => ({ ...current, [key]: value }));
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   // The server stores the avatar when the upload completes; the view then reloads the stored URL.
   const uploadAvatar = async (file: File) => {
@@ -62,7 +78,7 @@ export function ProfileView() {
         if (!active || authStore.getState().user?.id !== authUserId) return;
         if (!me || me.id !== authUserId) throw new Error("Could not load your profile.");
         const { credentials, profileScore, ...profileFields } = me;
-        setProfile({ ...profileFields, credentials, profileScore }); setName(me.name ?? ""); setAvatar(me.avatar ?? ""); setBio(me.bio ?? ""); setSkills(me.skills); setGithubUrl(me.githubUrl ?? ""); setLinkedinUrl(me.linkedinUrl ?? ""); setPortfolioUrl(me.portfolioUrl ?? ""); setLocation(me.location ?? ""); setRole(me.role === "CLIENT" ? "CLIENT" : "DEVELOPER");
+        setProfile({ ...profileFields, credentials, profileScore }); setAvatar(me.avatar ?? ""); setForm(fieldsOf(me)); setSaved(fieldsOf(me)); setSavedAt(null);
         authStore.setState((state) => state.user ? { user: { ...state.user, ...profileFields } } : state);
       })
       .catch((reason) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load your profile."); })
@@ -74,14 +90,15 @@ export function ProfileView() {
     event.preventDefault(); setSaving(true); setError(null); setFieldErrors({}); setNotice(null);
     try {
       const result = await graphqlRequest<{ updateProfile: Profile }>(UPDATE_PROFILE, { input: {
-        name: name.trim() || null, avatar: avatar.trim() || null, bio: bio.trim() || null,
-        location: location.trim() || null,
-        ...(profile?.role === "ADMIN" ? {} : { role }),
-        skills, githubUrl: githubUrl.trim() || null, linkedinUrl: linkedinUrl.trim() || null, portfolioUrl: portfolioUrl.trim() || null,
+        name: form.name.trim() || null, avatar: avatar.trim() || null, bio: form.bio.trim() || null,
+        location: form.location.trim() || null,
+        ...(profile?.role === "ADMIN" ? {} : { role: form.role }),
+        skills: form.skills, githubUrl: form.githubUrl.trim() || null, linkedinUrl: form.linkedinUrl.trim() || null, portfolioUrl: form.portfolioUrl.trim() || null,
       } });
       if (authStore.getState().user?.id !== authUserId) return;
       setProfile((current) => current ? { ...current, ...result.updateProfile } : result.updateProfile);
       authStore.setState((state) => state.user ? { user: { ...state.user, ...result.updateProfile } } : state);
+      setForm(fieldsOf(result.updateProfile)); setSaved(fieldsOf(result.updateProfile)); setSavedAt(new Date());
       setNotice("Profile saved.");
     } catch (reason) {
       const details = reason instanceof GraphQLRequestError && reason.code === "BAD_USER_INPUT" ? reason.details : null;
@@ -105,85 +122,140 @@ export function ProfileView() {
   };
 
   const walletText = profile.walletAddress;
-  const shownName = name.trim() || `${walletText.slice(0, 6)}…${walletText.slice(-4)}`;
-  const card = "rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6";
-  const heading = "mb-4 text-sm font-semibold text-[var(--ink)]";
-  const inputCls = "block w-full rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background-secondary))] px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--ring))]";
+  const shortWallet = `${walletText.slice(0, 6)}…${walletText.slice(-8)}`;
+  const shownName = form.name.trim() || shortWallet;
+  const card = "scroll-mt-24 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6";
+  const heading = "text-base font-semibold text-[var(--ink)]";
+  const sub = "mt-1 mb-4 text-sm text-[var(--ink-3)]";
+  const inputCls = "block w-full rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background-secondary))] px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--brand)]";
+  const strength = saved && [
+    ["Display name & avatar", Boolean(saved.name && avatar)],
+    ["Write an about", Boolean(saved.bio)],
+    ["Add 3+ skills", saved.skills.length >= 3],
+    ["Add a GitHub link", Boolean(saved.githubUrl)],
+  ] as const;
 
   return (
     <div className={`br min-h-screen py-8 ${theme === "dark" ? "dark" : ""}`}>
-      <main className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-6xl space-y-6 px-4 sm:px-6 lg:px-8">
+        {loading ? <div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--muted))]" /> : <>
+          <section className="flex flex-col items-center gap-5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:flex-row sm:p-6">
+            <label className="group relative h-24 w-24 shrink-0 cursor-pointer rounded-full border border-[var(--line)] bg-[var(--sunk)] focus-within:ring-2 focus-within:ring-[var(--brand)]" title="Upload photo">
+              {avatar
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <img src={avatar} alt="" className="h-full w-full rounded-full object-cover" />
+                : <span className="grid h-full w-full place-items-center text-3xl font-bold text-[var(--ink-3)]">{shownName.slice(0, 1).toUpperCase()}</span>}
+              <span className="absolute -bottom-1 -right-1 grid h-8 w-8 place-items-center rounded-full border-2 border-[var(--surface)] bg-[var(--cta)] text-[var(--cta-ink)]"><Camera className="h-4 w-4" /></span>
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" aria-label="Upload photo" disabled={saving} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadAvatar(file); event.target.value = ""; }} />
+            </label>
+            <div className="min-w-0 flex-1 text-center sm:text-left">
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                <h1 className="truncate text-2xl font-bold text-[var(--ink)]">{shownName}</h1>
+                <span className="badge b-info">{profile.role === "CLIENT" ? "Client" : profile.role === "ADMIN" ? "Admin" : "Developer"}</span>
+                {profile.isGithubVerified && <span className="badge b-open"><ShieldCheck className="h-3.5 w-3.5" />@{profile.githubUsername}</span>}
+              </div>
+              <p className="mono mt-1 text-xs text-[var(--ink-3)]" title={walletText}>{shortWallet}</p>
+              <div className="mt-3 flex flex-wrap justify-center gap-x-6 gap-y-1 text-sm sm:justify-start">
+                <span><strong className="mono">{profile.reputationScore.toFixed(2)}</strong> <span className="text-[var(--ink-3)]">/ 5 {t("reviewScore")}</span></span>
+                <span><strong className="mono">{profile.profileScore.toFixed(2)}</strong> <span className="text-[var(--ink-3)]">/ 1 {t("profileScore")}</span></span>
+                <span><strong className="mono">{profile.completedTaskCount}</strong> <span className="text-[var(--ink-3)]">{t("completedTasks")}</span></span>
+              </div>
+            </div>
+            <Link href={`/users/${profile.id}`} className="btn btn-o min-h-11">View public profile</Link>
+          </section>
 
-        <form onSubmit={save} className="space-y-4 animate-fade-in">
-          {loading ? <div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--muted))]" /> : <>
-            {/* Identity header: avatar, name and the numbers clients look at first */}
-            <section className={`${card} flex flex-col items-center gap-5 sm:flex-row`}>
-              <label className="group relative h-24 w-24 shrink-0 cursor-pointer overflow-hidden rounded-full border border-[var(--line)] bg-[var(--sunk)]" title="Upload photo">
-                {avatar
-                  // eslint-disable-next-line @next/next/no-img-element
-                  ? <img src={avatar} alt="" className="h-full w-full object-cover" />
-                  : <span className="grid h-full w-full place-items-center text-3xl font-bold text-[var(--ink-3)]">{shownName.slice(0, 1).toUpperCase()}</span>}
-                <span className="absolute inset-0 grid place-items-center bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100"><Camera className="h-5 w-5" /></span>
-                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" aria-label="Upload photo" disabled={saving} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadAvatar(file); event.target.value = ""; }} />
-              </label>
-              <div className="min-w-0 flex-1 text-center sm:text-left">
-                <h1 className="truncate font-outfit text-2xl font-bold text-[var(--ink)]">{shownName}</h1>
-                <p className="mt-1 break-all font-mono text-xs text-[var(--ink-3)]">{walletText}</p>
-                <div className="mt-3 flex flex-wrap justify-center gap-4 text-sm sm:justify-start">
-                  <span><strong className="mono">{profile.reputationScore.toFixed(2)}</strong> <span className="text-[var(--ink-3)]">/ 5 {t("reviewScore")}</span></span>
-                  <span><strong className="mono">{profile.profileScore.toFixed(1)}</strong> <span className="text-[var(--ink-3)]">/ 1 {t("profileScore")}</span></span>
-                  <span><strong>{profile.completedTaskCount}</strong> <span className="text-[var(--ink-3)]">{t("completedTasks")}</span></span>
-                  {profile.isGithubVerified && <span className="inline-flex items-center gap-1 text-[hsl(var(--success))]"><ShieldCheck className="h-4 w-4" />@{profile.githubUsername}</span>}
+          <div role="tablist" aria-label="Profile sections" className="flex gap-2 border-b border-[var(--line)]">
+            {tabs.map(([id, label]) => <button key={id} type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={tab === id} onClick={() => setTab(id)}
+              className={`-mb-px min-h-11 border-b-2 px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] ${tab === id ? "border-[var(--ink)] text-[var(--ink)]" : "border-transparent text-[var(--ink-3)] hover:text-[var(--ink)]"}`}>{label}</button>)}
+          </div>
+
+          <div role="tabpanel" id="panel-profile" aria-labelledby="tab-profile" hidden={tab !== "profile"}>
+            <div className="grid gap-6 min-[900px]:grid-cols-[240px_minmax(0,1fr)] min-[900px]:items-start">
+              <aside className="space-y-4 min-[900px]:sticky min-[900px]:top-20">
+                <nav aria-label="Profile form" className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3">
+                  {sections.map(([id, label]) => <a key={id} href={`#${id}`} className="flex min-h-11 items-center rounded-lg px-3 text-sm text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]">{label}</a>)}
+                </nav>
+                <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
+                  <div className="flex items-baseline justify-between gap-2"><h2 className="text-sm font-semibold">Profile strength</h2><span className="mono text-sm">{profile.profileScore.toFixed(2)} / 1</span></div>
+                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--sunk)]"><div className="h-full rounded-full bg-[var(--brand)]" style={{ width: `${Math.min(profile.profileScore, 1) * 100}%` }} /></div>
+                  <ul className="mt-3 space-y-2 text-sm">
+                    {strength?.map(([label, done]) => <li key={label} className={`flex items-center gap-2 ${done ? "text-[var(--ink)]" : "text-[var(--ink-2)]"}`}>{done ? <Check className="h-4 w-4 text-[var(--ok)]" aria-label="Done" /> : <Circle className="h-4 w-4 text-[var(--ink-3)]" aria-label="To do" />}{label}</li>)}
+                    <li className="flex items-center gap-2 text-[var(--ink-3)]"><Circle className="h-4 w-4" aria-label="To do" />Verify eKYC · coming soon</li>
+                  </ul>
+                  <button type="button" onClick={() => setTab("credentials")} className="mt-3 min-h-11 text-left text-sm text-[var(--link)] hover:underline">→ Add a credential to raise your score</button>
+                </section>
+              </aside>
+
+              <form onSubmit={save} className="min-w-0 space-y-4">
+                <section id="basic-info" className={card}>
+                  <h2 className={heading}>Basic info</h2>
+                  <p className={sub}>Shown on your public profile and on bounty applications.</p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label={t("displayName")} error={fieldErrors.name}><Input maxLength={50} value={form.name} onChange={(event) => set("name")(event.target.value)} placeholder={t("namePlaceholder")} /></Field>
+                    <Field label={t("locationLabel")} error={fieldErrors.location}><LocationPicker value={form.location} onChange={set("location")} placeholder="Search a city or country" /></Field>
+                  </div>
+                  <div className="mt-4">
+                    <Field label={t("aboutYou")} error={fieldErrors.bio}>
+                      <textarea className={`${inputCls} min-h-24`} maxLength={200} value={form.bio} onChange={(event) => set("bio")(event.target.value)} placeholder={t("bioPlaceholder")} />
+                      <span className="mono mt-1 block text-right text-xs text-[var(--ink-3)]">{form.bio.length} / 200</span>
+                    </Field>
+                  </div>
+                </section>
+
+                <section id="skills" className={card}>
+                  <h2 className={heading}>Skills</h2>
+                  <p className={sub}>Up to 30. Bounties that match your skills notify you.</p>
+                  <SkillPicker value={form.skills} onChange={set("skills")} max={30} placeholder="Type a skill, press Enter" />
+                  {fieldErrors.skills?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{message}</span>)}
+                </section>
+
+                <section id="links" className={card}>
+                  <h2 className={`${heading} mb-4`}>Links</h2>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="GitHub" error={fieldErrors.githubUrl}><Input type="url" maxLength={300} value={form.githubUrl} onChange={(event) => set("githubUrl")(event.target.value)} placeholder="https://github.com/you" /></Field>
+                    <Field label="LinkedIn" error={fieldErrors.linkedinUrl}><Input type="url" maxLength={300} value={form.linkedinUrl} onChange={(event) => set("linkedinUrl")(event.target.value)} placeholder="https://linkedin.com/in/you" /></Field>
+                    <div className="sm:col-span-2"><Field label="Portfolio" error={fieldErrors.portfolioUrl}><Input type="url" maxLength={300} value={form.portfolioUrl} onChange={(event) => set("portfolioUrl")(event.target.value)} placeholder="https://your-site.com" /></Field></div>
+                  </div>
+                </section>
+
+                {profile.role !== "ADMIN" && <section id="display-label" className={card}>
+                  <Field label="Display label" error={fieldErrors.role}><select value={form.role} onChange={(event) => set("role")(event.target.value as Fields["role"])} className={inputCls}><option value="DEVELOPER">{t("developerRole")}</option><option value="CLIENT">{t("clientRole")}</option></select><span className="mt-1 block text-xs text-[var(--ink-3)]">How others see you. Does not change permissions.</span></Field>
+                </section>}
+
+                {profile.role !== "ADMIN" && profile.attestations.length > 0 && <section className={card}>
+                  <h2 className={`${heading} mb-4`}>{t("verifiableCredentials")}</h2>
+                  <div className="space-y-3">{profile.attestations.map((attestation) => <article key={attestation.attestationUid} className="rounded-lg border border-[hsl(var(--border))] p-3">
+                    <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">{attestation.type.replaceAll("_", " ")}</span><span className={`rounded-full px-2 py-0.5 text-[10px] ${attestation.revokedAt ? "bg-[hsl(var(--destructive)/0.1)] text-[hsl(var(--destructive))]" : "bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success))]"}`}>{attestation.revokedAt ? "Revoked" : "Active"}</span></div>
+                    <p className="mt-2 break-all font-mono text-[10px] text-[hsl(var(--foreground-muted))]">UID: {attestation.attestationUid}</p>
+                  </article>)}</div>
+                </section>}
+
+                <div className="sticky bottom-4 z-10" aria-live="polite">
+                  {dirty
+                    ? <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[var(--cta)] px-4 py-3 text-[var(--cta-ink)] shadow-lg">
+                      <span className="flex-1 text-sm font-medium">{changes} unsaved {changes === 1 ? "change" : "changes"}</span>
+                      <button type="button" disabled={saving} onClick={() => { if (saved) setForm(saved); setFieldErrors({}); }} className="min-h-11 rounded-lg px-4 text-sm font-medium hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] disabled:opacity-50">Discard</button>
+                      <Button type="submit" isLoading={saving} className="min-h-11 bg-white text-[var(--ink)] hover:bg-white/90 focus-visible:ring-[var(--brand)]"><Save />{saving ? "Saving…" : t("saveProfile")}</Button>
+                    </div>
+                    : <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink-2)]"><Check className="h-4 w-4 text-[var(--ok)]" aria-hidden="true" />{savedAt ? `Profile saved · ${savedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "All changes saved"}</div>}
                 </div>
-              </div>
-            </section>
+              </form>
+            </div>
+          </div>
 
+          <div role="tabpanel" id="panel-credentials" aria-labelledby="tab-credentials" hidden={tab !== "credentials"}>
+            <ProfileCredentials key={profile.id} initialCredentials={profile.credentials} onScoreChange={updateScore} />
+          </div>
+
+          <div role="tabpanel" id="panel-wallet" aria-labelledby="tab-wallet" hidden={tab !== "wallet"}>
             <section className={card}>
-              <h2 className={heading}>{t("profileHeading")}</h2>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={t("displayName")} error={fieldErrors.name}><Input maxLength={50} value={name} onChange={(event) => setName(event.target.value)} placeholder={t("namePlaceholder")} /></Field>
-                <Field label={t("locationLabel")} error={fieldErrors.location}><LocationPicker value={location} onChange={setLocation} placeholder="Search a city or country" /></Field>
-              </div>
-              <div className="mt-4">
-                <Field label={t("aboutYou")} error={fieldErrors.bio}>
-                  <textarea className={`${inputCls} min-h-24`} maxLength={200} value={bio} onChange={(event) => setBio(event.target.value)} placeholder={t("bioPlaceholder")} />
-                  <span className="mt-1 block text-right text-xs text-[var(--ink-3)]">{bio.length}/200</span>
-                </Field>
-              </div>
+              <h2 className={heading}>Wallet</h2>
+              <p className="mono mt-2 break-all text-sm">{walletText}</p>
+              <h2 className={`${heading} mt-6`}>Verification</h2>
+              <p className="mt-2 text-sm text-[var(--ink-2)]">{profile.isGithubVerified ? `GitHub verified as @${profile.githubUsername}.` : "GitHub is not verified yet."} eKYC is coming soon.</p>
             </section>
-
-            <section className={card}>
-              <h2 className={heading}>Skills</h2>
-              <SkillPicker value={skills} onChange={setSkills} max={30} placeholder="TypeScript, Solidity, UI design" />
-              {fieldErrors.skills?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{message}</span>)}
-              <p className="mt-2 text-xs text-[var(--ink-3)]">Up to 30 skills. Bounties that match your skills notify you.</p>
-            </section>
-
-            <section className={card}>
-              <h2 className={heading}>Links</h2>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="GitHub" error={fieldErrors.githubUrl}><Input type="url" maxLength={300} value={githubUrl} onChange={(event) => setGithubUrl(event.target.value)} placeholder="https://github.com/you" /></Field>
-                <Field label="LinkedIn" error={fieldErrors.linkedinUrl}><Input type="url" maxLength={300} value={linkedinUrl} onChange={(event) => setLinkedinUrl(event.target.value)} placeholder="https://linkedin.com/in/you" /></Field>
-                <div className="sm:col-span-2"><Field label="Portfolio" error={fieldErrors.portfolioUrl}><Input type="url" maxLength={300} value={portfolioUrl} onChange={(event) => setPortfolioUrl(event.target.value)} placeholder="https://your-site.com" /></Field></div>
-              </div>
-            </section>
-
-            {profile && profile.role !== "ADMIN" && <section className={card}>
-              <Field label="Display label" error={fieldErrors.role}><select value={role} onChange={(event) => setRole(event.target.value as "CLIENT" | "DEVELOPER")} className={inputCls}><option value="DEVELOPER">{t("developerRole")}</option><option value="CLIENT">{t("clientRole")}</option></select><span className="mt-1 block text-xs text-[hsl(var(--foreground-muted))]">Does not change permissions</span></Field>
-            </section>}
-
-            {profile && profile.role !== "ADMIN" && profile.attestations.length > 0 && <section className={card}>
-              <h2 className={heading}>{t("verifiableCredentials")}</h2>
-              <div className="space-y-3">{profile.attestations.map((attestation) => <article key={attestation.attestationUid} className="rounded-lg border border-[hsl(var(--border))] p-3">
-                <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">{attestation.type.replaceAll("_", " ")}</span><span className={`rounded-full px-2 py-0.5 text-[10px] ${attestation.revokedAt ? "bg-[hsl(var(--destructive)/0.1)] text-[hsl(var(--destructive))]" : "bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success))]"}`}>{attestation.revokedAt ? "Revoked" : "Active"}</span></div>
-                <p className="mt-2 break-all font-mono text-[10px] text-[hsl(var(--foreground-muted))]">UID: {attestation.attestationUid}</p>
-              </article>)}</div>
-            </section>}
-
-            <div className="sticky bottom-4 flex justify-end"><Button type="submit" isLoading={saving} className="shadow-lg"><Save />{t("saveProfile")}</Button></div>
-          </>}
-        </form>
-        {!loading && <ProfileCredentials key={profile.id} initialCredentials={profile.credentials} onScoreChange={updateScore} />}
+          </div>
+        </>}
       </main>
     </div>
   );

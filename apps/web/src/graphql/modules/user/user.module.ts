@@ -4,7 +4,7 @@ import { requireAuth } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
 import { UserRole } from "@bloody-roar/database";
 import { isEmailConflict, ProfileInputSchema } from "./profile-input";
-import { CredentialRef, profileScore, publicCredentialStatuses } from "../credential/credential.module";
+import { CredentialRef, profileScore, publicCredentialStatuses, withCredentialFile } from "../credential/credential.module";
 
 const AttestationRef = builder.prismaObject("Attestation", {
   fields: (t) => ({
@@ -51,6 +51,7 @@ export const UserRef = builder.prismaObject("User", {
           ...(args.includeUnverified && ctx.user?.id === user.id ? {} : { status: { in: publicCredentialStatuses } }),
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        include: withCredentialFile,
       }),
     }),
     completedTaskCount: t.exposeInt("completedTaskCount"),

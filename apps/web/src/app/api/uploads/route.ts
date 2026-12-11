@@ -21,7 +21,8 @@ const FILE_NAME_LIMIT = 160;
 const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
 // The browser shrinks avatars to 256px WebP (~20 KB); anything bigger or in another format is refused.
 const PROFILE_AVATAR_MAX_BYTES = 256 * 1024;
-const UPLOAD_PURPOSES = ["ISSUE_IMAGE", "DELIVERY", "EVIDENCE", "AVATAR", "COMMENT_IMAGE", "SOURCE", "CHAT"] as const;
+const UPLOAD_PURPOSES = ["ISSUE_IMAGE", "DELIVERY", "EVIDENCE", "AVATAR", "COMMENT_IMAGE", "SOURCE", "CHAT", "CREDENTIAL"] as const;
+const CREDENTIAL_FILE_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/webp"];
 type UploadPurpose = (typeof UPLOAD_PURPOSES)[number];
 
 const INLINE_CHAT_IMAGES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -75,6 +76,9 @@ export async function POST(request: Request) {
 
   if (purpose === "AVATAR" && (!["image/webp", "image/jpeg", "image/png"].includes(fileType) || fileSize > PROFILE_AVATAR_MAX_BYTES)) {
     return NextResponse.json({ error: "Avatars must be a JPG, PNG or WebP image up to 256 KB" }, { status: 400 });
+  }
+  if (purpose === "CREDENTIAL" && (!CREDENTIAL_FILE_TYPES.includes(fileType) || fileSize > AVATAR_MAX_BYTES)) {
+    return NextResponse.json({ error: "Certificates must be a PDF, PNG, JPG or WebP file up to 5 MB" }, { status: 400 });
   }
   if (purpose === "CHAT" && !CHAT_FILE_TYPES.includes(fileType as never)) {
     return NextResponse.json({ error: "This file type can't be sent in chat", code: "FILE_TYPE_NOT_ALLOWED" }, { status: 400 });
@@ -201,6 +205,8 @@ async function canDownload(
       return Boolean(user && (user.role === "ADMIN" || issue.clientId === user.id || issue.developerId === user.id));
     case "SOURCE":
       return Boolean(user && issue && (issue.clientId === user.id || issue.developerId === user.id));
+    case "CREDENTIAL":
+      return Boolean(user && (user.id === attachment.uploaderId || user.role === "ADMIN"));
     case "DELIVERY":
       return Boolean(user && issue && (issue.clientId === user.id || issue.developerId === user.id));
     case "EVIDENCE": {
@@ -250,6 +256,8 @@ export async function GET(request: Request) {
   const auditEvidenceView = async () => {
     if (attachment.purpose === "EVIDENCE" && user?.role === "ADMIN" && issue)
       await prisma.adminLog.create({ data: { adminId: user.id, action: "view_evidence", target: "issue", targetId: issue.id, details: { attachmentId: attachment.id } } });
+    if (attachment.purpose === "CREDENTIAL" && user?.role === "ADMIN" && user.id !== attachment.uploaderId)
+      await prisma.adminLog.create({ data: { adminId: user.id, action: "view_credential_file", target: "attachment", targetId: attachment.id, details: {} } });
   };
   const s3 = getS3Storage();
   const safeName = safeFileName(attachment.fileName).replace(/["\\]/g, "_");

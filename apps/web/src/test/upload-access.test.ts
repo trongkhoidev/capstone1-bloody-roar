@@ -110,6 +110,19 @@ describe("attachment download rules by purpose", () => {
     expect(await download("admin")).toBe(200);
   });
 
+  it("keeps certificate files to their owner and admins, and audits the admin view", async () => {
+    state.attachment = { ...attachment("CREDENTIAL", {}), status: "ATTACHED" };
+    expect(await download("guest")).toBe(401);
+    expect(await download("outsider")).toBe(403);
+    expect(await download("developer")).toBe(403);
+    expect(await download("client")).toBe(200);
+    expect(state.log).not.toHaveBeenCalled();
+    expect(await download("admin")).toBe(200);
+    expect(state.log).toHaveBeenCalledWith({
+      data: { adminId: "admin-1", action: "view_credential_file", target: "attachment", targetId: "att-1", details: {} },
+    });
+  });
+
   it("hides a pending avatar upload from guests and other users", async () => {
     state.attachment = { ...attachment("AVATAR", {}), status: "PENDING" };
     expect(await download("guest")).toBe(404);

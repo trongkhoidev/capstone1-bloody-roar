@@ -14,6 +14,12 @@ describe("errorMessage", () => {
     expect(errorMessage(gql("DELIVERY_DEADLINE_INVALID", "The delivery deadline must be more than 72 hours away and within 180 days"), "Could not select developer.")).toBe("The delivery deadline must be more than 72 hours away and within 180 days");
   });
 
+  it("keeps a specific input error and the first field error behind a bare one", () => {
+    expect(errorMessage(gql("BAD_USER_INPUT", "Provide a valid HTTPS evidence link"), "Could not save.")).toBe("Provide a valid HTTPS evidence link");
+    const fieldError = new GraphQLRequestError({ message: "Invalid input", extensions: { code: "BAD_USER_INPUT", details: { formErrors: [], fieldErrors: { deliveryDeadline: ["The delivery deadline must be in the future and within 180 days"] } } } } as never);
+    expect(errorMessage(fieldError, "Could not select developer.")).toBe("The delivery deadline must be in the future and within 180 days");
+  });
+
   it("falls back to the general sentence for internal, generic or missing codes", () => {
     expect(errorMessage(gql("INTERNAL_SERVER_ERROR", "Unexpected error."), "Could not fund the escrow.")).toBe("Could not fund the escrow.");
     expect(errorMessage(gql("BAD_USER_INPUT", "Invalid input"), "Could not fund the escrow.")).toBe("Could not fund the escrow.");

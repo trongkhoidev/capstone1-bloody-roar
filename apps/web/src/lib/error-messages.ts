@@ -57,13 +57,15 @@ const MESSAGES: Record<string, string> = {
 const WALLET_REJECTED = /user (rejected|denied|cancel)|rejected the request|request rejected/i;
 const RAW_CHAIN_ERROR = /execution reverted|revert|Request Arguments|Details:|Version:|0x[0-9a-f]{40}/i;
 
-const GENERIC_CODES = new Set(["INTERNAL_SERVER_ERROR", "BAD_USER_INPUT"]);
-
 export function errorMessage(reason: unknown, fallback: string) {
   if (reason instanceof GraphQLRequestError) {
     const mapped = reason.code ? MESSAGES[reason.code] : undefined;
     if (mapped) return mapped;
-    if (!reason.code || GENERIC_CODES.has(reason.code)) return fallback;
+    if (!reason.code || reason.code === "INTERNAL_SERVER_ERROR") return fallback;
+    if (reason.code === "BAD_USER_INPUT" && reason.message === "Invalid input") {
+      const fields = (reason.details as { fieldErrors?: Record<string, string[] | undefined> } | undefined)?.fieldErrors;
+      return Object.values(fields ?? {}).flat().find(Boolean) ?? fallback;
+    }
   }
   if (!(reason instanceof Error)) return fallback;
   if (WALLET_REJECTED.test(reason.message)) return "You cancelled the request in your wallet.";

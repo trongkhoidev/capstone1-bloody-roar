@@ -6,12 +6,18 @@ import { uploadFile } from "@/lib/upload";
 import { io, type Socket } from "socket.io-client";
 import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { CHAT_FILE_TYPES } from "@bloody-roar/shared/constants";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
 import type { ChatMessagePayload } from "@bloody-roar/shared/types";
 import { ChatCatchUp } from "./chat-catch-up";
+import { chatPrompts } from "@/lib/chat-prompts";
+import { issueStatus } from "@/lib/issue-status";
+
+const CONTEXT_QUERY = `query ChatContext($issueId: ID!, $caseIssueId: String!) { issue(id: $issueId) { clientId status deliveryDeadline } testCases(issueId: $caseIssueId) { title isApproved } }`;
+type ChatContext = { clientId: string; status: string; deliveryDeadline?: string | null; criteria: string[] };
 
 const CHAT_QUERY = `
   query TaskMessages($conversationId: ID!, $after: String) {
@@ -153,6 +159,17 @@ export function ChatRoom({
   const stickToBottom = useRef(true);
   const historyGeneration = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [context, setContext] = useState<ChatContext | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    void graphqlRequest<{ issue?: Omit<ChatContext, "criteria"> | null; testCases?: Array<{ title: string; isApproved: boolean }> }>(CONTEXT_QUERY, { issueId, caseIssueId: issueId })
+      .then((data) => { if (active && data.issue) setContext({ ...data.issue, criteria: (data.testCases ?? []).filter((c) => c.isApproved).map((c) => c.title) }); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [issueId, user]);
 
   useEffect(() => {
     if (!user) return;
@@ -298,6 +315,8 @@ export function ChatRoom({
 
   const statusLabel = connection === "ready" ? "Room ready" : connection === "joining" ? "Joining room" : connection === "connecting" ? "Connecting" : "Reconnecting";
   const sendDisabled = readOnly || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
+  const prompts = context && !readOnly && connection === "ready" && !content.trim() && !pendingFile
+    ? chatPrompts({ kind: kind ?? "ISSUE_WORK", asClient: context.clientId === user.id, criteria: context.criteria }) : [];
 
   return (
     <section className="overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm" aria-label="Task chat">
@@ -308,8 +327,13 @@ export function ChatRoom({
             <h2 className="truncate text-sm font-semibold">{issueTitle || "Task conversation"}</h2>
             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]">
               <span className={`h-1.5 w-1.5 rounded-full ${connection === "ready" ? "bg-[hsl(var(--success))]" : "bg-[hsl(var(--warning))]"}`} />
-              {statusLabel} · private workroom
+              {statusLabel} · {kind === "APPLICATION" ? "Application chat" : "Work room"}
             </p>
+            {context && <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[color:var(--ink-3)]">
+              <span className={`badge ${issueStatus(context.status).badge}`}>{issueStatus(context.status).label}</span>
+              {context.deliveryDeadline && <span>Due {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(context.deliveryDeadline))}</span>}
+              {context.criteria.length > 0 && <Link href={`/issues/${issueId}`} className="text-[color:var(--link)] underline-offset-2 hover:text-[color:var(--link-h)] hover:underline"><span className="mono">{context.criteria.length}</span> {context.criteria.length === 1 ? "criterion" : "criteria"}</Link>}
+            </p>}
           </div>
         </div>
         <span title="Messages are saved to the task and can only be read by its participants." className="flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]"><ShieldCheck className="h-4 w-4" /> Protected chat</span>
@@ -360,10 +384,13 @@ export function ChatRoom({
 
       {readOnly ? <p className="border-t border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-4 py-3 text-xs text-[hsl(var(--foreground-muted))]">Read-only now. The bounty is complete, or a dispute is under review.</p> : <>
         {pendingFile && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]"><span className="truncate">Attached: {pendingFile.name}</span><button type="button" onClick={() => { setPendingFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Remove attachment"><X className="h-3.5 w-3.5" /></button></div>}
+        {prompts.length > 0 && <div role="group" aria-label="Suggested questions" className="flex flex-wrap gap-2 border-t border-[color:var(--line)] px-3 pt-3 sm:px-4">
+          {prompts.map((prompt) => <Button key={prompt} type="button" size="sm" variant="outline" className="h-auto max-w-full whitespace-normal py-1 text-left text-xs" onClick={() => { setContent(prompt); textareaRef.current?.focus(); }}>{prompt}</Button>)}
+        </div>}
         <form onSubmit={send} className="flex items-end gap-2 border-t border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 sm:gap-3 sm:p-4">
           <input ref={fileInputRef} type="file" accept={CHAT_FILE_TYPES.join(",")} className="hidden" onChange={(event) => setPendingFile(event.target.files?.[0] ?? null)} aria-label="Attach file" />
           <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label="Attach a file"><Paperclip /></Button>
-          <textarea value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection === "ready" ? "Write a message…" : "Connecting to the private room…"} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-y rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
+          <textarea ref={textareaRef} value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection === "ready" ? "Write a message…" : "Connecting to the private room…"} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-y rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
           <Button type="submit" size="icon" disabled={sendDisabled} aria-label="Send message" title="Send message"><Send /></Button>
         </form>
         <p className="px-4 pb-3 text-[10px] text-[hsl(var(--foreground-subtle))]">Press Enter to send · Shift + Enter for a new line</p>

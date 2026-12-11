@@ -22,8 +22,9 @@ Credential không có file mà đang `VERIFIED` (dữ liệu cũ) khi bị sửa
 2. Trình duyệt tải file lên qua `/api/uploads` với `purpose: "CREDENTIAL"`. Server tính SHA-256 khi hoàn tất upload.
 3. Credential được tạo ở trạng thái `PENDING` với nhãn "Pending review". Trên hồ sơ công khai chưa hiện credential này.
 4. Admin mở `/admin?tab=credentials` (hoặc mục Credentials ở thanh bên). Danh sách xếp theo thời gian gửi, cũ nhất trước, kèm người gửi, file, SHA-256 và link bằng chứng nếu có.
-5. Admin bấm Verify, hoặc nhập lý do rồi bấm Reject. Mỗi quyết định ghi một dòng `AdminLog` (`verify_credential` hoặc `reject_credential`).
+5. Admin bấm Verify, hoặc nhập lý do rồi bấm Reject. Mỗi quyết định ghi một dòng `AdminLog` (`verify_credential` hoặc `reject_credential`) và gửi developer một thông báo `CREDENTIAL_REVIEWED` có link tới `/profile#credentials`. Thông báo từ chối có kèm lý do.
 6. Nếu bị từ chối, developer thấy lý do dưới credential, chọn Edit và tải file mới. Credential quay về `PENDING`.
+7. Sau mỗi lần sửa, trang hồ sơ đọc lại `profileScore` để điểm hiển thị khớp với trạng thái mới.
 
 ## API
 
@@ -46,26 +47,23 @@ File phải là upload của chính người gọi, có `purpose` `CREDENTIAL`, 
 
 ## Thay đổi database
 
-Migration `20261212090000_credential_review`:
+- `20261212090000_credential_review`: thêm `PENDING` vào enum `CredentialStatus` và `CREDENTIAL` vào enum `AttachmentPurpose`; thêm cột `credentials.attachmentId` (duy nhất, khóa ngoại tới `attachments`, `ON DELETE SET NULL`) và `credentials.rejectReason`.
+- `20261212100000_credential_review_notification`: thêm `CREDENTIAL_REVIEWED` vào enum `NotificationType`.
 
-- Thêm `PENDING` vào enum `CredentialStatus` và `CREDENTIAL` vào enum `AttachmentPurpose`.
-- Thêm cột `credentials.attachmentId` (duy nhất, khóa ngoại tới `attachments`, `ON DELETE SET NULL`) và `credentials.rejectReason`.
-
-Migration chỉ thêm giá trị enum và cột có thể null, không đổi dữ liệu cũ.
+Hai migration chỉ thêm giá trị enum và cột có thể null, không đổi dữ liệu cũ.
 
 ## Kiểm thử
 
 | Test | Nội dung |
 | --- | --- |
-| `apps/web/src/test/credential.db.test.ts` | Luồng `PENDING` → `VERIFIED` / `REJECTED`, điểm 0,1 / 0,2, quyền admin, file sai chủ hoặc sai loại, dùng lại file, gửi lại sau khi bị từ chối. Chạy trên database `_test`. |
+| `apps/web/src/test/credential.db.test.ts` | Luồng `PENDING` → `VERIFIED` / `REJECTED`, điểm 0,1 / 0,2, quyền admin, thông báo cho developer, file sai chủ hoặc sai loại, dùng lại file, gửi lại sau khi bị từ chối. Chạy trên database `_test`. |
 | `apps/web/src/test/upload-two-step.test.ts` | Loại file và giới hạn 5 MB của upload `CREDENTIAL`. |
 | `apps/web/src/test/upload-access.test.ts` | Chỉ chủ file và admin tải được file chứng chỉ; admin xem thì ghi log. |
-| `apps/web/src/test/profile-credential-file.test.tsx` | Form upload file, nhãn chờ duyệt, chặn file quá 5 MB, hiện lý do từ chối và gửi file thay thế. |
+| `apps/web/src/test/profile-credential-file.test.tsx` | Form upload file, nhãn chờ duyệt, chặn file quá 5 MB, hiện lý do từ chối, gửi file thay thế, cập nhật điểm sau khi sửa. |
 | `apps/web/src/test/admin-credentials.test.tsx` | Hàng chờ duyệt của admin: hiển thị, Verify, Reject cần lý do. |
 | `apps/web/src/test/left-sidebar-roles.test.tsx` | Liên kết Credentials ở thanh bên mở đúng tab. |
 
 ## Chưa làm
 
-- Chưa có thông báo cho developer khi credential được duyệt hoặc bị từ chối. Developer xem trạng thái trong hồ sơ.
 - Chưa xác minh tự động (Open Badges, Credly). Hướng đi được mô tả trong `docs/RESEARCH_CREDENTIAL_VERIFICATION.md`.
 - File cũ không bị xóa khi credential bị xóa hoặc thay file.

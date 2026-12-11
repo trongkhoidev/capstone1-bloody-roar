@@ -250,7 +250,21 @@ builder.mutationFields((t) => {
               details: rejectReason ? { reason: rejectReason } : {},
             },
           });
-          return tx.credential.findUniqueOrThrow({ where: { id }, include: withCredentialFile });
+          const credential = await tx.credential.findUniqueOrThrow({ where: { id }, include: withCredentialFile });
+          await tx.notification.create({
+            data: {
+              userId: credential.developerId,
+              actorId: admin.id,
+              type: "CREDENTIAL_REVIEWED",
+              title: `${rejectReason ? "Credential not verified" : "Credential verified"}: ${credential.title}`,
+              body: rejectReason
+                ? `Reason: ${rejectReason} Edit the credential and upload a new file to send it back to review.`
+                : "An admin checked your certificate. It now counts 0.2 toward your profile score.",
+              link: "/profile#credentials",
+              data: { credentialId: id },
+            },
+          });
+          return credential;
         });
       },
     }),

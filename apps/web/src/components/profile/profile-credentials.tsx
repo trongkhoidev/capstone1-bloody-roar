@@ -19,6 +19,7 @@ const SUBMIT = `mutation SubmitCredential(${args}) {
 const UPDATE = `mutation UpdateCredential($id: ID!, ${args}) {
   updateCredential(id: $id, ${content}) { ${ownCredentialFields} }
 }`;
+const SCORE = `query ProfileScore { me { profileScore } }`;
 const DELETE = `mutation DeleteCredential($id: ID!) { deleteCredential(id: $id) { id profileScore } }`;
 
 const kinds = {
@@ -110,6 +111,8 @@ export function ProfileCredentials({ initialCredentials, onScoreChange }: {
         const { updateCredential } = await graphqlRequest<{ updateCredential: ProfileCredential }>(UPDATE, { ...variables, id: editing.id });
         setCredentials((rows) => rows.map((row) => row.id === updateCredential.id ? updateCredential : row));
         setEditing(null);
+        const { me } = await graphqlRequest<{ me: { profileScore: number } | null }>(SCORE);
+        if (me) onScoreChange(me.profileScore);
       } else {
         const { submitCredential } = await graphqlRequest<{
           submitCredential: { credential: ProfileCredential; profileScore: number };

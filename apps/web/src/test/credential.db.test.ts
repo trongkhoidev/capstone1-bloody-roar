@@ -173,6 +173,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("certificate files and admin rev
   afterAll(async () => {
     const ids = users.map(({ id }) => id);
     await prisma.adminLog.deleteMany({ where: { adminId: { in: ids } } });
+    await prisma.notification.deleteMany({ where: { userId: { in: ids } } });
     await prisma.credential.deleteMany({ where: { developerId: { in: ids } } });
     await prisma.attachment.deleteMany({ where: { uploaderId: { in: ids } } });
     await prisma.user.deleteMany({ where: { id: { in: ids } } });
@@ -203,6 +204,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("certificate files and admin rev
     expect(await prisma.adminLog.findFirst({ where: { adminId: admin.id, targetId: credential.id } })).toMatchObject({
       action: "verify_credential", target: "credential",
     });
+    expect(await prisma.notification.findMany({ where: { userId: owner.id }, select: { type: true, title: true, body: true, link: true, actorId: true } })).toEqual([{
+      type: "CREDENTIAL_REVIEWED", title: "Credential verified: AWS Developer", actorId: admin.id, link: "/profile#credentials",
+      body: "An admin checked your certificate. It now counts 0.2 toward your profile score.",
+    }]);
     expect((await as(admin, queue)).data?.adminCredentials).not.toContainEqual(expect.objectContaining({ id: credential.id }));
     expect((await as(admin, review, { id: credential.id, decision: "REJECTED", reason: "Too late" })).errors?.[0]?.extensions?.code).toBe("CONFLICT");
   });
@@ -218,6 +223,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("certificate files and admin rev
       profileScore: 0, credentials: [{ id: credential.id, status: "REJECTED", rejectReason: "The name on the certificate does not match." }],
     });
     expect((await as(null, publicView, { id: owner.id })).data?.user).toEqual({ profileScore: 0, credentials: [] });
+    expect(await prisma.notification.findFirst({ where: { userId: owner.id }, select: { title: true, body: true } })).toEqual({
+      title: "Credential not verified: AWS Developer",
+      body: "Reason: The name on the certificate does not match. Edit the credential and upload a new file to send it back to review.",
+    });
 
     const next = await upload(owner, { fileName: "cert-v2.pdf" });
     const resubmitted = await as(owner, updateFile, { id: credential.id, title: "AWS Developer", fileId: next.id });

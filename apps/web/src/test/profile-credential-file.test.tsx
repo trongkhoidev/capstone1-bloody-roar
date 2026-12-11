@@ -80,3 +80,17 @@ describe("certificate file on a credential", () => {
     await waitFor(() => expect(screen.queryByText(/The name does not match\./)).toBeNull());
   });
 });
+
+it("refreshes the profile score after an edit sends a verified certificate back to review", async () => {
+  const verified: ProfileCredential = { id: "c1", kind: "CERTIFICATE", title: "AWS Developer", issuer: "Amazon", status: "VERIFIED", fileName: "cert.pdf" };
+  const onScoreChange = vi.fn();
+  request.mockImplementation(async (query: string) => query.includes("query ProfileScore")
+    ? { me: { profileScore: 0 } }
+    : { updateCredential: { ...verified, title: "AWS Architect", status: "PENDING" } });
+  render(<ProfileCredentials initialCredentials={[verified]} onScoreChange={onScoreChange} />);
+  fireEvent.click(screen.getByRole("button", { name: /credentialEdit/ }));
+  fireEvent.change(screen.getByLabelText("credentialTitle"), { target: { value: "AWS Architect" } });
+  fireEvent.click(screen.getByRole("button", { name: /credentialSave/ }));
+  await screen.findByText("credentialPending");
+  await waitFor(() => expect(onScoreChange).toHaveBeenCalledWith(0));
+});

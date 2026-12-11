@@ -20,6 +20,10 @@ Các ô của khách và người ngoài được kiểm bởi `tests/e2e/e28-au
 | `updateProfile` | UNAUTHORIZED | ✅ (mình) | ✅ (mình) | ✅ (mình) | FORBIDDEN khi gửi `role` | UNAUTHORIZED | Admin không đổi được role (`user.module.ts`). |
 | `markNotificationRead` | UNAUTHORIZED | ✅ (thông báo của mình) | ✅ | ✅ | ✅ | UNAUTHORIZED | `NOT_FOUND` nếu thông báo không thuộc người gọi. |
 | `markAllNotificationsRead` | UNAUTHORIZED | ✅ (của mình) | ✅ | ✅ | ✅ | UNAUTHORIZED | Chỉ cập nhật thông báo của người gọi. |
+| `submitCredential` | UNAUTHORIZED | ✅ (mình) | ✅ (mình) | ✅ (mình) | ✅ (mình) | UNAUTHORIZED | Có `fileId` thì vào `PENDING`; file phải là upload `CREDENTIAL` đã hoàn tất của chính người gọi, nếu không trả `BAD_USER_INPUT` (US-177). |
+| `updateCredential` | UNAUTHORIZED | NOT_FOUND | ✅ (mình) | ✅ (mình) | NOT_FOUND | UNAUTHORIZED | Đổi file, hoặc sửa credential `VERIFIED` có file, thì quay về `PENDING`. |
+| `deleteCredential` | UNAUTHORIZED | NOT_FOUND | ✅ (mình) | ✅ (mình) | NOT_FOUND | UNAUTHORIZED | Trả lại `profileScore` mới. |
+| `reviewCredential` | UNAUTHORIZED | FORBIDDEN | FORBIDDEN | FORBIDDEN | ✅ | UNAUTHORIZED | Chỉ credential `PENDING`, nếu không trả `CONFLICT`. `REJECTED` cần lý do 3–500 ký tự. Ghi `AdminLog` (US-177). |
 
 ## Bài toán, ứng tuyển, bài nộp
 

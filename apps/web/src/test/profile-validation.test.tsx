@@ -62,6 +62,22 @@ describe("profile validation", () => {
     expect(screen.queryByRole("button", { name: /saveProfile/ })).toBeNull();
   });
 
+  it("picks the display label from two radio cards", async () => {
+    const user = { id: "label", role: "DEVELOPER", walletAddress: "0x123", reputationScore: 0, completedTaskCount: 0 };
+    useAuthStore.setState({ user: user as never, status: "authenticated" });
+    request.mockReset();
+    request.mockResolvedValueOnce({ me: { ...user, skills: [], attestations: [], profileScore: 0, credentials: [] } })
+      .mockResolvedValueOnce({ updateProfile: { ...user, role: "CLIENT", skills: [] } });
+    render(<ProfileView />);
+    const client = await screen.findByRole("radio", { name: /Client/ });
+    expect(screen.getByRole("radio", { name: /Developer/ })).toBeChecked();
+    fireEvent.click(client);
+    expect(client).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: /saveProfile/ }));
+    await screen.findByText(/Profile saved ·/);
+    expect(request).toHaveBeenLastCalledWith(expect.stringContaining("mutation UpdateProfile"), { input: expect.objectContaining({ role: "CLIENT" }) });
+  });
+
   it("keeps empty credential fields visually neutral and uses mutation responses for the score", async () => {
     const user = { id: "credentials", role: "DEVELOPER", walletAddress: "0x123", reputationScore: 0, completedTaskCount: 0 };
     const credential = { id: "cert", title: "Cloud Developer", issuer: "Example Academy", kind: "CERTIFICATE", status: "SELF_REPORTED", evidenceUrl: null };

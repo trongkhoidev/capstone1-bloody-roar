@@ -219,7 +219,19 @@ export function ProfileView() {
                 </section>
 
                 {profile.role !== "ADMIN" && <section id="display-label" className={card}>
-                  <Field label="Display label" error={fieldErrors.role}><select value={form.role} onChange={(event) => set("role")(event.target.value as Fields["role"])} className={inputCls}><option value="DEVELOPER">{t("developerRole")}</option><option value="CLIENT">{t("clientRole")}</option></select><span className="mt-1 block text-xs text-[var(--ink-3)]">How others see you. Does not change permissions.</span></Field>
+                  <fieldset>
+                    <legend className={heading}>Display label</legend>
+                    <p className={sub}>How others see you. Does not change permissions.</p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {([["DEVELOPER", "Developer", "Apply and deliver"], ["CLIENT", "Client", "Post bounties and hire"]] as const).map(([value, label, hint]) => <label key={value}
+                        className={`flex min-h-11 cursor-pointer flex-col rounded-xl border px-4 py-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--brand)] ${form.role === value ? "border-2 border-[var(--ink)]" : "border-[var(--line-2)] hover:border-[var(--ink-3)]"}`}>
+                        <input type="radio" name="role" value={value} checked={form.role === value} onChange={() => set("role")(value)} className="sr-only" />
+                        <span className="text-sm font-semibold text-[var(--ink)]">{label}</span>
+                        <span className="text-sm text-[var(--ink-3)]">{hint}</span>
+                      </label>)}
+                    </div>
+                    {fieldErrors.role?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{message}</span>)}
+                  </fieldset>
                 </section>}
 
                 {profile.role !== "ADMIN" && profile.attestations.length > 0 && <section className={card}>

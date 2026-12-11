@@ -5,7 +5,7 @@ import { uploadFile } from "@/lib/upload";
 import { shrinkAvatar } from "@/lib/avatar-image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Camera, Check, Circle, Save, ShieldCheck } from "lucide-react";
+import { Camera, Check, Circle, Copy, Save, ShieldCheck } from "lucide-react";
 import { graphqlRequest, GraphQLRequestError } from "@/lib/graphql-client";
 import { useAuthStore, useAuthStoreApi } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,7 @@ const fieldsOf = (profile: Pick<Profile, "name" | "bio" | "skills" | "location" 
   role: profile.role === "CLIENT" ? "CLIENT" : "DEVELOPER",
 });
 const sections = [["basic-info", "Basic info"], ["skills", "Skills"], ["links", "Links"], ["display-label", "Display label"]] as const;
-const tabs = [["profile", "Profile"], ["credentials", "Credentials"], ["wallet", "Wallet & eKYC"]] as const;
+const tabs = [["profile", "Profile"], ["credentials", "Credentials"]] as const;
 
 export function ProfileView() {
   const authStore = useAuthStoreApi();
@@ -46,6 +46,7 @@ export function ProfileView() {
   const [saved, setSaved] = useState<Fields | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [tab, setTab] = useState<(typeof tabs)[number][0]>("profile");
+  const [copied, setCopied] = useState(false);
   const changes = saved ? (Object.keys(form) as Array<keyof Fields>).filter((key) => JSON.stringify(form[key]) !== JSON.stringify(saved[key])).length : 0;
   const dirty = changes > 0;
   const set = <K extends keyof Fields>(key: K) => (value: Fields[K]) => setForm((current) => ({ ...current, [key]: value }));
@@ -124,6 +125,7 @@ export function ProfileView() {
   const walletText = profile.walletAddress;
   const shortWallet = `${walletText.slice(0, 6)}…${walletText.slice(-8)}`;
   const shownName = form.name.trim() || shortWallet;
+  const copyWallet = () => void navigator.clipboard?.writeText(walletText).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => undefined);
   const card = "scroll-mt-24 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6";
   const heading = "text-base font-semibold text-[var(--ink)]";
   const sub = "mt-1 mb-4 text-sm text-[var(--ink-3)]";
@@ -154,8 +156,11 @@ export function ProfileView() {
                 <span className="badge b-info">{profile.role === "CLIENT" ? "Client" : profile.role === "ADMIN" ? "Admin" : "Developer"}</span>
                 {profile.isGithubVerified && <span className="badge b-open"><ShieldCheck className="h-3.5 w-3.5" />@{profile.githubUsername}</span>}
               </div>
-              <p className="mono mt-1 text-xs text-[var(--ink-3)]" title={walletText}>{shortWallet}</p>
-              <div className="mt-3 flex flex-wrap justify-center gap-x-6 gap-y-1 text-sm sm:justify-start">
+              <button type="button" onClick={copyWallet} title={walletText} aria-label={copied ? "Wallet address copied" : "Copy wallet address"}
+                className="mono inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs text-[var(--ink-3)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] sm:-ml-2">
+                {shortWallet}{copied ? <Check className="h-3.5 w-3.5 text-[var(--ok)]" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+              </button>
+              <div className="mt-1 flex flex-wrap justify-center gap-x-6 gap-y-1 text-sm sm:justify-start">
                 <span><strong className="mono">{profile.reputationScore.toFixed(2)}</strong> <span className="text-[var(--ink-3)]">/ 5 {t("reviewScore")}</span></span>
                 <span><strong className="mono">{profile.profileScore.toFixed(2)}</strong> <span className="text-[var(--ink-3)]">/ 1 {t("profileScore")}</span></span>
                 <span><strong className="mono">{profile.completedTaskCount}</strong> <span className="text-[var(--ink-3)]">{t("completedTasks")}</span></span>
@@ -259,14 +264,6 @@ export function ProfileView() {
             <ProfileCredentials key={profile.id} initialCredentials={profile.credentials} score={profile.profileScore} onScoreChange={updateScore} />
           </div>
 
-          <div role="tabpanel" id="panel-wallet" aria-labelledby="tab-wallet" hidden={tab !== "wallet"}>
-            <section className={card}>
-              <h2 className={heading}>Wallet</h2>
-              <p className="mono mt-2 break-all text-sm">{walletText}</p>
-              <h2 className={`${heading} mt-6`}>Verification</h2>
-              <p className="mt-2 text-sm text-[var(--ink-2)]">{profile.isGithubVerified ? `GitHub verified as @${profile.githubUsername}.` : "GitHub is not verified yet."} eKYC is coming soon.</p>
-            </section>
-          </div>
         </>}
       </main>
     </div>

@@ -62,6 +62,20 @@ describe("profile validation", () => {
     expect(screen.queryByRole("button", { name: /saveProfile/ })).toBeNull();
   });
 
+  it("copies the wallet from the header and shows only the profile and credentials tabs", async () => {
+    const user = { id: "copy", role: "DEVELOPER", walletAddress: "0xabcdef0123456789", reputationScore: 0, completedTaskCount: 0 };
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    useAuthStore.setState({ user: user as never, status: "authenticated" });
+    request.mockReset();
+    request.mockResolvedValueOnce({ me: { ...user, skills: [], attestations: [], profileScore: 0, credentials: [] } });
+    render(<ProfileView />);
+    fireEvent.click(await screen.findByRole("button", { name: "Copy wallet address" }));
+    expect(writeText).toHaveBeenCalledWith("0xabcdef0123456789");
+    expect(await screen.findByRole("button", { name: "Wallet address copied" })).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Profile", "Credentials"]);
+  });
+
   it("picks the display label from two radio cards", async () => {
     const user = { id: "label", role: "DEVELOPER", walletAddress: "0x123", reputationScore: 0, completedTaskCount: 0 };
     useAuthStore.setState({ user: user as never, status: "authenticated" });

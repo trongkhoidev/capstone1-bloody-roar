@@ -5,8 +5,9 @@ import { graphqlRequest } from "@/lib/graphql-client";
 import { PATCH_FLAG_LABELS } from "@bloody-roar/shared/patch-scan";
 import { ReviewOutput } from "@bloody-roar/shared/ai/review";
 import type { LintFinding } from "@bloody-roar/shared/lint-patch";
+import { PatchEvidence } from "./patch-evidence";
 
-type Review = { patchUrl: string | null; status: string; lint: string | null; flags: string | null; ai: string | null; aiModel: string | null };
+type Review = { patchUrl: string | null; patchSha256: string; status: string; lint: string | null; flags: string | null; ai: string | null; aiModel: string | null };
 const ACTIVE = ["QUEUED", "RUNNING"];
 const POLL_MS = 5000;
 const MISSING_REPORT_RETRIES = 6;
@@ -37,9 +38,7 @@ function AiSection({ ai, aiModel, patchUrl }: { ai: string | null; aiModel: stri
     {!result ? <p className="text-xs text-[var(--ink-3)]">AI review unavailable</p> : <div className="flex flex-col gap-2 text-xs">
       <ul className="flex flex-col gap-1">{result.criteria.map((criterion) => <li key={criterion.id}>
         <span className="mono">{criterion.id}</span> <span className={`badge ${VERDICTS[criterion.verdict][1]}`}>{VERDICTS[criterion.verdict][0]}</span>
-        {criterion.evidence.length > 0 && <ul className="mt-1 pl-4">{criterion.evidence.map((item, index) => <li key={index}>{patchUrl
-          ? <a className="mono text-[var(--link)] underline" href={patchUrl} title="Download the submitted patch">{item.line ? `${item.file}:${item.line}` : item.file}</a>
-          : <span className="mono">{item.line ? `${item.file}:${item.line}` : item.file}</span>} <span>{item.note}</span></li>)}</ul>}
+        {criterion.evidence.length > 0 && <ul className="mt-1 pl-4">{criterion.evidence.map((item, index) => <PatchEvidence key={JSON.stringify([item.file, item.line, index])} item={item} patchUrl={patchUrl} />)}</ul>}
       </li>)}</ul>
       {result.risks.length > 0 && <ul className="list-disc pl-4">{result.risks.map((risk, index) => <li key={index}><span className="mono text-[var(--ink-3)]">{risk.severity}</span> <span>{risk.note}</span></li>)}</ul>}
       <p>{result.summary}</p>
@@ -49,13 +48,17 @@ function AiSection({ ai, aiModel, patchUrl }: { ai: string | null; aiModel: stri
 }
 
 export function AcceptanceReport({ submissionId, followDraft = false }: { submissionId: string; followDraft?: boolean }) {
+  return <SubmissionReport key={submissionId} submissionId={submissionId} followDraft={followDraft} />;
+}
+
+function SubmissionReport({ submissionId, followDraft }: { submissionId: string; followDraft: boolean }) {
   const [review, setReview] = useState<Review | null>(null);
 
   useEffect(() => {
     let active = true, timer: ReturnType<typeof setTimeout> | undefined;
     let retries = 0;
     const tick = async () => {
-      const data = await graphqlRequest<{ submissionReview: Review | null }>(`query SubmissionReview($id: ID!) { submissionReview(submissionId: $id) { patchUrl status lint flags ai aiModel } }`, { id: submissionId }).catch(() => null);
+      const data = await graphqlRequest<{ submissionReview: Review | null }>(`query SubmissionReview($id: ID!) { submissionReview(submissionId: $id) { patchUrl patchSha256 status lint flags ai aiModel } }`, { id: submissionId }).catch(() => null);
       if (!active) return;
       const next = data?.submissionReview ?? null;
       setReview(next);
@@ -78,6 +81,7 @@ export function AcceptanceReport({ submissionId, followDraft = false }: { submis
       {ACTIVE.includes(review.status) && <span className="badge b-prog">Report is being prepared</span>}
       {review.status === "FAILED" && <span className="badge b-bad">The report could not be made</span>}
     </div>
+    {review.patchUrl && <a className="text-xs text-[var(--link)] underline" href={review.patchUrl}>Download submitted patch</a>}
     {review.status === "FAILED" && <p className="mt-2 text-xs text-[var(--ink-2)]">This does not affect your tests or the submission.</p>}
     {review.status === "DONE" && <div className="mt-2 flex flex-col gap-2">
       <div>
@@ -91,7 +95,7 @@ export function AcceptanceReport({ submissionId, followDraft = false }: { submis
         <h4 className="text-xs font-medium text-[var(--ink-2)]">Flags</h4>
         <ul className="list-disc pl-4 text-xs">{flags.map((flag) => <li key={flag}>{PATCH_FLAG_LABELS[flag as keyof typeof PATCH_FLAG_LABELS] ?? flag}</li>)}</ul>
       </div>}
-      <AiSection ai={review.ai} aiModel={review.aiModel} patchUrl={review.patchUrl} />
+      <AiSection key={JSON.stringify([review.patchSha256, review.patchUrl])} ai={review.ai} aiModel={review.aiModel} patchUrl={review.patchUrl} />
       <p className="text-xs text-[var(--ink-3)]">Advisory only. This report never blocks a release.</p>
     </div>}
   </section>;

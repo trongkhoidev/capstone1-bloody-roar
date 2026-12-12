@@ -2,12 +2,13 @@ import { AILogStatus, prisma } from "@bloody-roar/database";
 import { auditHash } from "./hash";
 import { scanAndMask } from "./scanner";
 
-export type AIWorkload = "GUARD" | "TESTGEN" | "DEBATE" | "SIMILARITY" | "SUMMARY";
+export type AIWorkload = "GUARD" | "TESTGEN" | "DEBATE" | "SIMILARITY" | "SUMMARY" | "VISION";
 export type AIMessage = { role: "system" | "user" | "assistant"; content: string };
+export type AIContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 
 export interface AICompletionInput {
   task: AIWorkload;
-  messages: AIMessage[];
+  messages: Array<AIMessage | { role: "user"; content: AIContentPart[] }>;
   issueId?: string;
   disputeId?: string;
   runId?: string;
@@ -19,6 +20,7 @@ export interface AICompletionInput {
 
 export interface AICompletion {
   text: string;
+  finishReason?: string | null;
   model: string;
   provider: string;
   latencyMs: number;
@@ -65,7 +67,7 @@ class RequestStopped extends Error {
 
 const tokenCount = (value?: number) => Number.isSafeInteger(value) && value! >= 0 ? value! : null;
 
-const GROQ_MODELS: Record<AIWorkload, string> = {
+const GROQ_MODELS: Partial<Record<AIWorkload, string>> = {
   GUARD: "openai/gpt-oss-20b",
   SIMILARITY: "openai/gpt-oss-20b",
   TESTGEN: "openai/gpt-oss-120b",
@@ -79,6 +81,7 @@ const OPENAI_MODELS: Record<AIWorkload, string> = {
   TESTGEN: "gpt-4.1-mini",
   DEBATE: "gpt-4.1-mini",
   SUMMARY: "gpt-4.1-mini",
+  VISION: "gpt-4.1-mini",
 };
 
 
@@ -94,7 +97,7 @@ function buildProviders(task: AIWorkload): AIProvider[] {
       name: "custom",
       endpoint: customBaseUrl.endsWith("/chat/completions") ? customBaseUrl : `${customBaseUrl}/chat/completions`,
       ...(process.env.AI_API_KEY ? { apiKey: process.env.AI_API_KEY } : {}),
-      model: modelOverride("AI", task) || "openai/gpt-oss-20b",
+      model: modelOverride("AI", task) || (task === "VISION" ? "" : "openai/gpt-oss-20b"),
     });
   }
 
@@ -112,7 +115,7 @@ function buildProviders(task: AIWorkload): AIProvider[] {
       name: "groq",
       endpoint: "https://api.groq.com/openai/v1/chat/completions",
       apiKey: process.env.GROQ_API_KEY,
-      model: modelOverride("GROQ", task) || GROQ_MODELS[task],
+      model: modelOverride("GROQ", task) || GROQ_MODELS[task] || "",
     });
   }
 
@@ -125,7 +128,8 @@ function buildProviders(task: AIWorkload): AIProvider[] {
     });
   }
 
-  return providers;
+  const usable = providers.filter((provider) => provider.model);
+  return task === "VISION" ? usable.sort((a, b) => Number(a.name === "custom") - Number(b.name === "custom")) : usable;
 }
 
 export function isAIConfigured(task: AIWorkload) {
@@ -163,9 +167,10 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
   const providers = buildProviders(input.task);
   if (!providers.length) throw new Error("No AI provider is configured. Set DEEPSEEK_API_KEY, GROQ_API_KEY, OPENAI_API_KEY, or AI_BASE_URL.");
 
+  if (input.task !== "VISION" && input.messages.some((message) => typeof message.content !== "string")) throw new Error("Image content is only sent with the VISION workload");
   const fetcher = dependencies.fetcher ?? fetch;
   const audit = dependencies.audit ?? persistAudit;
-  const inputHash = auditHash(input.messages.map((message) => `${message.role}:${message.content}`).join("\n"));
+  const inputHash = auditHash(input.messages.map((message) => `${message.role}:${typeof message.content === "string" ? message.content : message.content.map((part) => part.type === "text" ? part.text : part.image_url.url).join("\n")}`).join("\n"));
   const errors: string[] = [];
   const deadline = Date.now() + (input.timeoutMs ?? timeoutFor(input.task));
 
@@ -212,7 +217,7 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
         }
         const body = await response.json() as {
           model?: string;
-          choices?: Array<{ message?: { content?: string | null } }>;
+          choices?: Array<{ finish_reason?: string | null; message?: { content?: string | null } }>;
           usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number };
         };
         const usage = {
@@ -236,6 +241,7 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
       const status = index === 0 ? "SUCCESS" : "FALLBACK";
       const result: AICompletion = {
         text,
+        finishReason: body.choices?.[0]?.finish_reason == null ? null : ["stop", "length", "content_filter", "tool_calls", "function_call"].includes(body.choices[0].finish_reason) ? body.choices[0].finish_reason : "unknown",
         model: body.model || provider.model,
         provider: provider.name,
         latencyMs,
@@ -256,7 +262,8 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
         completionTokens: result.completionTokens,
         inputHash,
         outputHash: auditHash(text),
-        status,
+        status: result.finishReason && result.finishReason !== "stop" ? "ERROR" : status,
+        ...(result.finishReason && result.finishReason !== "stop" ? { errorMessage: `${result.finishReason === "length" ? "OUTPUT_TRUNCATED" : "OUTPUT_INCOMPLETE"}: finish_reason=${result.finishReason}` } : {}),
       }).catch(() => undefined);
 
       return result;

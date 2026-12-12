@@ -7,7 +7,7 @@ import { IssueDetailView } from "../components/marketplace/issue-detail-view";
 const { request, session } = vi.hoisted(() => ({ request: vi.fn(), session: { user: { id: "dev", role: "DEVELOPER", walletAddress: "0x1111111111111111111111111111111111111111" } } }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
-vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light" }) }));
+vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light", t: (key: string) => key }) }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), disconnect: vi.fn() }) }));
 vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => null }));
 vi.mock("../components/issues/test-run-panel", () => ({ TestRunPanel: () => null }));

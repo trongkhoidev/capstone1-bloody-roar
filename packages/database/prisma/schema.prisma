@@ -385,6 +385,8 @@ model Issue {
   dispute      Dispute?
   testCases    TestCase[]
   testGenRuns  TestGenRun[]
+  testPlan     TestPlan?
+  bugProbes    BugProbe[]
   submissions  Submission[]
   review       Review?
   comments     IssueComment[]
@@ -506,6 +508,7 @@ model Attachment {
   status     AttachmentStatus @default(PENDING)
   createdAt  DateTime @default(now())
   reports    Report[]
+  sourceInputs SourceSnapshot[] @relation("SourceInputs")
 
   @@index([issueId])
   @@index([messageId])
@@ -1146,6 +1149,44 @@ enum TestGenStatus {
   CANCELLED
 }
 
+model BugProbe {
+  id            String @id @default(cuid())
+  issueId       String
+  issue         Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  ownerId       String
+  snapshotId    String
+  sourceAttempt Int
+  sourceSha256  String
+  framework     TestFramework
+  version       String
+  call          Json
+  callHash      String
+  status        String @default("QUEUED")
+  actual        String?
+  error         String?
+  sandboxRuns   Int @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([issueId, callHash, createdAt])
+  @@index([status, createdAt])
+  @@map("bug_probes")
+}
+
+model TestPlan {
+  id            String   @id @default(cuid())
+  issueId       String   @unique
+  issue         Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  briefHash     String
+  sourceSha256  String
+  plan          Json
+  confirmations Json     @default("{}")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("test_plans")
+}
+
 model TestGenRun {
   id               String        @id @default(cuid())
   issueId          String
@@ -1157,6 +1198,8 @@ model TestGenRun {
   briefHash        String
   sourceSha256     String
   contextSha256    String?
+  reverifyCaseId   String?
+  coverage         Boolean       @default(false)
   examples         Json?
   candidates       Json?
   needsInfo        Json?
@@ -1184,6 +1227,13 @@ model SourceSnapshot {
   ref String?
   commitSha String?
   attachmentId String?
+  attachments Attachment[] @relation("SourceInputs")
+  securityStatus String @default("PENDING")
+  securityReport Json?
+  contentHash String?
+  acknowledgement String?
+  acknowledgedBy String?
+  acknowledgedAt DateTime?
   framework TestFramework?
   installCommand String?
   storagePath String?
@@ -1191,9 +1241,13 @@ model SourceSnapshot {
   context String?
   fileTree Json?
   skeleton Json?
+  symbols Json?
   status SourceSnapshotStatus @default(PENDING)
   processingToken String?
   attempts Int @default(0)
+  attempt Int @default(1)
+  requestedAt DateTime @default(now())
+  errorCode String?
   error String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

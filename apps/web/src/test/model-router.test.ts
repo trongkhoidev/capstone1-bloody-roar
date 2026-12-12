@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { completeAI, type AIRouterDependencies } from "../ai/model-router";
+import { completeAI, isAIConfigured, type AIRouterDependencies } from "../ai/model-router";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -7,6 +7,27 @@ afterEach(() => {
 });
 
 describe("hosted model router", () => {
+  it.each(["content_filter", "tool_calls", "unrecognized"])("retains and audits incomplete text output (%s)", async reason => {
+    vi.stubEnv("AI_BASE_URL", "http://localhost:4019/v1");
+    const events: unknown[] = [];
+    const result = await completeAI({ task: "TESTGEN", messages: [{ role: "user", content: "Generate" }] }, {
+      fetcher: async () => Response.json({ choices: [{ finish_reason: reason, message: { content: '{"cases":[]}' } }] }),
+      audit: async event => { events.push(event); },
+    });
+    expect(result.finishReason).toBe(reason === "unrecognized" ? "unknown" : reason);
+    expect(events[0]).toMatchObject({ status: "ERROR", errorMessage: expect.stringContaining("OUTPUT_INCOMPLETE") });
+  });
+  it("retains output exhaustion metadata and audits it without storing the response", async () => {
+    vi.stubEnv("AI_BASE_URL", "http://localhost:4019/v1");
+    const events: unknown[] = [];
+    const result = await completeAI({ task: "TESTGEN", messages: [{ role: "user", content: "Generate" }] }, {
+      fetcher: async () => Response.json({ choices: [{ finish_reason: "length", message: { content: '{"cases":[' } }], usage: { completion_tokens: 30 } }),
+      audit: async event => { events.push(event); },
+    });
+    expect(result).toMatchObject({ finishReason: "length", text: '{"cases":[' });
+    expect(events[0]).toMatchObject({ status: "ERROR", errorMessage: "OUTPUT_TRUNCATED: finish_reason=length" });
+    expect(JSON.stringify(events)).not.toContain('"cases"');
+  });
   it("uses the preferred provider, records hashes only, and returns usage metadata", async () => {
     vi.stubEnv("AI_BASE_URL", "");
     vi.stubEnv("GROQ_API_KEY", "groq-test-key");
@@ -191,5 +212,52 @@ describe("DeepSeek provider", () => {
       expect(body).not.toHaveProperty("thinking");
       expect(body).not.toHaveProperty("reasoning_effort");
     }
+  });
+});
+
+describe("vision workload", () => {
+  const image = { role: "user" as const, content: [{ type: "text" as const, text: "Describe the screenshot" }, { type: "image_url" as const, image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } }] };
+  const ok = () => new Response(JSON.stringify({ choices: [{ message: { content: "A table of tickets" } }] }));
+  const keys = (env: Record<string, string>) => {
+    for (const name of ["AI_BASE_URL", "AI_MODEL_VISION", "DEEPSEEK_API_KEY", "DEEPSEEK_MODEL_VISION", "GROQ_API_KEY", "GROQ_MODEL_VISION", "OPENAI_API_KEY", "OPENAI_MODEL_VISION"]) vi.stubEnv(name, env[name] ?? "");
+  };
+
+  it("sends base64 image parts to DeepSeek first and skips endpoints without a vision model", async () => {
+    keys({ AI_BASE_URL: "http://localhost:11434/v1", AI_MODEL_VISION: "llava", DEEPSEEK_API_KEY: "d", GROQ_API_KEY: "g", OPENAI_API_KEY: "o" });
+    const fetcher = vi.fn().mockResolvedValue(ok());
+    const audit = vi.fn<NonNullable<AIRouterDependencies["audit"]>>().mockResolvedValue(undefined);
+    const result = await completeAI({ task: "VISION", messages: [image] }, { fetcher, audit });
+    expect(result.provider).toBe("deepseek");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String(fetcher.mock.calls[0]![1].body));
+    expect(body.model).toBe("deepseek-flash");
+    expect(body.messages[0].content[1]).toEqual(image.content[1]);
+    expect(audit.mock.calls[0]![0].inputHash).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("falls back to OpenAI for vision and honours a DeepSeek vision model override", async () => {
+    keys({ DEEPSEEK_API_KEY: "d", DEEPSEEK_MODEL_VISION: "deepseek-v4-pro", GROQ_API_KEY: "g", OPENAI_API_KEY: "o" });
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response("", { status: 500 })).mockResolvedValueOnce(ok());
+    const result = await completeAI({ task: "VISION", messages: [image] }, { fetcher, audit: async () => undefined });
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1].body)).model).toBe("deepseek-v4-pro");
+    expect(fetcher.mock.calls[1]![0]).toBe("https://api.openai.com/v1/chat/completions");
+    expect(JSON.parse(String(fetcher.mock.calls[1]![1].body)).model).toBe("gpt-4.1-mini");
+    expect(result.provider).toBe("openai");
+  });
+
+  it("uses Groq or a custom endpoint only when a vision model is set", async () => {
+    keys({ GROQ_API_KEY: "g", GROQ_MODEL_VISION: "meta-llama/llama-4-scout-17b-16e-instruct" });
+    const fetcher = vi.fn().mockResolvedValue(ok());
+    expect((await completeAI({ task: "VISION", messages: [image] }, { fetcher, audit: async () => undefined })).provider).toBe("groq");
+    keys({ AI_BASE_URL: "http://localhost:11434/v1", GROQ_API_KEY: "g" });
+    expect(isAIConfigured("VISION")).toBe(false);
+    expect(isAIConfigured("TESTGEN")).toBe(true);
+  });
+
+  it("refuses image parts outside the vision workload", async () => {
+    keys({ OPENAI_API_KEY: "o" });
+    const fetcher = vi.fn().mockResolvedValue(ok());
+    await expect(completeAI({ task: "TESTGEN", messages: [image] }, { fetcher, audit: async () => undefined })).rejects.toThrow();
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });

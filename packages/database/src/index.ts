@@ -38,3 +38,4 @@ export { PrismaClient };
 export * from "./escrow-channels";
 export * from "./reputation";
 export * from "./conversations";
+export * from "./bug-probes";

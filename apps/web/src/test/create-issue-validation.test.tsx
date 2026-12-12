@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CreateIssueForm } from "@/components/issues/create-issue-form";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -17,6 +17,16 @@ function renderForm() {
 }
 
 describe("create issue validation", () => {
+  it("labels the difficulty choices and selects one option at a time", async () => {
+    useAuthStore.setState({ user: { id: "u", role: "CLIENT" } as never, status: "authenticated" });
+    renderForm();
+    await waitFor(() => expect(screen.getByRole("button", { name: "publishBounty" })).not.toBeDisabled());
+    const choices = within(screen.getByRole("radiogroup", { name: "difficultyLabel" }));
+    expect(choices.getByRole("radio", { name: "Hard" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(choices.getByRole("radio", { name: "Expert" }));
+    expect(choices.getByRole("radio", { name: "Expert" })).toHaveAttribute("aria-checked", "true");
+    expect(choices.getByRole("radio", { name: "Hard" })).toHaveAttribute("aria-checked", "false");
+  });
   it("shows field errors when invalid fields are submitted or blurred", async () => {
     useAuthStore.setState({ user: { id: "u", role: "CLIENT" } as never, status: "authenticated" });
     renderForm();
@@ -45,7 +55,7 @@ describe("create issue validation", () => {
     fireEvent.change(screen.getByLabelText("titleLabel"), { target: { value: "A valid issue title" } });
     fireEvent.change(screen.getByLabelText("descriptionLabel"), { target: { value: "A sufficiently detailed scope for this bounty." } });
     fireEvent.submit(screen.getByRole("button", { name: "publishBounty" }).closest("form")!);
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/issues/new-issue"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/issues/new-issue?setup=1"));
     expect(client.getQueryState(["marketplace-issues", { search: "test" }])?.isInvalidated).toBe(true);
   });
 });

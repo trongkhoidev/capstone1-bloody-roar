@@ -51,7 +51,7 @@ it("still stores repo-sample tests as base-failing and queues the base check (US
   });
   completeAI.mockResolvedValueOnce({ text: JSON.stringify({ testCases: [1, 2, 3].map(testCase) }) });
   const created: Array<Record<string, unknown>> = [];
-  const source = { status: "READY", framework: "VITEST", context, sha256: "abc", fileTree: [] };
+  const source = { status: "READY", securityStatus: "PASSED", contentHash: "b".repeat(64), securityReport: { version: "a".repeat(64), contentHash: "b".repeat(64), complete: true, findings: [], engines: { gitleaks: "fixture", clamav: "fixture" }, issues: [], scanMs: 1 }, framework: "VITEST", context, sha256: "abc", fileTree: [] };
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([]),
     issue: { findUnique: vi.fn().mockResolvedValue({ clientId: client.id, status: "OPEN" }) },

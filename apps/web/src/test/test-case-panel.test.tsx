@@ -23,7 +23,7 @@ describe("manual acceptance criteria", () => {
       throw new Error(`Unexpected query: ${query}`);
     });
     render(<><TestCasePanel issueId="issue1" owner issueStatus="OPEN" /><Toaster /></>);
-    fireEvent.click(await screen.findByText("Generate with AI"));
+    fireEvent.click(await screen.findByText("Draft criteria from description"));
     expect(await screen.findByText("AI is not enabled. Add criteria manually.")).toBeInTheDocument();
     for (const [label, value] of Object.entries({ title: item.title, description: item.description, given: item.given, when: item.when, then: item.bddThen })) {
       fireEvent.change(screen.getByLabelText(`New criterion ${label}`), { target: { value } });
@@ -68,21 +68,21 @@ it("does not change check availability when loading criteria fails", async () =>
   expect(changed).not.toHaveBeenCalled();
 });
 
-it("lets only the owner of an open issue check scope and shows the result", async () => {
+it("checks scope on request only for the owner of an open issue and shows the result", async () => {
   request.mockResolvedValue({ testCases: [] });
-  const { rerender } = render(<TestCasePanel issueId="scope" owner={false} issueStatus="OPEN" />);
-  expect(screen.queryByRole("button", { name: "Check my scope" })).toBeNull();
-  rerender(<TestCasePanel issueId="scope" owner issueStatus="IN_PROGRESS" />);
-  expect(screen.queryByRole("button", { name: "Check my scope" })).toBeNull();
-  rerender(<TestCasePanel issueId="scope" owner issueStatus="OPEN" />);
+  const { rerender } = render(<TestCasePanel issueId="scope" owner={false} issueStatus="OPEN" scopeRequest={1} />);
+  rerender(<TestCasePanel issueId="scope" owner issueStatus="IN_PROGRESS" scopeRequest={2} />);
+  await waitFor(() => expect(screen.queryByText("Loading acceptance criteria")).toBeNull());
+  expect(request).not.toHaveBeenCalledWith(expect.stringContaining("checkIssueScope"), expect.anything());
   request.mockResolvedValueOnce({ checkIssueScope: { status: "OK", ambiguities: ["Clarify delivery"], openQuestions: ["Which chain?"], difficulty: "HARD" } });
-  fireEvent.click(await screen.findByRole("button", { name: "Check my scope" }));
+  rerender(<TestCasePanel issueId="scope" owner issueStatus="OPEN" scopeRequest={3} />);
   expect(await screen.findByText("Clarify delivery")).toBeInTheDocument();
   expect(screen.getByText("Which chain?")).toBeInTheDocument();
   expect(screen.getByText("Difficulty: HARD")).toBeInTheDocument();
   expect(request).toHaveBeenCalledWith(expect.stringContaining("checkIssueScope"), { issueId: "scope" });
+  expect(screen.queryByRole("button", { name: "Check my scope" })).toBeNull();
   request.mockResolvedValueOnce({ checkIssueScope: { status: "AI_UNAVAILABLE" } });
-  fireEvent.click(screen.getByRole("button", { name: "Check my scope" }));
+  rerender(<TestCasePanel issueId="scope" owner issueStatus="OPEN" scopeRequest={4} />);
   expect(await screen.findByText("AI is unavailable, try again later")).toBeInTheDocument();
 });
 
@@ -93,25 +93,45 @@ describe("verified bug test generation", () => {
     id: "tc1", title: "Fee works", description: "Verify fee", given: "100", when: "calculating fee",
     bddThen: "returns 2.5", isEdgeCase: false, priority: "NORMAL", source: "AI", isApproved: false,
     testCode: "locked test code", testFilePath: "__bloodyroar__/fee.test.ts", baseStatus: "failed", expectBaseFail: true,
-    baseFailureKind: "ASSERTION", criterionRef: "EX-1", validation: JSON.stringify({ evidence: "2", rerun: "stable" }),
+    reverifyEligible: true, baseFailureKind: "ASSERTION", criterionRef: "EX-1", validation: JSON.stringify({ evidence: "2", rerun: "stable" }),
   };
-  function show(status: string | null, reloadCases?: Promise<{ testCases: typeof criterion[] }>) {
+  function show(status: string | null, reloadCases?: Promise<{ testCases: typeof criterion[] }>, reverifyCaseId: string | null = null, cases: typeof criterion[] = [criterion]) {
     let caseRequests = 0;
     const run = {
-      id: "test-run", status, stage: "REPAIRING", repairAttempt: 1, error: null,
+      id: "test-run", status, reverifyCaseId, stage: "REPAIRING", repairAttempt: 1, error: null,
       examples: JSON.stringify([{ id: "EX-1", status: status === "DONE" ? "verified" : "checking" }]),
       needsInfo: JSON.stringify(status === "NEEDS_INFO" ? [{ exampleId: "EX-1", received: "2", clientActual: "1.8" }] : []),
     };
     request.mockImplementation(async (query: string) => {
-      if (query.includes("TaskTestCases")) return ++caseRequests > 1 && reloadCases ? reloadCases : { testCases: [criterion] };
+      if (query.includes("TaskTestCases")) return ++caseRequests > 1 && reloadCases ? reloadCases : { testCases: cases };
       if (query.includes("IssueBrief")) return { issueBrief: JSON.stringify(brief) };
       if (query.includes("StartTestGeneration")) return { startTestGeneration: { ...run, status: "QUEUED" } };
+      if (query.includes("ReverifyTestCase")) return { reverifyTestCase: { ...run, status: "QUEUED" } };
       if (query.includes("CancelTestGeneration")) return { cancelTestGeneration: true };
       if (query.includes("LatestTestGeneration")) return { testGenRun: status ? run : null };
       throw new Error(`Unexpected query: ${query}`);
     });
     render(<TestCasePanel issueId="verified" owner issueStatus="OPEN" category="BUG_FIX" source={source} />);
   }
+
+  it("shows the input, the expected value and the wrong behaviour a derived case catches right in the review list", async () => {
+    const derived = { ...criterion, id: "tc2", title: "SC-1 VIP rounds to zero", criterionRef: "SC-1", validation: JSON.stringify({
+      evidence: "50", rerun: "stable", example: { call: { file: "src/fee.ts", export: "computeFee", args: ["49", '"VIP"'] }, expected: "0", actual: "50" },
+      plan: { obligation: "O-1", hypothesis: "applies the minimum fee on top of rounding to zero", reason: "VIP never pays the minimum", basis: "derived" },
+    }) };
+    show("DONE", undefined, null, [derived]);
+    expect(await screen.findByText(/computeFee\(49, "VIP"\)/)).toBeInTheDocument();
+    expect(screen.getByText("Expected: 0")).toBeInTheDocument();
+    expect(screen.getByText("AI fault hypothesis: applies the minimum fee on top of rounding to zero (discrimination not yet measured)")).toBeInTheDocument();
+  });
+
+  it("keeps approval disabled when the server marks the generated evidence incomplete", async () => {
+    request.mockResolvedValue({ testCases: [{ ...criterion, approvalEligible: false, validation: JSON.stringify({ evidence: "2", rerun: "budget" }) }] });
+    render(<TestCasePanel issueId="budget" owner issueStatus="OPEN" />);
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(screen.getByText(/stability check incomplete/i)).toBeInTheDocument();
+    expect(screen.queryByText(/fails as expected/i)).toBeNull();
+  });
 
   it("flags a legacy approved red test for a base recheck", async () => {
     request.mockResolvedValue({
@@ -125,7 +145,7 @@ describe("verified bug test generation", () => {
 
   it("shows stages and examples while running, hides approval and cancels the run", async () => {
     show("RUNNING");
-    expect(await screen.findByText("Fixing tests (1/2)")).toBeVisible();
+    expect(await screen.findByText(/Fixing tests \(1\/2\)/)).toBeVisible();
     expect(screen.getByText(/EX-1.*fee\(100\)/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     expect(screen.queryByText("locked test code")).not.toBeInTheDocument();
@@ -136,7 +156,6 @@ describe("verified bug test generation", () => {
   it("shows both observed and declared values when the brief needs clarification", async () => {
     show("NEEDS_INFO");
     expect(await screen.findByText(/EX-1 returns 2, but your brief says 1\.8/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Edit brief" })).toBeVisible();
   });
 
   it("reloads verified cases and shows evidence for approval", async () => {
@@ -145,36 +164,84 @@ describe("verified bug test generation", () => {
     expect(await screen.findByText("Loading verified tests…")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     await act(async () => finish({ testCases: [criterion] }));
+    fireEvent.click(await screen.findByRole("button", { name: "View code" }));
     expect(await screen.findByText(/EX-1 · On current code: 2 · fails as expected/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
     await waitFor(() => expect(request.mock.calls.filter(([query]) => String(query).includes("TaskTestCases"))).toHaveLength(2));
   });
 
-  it("reloads criteria and the approved count after the brief changes", async () => {
-    let saved = false;
-    const approvedCount = vi.fn();
+  it("labels stable guard evidence as passing", async () => {
+    show("DONE", Promise.resolve({ testCases: [{ ...criterion, expectBaseFail: false, baseStatus: "passed" }] }));
+    fireEvent.click(await screen.findByRole("button", { name: "View code" }));
+    expect(await screen.findByText(/EX-1 · On current code: 2 · passes as expected/)).toBeVisible();
+  });
+
+  it("guides older budget drafts to regeneration after a failed run", async () => {
+    show("FAILED", Promise.resolve({ testCases: [{ ...criterion, reverifyEligible: false, validation: JSON.stringify({ rerun: "budget" }) }] }));
+    expect(await screen.findByText(/Generate tests again for the current brief and source/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Verify again" })).toBeNull();
+  });
+
+  it("retries a saved failed verification against the same case", async () => {
+    show("FAILED", undefined, "tc1");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("ReverifyTestCase"), { id: "tc1" }));
+    expect(request).not.toHaveBeenCalledWith(expect.stringContaining("StartTestGeneration"), expect.anything());
+  });
+
+  it("re-verifies a case whose stability check ran out of budget", async () => {
+    criterion.validation = JSON.stringify({ evidence: "2", rerun: "budget" });
+    try {
+      show("DONE");
+      await waitFor(() => expect(screen.getByRole("button", { name: "Verify again" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Verify again" }));
+      await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("ReverifyTestCase"), { id: "tc1" }));
+      expect(request).not.toHaveBeenCalledWith(expect.stringContaining("StartTestGeneration"), expect.anything());
+    } finally {
+      criterion.validation = JSON.stringify({ evidence: "2", rerun: "stable" });
+    }
+  });
+
+  it("allows generation from a confirmed guided brief", async () => {
+    const guided = { version: 2, kind: "BUG", description: "Fee rounds down", examples: [{ id: "EX-1", kind: "bug", call: { file: "src/fee.ts", export: "fee", args: ["100"] }, probeId: "p1", actualSource: "probe", actual: "2", expected: "2.5" }] };
     request.mockImplementation(async (query: string) => {
-      if (query.includes("TaskTestCases")) return { testCases: [{ ...criterion, isApproved: !saved }] };
-      if (query.includes("SaveIssueBrief")) { saved = true; return { saveIssueBrief: { errors: [], warnings: [], briefHash: "new" } }; }
-      if (query.includes("IssueBrief")) return { issueBrief: JSON.stringify({ ...brief, actual: "The fee for 100 is 1.8 today.", expected: "The fee for 100 should be 2.5." }) };
-      if (query.includes("LatestTestGeneration")) return { testGenRun: saved ? null : { id: "old-run", status: "DONE", stage: null, repairAttempt: null, error: null, examples: "[]", needsInfo: "[]" } };
+      if (query.includes("TaskTestCases")) return { testCases: [] };
+      if (query.includes("IssueBrief")) return { issueBrief: JSON.stringify(guided) };
+      if (query.includes("LatestTestGeneration")) return { testGenRun: null };
+      if (query.includes("StartTestGeneration")) return { startTestGeneration: { id: "r", status: "QUEUED", stage: null, repairAttempt: null, error: null, examples: "[]", needsInfo: "[]" } };
       throw new Error(`Unexpected query: ${query}`);
     });
-    render(<TestCasePanel issueId="verified" owner issueStatus="OPEN" category="BUG_FIX" source={source} onApprovedCountChange={approvedCount} />);
-    const save = await screen.findByRole("button", { name: "Save brief" });
-    await waitFor(() => expect(save).toBeEnabled());
-    await waitFor(() => expect(screen.getByText("Approved")).toBeInTheDocument());
-    expect(approvedCount).toHaveBeenLastCalledWith(1);
-    fireEvent.click(save);
-    await waitFor(() => expect(screen.queryByText("Approved")).not.toBeInTheDocument());
-    expect(approvedCount).toHaveBeenLastCalledWith(0);
+    render(<TestCasePanel issueId="verified" owner issueStatus="OPEN" category="BUG_FIX" source={source} />);
+    expect(await screen.findByRole("button", { name: "Use the saved brief" })).toBeEnabled();
   });
 
   it("starts verified generation after a brief is saved", async () => {
     show(null);
-    const generate = await screen.findByRole("button", { name: "Generate with AI" });
-    await waitFor(() => expect(generate).toBeEnabled());
-    fireEvent.click(generate);
+    fireEvent.click(await screen.findByRole("button", { name: "Use the saved brief" }));
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("StartTestGeneration"), { issueId: "verified" }));
   });
+});
+
+it("asks for a bug brief before generating from a ready source", async () => {
+  request.mockImplementation(async (query: string) => {
+    if (query.includes("TaskTestCases")) return { testCases: [] };
+    if (query.includes("IssueBrief")) return { issueBrief: null };
+    return { testGenRun: null };
+  });
+  render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={{ status: "READY", framework: "PYTEST", fileTree: [], repoUrl: null, commitSha: null, ref: null, error: null }} />);
+  expect(await screen.findByRole("button", { name: "Generate tests" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Use the saved brief" })).toBeNull();
+  expect(screen.queryByText("Draft criteria from description")).toBeNull();
+});
+
+it("keeps the panel on screen while criteria reload after the source changes", async () => {
+  request.mockResolvedValueOnce({ testCases: [] }).mockImplementation(() => new Promise(() => undefined));
+  const source = { status: "PENDING", framework: null, repoUrl: null, ref: null, commitSha: null, error: null };
+  const view = render(<TestCasePanel issueId="reload" owner issueStatus="OPEN" source={source} sourceSlot={<p>slot</p>} />);
+  expect(await screen.findByText("slot")).toBeInTheDocument();
+  view.rerender(<TestCasePanel issueId="reload" owner issueStatus="OPEN" source={{ ...source, status: "FAILED" }} sourceSlot={<p>slot</p>} />);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(screen.queryByLabelText("Loading acceptance criteria")).toBeNull();
+  expect(screen.getByText("slot")).toBeInTheDocument();
 });

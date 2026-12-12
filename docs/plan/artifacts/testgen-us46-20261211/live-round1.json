@@ -1,0 +1,346 @@
+{
+  "version": 2,
+  "samplePerSource": 1,
+  "results": [
+    {
+      "id": "sympy-original-zip",
+      "finish": "oracle_review_required",
+      "approved": 0,
+      "costs": null,
+      "sample": 1,
+      "archiveBytes": 9360499,
+      "ingestion": {
+        "status": "READY",
+        "errorCode": null,
+        "sourceSha256": "35737122cd0f10b4ec6858e30954fbde60a88f40b5740cfcff59542dba577429",
+        "commitSha": null,
+        "files": 2096,
+        "preparationMs": 28601.985459,
+        "rssMiB": 197.34375
+      },
+      "analysis": {
+        "session": "05fc0f3b-77b8-45dd-9659-a6a0c6352a83",
+        "round": 0,
+        "framework": "PYTEST",
+        "calls": [
+          {
+            "title": "Test bool comparison of Mod expression",
+            "imports": [
+              {
+                "file": "sympy/core/mod.py",
+                "names": [
+                  "Mod"
+                ]
+              },
+              {
+                "file": "sympy/core/symbol.py",
+                "names": [
+                  "Symbol"
+                ]
+              },
+              {
+                "file": "sympy/core/numbers.py",
+                "names": [
+                  "Rational",
+                  "Float"
+                ]
+              }
+            ],
+            "body": "x = Symbol(\"x\")\ny = Symbol(\"y\")\nexpr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float(\"0.21\")})\ntry:\n    return bool(expr > 1)\nexcept Exception as e:\n    return type(e).__name__"
+          }
+        ],
+        "files": [
+          "sympy/core/numbers.py",
+          "sympy/core/symbol.py",
+          "sympy/core/mod.py"
+        ],
+        "criteria": [],
+        "images": {
+          "count": 0,
+          "status": "NONE"
+        }
+      },
+      "measurements": [
+        {
+          "call": {
+            "body": "x = Symbol(\"x\")\ny = Symbol(\"y\")\nexpr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float(\"0.21\")})\ntry:\n    return bool(expr > 1)\nexcept Exception as e:\n    return type(e).__name__",
+            "title": "Test bool comparison of Mod expression",
+            "imports": [
+              {
+                "file": "sympy/core/mod.py",
+                "names": [
+                  "Mod"
+                ]
+              },
+              {
+                "file": "sympy/core/symbol.py",
+                "names": [
+                  "Symbol"
+                ]
+              },
+              {
+                "file": "sympy/core/numbers.py",
+                "names": [
+                  "Rational",
+                  "Float"
+                ]
+              }
+            ]
+          },
+          "status": "DONE",
+          "actual": "False",
+          "error": null
+        }
+      ],
+      "audit": [
+        {
+          "model": "deepseek-flash",
+          "provider": "deepseek",
+          "promptTokens": 28703,
+          "cacheHitTokens": 512,
+          "completionTokens": 201,
+          "latencyMs": 1481,
+          "status": "SUCCESS",
+          "errorMessage": null
+        }
+      ],
+      "elapsedMs": 50653.027834,
+      "promptVersion": "testgen-v2-20261211"
+    },
+    {
+      "id": "sympy-github",
+      "finish": "oracle_review_required",
+      "approved": 0,
+      "costs": null,
+      "sample": 1,
+      "ingestion": {
+        "status": "READY",
+        "errorCode": null,
+        "sourceSha256": "67b32b09aeb892420a8046ed23c3e230a1ec4f3c90a191993b442a5df1bf4940",
+        "commitSha": "ca350db4db3dc2a6216fcef52d9e6c83f7d54504",
+        "files": 2096,
+        "preparationMs": 53892.95758400001,
+        "rssMiB": 210.53125
+      },
+      "analysis": {
+        "session": "df249e87-93ad-4543-b89d-ce2b179ec6af",
+        "round": 0,
+        "framework": "PYTEST",
+        "calls": [
+          {
+            "title": "Evaluate Mod(3*x,6.0*y) at rational/float values against 1",
+            "imports": [
+              {
+                "file": "sympy/core/__init__.py",
+                "names": [
+                  "Symbol",
+                  "Mod",
+                  "Rational",
+                  "Float"
+                ]
+              }
+            ],
+            "body": "x = Symbol(\"x\")\ny = Symbol(\"y\")\nexpr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float(\"0.21\")})\nreturn bool(expr > 1)"
+          }
+        ],
+        "files": [
+          "sympy/core/numbers.py",
+          "sympy/core/symbol.py",
+          "sympy/core/mod.py"
+        ],
+        "criteria": [],
+        "images": {
+          "count": 0,
+          "status": "NONE"
+        }
+      },
+      "measurements": [
+        {
+          "call": {
+            "body": "x = Symbol(\"x\")\ny = Symbol(\"y\")\nexpr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float(\"0.21\")})\nreturn bool(expr > 1)",
+            "title": "Evaluate Mod(3*x,6.0*y) at rational/float values against 1",
+            "imports": [
+              {
+                "file": "sympy/core/__init__.py",
+                "names": [
+                  "Symbol",
+                  "Mod",
+                  "Rational",
+                  "Float"
+                ]
+              }
+            ]
+          },
+          "status": "DONE",
+          "actual": "False",
+          "error": null
+        }
+      ],
+      "audit": [
+        {
+          "model": "deepseek-flash",
+          "provider": "deepseek",
+          "promptTokens": 28562,
+          "cacheHitTokens": 1152,
+          "completionTokens": 187,
+          "latencyMs": 1049,
+          "status": "SUCCESS",
+          "errorMessage": null
+        }
+      ],
+      "elapsedMs": 76435.446959,
+      "promptVersion": "testgen-v2-20261211"
+    },
+    {
+      "id": "ucyield-zip",
+      "finish": "failed",
+      "approved": 0,
+      "costs": null,
+      "sample": 1,
+      "archiveBytes": 822363,
+      "ingestion": {
+        "status": "READY",
+        "errorCode": null,
+        "sourceSha256": "856e67983f45bf01f6b0ee350d16bebf65a4837cbb0dc7f9e9c489e50a936267",
+        "commitSha": null,
+        "files": 659,
+        "preparationMs": 4911.082834000015,
+        "rssMiB": 158.984375
+      },
+      "analysis": {
+        "session": "6d3cbb6c-8a37-45b7-a7c8-75a86a8c348d",
+        "round": 0,
+        "framework": "VITEST",
+        "calls": [
+          {
+            "profile": "ucyield-internal-v1",
+            "title": "Internal saved record verification lifecycle",
+            "imports": [
+              {
+                "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                "names": [
+                  "useCommitProgress"
+                ]
+              }
+            ],
+            "body": "return await lifecycle();",
+            "expected": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"verifying\",\"notice\":\"verifySlow\",\"polling\":true},\"completed\":{\"phase\":\"done\",\"notice\":null},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+            "quote": "Its exact expected return is {\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"verifying\",\"notice\":\"verifySlow\",\"polling\":true},\"completed\":{\"phase\":\"done\",\"notice\":null},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}"
+          }
+        ],
+        "files": [
+          "apps/issuer-dashboard/src/api/anchor.ts",
+          "apps/issuer-dashboard/src/api/assets.ts",
+          "apps/issuer-dashboard/src/api/client.ts"
+        ],
+        "criteria": [],
+        "images": {
+          "count": 0,
+          "status": "NONE"
+        }
+      },
+      "measurements": [
+        {
+          "call": {
+            "body": "return await lifecycle();",
+            "title": "Internal saved record verification lifecycle",
+            "imports": [
+              {
+                "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                "names": [
+                  "useCommitProgress"
+                ]
+              }
+            ],
+            "profile": "ucyield-internal-v1"
+          },
+          "status": "DONE",
+          "actual": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"stopped\",\"notice\":\"verifyTimeout\",\"polling\":false},\"completed\":{\"phase\":\"stopped\",\"notice\":\"verifyTimeout\"},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+          "error": null
+        }
+      ],
+      "confirmation": {
+        "confirmBugBriefV2": {
+          "errors": [
+            "EX-1: ORACLE_TYPE_CONFIRMATION: measured object<string:number, string:object<string:string, string:string, string:boolean>, string:object<string:null, string:string>, string:object<string:string, string:string>, string:object<string:string, string:string>, string:object<string:null, string:string, string:number>, string:number>, expected object<string:number, string:object<string:string, string:string, string:boolean>, string:object<string:null, string:string>, string:object<string:null, string:string>, string:object<string:string, string:string>, string:object<string:null, string:string, string:number>, string:number>; confirm the return contract for these exact values"
+          ],
+          "briefHash": null
+        }
+      },
+      "error": "AssertionError [ERR_ASSERTION]: Generation requires a saved bug brief and an executable source snapshot",
+      "audit": [
+        {
+          "model": "deepseek-flash",
+          "provider": "deepseek",
+          "promptTokens": 27424,
+          "cacheHitTokens": 512,
+          "completionTokens": 302,
+          "latencyMs": 1658,
+          "status": "SUCCESS",
+          "errorMessage": null
+        }
+      ],
+      "elapsedMs": 14900.688959000006,
+      "promptVersion": "testgen-v2-20261211"
+    },
+    {
+      "id": "larger-5001",
+      "finish": "NEEDS_INFO",
+      "approved": 0,
+      "costs": null,
+      "sample": 1,
+      "archiveBytes": 657110,
+      "ingestion": {
+        "status": "READY",
+        "errorCode": null,
+        "sourceSha256": "1967e05ba2b8e5fd563dc4f79794934f06b4f2ab37c0325fbf599f85072bb868",
+        "commitSha": null,
+        "files": 5001,
+        "preparationMs": 7839.970165999985,
+        "rssMiB": 143.515625
+      },
+      "analysis": {
+        "session": "afc05d68-d54e-4911-859b-0f85fe93db81",
+        "round": 0,
+        "framework": "VITEST",
+        "calls": [],
+        "files": [
+          "src/billing/fee.ts",
+          "src/m0.ts",
+          "src/m1.ts"
+        ],
+        "criteria": [],
+        "reason": "NEEDS_INFO",
+        "questions": [
+          {
+            "id": "Q1",
+            "text": "src/billing/fee.ts appears to be empty in the snapshot, so no late_fee export was found to probe. How should I proceed?",
+            "options": [
+              "Paste the current source of fee.ts",
+              "Confirm the file is empty and the bug is a missing function",
+              "Point me to the correct file path"
+            ]
+          }
+        ],
+        "images": {
+          "count": 0,
+          "status": "NONE"
+        }
+      },
+      "audit": [
+        {
+          "model": "deepseek-flash",
+          "provider": "deepseek",
+          "promptTokens": 79688,
+          "cacheHitTokens": 1024,
+          "completionTokens": 77,
+          "latencyMs": 1940,
+          "status": "SUCCESS",
+          "errorMessage": null
+        }
+      ],
+      "elapsedMs": 10012.997957999993,
+      "promptVersion": "testgen-v2-20261211"
+    }
+  ]
+}

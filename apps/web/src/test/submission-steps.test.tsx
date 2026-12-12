@@ -17,7 +17,7 @@ vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), di
 vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => null }));
 vi.mock("../components/issues/test-case-panel", () => ({ TestCasePanel: () => null }));
 vi.mock("../components/issues/test-run-panel", () => ({
-  TestRunPanel: ({ onPassed }: { onPassed?: (passed: boolean) => void }) => <button type="button" onClick={() => onPassed?.(true)}>Simulate passing run</button>,
+  TestRunPanel: ({ onPassed, submissionId }: { submissionId?: string; onPassed?: (passed: boolean) => void }) => submissionId === "old" ? <p>Some checks failed</p> : <button type="button" onClick={() => onPassed?.(true)}>Simulate passing run</button>,
 }));
 vi.mock("../components/marketplace/issue-comments", () => ({ IssueComments: () => null }));
 vi.mock("../components/chat/chat-room", () => ({ IssueChatRoom: () => null }));
@@ -141,4 +141,26 @@ describe("developer submission steps (US-39)", () => {
     await act(async () => { render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><IssueDetailView issueId="issue" /></QueryClientProvider>); });
     expect(await screen.findByRole("tab", { name: /delivery/i })).toHaveAttribute("aria-selected", "true");
   });
+});
+
+it("groups earlier test drafts separately from the first submitted delivery", async () => {
+  const submissions = [
+    { id: "sent", status: "SUBMITTED", deliveryHash: "0xabc", onChain: true },
+    { id: "current", status: "DRAFT", deliveryHash: "0x123", onChain: false },
+    { id: "old", status: "SUPERSEDED", deliveryHash: "0x456", onChain: false },
+    { id: "older", status: "SUPERSEDED", deliveryHash: "0x789", onChain: false },
+  ];
+  const handler = request.getMockImplementation()!;
+  request.mockImplementation(async (query: string) => {
+    const result = await handler(query);
+    if (result.issue) result.issue.viewerSubmissions = submissions;
+    if (query.includes("TaskSubmissions")) return { submissions };
+    return result;
+  });
+  await openDelivery();
+  expect(screen.getAllByText(/^Delivery v/).map(node => node.textContent)).toEqual(["Delivery v1"]);
+  const details = screen.getByText("Earlier test drafts (3)").closest("details")!;
+  expect(details).not.toHaveAttribute("open");
+  expect(within(details).getAllByText("Test draft")).toHaveLength(3);
+  expect(within(details).getByText("Some checks failed")).not.toBeVisible();
 });

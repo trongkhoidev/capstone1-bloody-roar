@@ -19,8 +19,10 @@ vi.mock("@/lib/rate-limit", () => ({ rateLimit: () => ({ ok: true, retryAfterMs:
 vi.mock("@/lib/storage", () => ({
   getS3Storage: () => null,
   localUploadPath: (key: string) => ({ root: "/test", destination: `/test/${key}` }),
+  readObject: async () => Buffer.from(state.stored ?? new Uint8Array()),
 }));
 vi.mock("node:fs/promises", () => ({
+  unlink: vi.fn().mockResolvedValue(undefined),
   mkdir: vi.fn(),
   writeFile: vi.fn(),
   readFile: async () => Buffer.from(state.stored ?? new Uint8Array()),
@@ -36,6 +38,7 @@ vi.mock("@bloody-roar/database", async () => {
     attachment: {
       create: attachmentCreate,
       findUnique: async () => state.attachment,
+      findFirst: async () => state.attachment,
       update: attachmentUpdate,
       updateMany: attachmentUpdate,
     },
@@ -45,7 +48,7 @@ vi.mock("@bloody-roar/database", async () => {
   return { prisma };
 });
 
-import { POST as startUpload } from "../app/api/uploads/route";
+import { POST as startUpload, PUT as putUpload } from "../app/api/uploads/route";
 import { POST as completeUpload } from "../app/api/uploads/complete/route";
 
 const json = (body: unknown) => new Request("http://localhost/api/uploads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -130,4 +133,27 @@ describe("two-step upload", () => {
     expect((await startUpload(json({ fileName: "a.png", fileType: "image/png", fileSize: 10, purpose: "ISSUE_IMAGE" }))).status).toBe(503);
     expect((await completeUpload(json({ attachmentId: "att-1" }))).status).toBe(503);
   });
+});
+
+it.each(["", "application/octet-stream"])("accepts UTF-8 source with generic MIME %j without loosening other purposes", async fileType => {
+  Object.assign(state.issue!, { status: "OPEN" });
+  const request = { fileName: "main.ts", fileType, fileSize: bytes.length, purpose: "SOURCE", issueId: "issue-1" };
+  expect((await startUpload(json(request))).status).toBe(200);
+  expect(state.db.attachmentCreate?.mock.calls.at(-1)?.[0].data.fileMime).toBe("text/plain");
+  expect((await startUpload(json({ ...request, purpose: "DELIVERY" }))).status).toBe(400);
+  state.attachment = pending({ purpose: "SOURCE", fileName: "main.ts", fileMime: "text/plain" });
+  expect((await completeUpload(json({ attachmentId: "att-1" }))).status).toBe(200);
+});
+it("rejects forged source archive content without exposing bytes", async () => {
+  state.attachment = pending({ purpose: "SOURCE", fileName: "payload.zip", fileMime: "application/zip" });
+  const response = await completeUpload(json({ attachmentId: "att-1" }));
+  expect(response.status).toBe(422);
+  expect(state.db.attachmentUpdate?.mock.calls.at(-1)?.[0].data).toEqual({ status: "REJECTED" });
+  expect(await response.text()).not.toContain("hello delivery");
+});
+
+it("bounds streamed local source uploads by the announced size", async () => {
+  state.attachment = pending({ purpose: "SOURCE", fileName: "main.ts", fileMime: "text/plain", fileSize: 3 });
+  const request = new Request("http://localhost/api/uploads?key=client-1%2Ffile-main.ts", { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: "four" });
+  expect((await putUpload(request)).status).toBe(413);
 });

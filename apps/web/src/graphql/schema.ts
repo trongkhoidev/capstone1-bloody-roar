@@ -27,6 +27,7 @@ import "./modules/application/application.module";
 import "./modules/submission/submission.module";
 import "./modules/submission/draft.module";
 import "./modules/ai/ai.module";
+import "./modules/ai/bug-probes.module";
 import "./modules/escrow/escrow.module";
 import "./modules/escrow/reservation.module";
 import "./modules/escrow/select.module";

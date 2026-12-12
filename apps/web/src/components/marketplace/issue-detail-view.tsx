@@ -7,10 +7,9 @@ import Link from "next/link";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat } from "@/lib/chat-access";
-import { AlertTriangle, ArrowLeft, ChevronDown, Eye, MessageSquare, Ellipsis, ShieldCheck, Users, ExternalLink, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, Package, Lock, X, UserCheck, UserX, PackageCheck, Send, PencilLine, HandCoins, FileUp, Star, ClipboardCheck, Undo2, Flag, Handshake, CircleCheck, TriangleAlert, Gavel, Split, Wallet, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, ShieldCheck, Users, ExternalLink, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, Package, Lock, X, UserCheck, UserX, PackageCheck, Send, PencilLine, HandCoins, FileUp, Star, ClipboardCheck, Undo2, Flag, Handshake, CircleCheck, TriangleAlert, Gavel, Split, Wallet, type LucideIcon } from "lucide-react";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -21,6 +20,7 @@ import { TransactionStatus } from "@/components/escrow/transaction-status";
 import { TestCasePanel } from "@/components/issues/test-case-panel";
 import { IssueComments } from "@/components/marketplace/issue-comments";
 import { Button } from "@/components/ui/button";
+import { ImageZoom } from "@/components/ui/image-zoom";
 import { FormField } from "@/components/ui/form-field";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { useUiPreferences } from "@/lib/ui-preferences";
@@ -55,7 +55,7 @@ const ISSUE_QUERY = `
       }
       viewerApplication @include(if: $includeApplications) { id status message }
       viewerSubmissions @include(if: $initial) {
-        id status deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes developer { name walletAddress }
+        id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes developer { name walletAddress }
       }
       token { symbol name }
       attachments { id fileName fileUrl fileMime }
@@ -105,7 +105,7 @@ const ESCROW_ACTIONS: Array<{ action: string; flag: keyof ViewerCapabilities; la
 ];
 const PREPARE_RAISE_DISPUTE = `mutation PrepareRaise($issue: ID!, $manifest: ID!) { prepareRaiseDispute(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const CANCEL_MUTATION = `mutation Cancel($id: ID!) { cancelIssue(id: $id) { id status } }`;
-const SUBMISSIONS_QUERY = `query TaskSubmissions($issueId: String!) { submissions(issueId: $issueId) { id status deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes developer { name walletAddress } } }`;
+const SUBMISSIONS_QUERY = `query TaskSubmissions($issueId: String!) { submissions(issueId: $issueId) { id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes developer { name walletAddress } } }`;
 
 const recordView = (id: string) =>
   graphqlRequest("mutation RecordIssueView($id: ID!) { recordIssueView(issueId: $id) }", { id }).catch(() => undefined);
@@ -129,7 +129,7 @@ type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" |
   viewerSubmissions?: Submission[];
 }) | null };
 
-type Submission = { id: string; status: string; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; developer: { name?: string | null; walletAddress: string } };
+type Submission = { id: string; status: string; onChain: boolean; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; developer: { name?: string | null; walletAddress: string } };
 type SubmissionResponse = { submissions: Submission[] };
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -179,15 +179,21 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [commitSha, setCommitSha] = useState("");
   const [reviewNotes, setReviewNotes] = useState("");
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
+  const setupFocus = useRef(false);
+  const [scopeRequest, setScopeRequest] = useState(0);
   useEffect(() => {
-    const saved = new URLSearchParams(window.location.search).get("tab");
+    const params = new URLSearchParams(window.location.search);
+    const saved = params.get("tab");
     setActiveTab(DETAIL_TABS.find((tab) => tab === saved) ?? "overview");
+    if (params.get("setup") !== "1") return;
+    setupFocus.current = true;
+    params.delete("setup");
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${params.size ? `?${params}` : ""}`);
   }, [issueId]);
   const [discussionFocus, setDiscussionFocus] = useState<{ commentId?: string; notificationIds?: string[] } | null>(null);
   const [discussionCount, setDiscussionCount] = useState<number>();
-  const [showChecks, setShowChecks] = useState(false);
   const bountyMenu = useRef<HTMLDetailsElement>(null);
-  const checksSection = useRef<HTMLDetailsElement>(null);
+  const checksSection = useRef<HTMLDivElement>(null);
   const editHeading = useRef<HTMLHeadingElement>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [actionsUnavailable, setActionsUnavailable] = useState(false);
@@ -274,7 +280,11 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   }, [issueId, queryClient, user?.id, setError]);
 
   const [testSource, setTestSource] = useState<Source | null>(null);
-  const [approvedChecks, setApprovedChecks] = useState<number | null>(null);
+  const [setupHint, setSetupHint] = useState<string | null>(null);
+  const [checkCounts, setCheckCounts] = useState<{ approved: number; drafts: number } | null>(null);
+  const onCheckCounts = useCallback((approved: number | null, drafts = 0) => {
+    if (approved !== null) setCheckCounts({ approved, drafts });
+  }, []);
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
       const menu = bountyMenu.current;
@@ -355,6 +365,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
   const isClient = Boolean(user && issue?.clientId === user.id);
   const canEditBounty = isClient && issue?.status === "OPEN";
+  const checksLoaded = canEditBounty && checkCounts !== null;
+  useEffect(() => {
+    if (!checksLoaded || !setupFocus.current) return;
+    setupFocus.current = false;
+    const heading = checksSection.current?.querySelector<HTMLElement>("#test-case-heading");
+    heading?.focus();
+    heading?.scrollIntoView?.({ block: "start" });
+  }, [checksLoaded]);
   const { data: unreadDiscussion } = useQuery({
     queryKey: ["notifications", user?.id, "discussion", issueId],
     queryFn: ({ signal }) => graphqlRequest<{ unreadNotificationIds: string[] }>(UNREAD_DISCUSSION, { issueId }, signal),
@@ -384,6 +402,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     const url = new URL(window.location.href);
     url.searchParams.set("tab", tab);
     window.history.replaceState(window.history.state, "", url);
+  };
+  const openChecks = (target?: "source" | "criteria") => {
+    openTab("overview");
+    requestAnimationFrame(() => {
+      const box = target && checksSection.current?.querySelector<HTMLElement>(`[data-setup="${target}"]`);
+      (box ? box.querySelector<HTMLElement>("textarea:not(:disabled), input:not(:disabled), select:not(:disabled)") ?? box : checksSection.current?.querySelector<HTMLElement>("#test-case-heading"))?.focus();
+    });
   };
   // The server's availability entry for an action; absent means the action does not apply to this task right now.
   const actionOf = (name: string) => issue?.escrow?.availableActions?.find((item) => item.action === name) ?? null;
@@ -737,10 +762,110 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const canFundEscrow = isClient && Boolean(reservationId && issue.viewerCapabilities?.canFund);
   const canReviewDelivery = isClient && issue.status === "IN_PROGRESS" && submissions.some((submission) => submission.status === "SUBMITTED" || submission.status === "UNDER_REVIEW");
   const unreadDiscussionIds = unreadDiscussion?.unreadNotificationIds ?? [];
-  const testPanels = <>
-    <SourcePanel key={issue.id} issueId={issue.id} repository={issue.githubRepo ?? null} editable={canEditBounty} onSourceChange={setTestSource} />
-    <TestCasePanel key={`criteria:${issue.id}`} issueId={issue.id} owner={isClient} issueStatus={issue.status} category={issue.category} source={testSource} onExecutableChange={onExecutableChange} onApprovedCountChange={setApprovedChecks} />
-  </>;
+  const sourcePanel = <SourcePanel key={issue.id} issueId={issue.id} repository={issue.githubRepo ?? null} editable={canEditBounty} bare={canEditBounty} onSourceChange={setTestSource} />;
+  const testCasePanel = <TestCasePanel key={`criteria:${issue.id}`} issueId={issue.id} owner={isClient} issueStatus={issue.status} category={issue.category} source={testSource}
+    issue={{ description: issue.description, imageCount: issue.attachments?.filter((attachment) => attachment.fileMime.startsWith("image/")).length ?? 0, skills: issue.requiredSkills }}
+    sourceSlot={canEditBounty ? sourcePanel : undefined} scopeRequest={scopeRequest} onExecutableChange={onExecutableChange} onApprovedCountChange={onCheckCounts} onNextStep={setSetupHint} />;
+  const checksBlock = canEditBounty
+    ? <div ref={checksSection} data-setup="criteria">{testCasePanel}</div>
+    : <>{sourcePanel}{testCasePanel}</>;
+  const sourceReady = testSource?.status === "READY";
+  const drafts = checkCounts?.drafts ?? 0;
+  const nextStepText = checkCounts?.approved ? "Wait for applicants, then select a developer."
+    : drafts ? "Review and approve the tests."
+    : setupHint ? setupHint
+    : !sourceReady && issue.category === "BUG_FIX" ? "Add your source code so submissions can be tested automatically."
+    : issue.category === "BUG_FIX" ? "Describe what should happen, then generate tests." : "Add criteria or draft them from the description.";
+
+  const isTestDraft = (sub: Submission) => !sub.onChain && (sub.status === "DRAFT" || sub.status === "SUPERSEDED");
+  const deliveries = submissions.filter(sub => !isTestDraft(sub));
+  const testDrafts = submissions.filter(isTestDraft);
+  const renderSubmission = (sub: Submission, version?: number) => (
+    <div
+      key={sub.id}
+      style={{
+        border: "1px solid var(--line)",
+        borderRadius: 6,
+        padding: 14,
+        background: "var(--surface)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <span style={{ fontWeight: 600, fontSize: "13.5px" }}>
+          {version === undefined ? "Test draft" : `Delivery v${version}`}
+        </span>
+        <span className={version === undefined ? "badge b-mut" : "badge b-open"}>{sub.status.replaceAll("_", " ")}</span>
+      </div>
+      {sub.deliveryHash && (
+        <p className="mono" style={{ margin: 0, fontSize: 12, color: "var(--ink-3)", wordBreak: "break-all" }}>
+          deliveryHash <span style={{ color: "var(--ink-2)" }}>{sub.deliveryHash}</span>
+        </p>
+      )}
+
+      {sub.pullRequestUrl && (
+        <div className="pr">
+          <span className="mono" style={{ fontSize: 13, color: "var(--link)" }}>
+            <ExternalLink className="ico" style={{ width: 14, height: 14, display: "inline" }} /> {sub.pullRequestUrl}
+          </span>
+        </div>
+      )}
+
+      {sub.description && (
+        <p style={{ margin: 0, color: "var(--ink-2)", fontSize: 13, whiteSpace: "pre-wrap" }}>
+          {sub.description}
+        </p>
+      )}
+
+      {requiresTests && <>
+        <TestRunPanel issueId={issueId} submissionId={sub.id} />
+        <p className="mut" style={{ margin: 0, fontSize: 12 }}>Automated checks are a signal, not a guarantee.</p>
+      </>}
+      {sub.reviewNotes && (
+        <div style={{ background: "var(--surface-2)", padding: 10, borderRadius: 6, fontSize: 12.5, color: "var(--ink-2)" }}>
+          <b>Review notes:</b> {sub.reviewNotes}
+        </div>
+      )}
+
+      {isClient && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canRelease && actionOf("releaseFunds") && (sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW") && (
+        <div style={{ borderTop: "1px solid var(--line)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+          <FormField label="Review notes" hint="Shown to the developer. Be specific when requesting changes.">
+            <textarea
+              className="inp"
+              rows={3}
+              maxLength={2000}
+              value={reviewNotes}
+              onChange={(e) => setReviewNotes(e.target.value)}
+              placeholder="e.g. Looks good, but please add a test for the zero-balance case."
+            />
+          </FormField>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-o btn-sm"
+              disabled={isWorking}
+              onClick={() => void reviewDelivery(sub.id, false)}
+            ><PencilLine aria-hidden="true" />
+              Request changes
+            </button>
+            <button
+              type="button"
+              className="btn btn-ok btn-sm"
+              disabled={isWorking || newVersion || !actionEnabled("releaseFunds") || !sub.deliveryHash}
+              title={actionOf("releaseFunds")?.reasonDisabled ?? undefined}
+              onClick={() => setReleaseTarget(sub)}
+            ><HandCoins aria-hidden="true" />
+              Release
+            </button>
+            {reasonLine("releaseFunds")}
+          </div>
+          <p className="mut" style={{ margin: 0, fontSize: 12 }}>Change requests are saved on Bloody-Roar only. Nothing is sent on-chain.</p>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className={`br ${theme === "dark" ? "dark" : ""}`}>
@@ -800,10 +925,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <button type="button" disabled={isWorking} onClick={startEditing}><Pencil aria-hidden="true" />Edit bounty</button>
                     <button type="button" onClick={() => {
                       if (bountyMenu.current) bountyMenu.current.open = false;
-                      openTab("overview");
-                      setShowChecks(true);
-                      requestAnimationFrame(() => checksSection.current?.querySelector("summary")?.focus());
+                      openChecks();
                     }}><GitBranch aria-hidden="true" />Manage source &amp; checks</button>
+                    <button type="button" onClick={() => {
+                      if (bountyMenu.current) bountyMenu.current.open = false;
+                      setScopeRequest((count) => count + 1);
+                      openChecks();
+                    }}><ScanSearch aria-hidden="true" />Check my scope</button>
                     <button type="button" className="border-t border-[var(--line)] text-[var(--bad)]" disabled={isWorking} onClick={() => {
                       if (bountyMenu.current) bountyMenu.current.open = false;
                       bountyMenu.current?.querySelector("summary")?.focus();
@@ -815,7 +943,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
             </div>
           </header>
 
-          {issue.noExecutableTests === true && (
+          {issue.noExecutableTests === true && !isClient && (
             <aside role="alert" aria-label="Automated checks warning" style={{ display: "flex", gap: 12, padding: 18, borderRadius: 10, border: "1px solid var(--gold-line)", background: "var(--warn-bg)", color: "var(--warn)" }}>
               <AlertTriangle aria-hidden="true" style={{ width: 24, height: 24, flexShrink: 0 }} />
               <div>
@@ -970,13 +1098,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         {issue.attachments?.length ? (
                           <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", marginTop: 12 }}>
                             {issue.attachments.map((att) => (
-                              <Image
+                              <ImageZoom
                                 key={att.id}
                                 src={att.fileUrl}
                                 alt={att.fileName}
-                                width={480}
-                                height={270}
-                                unoptimized
                                 style={{ width: "100%", maxHeight: 200, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }}
                               />
                             ))}
@@ -996,9 +1121,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     </section>
                   )}
 
+                  {checksBlock}
                   <IssueComments key={user?.id ?? "guest"} issueId={issue.id} ownerId={issue.clientId} focus={discussionFocus} refreshKey={unreadDiscussionIds.join(",")} onCountChange={setDiscussionCount} onViewed={markDiscussionRead} />
-
-                  {/* Client: Review Applicants */}
                   {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
                     <section className="card">
                       <div className="card-h">
@@ -1008,6 +1132,12 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         </span>
                       </div>
                       <div className="card-b">
+                        {issue.status === "OPEN" && checkCounts?.approved === 0 && (
+                          <p className="mut" style={{ margin: "0 0 12px", fontSize: 12 }}>
+                            No approved checks yet. Submissions will be reviewed manually.{" "}
+                            <button type="button" className="text-[var(--link)] underline" onClick={() => openChecks(sourceReady ? "criteria" : "source")}>Set up checks</button>
+                          </p>
+                        )}
                         {issue.status === "OPEN" && (
                           <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, marginBottom: 12 }}>
                             Delivery deadline
@@ -1095,18 +1225,6 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       </div>
                     </section>
                   )}
-
-                  {canEditBounty ? (
-                    <details ref={checksSection} className="card group" open={showChecks} onToggle={(event) => setShowChecks(event.currentTarget.open)}>
-                      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 p-4 text-sm [&::-webkit-details-marker]:hidden">
-                        <ChevronDown className="h-4 w-4 group-open:rotate-180" aria-hidden="true" />
-                        <span className="font-semibold">Source &amp; checks</span>
-                        {testSource?.status === "READY" && <span className="text-[var(--ok)]">Source ready</span>}
-                        {approvedChecks !== null && <span className="text-[var(--ink-3)]">{approvedChecks} approved {approvedChecks === 1 ? "check" : "checks"}</span>}
-                      </summary>
-                      <div className="px-4 pb-4">{testPanels}</div>
-                    </details>
-                  ) : testPanels}
                 </>
               )}
 
@@ -1223,92 +1341,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       {submissions.length === 0 ? (
                         <p style={{ color: "var(--ink-3)", margin: 0 }}>No delivery submitted yet.</p>
                       ) : (
-                        submissions.map((sub, idx) => (
-                          <div
-                            key={sub.id}
-                            style={{
-                              border: "1px solid var(--line)",
-                              borderRadius: 6,
-                              padding: 14,
-                              background: "var(--surface)",
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: 10,
-                            }}
-                          >
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                              <span style={{ fontWeight: 600, fontSize: "13.5px" }}>
-                                Delivery v{submissions.length - idx}
-                              </span>
-                              <span className="badge b-open">{sub.status.replaceAll("_", " ")}</span>
-                            </div>
-                            {sub.deliveryHash && (
-                              <p className="mono" style={{ margin: 0, fontSize: 12, color: "var(--ink-3)", wordBreak: "break-all" }}>
-                                deliveryHash <span style={{ color: "var(--ink-2)" }}>{sub.deliveryHash}</span>
-                              </p>
-                            )}
-
-                            {sub.pullRequestUrl && (
-                              <div className="pr">
-                                <span className="mono" style={{ fontSize: 13, color: "var(--link)" }}>
-                                  <ExternalLink className="ico" style={{ width: 14, height: 14, display: "inline" }} /> {sub.pullRequestUrl}
-                                </span>
-                              </div>
-                            )}
-
-                            {sub.description && (
-                              <p style={{ margin: 0, color: "var(--ink-2)", fontSize: 13, whiteSpace: "pre-wrap" }}>
-                                {sub.description}
-                              </p>
-                            )}
-
-                            {requiresTests && <>
-                              <TestRunPanel issueId={issueId} submissionId={sub.id} />
-                              <p className="mut" style={{ margin: 0, fontSize: 12 }}>Automated checks are a signal, not a guarantee.</p>
-                            </>}
-                            {sub.reviewNotes && (
-                              <div style={{ background: "var(--surface-2)", padding: 10, borderRadius: 6, fontSize: 12.5, color: "var(--ink-2)" }}>
-                                <b>Review notes:</b> {sub.reviewNotes}
-                              </div>
-                            )}
-
-                            {isClient && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canRelease && actionOf("releaseFunds") && (sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW") && (
-                              <div style={{ borderTop: "1px solid var(--line)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-                                <FormField label="Review notes" hint="Shown to the developer. Be specific when requesting changes.">
-                                  <textarea
-                                    className="inp"
-                                    rows={3}
-                                    maxLength={2000}
-                                    value={reviewNotes}
-                                    onChange={(e) => setReviewNotes(e.target.value)}
-                                    placeholder="e.g. Looks good, but please add a test for the zero-balance case."
-                                  />
-                                </FormField>
-                                <div style={{ display: "flex", gap: 8 }}>
-                                  <button
-                                    type="button"
-                                    className="btn btn-o btn-sm"
-                                    disabled={isWorking}
-                                    onClick={() => void reviewDelivery(sub.id, false)}
-                                  ><PencilLine aria-hidden="true" />
-                                    Request changes
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ok btn-sm"
-                                    disabled={isWorking || newVersion || !actionEnabled("releaseFunds") || !sub.deliveryHash}
-                                    title={actionOf("releaseFunds")?.reasonDisabled ?? undefined}
-                                    onClick={() => setReleaseTarget(sub)}
-                                  ><HandCoins aria-hidden="true" />
-                                    Release
-                                  </button>
-                                  {reasonLine("releaseFunds")}
-                                </div>
-                                <p className="mut" style={{ margin: 0, fontSize: 12 }}>Change requests are saved on Bloody-Roar only. Nothing is sent on-chain.</p>
-                              </div>
-                            )}
-                          </div>
-                        ))
+                        <>
+                          {deliveries.map((sub, idx) => renderSubmission(sub, deliveries.length - idx))}
+                          {testDrafts.length > 0 && <details>
+                            <summary>Earlier test drafts ({testDrafts.length})</summary>
+                            {testDrafts.map(sub => renderSubmission(sub))}
+                          </details>}
+                        </>
                       )}
                     </div>
                   </section>
@@ -1655,6 +1694,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   )}
                 </div>
               </section>
+              {canEditBounty && checkCounts !== null && (
+                <section className="card" aria-label="Next step">
+                  <div className="card-b">
+                    <p style={{ margin: "0 0 6px", fontSize: 13, fontWeight: 600 }}>Next step</p>
+                    <p className="mut" style={{ margin: 0, fontSize: 13 }}>{nextStepText}</p>
+                  </div>
+                </section>
+              )}
 
               {/* Members Panel */}
               <section className="panel">

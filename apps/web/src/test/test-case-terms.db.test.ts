@@ -6,6 +6,7 @@ import { prisma } from "@bloody-roar/database";
 import { computeTermsHash, keccakUtf8, REUSE_LICENCE_TERMS, type Hex } from "@bloody-roar/shared/escrow";
 import { BugBrief, briefHash } from "@bloody-roar/shared/testgen";
 import { execute, loadSchema } from "./graphql-execute";
+import { releasedSourceSecurity } from "./helpers/source-security";
 const mock = vi.hoisted(() => ({ token: "" }));
 vi.mock("../lib/escrow/token", () => ({ readEscrowToken: async () => mock.token }));
 const address = () => `0x${randomBytes(20).toString("hex")}`;
@@ -89,7 +90,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
     other = await prisma.user.create({ data: { walletAddress: randomUUID() } });
     tokenId = (await prisma.token.create({ data: { name: "Brief", symbol: "BRF", address: randomUUID(), chainId: 31337, decimals: 6 } })).id;
     issueId = (await prisma.issue.create({ data: { title: "Fee calculation", description: "Fee is too low", category: "FEATURE", clientId: owner.id, tokenId, bountyAmount: 10 } })).id;
-    await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", framework: "VITEST", fileTree: [{ path: "src/cart.ts", size: 42 }], skeleton: {} } });
+    await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId, status: "READY", framework: "VITEST", fileTree: [{ path: "src/cart.ts", size: 42 }], skeleton: {} } });
   }, 60_000);
   afterAll(async () => {
     if (issueId) await prisma.issue.deleteMany({ where: { id: issueId } });
@@ -123,7 +124,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
   it("unapproves tests generated for an earlier brief, approved ones included, and bumps the terms", async () => {
     const issue = await prisma.issue.create({ data: { title: "Brief change", description: "Fee is too low", category: "BUG_FIX", clientId: owner.id, tokenId, bountyAmount: 10 } });
     try {
-      await prisma.sourceSnapshot.create({ data: { issueId: issue.id, status: "READY", framework: "VITEST", fileTree: [{ path: "src/cart.ts", size: 42 }], skeleton: {} } });
+      await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId: issue.id, status: "READY", framework: "VITEST", fileTree: [{ path: "src/cart.ts", size: 42 }], skeleton: {} } });
       const brief = (expected: string) => ({ kind: "BUG", actual: "The current fee is too low.", expected: "The expected fee is two and a half.", steps: ["Call fee(100)"], focusFiles: ["src/cart.ts"], examples: [{ id: "EX-1", input: "fee(100)", expected, actual: "2" }] });
       const save = (value: object) => execute(SAVE, { user: owner, db: prisma }, { id: issue.id, brief: JSON.stringify(value) });
       expect((await save(brief("2.5"))).data?.saveIssueBrief).toMatchObject({ errors: [] });
@@ -132,6 +133,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
       const base = { issueId: issue.id, description: "Criterion", given: "inputs", when: "fee is calculated", then: "it returns 2.5", isApproved: true };
       const generated = await prisma.testCase.create({ data: { ...base, title: "Generated", source: "AI", generationRunId: run.id, testCode: "expect(fee(100)).toBe(2.5)", testFilePath: "__bloodyroar__/fee.test.ts", expectBaseFail: true, baseStatus: "failed", baseFailureKind: "ASSERTION", criterionRef: "EX-1" } });
       const manual = await prisma.testCase.create({ data: { ...base, title: "Manual", source: "MANUAL" } });
+
+      await prisma.testCase.update({ where: { id: generated.id }, data: { isApproved: false, validation: { rerun: "budget" } } });
+      const budgetApproval = await execute(UPDATE, { user: owner, db: prisma }, { input: { id: generated.id, isApproved: true } });
+      expect(budgetApproval.errors?.[0]?.extensions?.code).toBe("TEST_NOT_VERIFIED");
+      await prisma.testCase.update({ where: { id: generated.id }, data: { isApproved: true } });
 
       expect((await save(brief("3"))).data?.saveIssueBrief).toMatchObject({ errors: [] });
 
@@ -155,7 +161,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
 
       expect((await execute(UPDATE, user, { input: { id: generated.id, testCode: "expect(fee(100)).toBe(3)" } })).errors).toBeUndefined();
       await finishBaseCheck();
-      expect((await execute(UPDATE, user, { input: { id: generated.id, isApproved: true } })).data?.updateTestCase).toMatchObject({ isApproved: true });
+      expect((await execute(UPDATE, user, { input: { id: generated.id, isApproved: true } })).errors?.[0]?.extensions?.code).toBe("TEST_NOT_VERIFIED");
     } finally {
       await prisma.issue.deleteMany({ where: { id: issue.id } });
     }
@@ -172,7 +178,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
         steps: ["Call fee(100)"], examples: [{ id: "EX-1", input: "fee(100)", expected: "2.5", actual: "2" }], focusFiles: ["src/fee.ts"],
       });
       await prisma.issue.update({ where: { id: issue.id }, data: { brief, briefHash: briefHash(brief) } });
-      await prisma.sourceSnapshot.create({ data: {
+      await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity,
         issueId: issue.id, status: "READY", framework: "VITEST", storagePath: "/tmp/pinned.tar.gz", sha256: "hash",
         fileTree: [{ path: "src/fee.ts", size: 42 }],
       } });

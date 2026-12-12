@@ -102,3 +102,39 @@ describe("chat file and image UI (US-94)", () => {
     expect(emit).toHaveBeenCalledWith("message:send", expect.objectContaining({ content: "Here is the log", type: "FILE", attachmentId: "att-new" }), expect.any(Function));
   });
 });
+
+describe("chat image preview (US-178)", () => {
+  function stubObjectUrls() {
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:preview"), revokeObjectURL: revoke }));
+    return revoke;
+  }
+
+  it("shows the chosen image before sending and releases it when removed", async () => {
+    const revoke = stubObjectUrls();
+    await renderRoom();
+    fireEvent.change(screen.getByLabelText("Attach file"), { target: { files: [new File(["x"], "shot.png", { type: "image/png" })] } });
+    expect(screen.getByRole("img", { name: "Preview of shot.png" })).toHaveAttribute("src", "blob:preview");
+    fireEvent.click(screen.getByRole("button", { name: "Remove attachment" }));
+    expect(screen.queryByRole("img", { name: "Preview of shot.png" })).toBeNull();
+    expect(revoke).toHaveBeenCalledWith("blob:preview");
+  });
+
+  it("shows no preview for a file that is not an image", async () => {
+    stubObjectUrls();
+    await renderRoom();
+    fireEvent.change(screen.getByLabelText("Attach file"), { target: { files: [new File(["x"], "report.pdf", { type: "application/pdf" })] } });
+    expect(screen.getByText(/report\.pdf/)).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /Preview of/ })).toBeNull();
+  });
+
+  it("opens a shared image large inside the room and closes it with Escape", async () => {
+    await renderRoom([fileNode("m1", "screen.png", "image/png", 2048)]);
+    fireEvent.click(await screen.findByRole("button", { name: "View screen.png" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("img", { name: "screen.png" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: /download/i })).toHaveAttribute("href", "/api/uploads?key=screen.png");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

@@ -5,7 +5,7 @@ import { uploadFile } from "@/lib/upload";
 import { shrinkAvatar } from "@/lib/avatar-image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Camera, Check, Circle, Copy, Save, ShieldCheck } from "lucide-react";
+import { Award, BriefcaseBusiness, Camera, Check, CircleCheckBig, Circle, CodeXml, Copy, ExternalLink, Gauge, Globe, Link2, Plus, RotateCcw, Save, ShieldCheck, Star, Tag, UserRound, Wrench, type LucideIcon } from "lucide-react";
 import { graphqlRequest, GraphQLRequestError } from "@/lib/graphql-client";
 import { useAuthStore, useAuthStoreApi } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
@@ -26,8 +26,8 @@ const fieldsOf = (profile: Pick<Profile, "name" | "bio" | "skills" | "location" 
   githubUrl: profile.githubUrl ?? "", linkedinUrl: profile.linkedinUrl ?? "", portfolioUrl: profile.portfolioUrl ?? "",
   role: profile.role === "CLIENT" ? "CLIENT" : "DEVELOPER",
 });
-const sections = [["basic-info", "Basic info"], ["skills", "Skills"], ["links", "Links"], ["display-label", "Display label"]] as const;
-const tabs = [["profile", "Profile"], ["credentials", "Credentials"]] as const;
+const sections = [["basic-info", "Basic info", UserRound], ["skills", "Skills", Wrench], ["links", "Links", Link2], ["display-label", "Display label", Tag]] as const satisfies ReadonlyArray<readonly [string, string, LucideIcon]>;
+const tabs = [["profile", "Profile", UserRound], ["credentials", "Credentials", Award]] as const satisfies ReadonlyArray<readonly [string, string, LucideIcon]>;
 
 export function ProfileView() {
   const authStore = useAuthStoreApi();
@@ -161,24 +161,23 @@ export function ProfileView() {
                 {shortWallet}{copied ? <Check className="h-3.5 w-3.5 text-[var(--ok)]" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
               </button>
               <div className="mt-1 flex flex-wrap justify-center gap-x-6 gap-y-1 text-sm sm:justify-start">
-                <span><strong className="mono">{profile.reputationScore.toFixed(2)}</strong> <span className="text-[var(--ink-3)]">/ 5 {t("reviewScore")}</span></span>
-                <span><strong className="mono">{profile.profileScore.toFixed(2)}</strong> <span className="text-[var(--ink-3)]">/ 1 {t("profileScore")}</span></span>
-                <span><strong className="mono">{profile.completedTaskCount}</strong> <span className="text-[var(--ink-3)]">{t("completedTasks")}</span></span>
+                {([[Star, profile.reputationScore.toFixed(2), "/ 5", t("reviewScore")], [Gauge, profile.profileScore.toFixed(2), "/ 1", t("profileScore")], [CircleCheckBig, String(profile.completedTaskCount), "", t("completedTasks")]] as const).map(([Icon, value, unit, label]) =>
+                  <span key={label} title={label} className="inline-flex items-center gap-1.5"><Icon className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" /><strong className="mono">{value}</strong>{unit && <span className="text-[var(--ink-3)]">{unit}</span>}<span className="sr-only">{label}</span></span>)}
               </div>
             </div>
-            <Link href={`/users/${profile.id}`} className="btn btn-o min-h-11">View public profile</Link>
+            <Link href={`/users/${profile.id}`} className="btn btn-o min-h-11"><ExternalLink className="h-4 w-4" aria-hidden="true" />Public profile</Link>
           </section>
 
           <div role="tablist" aria-label="Profile sections" className="flex gap-2 border-b border-[var(--line)]">
-            {tabs.map(([id, label]) => <button key={id} type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={tab === id} onClick={() => setTab(id)}
-              className={`-mb-px min-h-11 border-b-2 px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] ${tab === id ? "border-[var(--ink)] text-[var(--ink)]" : "border-transparent text-[var(--ink-3)] hover:text-[var(--ink)]"}`}>{label}</button>)}
+            {tabs.map(([id, label, Icon]) => <button key={id} type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={tab === id} onClick={() => setTab(id)}
+              className={`-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] ${tab === id ? "border-[var(--ink)] text-[var(--ink)]" : "border-transparent text-[var(--ink-3)] hover:text-[var(--ink)]"}`}><Icon className="h-4 w-4" aria-hidden="true" />{label}</button>)}
           </div>
 
           <div role="tabpanel" id="panel-profile" aria-labelledby="tab-profile" hidden={tab !== "profile"}>
             <div className="grid gap-6 min-[900px]:grid-cols-[240px_minmax(0,1fr)] min-[900px]:items-start">
               <aside className="space-y-4 min-[900px]:sticky min-[900px]:top-20">
                 <nav aria-label="Profile form" className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3">
-                  {sections.map(([id, label]) => <a key={id} href={`#${id}`} className="flex min-h-11 items-center rounded-lg px-3 text-sm text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]">{label}</a>)}
+                  {sections.map(([id, label, Icon]) => <a key={id} href={`#${id}`} className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]"><Icon className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />{label}</a>)}
                 </nav>
                 <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
                   <div className="flex items-baseline justify-between gap-2"><h2 className="text-sm font-semibold">Profile strength</h2><span className="mono text-sm">{profile.profileScore.toFixed(2)} / 1</span></div>
@@ -187,13 +186,13 @@ export function ProfileView() {
                     {strength?.map(([label, done]) => <li key={label} className={`flex items-center gap-2 ${done ? "text-[var(--ink)]" : "text-[var(--ink-2)]"}`}>{done ? <Check className="h-4 w-4 text-[var(--ok)]" aria-label="Done" /> : <Circle className="h-4 w-4 text-[var(--ink-3)]" aria-label="To do" />}{label}</li>)}
                     <li className="flex items-center gap-2 text-[var(--ink-3)]"><Circle className="h-4 w-4" aria-label="To do" />Verify eKYC · coming soon</li>
                   </ul>
-                  <button type="button" onClick={() => setTab("credentials")} className="mt-3 min-h-11 text-left text-sm text-[var(--link)] hover:underline">→ Add a credential to raise your score</button>
+                  <button type="button" onClick={() => setTab("credentials")} className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-left text-sm text-[var(--link)] hover:underline"><Plus className="h-4 w-4" aria-hidden="true" />Add a credential</button>
                 </section>
               </aside>
 
               <form onSubmit={save} className="min-w-0 space-y-4">
                 <section id="basic-info" className={card}>
-                  <h2 className={heading}>Basic info</h2>
+                  <h2 className={`${heading} flex items-center gap-2`}><UserRound className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />Basic info</h2>
                   <p className={sub}>Shown on your public profile and on bounty applications.</p>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label={t("displayName")} error={fieldErrors.name}><Input maxLength={50} value={form.name} onChange={(event) => set("name")(event.target.value)} placeholder={t("namePlaceholder")} /></Field>
@@ -208,30 +207,30 @@ export function ProfileView() {
                 </section>
 
                 <section id="skills" className={card}>
-                  <h2 className={heading}>Skills</h2>
+                  <h2 className={`${heading} flex items-center gap-2`}><Wrench className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />Skills</h2>
                   <p className={sub}>Up to 30. Bounties that match your skills notify you.</p>
                   <SkillPicker value={form.skills} onChange={set("skills")} max={30} placeholder="Type a skill, press Enter" />
                   {fieldErrors.skills?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{message}</span>)}
                 </section>
 
                 <section id="links" className={card}>
-                  <h2 className={`${heading} mb-4`}>Links</h2>
+                  <h2 className={`${heading} mb-4 flex items-center gap-2`}><Link2 className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />Links</h2>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="GitHub" error={fieldErrors.githubUrl}><Input type="url" maxLength={300} value={form.githubUrl} onChange={(event) => set("githubUrl")(event.target.value)} placeholder="https://github.com/you" /></Field>
-                    <Field label="LinkedIn" error={fieldErrors.linkedinUrl}><Input type="url" maxLength={300} value={form.linkedinUrl} onChange={(event) => set("linkedinUrl")(event.target.value)} placeholder="https://linkedin.com/in/you" /></Field>
-                    <div className="sm:col-span-2"><Field label="Portfolio" error={fieldErrors.portfolioUrl}><Input type="url" maxLength={300} value={form.portfolioUrl} onChange={(event) => set("portfolioUrl")(event.target.value)} placeholder="https://your-site.com" /></Field></div>
+                    <Field label="GitHub" icon={CodeXml} error={fieldErrors.githubUrl}><Input type="url" maxLength={300} value={form.githubUrl} onChange={(event) => set("githubUrl")(event.target.value)} placeholder="https://github.com/you" /></Field>
+                    <Field label="LinkedIn" icon={BriefcaseBusiness} error={fieldErrors.linkedinUrl}><Input type="url" maxLength={300} value={form.linkedinUrl} onChange={(event) => set("linkedinUrl")(event.target.value)} placeholder="https://linkedin.com/in/you" /></Field>
+                    <div className="sm:col-span-2"><Field label="Portfolio" icon={Globe} error={fieldErrors.portfolioUrl}><Input type="url" maxLength={300} value={form.portfolioUrl} onChange={(event) => set("portfolioUrl")(event.target.value)} placeholder="https://your-site.com" /></Field></div>
                   </div>
                 </section>
 
                 {profile.role !== "ADMIN" && <section id="display-label" className={card}>
                   <fieldset>
-                    <legend className={heading}>Display label</legend>
+                    <legend className={`${heading} flex items-center gap-2`}><Tag className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />Display label</legend>
                     <p className={sub}>How others see you. Does not change permissions.</p>
                     <div className="grid gap-3 sm:grid-cols-2">
-                      {([["DEVELOPER", "Developer", "Apply and deliver"], ["CLIENT", "Client", "Post bounties and hire"]] as const).map(([value, label, hint]) => <label key={value}
+                      {([["DEVELOPER", "Developer", "Apply and deliver", CodeXml], ["CLIENT", "Client", "Post bounties and hire", BriefcaseBusiness]] as const).map(([value, label, hint, Icon]) => <label key={value}
                         className={`flex min-h-11 cursor-pointer flex-col rounded-xl border px-4 py-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--brand)] ${form.role === value ? "border-2 border-[var(--ink)]" : "border-[var(--line-2)] hover:border-[var(--ink-3)]"}`}>
                         <input type="radio" name="role" value={value} checked={form.role === value} onChange={() => set("role")(value)} className="sr-only" />
-                        <span className="text-sm font-semibold text-[var(--ink)]">{label}</span>
+                        <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]"><Icon className="h-4 w-4" aria-hidden="true" />{label}</span>
                         <span className="text-sm text-[var(--ink-3)]">{hint}</span>
                       </label>)}
                     </div>
@@ -251,7 +250,7 @@ export function ProfileView() {
                   {dirty
                     ? <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[var(--cta)] px-4 py-3 text-[var(--cta-ink)] shadow-lg">
                       <span className="flex-1 text-sm font-medium">{changes} unsaved {changes === 1 ? "change" : "changes"}</span>
-                      <button type="button" disabled={saving} onClick={() => { if (saved) setForm(saved); setFieldErrors({}); }} className="min-h-11 rounded-lg px-4 text-sm font-medium hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] disabled:opacity-50">Discard</button>
+                      <button type="button" disabled={saving} onClick={() => { if (saved) setForm(saved); setFieldErrors({}); }} className="min-h-11 rounded-lg px-4 text-sm font-medium hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] disabled:opacity-50 inline-flex items-center gap-1.5"><RotateCcw className="h-4 w-4" aria-hidden="true" />Discard</button>
                       <Button type="submit" isLoading={saving} className="min-h-11 bg-white text-[var(--ink)] hover:bg-white/90 focus-visible:ring-[var(--brand)]"><Save />{saving ? "Saving…" : t("saveProfile")}</Button>
                     </div>
                     : <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink-2)]"><Check className="h-4 w-4 text-[var(--ok)]" aria-hidden="true" />{savedAt ? `Profile saved · ${savedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "All changes saved"}</div>}
@@ -270,6 +269,6 @@ export function ProfileView() {
   );
 }
 
-function Field({ label, children, error }: { label: string; children: React.ReactNode; error?: string[] | undefined }) {
-  return <label className="block"><span className="mb-1.5 block text-sm font-medium">{label}</span>{children}{error?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{message}</span>)}</label>;
+function Field({ label, icon: Icon, children, error }: { label: string; icon?: LucideIcon; children: React.ReactNode; error?: string[] | undefined }) {
+  return <label className="block"><span className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">{Icon && <Icon className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />}{label}</span>{children}{error?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{message}</span>)}</label>;
 }

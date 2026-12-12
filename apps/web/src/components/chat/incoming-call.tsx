@@ -6,7 +6,7 @@ import { io, type Socket } from "socket.io-client";
 import { Phone, PhoneOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/lib/store/use-auth-store";
-import { callRooms } from "./voice-call";
+import { ACCEPT_WINDOW_MS, callRooms } from "./voice-call";
 
 type Ringing = { conversationId: string; callerName: string };
 
@@ -21,7 +21,10 @@ export function IncomingCall() {
     const client = io({ withCredentials: true });
     socket.current = client;
     client.on("call:incoming", (data: Ringing) => { if (!callRooms.mounted.has(data.conversationId)) setRinging(data); });
-    client.on("call:ended", (data: { conversationId: string }) => setRinging((current) => current?.conversationId === data.conversationId ? null : current));
+    client.on("call:ended", (data: { conversationId: string }) => {
+      if (callRooms.accept?.conversationId === data.conversationId) callRooms.accept = null;
+      setRinging((current) => current?.conversationId === data.conversationId ? null : current);
+    });
     return () => {
       client.disconnect();
       socket.current = null;
@@ -31,7 +34,7 @@ export function IncomingCall() {
 
   if (!ringing) return null;
   const accept = () => {
-    callRooms.accept = ringing.conversationId;
+    callRooms.accept = { conversationId: ringing.conversationId, until: Date.now() + ACCEPT_WINDOW_MS };
     window.dispatchEvent(new Event("voice-call:accept"));
     router.push(`/messages?c=${ringing.conversationId}`);
     setRinging(null);

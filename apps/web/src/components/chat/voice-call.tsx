@@ -16,7 +16,8 @@ const ICE_SERVERS = ((): RTCIceServer[] => {
     return DEFAULT_ICE_SERVERS;
   }
 })();
-export const callRooms = { mounted: new Set<string>(), accept: null as string | null };
+export const callRooms = { mounted: new Set<string>(), accept: null as { conversationId: string; until: number } | null };
+export const ACCEPT_WINDOW_MS = 45_000;
 const ENDED_REASON = { declined: "The other party declined the call.", "no-answer": "No answer." };
 type CallState = "idle" | "calling" | "ringing" | "connecting" | "live";
 type ActiveCall = { pc: RTCPeerConnection; stream: MediaStream; queue: Promise<void> };
@@ -106,7 +107,7 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
     setState("connecting");
     const accepted = session.current;
     if (!await openLine()) return session.current === accepted ? hangUp("call:decline") : undefined;
-    if (callRooms.accept === conversationId) callRooms.accept = null;
+    if (callRooms.accept?.conversationId === conversationId) callRooms.accept = null;
     socket.emit("call:accept", conversationId, (error?: string) => {
       if (!error) return;
       setError(error);
@@ -116,7 +117,12 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
 
   useEffect(() => {
     callRooms.mounted.add(conversationId);
-    const answer = () => { if (callRooms.accept === conversationId) void accept(); };
+    const answer = () => {
+      const pending = callRooms.accept;
+      if (pending?.conversationId !== conversationId) return;
+      if (Date.now() < pending.until) return void accept();
+      callRooms.accept = null;
+    };
     answer();
     window.addEventListener("voice-call:accept", answer);
     return () => {

@@ -22,7 +22,7 @@ describe("incoming call anywhere in the app", () => {
     expect(screen.getByRole("alertdialog")).toHaveTextContent("Client Co is calling");
     fireEvent.click(screen.getByRole("button", { name: /Accept/ }));
     expect(push).toHaveBeenCalledWith("/messages?c=conv");
-    expect(callRooms.accept).toBe("conv");
+    expect(callRooms.accept?.conversationId).toBe("conv");
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
@@ -49,10 +49,27 @@ describe("incoming call anywhere in the app", () => {
     vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => new Promise<MediaStream>((resolve) => { grant = resolve; }) } });
     vi.stubGlobal("RTCPeerConnection", class { addTrack() {} close() {} });
     const roomEmit = vi.fn();
-    callRooms.accept = "conv";
+    callRooms.accept = { conversationId: "conv", until: Date.now() + 45_000 };
     render(<VoiceCall socket={{ emit: roomEmit, on: vi.fn(), off: vi.fn() } as unknown as Socket} conversationId="conv" />);
     await act(async () => { grant({ getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream); });
     expect(roomEmit).toHaveBeenCalledWith("call:accept", "conv", expect.any(Function));
+    expect(callRooms.accept).toBeNull();
+  });
+
+  it("forgets an Accept once that call ends, so a later call in the room is not answered by itself", () => {
+    render(<IncomingCall />);
+    ring();
+    fireEvent.click(screen.getByRole("button", { name: /Accept/ }));
+    act(() => handlers.get("call:ended")?.({ conversationId: "conv" }));
+    expect(callRooms.accept).toBeNull();
+  });
+
+  it("does not answer from an Accept that has expired", () => {
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn(() => new Promise(() => undefined)) } });
+    const roomEmit = vi.fn();
+    callRooms.accept = { conversationId: "conv", until: Date.now() - 1 };
+    render(<VoiceCall socket={{ emit: roomEmit, on: vi.fn(), off: vi.fn() } as unknown as Socket} conversationId="conv" />);
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
     expect(callRooms.accept).toBeNull();
   });
 });

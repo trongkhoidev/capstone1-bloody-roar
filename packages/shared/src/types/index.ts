@@ -76,7 +76,7 @@ export interface ChatMessagePayload {
   conversationId?: string;
   id: string;
   content: string;
-  type: "TEXT" | "FILE" | "SYSTEM";
+  type: "TEXT" | "FILE" | "SYSTEM" | "SECRET";
   senderId: string;
   senderName?: string;
   senderAvatar?: string;
@@ -94,7 +94,7 @@ export interface ChatMessagePayload {
 export interface SendMessagePayload {
   conversationId?: string;
   content: string;
-  type: "TEXT" | "FILE";
+  type: "TEXT" | "FILE" | "SECRET";
   issueId: string;
   clientMessageId?: string;
   replyToId?: string;

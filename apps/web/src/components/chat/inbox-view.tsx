@@ -11,8 +11,8 @@ import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { Button } from "@/components/ui/button";
 import { ChatRoom } from "./chat-room";
 
-type Conversation = { id: string; kind: "ISSUE_WORK" | "APPLICATION"; issueId: string; issue: { title: string }; counterpart: { name: string | null; walletAddress: string } | null; lastMessage: { content: string } | null; lastMessageAt: string | null; unreadCount: number; canWrite: boolean };
-const QUERY = `query Inbox($after: ID) { myConversations(first: 30, after: $after) { id kind issueId issue { title } counterpart { name walletAddress } lastMessage { content } lastMessageAt unreadCount canWrite } }`;
+type Conversation = { id: string; kind: "ISSUE_WORK" | "APPLICATION"; issueId: string; issue: { title: string }; counterpart: { name: string | null; walletAddress: string } | null; lastMessage: { content: string; type: string } | null; lastMessageAt: string | null; unreadCount: number; canWrite: boolean };
+const QUERY = `query Inbox($after: ID) { myConversations(first: 30, after: $after) { id kind issueId issue { title } counterpart { name walletAddress } lastMessage { content type } lastMessageAt unreadCount canWrite } }`;
 export function InboxView() {
   const authStore = useAuthStoreApi();
   const user = useAuthStore((s) => s.user), { theme } = useUiPreferences(), params = useSearchParams();
@@ -48,7 +48,7 @@ export function InboxView() {
         <label className="mb-4 flex gap-2 text-sm"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />Unread only</label>
         {rows.filter((r) => !unreadOnly || r.unreadCount > 0).map((row) => <button data-testid={`conversation-${row.id}`} key={row.id} onClick={() => open(row.id)} className={`mb-2 block w-full rounded-lg border p-3 text-left ${selected === row.id ? "border-[var(--link)] bg-[var(--tag-bg)]" : "border-[var(--line)]"}`}>
           <span className="flex justify-between gap-2 text-sm font-semibold"><span>{row.counterpart?.name || row.counterpart?.walletAddress.slice(0, 10) || "Participant"}</span>{row.unreadCount > 0 && <span aria-label={`${row.unreadCount} unread messages`}>{row.unreadCount}</span>}</span>
-          <span className="mt-1 block truncate text-xs text-[var(--ink-3)]">{row.issue.title}</span><span className="mt-2 block truncate text-sm">{row.lastMessage?.content || "No messages yet"}</span>
+          <span className="mt-1 block truncate text-xs text-[var(--ink-3)]">{row.issue.title}</span><span className="mt-2 block truncate text-sm">{row.lastMessage?.type === "SECRET" ? "Secret" : row.lastMessage?.content || "No messages yet"}</span>
           {row.lastMessageAt && <time className="mt-1 block text-xs text-[var(--ink-3)]" dateTime={row.lastMessageAt}>{new Date(row.lastMessageAt).toLocaleString()}</time>}
         </button>)}
         {!rows.length && <p className="text-sm text-[var(--ink-3)]">No conversations yet. Open a chat from an application or assigned task.</p>}

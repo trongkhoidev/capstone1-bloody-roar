@@ -12,6 +12,7 @@ import { createLogger } from "../lib/logger";
 import { tokenFromCookieHeader, verifyJWT } from "../lib/auth";
 import { accessibleConversation, workConversation } from "../lib/conversations";
 import { saveConversationMessage, enforceMessageRate } from "../lib/chat-messages";
+import { visibleContent } from "../lib/chat-secret";
 import { canReadConversation } from "../lib/chat-access";
 
 const log = createLogger("socket.io");
@@ -81,7 +82,7 @@ export function toMessagePayload(
   const attachment = message.attachments[0];
   return {
     id: message.id,
-    content: message.content,
+    content: visibleContent(message),
     type: message.type,
     senderId: sender.id,
     senderName: sender.name || "Anonymous",

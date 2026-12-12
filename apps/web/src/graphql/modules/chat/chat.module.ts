@@ -9,6 +9,7 @@ import { Prisma, ReportReason, ReportStatus } from "@bloody-roar/database";
 import { UserRef } from "../user/user.module";
 import { requireAuth, type GraphQLContext } from "../../context";
 import { guardMessage } from "../../../ai/guard/service";
+import { openSecret, visibleContent } from "../../../lib/chat-secret";
 import { getSocketIO, broadcastMessageModified } from "../../../socket/handlers";
 import { createLogger } from "../../../lib/logger";
 
@@ -17,7 +18,7 @@ const log = createLogger("chat");
 // D-4 GraphQL Setup
 
 export const MessageTypeEnum = builder.enumType("MessageTypeEnum", {
-  values: ["TEXT", "FILE", "SYSTEM"] as const,
+  values: ["TEXT", "FILE", "SYSTEM", "SECRET"] as const,
 });
 
 export const ReportReasonEnum = builder.enumType(ReportReason, { name: "ReportReason" });
@@ -47,7 +48,7 @@ export const MessageRef = builder.prismaObject("Message", {
   include: MESSAGE_INCLUDE,
   fields: (t) => ({
     id: t.exposeID("id"),
-    content: t.exposeString("content"),
+    content: t.string({ resolve: visibleContent }),
     type: t.expose("type", { type: MessageTypeEnum }),
     wasModified: t.exposeBoolean("wasModified"),
     issueId: t.exposeString("issueId"),
@@ -243,6 +244,17 @@ function broadcastModified(message: MessageNode) {
 }
 
 builder.mutationFields((t) => ({
+  revealSecretMessage: t.string({
+    args: { id: t.arg.id({ required: true }) },
+    resolve: async (_root, args, ctx) => {
+      const user = requireAuth(ctx);
+      const message = await ctx.db.message.findUnique({ where: { id: String(args.id) } });
+      if (!message || message.isDeleted || message.type !== "SECRET") throw gqlError("Message not found", "NOT_FOUND");
+      const room = await accessibleConversation(ctx.db, message.conversationId, user);
+      if (user.role === "ADMIN" || !room.participants.some((p) => p.userId === user.id && p.role !== "ADMIN")) throw gqlError("You cannot access this conversation", "FORBIDDEN");
+      return openSecret(message.content);
+    },
+  }),
   editMessage: t.field({
     type: MessageRef,
     args: {
@@ -251,6 +263,7 @@ builder.mutationFields((t) => ({
     },
     resolve: async (_root, args, ctx) => {
       const message = await findOwnWritableMessage(ctx, String(args.id));
+      if (message.type === "SECRET") throw gqlError("Secret messages cannot be edited", "FORBIDDEN");
       const limit = rateLimit(`chat:${message.senderId}`, { limit: 10, windowMs: 10_000 });
       if (!limit.ok) throw gqlError("Sending too fast, try again later", "RATE_LIMITED");
       const { content } = parseOrThrow(EditMessageSchema, { content: args.content });

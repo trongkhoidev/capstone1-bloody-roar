@@ -1,0 +1,159 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Bloody-Roar Module View</title>
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<style>
+  :root { --blue: #2f6fd1; --blue-bg: #eef4fd; --amber: #d9a520; --amber-bg: #fff8e6; --green: #4f9a55; --green-bg: #f0f8f0; --violet: #8a63c9; --violet-bg: #f5f0fc; --grey: #8a8f98; --grey-bg: #f4f5f7; --ink: #0b2239; }
+  body { margin: 0; background: #fff; font-family: "DejaVu Sans", Arial, sans-serif; color: var(--ink); }
+  #sheet { width: 2480px; padding: 28px 30px 30px; background: #fff; box-sizing: border-box; }
+  h1 { text-align: center; margin: 0 0 22px; font-size: 44px; letter-spacing: 1px; }
+  .wrap { display: grid; grid-template-columns: 330px 1fr 330px; gap: 26px; }
+  .panel { border: 1.5px solid #c9ced6; border-radius: 10px; padding: 16px 18px; background: #fbfcfd; }
+  .panel h3 { margin: 0 0 12px; font-size: 20px; text-align: center; }
+  .tree .grp { display: flex; align-items: center; gap: 8px; font-weight: bold; font-size: 16px; margin-top: 14px; }
+  .tree .num { width: 26px; height: 26px; border-radius: 50%; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; flex: none; }
+  .tree ul { list-style: none; margin: 4px 0 0 12px; padding: 0 0 0 14px; border-left: 1.5px solid #9aa3ad; font-size: 14px; line-height: 1.75; }
+  .tree li::before { content: "─ "; color: #9aa3ad; }
+  .layer { border: 2px solid; border-radius: 12px; padding: 12px 16px 16px; }
+  .layer > h2 { margin: 0 0 12px; font-size: 22px; text-align: center; }
+  .row { display: grid; gap: 12px; }
+  .mod { border: 1.5px solid; border-radius: 8px; background: #fff; padding: 10px 12px; font-size: 14px; }
+  .mod .t { font-weight: bold; font-size: 15px; text-align: center; margin-bottom: 6px; }
+  .mod .p { font-family: "DejaVu Sans Mono", monospace; font-size: 12px; color: #555; text-align: center; margin-bottom: 6px; }
+  .mod .ic { display: flex; justify-content: center; margin: 2px 0 6px; }
+  .mod ul { margin: 0; padding-left: 18px; line-height: 1.6; }
+  .mod.wide { display: flex; align-items: center; gap: 12px; justify-content: center; }
+  .arrows { display: flex; justify-content: space-around; height: 34px; align-items: center; }
+  .l1 { border-color: var(--blue); background: var(--blue-bg); } .l1 h2, .l1 .t { color: #1c4f9c; } .l1 .mod { border-color: #8db3ea; }
+  .l2 { border-color: var(--amber); background: var(--amber-bg); } .l2 h2, .l2 .t { color: #8a6200; } .l2 .mod { border-color: #e7c76b; }
+  .l3 { border-color: var(--green); background: var(--green-bg); } .l3 h2, .l3 .t { color: #2d6b33; } .l3 .mod { border-color: #9bcb9f; }
+  .l4 { border-color: var(--violet); background: var(--violet-bg); } .l4 h2, .l4 .t { color: #56338f; } .l4 .mod { border-color: #c2a9e6; }
+  .l5 { border-color: var(--grey); background: var(--grey-bg); } .l5 h2, .l5 .t { color: #3d434b; } .l5 .mod { border-color: #c4c8cf; }
+  .side { display: flex; flex-direction: column; gap: 20px; }
+  .lg { display: flex; align-items: center; gap: 12px; font-size: 15px; margin: 10px 0; }
+  .notes ul { margin: 0; padding-left: 18px; font-size: 14.5px; line-height: 1.6; }
+  .stack div { border: 1.5px solid; border-radius: 8px; padding: 9px; text-align: center; font-size: 15px; }
+  .stack .down { border: none; padding: 2px; color: #333; font-size: 18px; }
+</style>
+</head>
+<body>
+<div id="sheet">
+  <h1>MODULE VIEW – BLOODY-ROAR</h1>
+  <div class="wrap">
+    <div class="panel tree">
+      <h3>Module Decomposition</h3>
+      <div class="grp"><span class="num" style="background:var(--blue)">1</span>Presentation Module</div>
+      <ul><li>Web UI pages</li><li>Wallet connect</li><li>Admin console</li></ul>
+      <div class="grp"><span class="num" style="background:var(--amber)">2</span>API Module</div>
+      <ul><li>GraphQL API</li><li>REST route handlers</li><li>Realtime (Socket.IO)</li><li>Request guards</li></ul>
+      <div class="grp"><span class="num" style="background:var(--green)">3</span>Business Modules</div>
+      <ul><li>Identity &amp; Profile</li><li>Marketplace</li><li>Applications &amp; Reuse</li><li>Escrow &amp; Payment</li><li>Delivery &amp; Sandbox</li><li>Disputes &amp; Admin</li><li>Chat &amp; Notification</li><li>AI &amp; Analytics</li></ul>
+      <div class="grp"><span class="num" style="background:var(--violet)">4</span>Data &amp; Infrastructure</div>
+      <ul><li>Database (Prisma)</li><li>Shared library</li><li>Chain indexer</li><li>Jobs &amp; reconciler</li><li>Sandbox runner</li><li>Storage adapter</li><li>Escrow contract</li></ul>
+      <div class="grp"><span class="num" style="background:var(--grey)">5</span>External Services</div>
+      <ul><li>Base Sepolia RPC &amp; USDC</li><li>Wallets &amp; Google sign-in</li><li>GitHub API</li><li>AI providers</li><li>S3 object storage</li><li>Docker engine</li><li>PostgreSQL 16</li></ul>
+    </div>
+
+    <div>
+      <div class="layer l1">
+        <h2>1. Presentation Module <span style="font-weight:normal;font-size:16px">· apps/web/src/app, components</span></h2>
+        <div class="row" style="grid-template-columns:repeat(3,1fr)">
+          <div class="mod wide"><i data-lucide="monitor" width="40" height="40"></i><div><div class="t">Web UI</div>Marketplace · Issue detail · Dashboard · Profile · Inbox</div></div>
+          <div class="mod wide"><i data-lucide="wallet" width="40" height="40"></i><div><div class="t">Wallet Connect</div>thirdweb wallets · Google in-app wallet · SIWE</div></div>
+          <div class="mod wide"><i data-lucide="shield-check" width="40" height="40"></i><div><div class="t">Admin Console</div>Moderation · ruling drafts · indexer status</div></div>
+        </div>
+      </div>
+      <div class="arrows"><i data-lucide="arrow-down" width="30" height="30"></i><i data-lucide="arrow-down" width="30" height="30"></i><i data-lucide="arrow-down" width="30" height="30"></i></div>
+
+      <div class="layer l2">
+        <h2>2. API Module <span style="font-weight:normal;font-size:16px">· apps/web/server.ts (port 4000)</span></h2>
+        <div class="row" style="grid-template-columns:repeat(4,1fr)">
+          <div class="mod wide"><i data-lucide="network" width="34" height="34"></i><div><div class="t">GraphQL API</div>Yoga + Pothos · /api/graphql</div></div>
+          <div class="mod wide"><i data-lucide="route" width="34" height="34"></i><div><div class="t">REST Routes</div>auth · uploads · GitHub webhook · source snapshots</div></div>
+          <div class="mod wide"><i data-lucide="radio" width="34" height="34"></i><div><div class="t">Realtime</div>Socket.IO rooms · chat · escrow updates</div></div>
+          <div class="mod wide"><i data-lucide="lock" width="34" height="34"></i><div><div class="t">Request Guards</div>session · rate limit · query depth · AI Guard (21 rules)</div></div>
+        </div>
+      </div>
+      <div class="arrows"><i data-lucide="arrow-down" width="30" height="30"></i><i data-lucide="arrow-down" width="30" height="30"></i><i data-lucide="arrow-down" width="30" height="30"></i><i data-lucide="arrow-down" width="30" height="30"></i></div>
+
+      <div class="layer l3">
+        <h2>3. Business Modules <span style="font-weight:normal;font-size:16px">· apps/web/src/graphql/modules, lib</span></h2>
+        <div class="row" style="grid-template-columns:repeat(4,1fr)">
+          <div class="mod"><div class="ic"><i data-lucide="users" width="34" height="34"></i></div><div class="t">3.1 Identity &amp; Profile</div><div class="p">user · skill · location · review</div><ul><li>Wallet and Google sessions</li><li>Profile, skills, location</li><li>GitHub link and verification</li><li>Star reviews and reputation</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="store" width="34" height="34"></i></div><div class="t">3.2 Marketplace</div><div class="p">issue · lib/services/similar-issues</div><ul><li>Bounty drafts and publishing</li><li>Search, filters, pagination</li><li>Comments and view counts</li><li>Similar-issue matching</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="file-check" width="34" height="34"></i></div><div class="t">3.3 Applications &amp; Reuse</div><div class="p">application</div><ul><li>Apply, withdraw, reject</li><li>Reuse a fix at 50% of the bounty</li><li>Select developer</li><li>24-hour funding reservation</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="coins" width="34" height="34"></i></div><div class="t">3.4 Escrow &amp; Payment</div><div class="p">escrow · lib/escrow</div><ul><li>EIP-712 funding intent</li><li>Prepare deposit, release, claim</li><li>10% fee paid by the client</li><li>Claimable balances</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="flask-conical" width="34" height="34"></i></div><div class="t">3.5 Delivery &amp; Sandbox</div><div class="p">submission · lib/test-runs</div><ul><li>Submission drafts, submitWork</li><li>AI TestGen acceptance criteria</li><li>Source snapshot of the repo</li><li>Sandbox test runs</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="scale" width="34" height="34"></i></div><div class="t">3.6 Disputes &amp; Admin</div><div class="p">dispute · admin</div><ul><li>Evidence manifests (72 h)</li><li>Advisory AI analysis</li><li>Ruling drafts for Arbiter Safe</li><li>Ban users, hide issues</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="messages-square" width="34" height="34"></i></div><div class="t">3.7 Chat &amp; Notification</div><div class="p">chat · notification</div><ul><li>Issue and application chats</li><li>Inbox and unread counts</li><li>File attachments</li><li>In-app notifications</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="bot" width="34" height="34"></i></div><div class="t">3.8 AI &amp; Analytics</div><div class="p">ai · analytics · src/ai</div><ul><li>Model router (Groq, OpenAI)</li><li>Prompt guard and redaction</li><li>Audit hash of AI calls</li><li>Dashboard and admin metrics</li></ul></div>
+        </div>
+      </div>
+      <div class="arrows"><svg width="1400" height="34"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker></defs>
+        <g stroke="#333" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#a)"><line x1="100" y1="2" x2="100" y2="30"/><line x1="340" y1="2" x2="340" y2="30"/><line x1="580" y1="2" x2="580" y2="30"/><line x1="820" y1="2" x2="820" y2="30"/><line x1="1060" y1="2" x2="1060" y2="30"/><line x1="1300" y1="2" x2="1300" y2="30"/></g></svg></div>
+
+      <div class="layer l4">
+        <h2>4. Data &amp; Infrastructure Modules</h2>
+        <div class="row" style="grid-template-columns:repeat(7,1fr)">
+          <div class="mod"><div class="ic"><i data-lucide="database" width="32" height="32"></i></div><div class="t">4.1 Database</div><div class="p">packages/database</div><ul><li>Prisma schema: 38 models, 25 enums</li><li>Migrations, client</li><li>Reputation helper</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="package" width="32" height="32"></i></div><div class="t">4.2 Shared</div><div class="p">packages/shared</div><ul><li>Escrow ABI and fold</li><li>Fee and money helpers</li><li>Chain guard, constants</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="blocks" width="32" height="32"></i></div><div class="t">4.3 Chain Indexer</div><div class="p">worker: chain, indexer, effects</div><ul><li>Safe-head log scan</li><li>ChainEvent store</li><li>Fold into EscrowProjection</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="timer" width="32" height="32"></i></div><div class="t">4.4 Jobs &amp; Reconciler</div><div class="p">worker: jobs, reconciler</div><ul><li>Deadlines, reservation expiry</li><li>Intents, auto-claim</li><li>Ledger reconciliation</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="container" width="32" height="32"></i></div><div class="t">4.5 Sandbox Runner</div><div class="p">worker: runner, runtime</div><ul><li>Docker sandbox</li><li>Vitest and Pytest runs</li><li>Max 20 runs per issue / 24 h</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="hard-drive" width="32" height="32"></i></div><div class="t">4.6 Storage Adapter</div><div class="p">web: lib/storage, upload</div><ul><li>S3-compatible client</li><li>Two-step upload, SHA-256</li><li>Max 50 MB per file</li></ul></div>
+          <div class="mod"><div class="ic"><i data-lucide="file-code-2" width="32" height="32"></i></div><div class="t">4.7 Escrow Contract</div><div class="p">apps/contracts</div><ul><li>BloodyRoarEscrow.sol</li><li>USDC custody, settlement</li><li>Dispute phases, claims</li></ul></div>
+        </div>
+      </div>
+      <div class="arrows"><i data-lucide="arrow-down-up" width="30" height="30"></i><i data-lucide="arrow-down-up" width="30" height="30"></i><i data-lucide="arrow-down-up" width="30" height="30"></i><i data-lucide="arrow-down-up" width="30" height="30"></i></div>
+
+      <div class="layer l5">
+        <h2>5. External Services</h2>
+        <div class="row" style="grid-template-columns:repeat(7,1fr)">
+          <div class="mod wide"><i data-lucide="link" width="26" height="26"></i><div class="t" style="margin:0">Base Sepolia RPC · USDC</div></div>
+          <div class="mod wide"><i data-lucide="key-round" width="26" height="26"></i><div class="t" style="margin:0">Wallets · Google</div></div>
+          <div class="mod wide"><i data-lucide="github" width="26" height="26"></i><div class="t" style="margin:0">GitHub API</div></div>
+          <div class="mod wide"><i data-lucide="sparkles" width="26" height="26"></i><div class="t" style="margin:0">AI providers</div></div>
+          <div class="mod wide"><i data-lucide="cloud" width="26" height="26"></i><div class="t" style="margin:0">S3 storage</div></div>
+          <div class="mod wide"><i data-lucide="box" width="26" height="26"></i><div class="t" style="margin:0">Docker engine</div></div>
+          <div class="mod wide"><i data-lucide="server" width="26" height="26"></i><div class="t" style="margin:0">PostgreSQL 16</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <h3>Legend</h3>
+        <div class="lg"><svg width="70" height="14"><line x1="0" y1="7" x2="58" y2="7" stroke="#333" stroke-width="2"/><path d="M56,1 L68,7 L56,13 z" fill="#333"/></svg>Provides / Uses</div>
+        <div class="lg"><svg width="70" height="14"><line x1="0" y1="7" x2="58" y2="7" stroke="#333" stroke-width="2" stroke-dasharray="7 5"/><path d="M56,1 L68,7 L56,13 z" fill="#333"/></svg>Depends on (import)</div>
+        <div class="lg"><svg width="70" height="30"><g transform="translate(20,0)"><line x1="12" y1="2" x2="12" y2="28" stroke="#333" stroke-width="2"/><path d="M6,8 L12,0 L18,8 z M6,22 L12,30 L18,22 z" fill="#333"/></g></svg>Calls an external service</div>
+        <div class="lg"><svg width="70" height="26"><rect x="6" y="2" width="56" height="22" rx="5" fill="#fff" stroke="#333" stroke-width="1.5"/></svg>Module</div>
+      </div>
+      <div class="panel notes">
+        <h3>Notes</h3>
+        <ul>
+          <li>Web (layers 1–3, 4.6) and Worker (4.3–4.5) are separate Bun processes. They share data only through 4.1 Database and 4.2 Shared, and never import each other.</li>
+          <li>4.7 Escrow Contract exports its ABI into 4.2 Shared with <code>export-abi.ts</code>; nobody edits the ABI by hand.</li>
+          <li>Money moves only on-chain. The web prepares calldata, the user's wallet signs it, and the indexer projects the result back into the database.</li>
+          <li>AI modules are advisory only and pass through the AI Guard first.</li>
+        </ul>
+      </div>
+      <div class="panel stack">
+        <h3>Module Structure (Layers)</h3>
+        <div style="border-color:var(--blue);background:var(--blue-bg)">1. Presentation</div><div class="down">↓</div>
+        <div style="border-color:var(--amber);background:var(--amber-bg)">2. API</div><div class="down">↓</div>
+        <div style="border-color:var(--green);background:var(--green-bg)">3. Business Modules</div><div class="down">↓</div>
+        <div style="border-color:var(--violet);background:var(--violet-bg)">4. Data &amp; Infrastructure</div><div class="down">↕</div>
+        <div style="border-color:var(--grey);background:var(--grey-bg)">5. External Services</div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+window.ready = false;
+lucide.createIcons();
+window.ready = true;
+</script>
+</body>
+</html>

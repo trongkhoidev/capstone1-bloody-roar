@@ -1,0 +1,239 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Bloody-Roar Class Diagram</title>
+<style>
+  body { margin: 0; background: #fff; font-family: "DejaVu Sans", Arial, sans-serif; }
+  #sheet { position: relative; width: 2720px; height: 2080px; background: #fff; }
+  #sheet h1 { position: absolute; left: 40px; top: 6px; margin: 0; font-size: 30px; color: #0b2239; }
+  .box { position: absolute; border: 1.5px solid #82b366; background: #fff; box-shadow: 4px 4px 0 #c8c8c8; font-size: 15px; min-width: 190px; }
+  .box .hd { background: #d5e8d4; border-bottom: 1.5px solid #82b366; padding: 7px 12px; text-align: center; font-weight: bold; font-size: 17px; color: #0b2239; }
+  .box .sec { padding: 5px 12px; line-height: 1.55; white-space: nowrap; }
+  .box .sec + .sec { border-top: 1.5px solid #222; }
+  .box.enm { border-color: #d6b656; background: #fff2cc; }
+  .box.enm .hd { background: #fff2cc; border-bottom-color: #d6b656; font-weight: normal; }
+  .box.ifc { border-color: #b85450; background: #f8cecc; }
+  .box.ifc .hd { background: #f8cecc; border-bottom-color: #b85450; font-weight: normal; }
+  .box .st { display: block; font-size: 14px; }
+  .box .nm { font-weight: bold; text-decoration: underline; }
+  svg { position: absolute; left: 0; top: 0; overflow: visible; }
+  .lbl { font-size: 14px; fill: #12355b; }
+  .mul { font-size: 15px; fill: #000; }
+  #legend { position: absolute; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="sheet"><h1>Class Diagram for Bloody-Roar</h1></div>
+<script>
+window.ready = false;
+const C = (name, x, y, attrs = [], methods = []) => ({ name, x, y, attrs, methods, kind: "cls" });
+const E = (name, x, y, values) => ({ name, x, y, attrs: values, methods: [], kind: "enm" });
+const I = (name, x, y, methods) => ({ name, x, y, attrs: [], methods, kind: "ifc" });
+
+const boxes = [
+  C("Guest", 40, 70, [], ["signInWithWallet(): Session", "signInWithGoogle(): Session"]),
+  I("Search", 40, 250, ["searchIssues(filter): Issue[]", "similarIssues(issueId): IssueSimilarity[]"]),
+  I("EscrowContract", 40, 440, ["deposit(escrowKey, amount): void", "submitWork(deliveryHash): void", "releaseFunds(): void", "raiseDispute(evidenceHash): void", "claim(): void"]),
+  C("Account", 40, 720, ["id: string", "walletAddress: string", "email: string", "githubUsername: string", "isGithubVerified: bool", "isBanned: bool"], ["linkGithub(): bool", "unlinkGithub(): bool", "updateProfile(): bool"]),
+  C("Session", 40, 1110, ["refreshHash: string", "expiresAt: datetime", "revokedAt: datetime"], ["revoke(): void"]),
+  C("Notification", 40, 1340, ["type: NotificationType", "title: string", "isRead: bool"], ["markRead(): void"]),
+  C("ClaimableBalance", 40, 1570, ["address: string", "amountRaw: decimal"], ["prepareClaim(): TransactionIntent"]),
+
+  C("Admin", 470, 70, [], ["banUser(): bool", "unbanUser(): bool", "hideIssue(): bool", "draftRuling(): RulingDraft"]),
+  C("Member", 470, 400, ["reputationScore: float", "completedTaskCount: int", "skills: string[]"], ["createIssue(): Issue", "applyToIssue(reuseOfIssueId): Application", "submitWork(): Submission", "raiseDispute(): Dispute", "submitReview(): Review", "claim(): bool"]),
+  C("RulingDraft", 1130, 70, ["kind: string", "clientBps: int", "rationale: string", "decisionHash: string"]),
+  C("ArbiterSafe", 1480, 70, ["address: string"], ["postInitialRuling(clientBps): void", "postFinalRuling(clientBps): void"]),
+
+  C("IssueSimilarity", 880, 180, ["score: float", "createdAt: datetime"]),
+  C("IssueComment", 880, 300, ["body: string", "createdAt: datetime"]),
+  C("Review", 880, 420, ["rating: int", "comment: string"]),
+  C("Issue", 1130, 400, ["id: string", "title: string", "description: string", "category: IssueCategory", "status: IssueStatus", "bountyAmount: decimal", "isDraft: bool", "deliveryDeadline: datetime", "viewCount: int"], ["publish(): bool", "cancel(): bool", "selectDeveloper(applicationId): FundingReservation", "recordView(): void"]),
+
+  C("Token", 1620, 340, ["symbol: string", "address: string", "decimals: int", "chainId: int"]),
+  C("TestCase", 1950, 400, ["title: string", "given: string", "when: string", "then: string", "source: TestCaseSource", "isApproved: bool"], ["approve(): bool"]),
+  C("SourceSnapshot", 1950, 720, ["repoUrl: string", "commitSha: string", "framework: TestFramework", "status: SourceSnapshotStatus"], ["rerunBaseCheck(): TestRun"]),
+
+  C("Application", 470, 1000, ["status: ApplicationStatus", "message: string", "reuseOfIssueId: string"], ["withdraw(): bool", "reject(): bool", "reusePrice(): decimal"]),
+  C("FundingReservation", 860, 1000, ["escrowKey: string", "amountRaw: decimal", "deliveryDeadline: datetime", "status: ReservationStatus", "expiresAt: datetime"], ["submitFundingIntent(): bool", "cancel(): bool", "expire(): void"]),
+  C("Dispute", 1200, 1000, ["status: DisputeStatus", "phase: EscrowPhase", "reason: string", "suggestedClientBps: int", "finalClientBps: int", "challengeDeadline: datetime"], ["analyzeWithAI(): json", "challenge(): bool"]),
+  C("Submission", 1540, 1000, ["pullRequestUrl: string", "commitSha: string", "deliveryHash: string", "status: SubmissionStatus", "changesRequested: bool"], ["requestChanges(): bool", "runTests(): TestRun"]),
+  C("TestRun", 1950, 1000, ["kind: TestRunKind", "status: TestRunStatus", "bundleSha256: string", "results: json"]),
+
+  C("EscrowProjection", 860, 1390, ["escrowIdHash: string", "phase: EscrowPhase", "amountRaw: decimal", "developerAmountRaw: decimal", "platformFeeRaw: decimal"], ["applyEvent(ChainEvent): void"]),
+  C("EvidenceManifest", 1200, 1390, ["side: string", "manifestHash: string", "storageKey: string"]),
+  C("Conversation", 1540, 1390, ["kind: ConversationKind", "lastMessageAt: datetime"], ["markRead(): void"]),
+  C("ConversationParticipant", 1540, 1640, ["role: ParticipantRole", "lastReadAt: datetime"]),
+  C("Message", 1950, 1390, ["content: string", "type: MessageType", "isDeleted: bool", "editedAt: datetime"], ["edit(): bool", "delete(): bool"]),
+  C("Attachment", 2300, 1390, ["fileName: string", "fileSize: int", "sha256: string", "status: AttachmentStatus"]),
+
+  E("IssueStatus", 1830, 70, ["OPEN", "AWAITING_FUNDING", "IN_PROGRESS", "COMPLETED", "CANCELLED", "DISPUTED"]),
+  E("ApplicationStatus", 2045, 70, ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"]),
+  E("SubmissionStatus", 2270, 70, ["DRAFT", "PENDING_CHAIN", "SUBMITTED", "SUPERSEDED"]),
+  E("ReservationStatus", 2490, 70, ["AWAITING_FUNDING", "FUNDED", "EXPIRED", "CANCELLED", "MISMATCHED"]),
+  E("EscrowPhase", 2270, 330, ["NONE", "FUNDED", "DISPUTED", "INITIAL_RULING", "CHALLENGED", "FINAL_RULING", "RESOLVED"]),
+  E("DisputeStatus", 2490, 330, ["OPEN", "ANALYZING", "PROPOSED", "CHALLENGED", "FINAL_RULING", "RESOLVED"]),
+  E("TestRunStatus", 2490, 620, ["QUEUED", "RUNNING", "PASSED", "FAILED", "ERROR", "TIMEOUT"]),
+];
+
+const edges = [
+  ["Guest", "Search", "uses", "«uses»"],
+  ["Member", "Search", "uses", "«uses»"],
+  ["Member", "EscrowContract", "uses", "«signs calls»"],
+  ["Admin", "Member", "ext", "Extends"],
+  ["Member", "Account", "comp", "", "1", "1"],
+  ["Account", "Session", "comp", "opens", "1", "*"],
+  ["Member", "Notification", "nav", "receives", "1", "*", 0, [[440, 690], [440, 1400]]],
+  ["Member", "ClaimableBalance", "assoc", "can claim", "1", "*", 0, [[425, 670], [425, 1630]]],
+
+  ["Admin", "RulingDraft", "nav", "drafts", "1", "*"],
+  ["ArbiterSafe", "RulingDraft", "nav", "signs", "1", "*"],
+  ["RulingDraft", "Issue", "nav", "rules on", "*", "1"],
+
+  ["Member", "Issue", "nav", "posts", "1", "*", -18],
+  ["Member", "Issue", "nav", "assigned to", "0..1", "*", 18],
+  ["Member", "IssueSimilarity", "nav", "fixed by", "1", "*", 0, [[840, 225]]],
+  ["Issue", "IssueSimilarity", "comp", "similar to", "1", "*", 0, [[1095, 205]]],
+  ["IssueSimilarity", "Issue", "nav", "matched issue", "*", "1", 0, [[1100, 250]], 1],
+  ["Member", "IssueComment", "nav", "writes", "1", "*", 0, [[840, 345]]],
+  ["Issue", "IssueComment", "comp", "", "1", "*", 0, [[1095, 345]]],
+  ["Member", "Review", "nav", "rates", "1", "*"],
+  ["Issue", "Review", "comp", "", "1", "0..1"],
+  ["Issue", "Token", "nav", "priced in", "*", "1"],
+  ["Issue", "TestCase", "comp", "", "1", "*"],
+  ["Issue", "SourceSnapshot", "comp", "", "1", "0..1"],
+
+  ["Member", "Application", "nav", "applies", "1", "*"],
+  ["Issue", "Application", "comp", "", "1", "*", -24],
+  ["Application", "Issue", "nav", "reuses", "*", "0..1", -24],
+  ["Application", "FundingReservation", "assoc", "selected as", "1", "0..1"],
+  ["Issue", "FundingReservation", "assoc", "funded by", "1", "*"],
+  ["FundingReservation", "EscrowProjection", "assoc", "deposits into", "1", "0..1"],
+  ["Member", "Dispute", "nav", "raises", "1", "*"],
+  ["Issue", "Dispute", "comp", "", "1", "0..1"],
+  ["Dispute", "EvidenceManifest", "comp", "", "1", "*"],
+  ["Member", "Submission", "nav", "submits", "1", "*"],
+  ["Issue", "Submission", "comp", "", "1", "*"],
+  ["Submission", "TestRun", "comp", "", "0..1", "*"],
+  ["Issue", "TestRun", "comp", "base checks", "1", "*", 0, [[1880, 900]]],
+
+  ["Issue", "Conversation", "comp", "", "1", "*", 0, [[1500, 900], [1500, 1330], [1680, 1330]]],
+  ["Application", "Conversation", "assoc", "opens chat", "1", "0..1", 0, [[640, 1300], [1460, 1300], [1460, 1445]], 1],
+  ["Conversation", "ConversationParticipant", "comp", "", "1", "*"],
+  ["Conversation", "Message", "comp", "", "1", "*"],
+  ["Message", "Attachment", "comp", "", "0..1", "*"],
+  ["Member", "ConversationParticipant", "assoc", "joins", "1", "*", 0, [[455, 710], [455, 1990], [1640, 1990]]],
+  ["Member", "Message", "nav", "sends", "1", "*", 0, [[410, 650], [410, 2030], [2050, 2030]]],
+];
+
+const sheet = document.getElementById("sheet");
+const el = {};
+for (const b of boxes) {
+  const d = document.createElement("div");
+  d.className = `box ${b.kind}`;
+  d.style.left = `${b.x}px`;
+  d.style.top = `${b.y}px`;
+  const stereo = b.kind === "enm" ? "«enumeration»" : b.kind === "ifc" ? "«interface»" : "";
+  const head = stereo ? `<span class="st">${stereo}</span><span class="nm">${b.name}</span>` : b.name;
+  const secs = [b.attrs, b.methods].filter((s) => s.length).map((s) => `<div class="sec">${s.join("<br>")}</div>`).join("");
+  d.innerHTML = `<div class="hd">${head}</div>${secs}`;
+  sheet.appendChild(d);
+  el[b.name] = d;
+}
+
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.createElementNS(NS, "svg");
+svg.setAttribute("width", sheet.offsetWidth);
+svg.setAttribute("height", sheet.offsetHeight);
+svg.innerHTML = `<defs>
+  <marker id="open" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" orient="auto-start-reverse"><path d="M1,1 L11,6 L1,11" fill="none" stroke="#000" stroke-width="1.4"/></marker>
+  <marker id="nav" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M0,0 L12,6 L0,12 L3,6 z" fill="#000"/></marker>
+  <marker id="tri" viewBox="0 0 16 16" refX="15" refY="8" markerWidth="20" markerHeight="20" orient="auto-start-reverse"><path d="M1,1 L15,8 L1,15 z" fill="#fff" stroke="#000" stroke-width="1.3"/></marker>
+  <marker id="dia" viewBox="0 0 20 12" refX="1" refY="6" markerWidth="22" markerHeight="13" orient="auto"><path d="M1,6 L10,1 L19,6 L10,11 z" fill="#000"/></marker>
+</defs>`;
+sheet.insertBefore(svg, sheet.firstChild.nextSibling);
+
+const rect = (n) => { const e = el[n]; return { x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight }; };
+function clip(r, from, to) {
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2, dx = to.x - from.x, dy = to.y - from.y;
+  const tx = dx ? (r.w / 2) / Math.abs(dx) : Infinity, ty = dy ? (r.h / 2) / Math.abs(dy) : Infinity;
+  const t = Math.min(tx, ty);
+  return { x: from.x + dx * t, y: from.y + dy * t };
+}
+const add = (tag, attrs, text) => {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text) n.textContent = text;
+  svg.appendChild(n);
+  return n;
+};
+
+const segHits = (p, q, r) => {
+  for (let i = 1; i < 20; i++) {
+    const x = p.x + (q.x - p.x) * i / 20, y = p.y + (q.y - p.y) * i / 20;
+    if (x > r.x + 2 && x < r.x + r.w - 2 && y > r.y + 2 && y < r.y + r.h - 2) return true;
+  }
+  return false;
+};
+window.issues = [];
+const labelRects = [];
+for (const [a, b, kind, label, ma, mb, off = 0, via = [], seg] of edges) {
+  const ra = rect(a), rb = rect(b);
+  const ca = { x: ra.x + ra.w / 2, y: ra.y + ra.h / 2 }, cb = { x: rb.x + rb.w / 2, y: rb.y + rb.h / 2 };
+  const pts = [ca, ...via.map(([x, y]) => ({ x, y })), cb];
+  const d0 = { x: pts[1].x - pts[0].x, y: pts[1].y - pts[0].y }, l0 = Math.hypot(d0.x, d0.y);
+  const n0 = { x: -d0.y / l0, y: d0.x / l0 };
+  if (off && !via.length) { pts[0] = { x: ca.x + n0.x * off, y: ca.y + n0.y * off }; pts[1] = { x: cb.x + n0.x * off, y: cb.y + n0.y * off }; }
+  pts[0] = clip(ra, pts[0], pts[1]);
+  pts[pts.length - 1] = clip(rb, pts[pts.length - 1], pts[pts.length - 2]);
+  const path = add("polyline", { points: pts.map((p) => `${p.x},${p.y}`).join(" "), fill: "none", stroke: "#000", "stroke-width": 1.4 });
+  if (kind === "uses") { path.setAttribute("stroke-dasharray", "7 5"); path.setAttribute("marker-end", "url(#open)"); }
+  if (kind === "nav") path.setAttribute("marker-end", "url(#nav)");
+  if (kind === "ext") path.setAttribute("marker-end", "url(#tri)");
+  if (kind === "comp") path.setAttribute("marker-start", "url(#dia)");
+  for (let i = 0; i < pts.length - 1; i++)
+    for (const o of boxes) if (o.name !== a && o.name !== b && segHits(pts[i], pts[i + 1], rect(o.name))) window.issues.push(`${a} -> ${b} crosses ${o.name}`);
+  const unit = (p, q) => { const L = Math.hypot(q.x - p.x, q.y - p.y); return { x: (q.x - p.x) / L, y: (q.y - p.y) / L }; };
+  const mul = (pt, dir, text, flip) => {
+    if (!text) return;
+    const n = { x: -dir.y * flip, y: dir.x * flip };
+    add("text", { x: pt.x + dir.x * 26 + n.x * 14, y: pt.y + dir.y * 26 + n.y * 14 + 5, class: "mul", "text-anchor": "middle", "font-size": text === "*" ? 21 : 15 }, text);
+  };
+  mul(pts[0], unit(pts[0], pts[1]), ma, 1);
+  mul(pts[pts.length - 1], unit(pts[pts.length - 1], pts[pts.length - 2]), mb, -1);
+  if (label) {
+    const k = seg ?? (via.length === 1 ? 0 : pts.length - 2), p = pts[k], q = pts[k + 1];
+    const dir = unit(p, q);
+    const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+    const fwd = kind === "nav" && (pts.length > 2 ? unit(pts[pts.length - 2], pts[pts.length - 1]) : dir);
+    const txt = kind === "nav" ? (fwd.x < -0.3 ? `◂ ${label}` : fwd.x > 0.3 ? `${label} ▸` : fwd.y > 0 ? `${label} ▾` : `${label} ▴`) : label;
+    const t = add("text", { x: mx, y: my + 5, class: "lbl", "text-anchor": "middle" }, txt);
+    const bb = t.getBBox();
+    const bg = add("rect", { x: bb.x - 3, y: bb.y - 1, width: bb.width + 6, height: bb.height + 2, fill: "#fff" });
+    svg.insertBefore(bg, t);
+    for (const r of labelRects) if (bb.x < r.x + r.width && r.x < bb.x + bb.width && bb.y < r.y + r.height && r.y < bb.y + bb.height) window.issues.push(`label "${label}" overlaps another label`);
+    for (const o of boxes) { const r = rect(o.name); if (bb.x < r.x + r.w && r.x < bb.x + bb.width && bb.y < r.y + r.h && r.y < bb.y + bb.height) window.issues.push(`label "${label}" overlaps ${o.name}`); }
+    labelRects.push(bb);
+  }
+}
+for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) {
+  const r = rect(a.name), q = rect(b.name);
+  if (r.x < q.x + q.w + 20 && q.x < r.x + r.w + 20 && r.y < q.y + q.h + 20 && q.y < r.y + r.h + 20) window.issues.push(`box ${a.name} too close to ${b.name}`);
+}
+
+const lg = document.createElement("div");
+lg.id = "legend";
+lg.style.left = "2130px";
+lg.style.top = "1700px";
+lg.innerHTML = `<b>Notation</b> (UML, as in the Stack Overflow OOD case study)<br>
+◆── composition: the part cannot exist without the whole<br>
+──▶ directed association, label reads in the arrow direction<br>
+──▷ inheritance (Admin extends Member)<br>
+- - -&gt; «uses»: depends on an interface<br>
+Member is one account that posts on some issues and works on others (D-21);<br>there are no separate Client and Developer classes.<br>
+Source: packages/database/prisma/schema.prisma, GraphQL mutations, BloodyRoarEscrow.sol (main).`;
+sheet.appendChild(lg);
+window.ready = true;
+</script>
+</body>
+</html>

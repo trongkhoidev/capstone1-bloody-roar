@@ -108,8 +108,9 @@ export default async function GuidePage() {
           <Steps items={[
             ["Prepare the source", <>Choose a public GitHub repository and branch, then {ui("Prepare from GitHub")}. Or upload the code as a ZIP.</>],
             ["Write the bug brief", <>Fill in current behaviour, expected behaviour and steps to reproduce, and pick the source file involved. A concrete example (what you call, what you get, what you expect) matters most. Stuck? {ui("Help me fill this in")} asks you a few questions.</>],
-            ["Generate and approve criteria", <>{ui("Generate with AI")} drafts acceptance criteria with test code. Read each one, edit it, add your own with {ui("+ Add a criterion")}, and approve the ones you agree with. Only approved criteria count.</>],
-            ["Run the base check", "It runs the approved tests on the current code, so you can see how they behave before any fix."],
+            ["Generate criteria", <>{ui("Generate with AI")} drafts acceptance criteria with test code. Read each one, edit it, or add your own with {ui("+ Add a criterion")}.</>],
+            ["Run the base check", <>Each test with code runs on the current code by itself; after editing a test press {ui("Run base check again")}. A test for the bug must fail on its assertion, and a test for behaviour that already works must pass.</>],
+            ["Approve the criteria", <>{ui("Approve")} unlocks only after a test passes the base check. Only approved criteria run on deliveries.</>],
           ]} />
           <Note warn>Preparing a new source resets approval of the automated tests. Without source code, AI drafts criteria in words only and nothing runs on submissions.</Note>
         </Section>
@@ -145,7 +146,7 @@ export default async function GuidePage() {
           <SubmitFigure />
           <p>Do the steps in order. The bar at the top of the card updates by itself as you go, and each button unlocks only after the step before it is done: {ui("Prepare submission")} needs a delivery (and passing tests, if the bounty has them), {ui("Submit for review")} needs a prepared submission.</p>
           <Steps items={[
-            ["Upload patch", <>Write a {ui("Summary of changes")} (what changed and how to verify it), paste the {ui("Pull request URL")}, and optionally the {ui("Commit SHA")} and files up to 50 MB. If the bounty has approved tests, press {ui("Save draft to run tests")} first.</>],
+            ["Upload patch", <>Write a {ui("Summary of changes")} (what changed and how to verify it), paste the {ui("Pull request URL")}, and optionally the {ui("Commit SHA")}. Files up to 50 MB are optional, except when the bounty has approved tests: then a .patch or .diff file is required, because the tests run on that file and not on the PR link. Press {ui("Save draft to run tests")} after attaching it.</>],
             ["Run tests", <>Only when the client approved automated tests. The checks run on your draft; you need {ui("All checks passed")} to continue. Open {ui("View test log")} if something fails, fix it, save the draft again and rerun. Without tests this step is skipped.</>],
             ["Prepare", <>{ui("Prepare submission")} freezes the delivery and computes its hash. If you edit any field afterwards, prepare again.</>],
             ["Sign", <>{ui("Submit for review")} opens your wallet. Signing records the delivery hash on-chain and starts the client&apos;s 7-day review window.</>],

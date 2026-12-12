@@ -41,3 +41,15 @@ it("shows an icon on every sidebar entry and group", async () => {
   for (const link of nav.querySelectorAll("a")) expect(link.querySelector("svg")).not.toBeNull();
   for (const group of ["Start here", "When you post", "When you solve", "Reference"]) expect(within(nav).getByText(group).querySelector("svg")).not.toBeNull();
 });
+
+it("orders the base check before approval and requires a patch file when tests run", async () => {
+  session.user = null;
+  const { container } = render(await GuidePage());
+  const steps = [...container.querySelectorAll("#source-checks li b")].map((step) => step.textContent);
+  const base = steps.indexOf("Run the base check");
+  const approve = steps.indexOf("Approve the criteria");
+  expect(base).toBeGreaterThan(-1);
+  expect(approve).toBeGreaterThan(base);
+  expect(container.querySelector("#source-checks")?.textContent).not.toMatch(/runs the approved tests/i);
+  expect(container.querySelector("#submit-work")?.textContent).toMatch(/\.patch or \.diff file is required/i);
+});

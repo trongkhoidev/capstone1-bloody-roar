@@ -108,8 +108,8 @@ export function SourceChecksFigure() {
   const boxes = [
     ["Source code", "Public GitHub repo + branch, or a ZIP upload.", <GitBranch key="i" size={16} />],
     ["Bug brief", "Current vs expected behaviour, steps to reproduce, a source file.", null],
-    ["Acceptance criteria", "AI drafts tests from the brief. You edit and approve each one.", null],
-    ["Base check", "Runs the approved tests on the current code.", null],
+    ["Acceptance criteria", "AI drafts tests from the brief. You edit each one.", null],
+    ["Base check", "Runs each test on the current code. Approve unlocks once it passes.", null],
   ] as const;
   return (
     <Figure caption="Figure 3. Optional setup on the bounty page after publishing: Manage source & checks. Approved tests then gate every submission.">

@@ -7,7 +7,7 @@ import { saveConversationMessage } from "../lib/chat-messages";
 import { execute, loadSchema } from "./graphql-execute";
 
 const address = () => `0x${randomBytes(20).toString("hex")}`;
-const SECRET = "Correct-Horse-Battery-42";
+const PLAINTEXT = "Correct-Horse-Battery-42";
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("secret chat messages (real database)", () => {
   let client: Awaited<ReturnType<typeof prisma.user.create>>, developer: typeof client, outsider: typeof client, admin: typeof client;
@@ -29,7 +29,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("secret chat messages (real data
     openIssueId = (await prisma.issue.create({ data: { title: "Chat secret open", description: "Chat secret open fixture", category: "BUG_FIX", clientId: client.id, status: "OPEN", tokenId, bountyAmount: "100" } })).id;
     const application = await prisma.application.create({ data: { issueId: openIssueId, developerId: developer.id, status: "PENDING" } });
     applicationRoomId = (await prisma.conversation.create({ data: { kind: "APPLICATION", issueId: openIssueId, applicationId: application.id, participants: { create: [{ userId: client.id, role: "CLIENT" }, { userId: developer.id, role: "APPLICANT" }] } } })).id;
-    secretId = (await saveConversationMessage(prisma, client, { conversationId, issueId, type: "SECRET", content: `staging key ${SECRET}` })).message.id;
+    secretId = (await saveConversationMessage(prisma, client, { conversationId, issueId, type: "SECRET", content: `staging key ${PLAINTEXT}` })).message.id;
   }, 60_000);
 
   afterAll(async () => {
@@ -45,9 +45,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("secret chat messages (real data
   it("stores only ciphertext and keeps the secret out of the notification", async () => {
     const stored = await prisma.message.findUniqueOrThrow({ where: { id: secretId } });
     expect(stored.type).toBe("SECRET");
-    expect(stored.content).not.toContain(SECRET);
+    expect(stored.content).not.toContain(PLAINTEXT);
     const notification = await prisma.notification.findFirstOrThrow({ where: { userId: developer.id, data: { path: ["messageId"], equals: secretId } } });
-    expect(notification.body).not.toContain(SECRET);
+    expect(notification.body).not.toContain(PLAINTEXT);
   });
 
   it("lists the message with empty content", async () => {
@@ -58,8 +58,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("secret chat messages (real data
 
   it("reveals the plaintext to both participants only", async () => {
     const reveal = (user: typeof client) => execute(`mutation($id: ID!) { revealSecretMessage(id: $id) }`, { user, db: prisma }, { id: secretId });
-    expect((await reveal(developer)).data).toEqual({ revealSecretMessage: `staging key ${SECRET}` });
-    expect((await reveal(client)).data).toEqual({ revealSecretMessage: `staging key ${SECRET}` });
+    expect((await reveal(developer)).data).toEqual({ revealSecretMessage: `staging key ${PLAINTEXT}` });
+    expect((await reveal(client)).data).toEqual({ revealSecretMessage: `staging key ${PLAINTEXT}` });
     expect((await reveal(outsider)).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
     expect((await reveal(admin)).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
   });
@@ -70,7 +70,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("secret chat messages (real data
   });
 
   it("refuses a secret in an application room", async () => {
-    await expect(saveConversationMessage(prisma, client, { conversationId: applicationRoomId, issueId: openIssueId, type: "SECRET", content: SECRET })).rejects.toMatchObject({ extensions: { code: "FORBIDDEN" } });
+    await expect(saveConversationMessage(prisma, client, { conversationId: applicationRoomId, issueId: openIssueId, type: "SECRET", content: PLAINTEXT })).rejects.toMatchObject({ extensions: { code: "FORBIDDEN" } });
   });
 
   it("does not let the sender edit a secret", async () => {

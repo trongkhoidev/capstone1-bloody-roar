@@ -4,5 +4,6 @@ d9fadf2ab9acb85098d6e7427d9665f5c4b3eb10:scripts/demo/wallets.ts:generic-api-key
 9c2a6065bd7266c0bb33be3e2acdefa13f3928f0:apps/contracts/test/foundry/HashVectors.t.sol:generic-api-key:19
 9c2a6065bd7266c0bb33be3e2acdefa13f3928f0:apps/contracts/test/foundry/HashVectors.t.sol:generic-api-key:26
 9c2a6065bd7266c0bb33be3e2acdefa13f3928f0:apps/web/src/test/escrow-core/hashing.test.ts:generic-api-key:38
-# Fake Stripe-shaped value in a test fixture (US-190), replaced in the next commit.
+# Fake key-shaped test fixtures for secret messages (US-190), renamed in later commits.
 a85cf3b7c6a6c8cf21b14e0d373933aa090c2c3e:apps/web/src/test/chat-secret-message.db.test.ts:stripe-access-token:10
+d9e8015b32c1679509ab1098dd2ee382d9c258ba:apps/web/src/test/chat-secret-message.db.test.ts:generic-api-key:10

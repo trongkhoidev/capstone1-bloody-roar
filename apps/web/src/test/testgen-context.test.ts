@@ -5,14 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildTestgenContext, focusedSourceContext, readArchiveFile } from "../lib/source-archive";
-import { schema } from "../graphql/schema";
-import { client } from "./helpers/users";
 
-const { completeAI } = vi.hoisted(() => ({ completeAI: vi.fn() }));
-vi.mock("../ai/model-router", async () => ({
-  ...(await vi.importActual<Record<string, unknown>>("../ai/model-router")),
-  completeAI,
-}));
 
 let dir: string, archive: string;
 beforeAll(async () => {
@@ -91,17 +84,4 @@ describe("readArchiveFile (US-45)", () => {
   it("reads one member of a real snapshot archive", async () => {
     expect(await readArchiveFile(archive, "src/cart.ts")).toBe("export const total = (a: number, b: number) => a + b;\n");
   });
-});
-
-it("generateTestCases sends selected files first when focusFiles is given (US-45)", async () => {
-  completeAI.mockRejectedValueOnce(new Error("stop after inspecting prompt"));
-  const db = {
-    issue: { findUnique: async () => ({ id: "issue-1", clientId: client.id, status: "OPEN", title: "Cart", description: "Cart totals", requiredSkills: [] }) },
-    sourceSnapshot: { findUnique: async () => ({ status: "READY", securityStatus: "PASSED", contentHash: "b".repeat(64), securityReport: { version: "a".repeat(64), contentHash: "b".repeat(64), complete: true, findings: [], engines: { gitleaks: "fixture", clamav: "fixture" }, issues: [], scanMs: 1 }, framework: "VITEST", storagePath: archive, context: "src/cart.ts\npackage.json", fileTree: [{ path: "src/cart.ts", size: 55 }, { path: "package.json", size: 48 }] }) },
-  };
-  const field = schema.getMutationType()!.getFields().generateTestCases!;
-  await expect(field.resolve!({} as never, { issueId: "issue-1", focusFiles: ["src/cart.ts"] }, { db, user: client } as never, {} as never)).rejects.toThrow();
-  const context = (completeAI.mock.calls[0]![0].messages[1].content as string).split("<repository_content>\n")[1]!;
-  expect(context.startsWith("--- src/cart.ts ---\nexport const total")).toBe(true);
-  expect(context).toContain('--- package.json ---\n{"name":"cart"');
 });

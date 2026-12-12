@@ -4,8 +4,7 @@ import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import Link from "next/link";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { DescriptionMarkdown } from "@/components/ui/description-markdown";
 import { useRouter } from "next/navigation";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat } from "@/lib/chat-access";
@@ -763,7 +762,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const canReviewDelivery = isClient && issue.status === "IN_PROGRESS" && submissions.some((submission) => submission.status === "SUBMITTED" || submission.status === "UNDER_REVIEW");
   const unreadDiscussionIds = unreadDiscussion?.unreadNotificationIds ?? [];
   const sourcePanel = <SourcePanel key={issue.id} issueId={issue.id} repository={issue.githubRepo ?? null} editable={canEditBounty} bare={canEditBounty} onSourceChange={setTestSource} />;
-  const testCasePanel = <TestCasePanel key={`criteria:${issue.id}`} issueId={issue.id} owner={isClient} issueStatus={issue.status} category={issue.category} source={testSource}
+  const testCasePanel = <TestCasePanel key={`criteria:${issue.id}:${issue.category}`} issueId={issue.id} owner={isClient} issueStatus={issue.status} category={issue.category} source={testSource}
     issue={{ description: issue.description, imageCount: issue.attachments?.filter((attachment) => attachment.fileMime.startsWith("image/")).length ?? 0, skills: issue.requiredSkills }}
     sourceSlot={canEditBounty ? sourcePanel : undefined} scopeRequest={scopeRequest} onExecutableChange={onExecutableChange} onApprovedCountChange={onCheckCounts} onNextStep={setSetupHint} />;
   const checksBlock = canEditBounty
@@ -1030,7 +1029,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               required
                             />
                           </FormField>
-                          <FormField label="Category">
+                          <FormField label="Category" {...(editCategory !== issue.category ? { hint: "Changing the category unapproves every criterion." } : {})}>
                             <select
                               className="inp"
                               value={editCategory}
@@ -1085,14 +1084,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       </div>
                       <div className="card-b">
                         <div className="prose-d" data-testid="issue-description">
-                          <Markdown
-                            remarkPlugins={[remarkGfm]}
-                            disallowedElements={["img"]}
-                            unwrapDisallowed
-                            components={{ a: ({ node: _node, children, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer nofollow">{children}</a> }}
-                          >
-                            {issue.description}
-                          </Markdown>
+                          <DescriptionMarkdown>{issue.description}</DescriptionMarkdown>
                         </div>
 
                         {issue.attachments?.length ? (

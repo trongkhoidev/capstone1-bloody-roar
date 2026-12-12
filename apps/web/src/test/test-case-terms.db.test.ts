@@ -12,6 +12,7 @@ vi.mock("../lib/escrow/token", () => ({ readEscrowToken: async () => mock.token 
 const address = () => `0x${randomBytes(20).toString("hex")}`;
 const UPDATE = `mutation($input: UpdateTestCaseInput!) { updateTestCase(input: $input) { id isApproved given } }`;
 const DELETE = `mutation($id: ID!) { deleteTestCase(id: $id) }`;
+const UPDATE_ISSUE = `mutation($input: UpdateIssueInput!) { updateIssue(input: $input) { id termsVersion } }`;
 const SELECT = `mutation($issue: ID!, $application: ID!, $deadline: String!) { selectDeveloper(issueId: $issue, applicationId: $application, deliveryDeadline: $deadline) { id termsVersion termsHash } }`;
 describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance criteria terms on the test database", () => {
   let client: Awaited<ReturnType<typeof prisma.user.create>>, developer: typeof client, issueId = "", tokenId = "", applicationId = "";
@@ -74,6 +75,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance criteria terms on th
         token: mock.token as Hex, amountRaw: "100000000", deliveryDeadline: String(Math.floor(deadline.getTime() / 1000)), githubRepo: "", licence: REUSE_LICENCE_TERMS }));
     }
   }, 60_000);
+
+  it("unapproves every criterion and increments terms once when the category changes", async () => {
+    const issue = await prisma.issue.create({ data: { title: "Category change", description: "Verify category invalidates approved criteria", category: "BUG_FIX", clientId: client.id, tokenId, bountyAmount: "100", requiredSkills: [] } });
+    try {
+      const criterion = await prisma.testCase.create({ data: { issueId: issue.id, title: "Approved criterion", description: "A meaningful test case", given: "given input", when: "when action", then: "then result", isApproved: true } });
+      const result = await execute(UPDATE_ISSUE, { user: client, db: prisma }, { input: { id: issue.id, category: "FEATURE" } });
+      expect(result.errors).toBeUndefined();
+      expect((await prisma.issue.findUniqueOrThrow({ where: { id: issue.id } })).termsVersion).toBe(issue.termsVersion + 1);
+      expect((await prisma.testCase.findUniqueOrThrow({ where: { id: criterion.id } })).isApproved).toBe(false);
+    } finally {
+      await prisma.issue.delete({ where: { id: issue.id } });
+    }
+  });
 });
 
 const SAVE = `mutation($id: String!, $brief: String!) {

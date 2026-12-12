@@ -106,6 +106,26 @@ describe("workroom discussion and bounty management", () => {
     expect(screen.getByRole("heading", { name: "Edit Bounty" })).toBeVisible();
   });
 
+  it("warns about and shows unapproved criteria after the category changes", async () => {
+    noChecks = false; cases = [{ ...criterion, isApproved: true }];
+    let category = "BUG_FIX";
+    const handler = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      if (query.includes("mutation UpdateIssue")) { category = "FEATURE"; cases = [{ ...criterion, isApproved: false }]; return { updateIssue: { id: "issue" } }; }
+      const result = await handler(query, variables);
+      return result?.issue ? { issue: { ...result.issue, category } } : result;
+    });
+    await showIssue();
+    expect(await screen.findByText("Approved")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Manage bounty"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit bounty" }));
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "FEATURE" } });
+    expect(screen.getByText("Changing the category unapproves every criterion.")).toBeVisible();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
+    await screen.findByRole("heading", { name: "Acceptance criteria" });
+    await waitFor(() => expect(screen.queryByText("Approved")).not.toBeInTheDocument());
+  });
+
   it("links the unread count to Discussion and marks the displayed notifications read", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     renderIssue(client);
@@ -301,6 +321,7 @@ describe("automated checks warning on the issue page", () => {
     noChecks = false; cases = [{ ...criterion, isApproved: true }];
     await showIssue();
     await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Delete" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm delete" })); });
     expect(await screen.findByText("Add your source code so submissions can be tested automatically.")).toBeVisible();
     expect(screen.queryByText(headline)).not.toBeInTheDocument();
   });

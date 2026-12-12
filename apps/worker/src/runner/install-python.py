@@ -12,8 +12,17 @@ if requirements.exists():
 else:
     with open("pyproject.toml", "rb") as source:
         dependencies = tomllib.load(source).get("project", {}).get("dependencies", [])
+kept = []
+for dependency in dependencies:
+    if isinstance(dependency, str) and (dependency.rsplit("/", 1)[-1] if "://" in dependency else dependency).lower().startswith("pytest"):
+        print("Ignoring project pytest requirement:", dependency)
+    else:
+        kept.append(dependency)
+dependencies = kept
 for dependency in dependencies:
     # Local paths, URLs and pip directives can bypass the wheel-only restriction.
     if not isinstance(dependency, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*(?:\[[A-Za-z0-9_,.-]+\])?(?:\s*[<>=!~][A-Za-z0-9.*+<>=!~, -]+)?(?:\s*;[^\n\r]+)?", dependency):
         raise ValueError("Only named binary dependencies are supported")
-subprocess.run([sys.executable, "-I", "-m", "pip", "--isolated", "install", "--only-binary=:all:", "--target", "/work/.br-deps", *dependencies, "pytest"], check=True)
+pathlib.Path("/work/.br-deps").mkdir(exist_ok=True)
+if dependencies:
+    subprocess.run([sys.executable, "-I", "-m", "pip", "--isolated", "install", "--only-binary=:all:", "--target", "/work/.br-deps", *dependencies], check=True)

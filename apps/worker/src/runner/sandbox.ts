@@ -84,10 +84,11 @@ async function extractExecutableSource(source: SandboxSource, destination: strin
   return assertExecutableSource(destination, source.onSecurityReport);
 }
 
-export const runnerImage = "bloodyroar-test-runner:3";
+export const runnerImage = "bloodyroar-test-runner:4";
+export const pythonRunnerImage = "bloodyroar-test-runner-python:4";
 
 export function dependencyCacheDir(snapshotDir: string, sha256: string, framework: SandboxSource["framework"]) {
-  return path.join(snapshotDir, "..", "deps-cache", `${sha256}-${framework}-runner3`);
+  return path.join(snapshotDir, "..", "deps-cache", `${sha256}-${framework}-runner4`);
 }
 
 let activeContainers = 0;
@@ -98,9 +99,9 @@ async function docker(work: string, framework: SandboxSource["framework"], scrip
   if (activeContainers >= 2) await new Promise<void>(resolve => containerWaiters.push(resolve));
   else activeContainers++;
   const name = `br-${randomUUID()}`;
-  const image = framework === "VITEST" ? runnerImage : "python:3.12-slim";
+  const image = framework === "VITEST" ? runnerImage : pythonRunnerImage;
   const uid = process.getuid?.(), user = uid ? `${uid}:${process.getgid?.() || 1000}` : "1000:1000";
-  const args = ["docker", "run", "--rm", "--name", name, "--network", network, "--memory", "2g", "--cpus", "2", "--pids-limit", "256", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,size=256m", "--user", user, "-e", "HOME=/tmp", ...(nonce ? ["-v", fileURLToPath(new URL("./reporters", import.meta.url)) + ":/br-reporters:ro", "-e", "BR_RUN_NONCE=" + nonce] : []), "-e", "PYTHONPATH=/br-reporters:/work/.br-deps:/work/src:/work", "-e", "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1", "-v", `${work}:/work`, "-w", "/work", image, "sh", "-c", script];
+  const args = ["docker", "run", "--rm", "--name", name, "--network", network, "--memory", "2g", "--cpus", "2", "--pids-limit", "256", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,size=256m", "--user", user, "-e", "HOME=/tmp", ...(nonce ? ["-v", fileURLToPath(new URL("./reporters", import.meta.url)) + ":/br-reporters:ro", "-e", "BR_RUN_NONCE=" + nonce] : []), "-e", "PYTHONPATH=/br-reporters:/opt/br-pytest:/work/.br-deps:/work/src:/work", "-e", "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1", "-v", `${work}:/work`, "-w", "/work", image, "sh", "-c", script];
   try {
     return await command(args, work, Math.max(1, timeout - (performance.now() - queuedAt)));
   } finally {
@@ -135,7 +136,7 @@ async function publishCache(work: string, cacheDir: string, timeout?: number) {
       if (error.code !== "EEXIST" && error.code !== "ENOTEMPTY") throw error;
     });
     const entries = await readdir(parent, { withFileTypes: true });
-    const caches = await Promise.all(entries.filter((entry) => entry.isDirectory() && /^[a-f0-9]{64}-(?:VITEST|PYTEST)-runner[23]$/.test(entry.name)).map(async (entry) => {
+    const caches = await Promise.all(entries.filter((entry) => entry.isDirectory() && /^[a-f0-9]{64}-(?:VITEST|PYTEST)-runner[234]$/.test(entry.name)).map(async (entry) => {
       const dir = path.join(parent, entry.name);
       return { dir, time: (await lstat(dir).catch(() => null))?.mtimeMs ?? 0 };
     }));
@@ -322,7 +323,7 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
     }
     const testPaths = input.files.map((file) => `'${file.path.replaceAll("'", "'\\''")}'`).join(" ");
     const executionStart = performance.now();
-    const result = await docker(work, input.framework, input.framework === "VITEST" ? `node /opt/br-runner/node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths} --reporter=/br-reporters/vitest.mjs` : `python -P -S -m pytest -p br_report -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} -q`, "none", remaining(input.timeoutMs ?? 600_000), nonce);
+    const result = await docker(work, input.framework, input.framework === "VITEST" ? `node /opt/br-runner/node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths} --reporter=/br-reporters/vitest.mjs` : `python -P -S -m pytest -p br_report -p pytest_asyncio -p pytest_mock -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} -q`, "none", remaining(input.timeoutMs ?? 600_000), nonce);
     timings.importCollectionExecutionMs = performance.now() - executionStart;
     log = (log + result.log).slice(-20_000);
     if (result.timedOut) return finish("timeout");

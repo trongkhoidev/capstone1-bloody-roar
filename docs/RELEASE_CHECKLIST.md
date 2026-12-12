@@ -7,7 +7,7 @@ Người chạy đánh dấu `[x]` từng mục, ghi tên và ngày ở cuối.
 ## 0. Điều kiện trước
 
 - [ ] S-905 (US-58) đã xanh: `bun run lint`, `bun run typecheck`, test web, worker, database, contracts, `bun run test:e2e:local`. **Ngày 2026-11-26: US-58 còn To Do.**
-- [ ] Máy có Docker (WSL Integration bật nếu dùng WSL), Bun, image `bloodyroar-test-runner:3` và `python:3.12-slim`. Xem RUNBOOK, mục "Máy demo", phần "Một lần".
+- [ ] Máy có Docker (WSL Integration bật nếu dùng WSL), Bun, image `bloodyroar-test-runner:4` và `bloodyroar-test-runner-python:4`. Xem RUNBOOK, mục "Máy demo", phần "Một lần".
 - [ ] `.env` trỏ Postgres local (`localhost:5433`), **không trỏ Supabase** (G-17). `local-up.sh` seed với `ALLOW_REMOTE_DB=1`, nên kiểm bằng mắt trước khi chạy.
 
 ## 1. Migration

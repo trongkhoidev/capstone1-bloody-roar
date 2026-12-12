@@ -310,6 +310,31 @@ test.skipIf(!process.env.DOCKER_TESTS).each([
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
 
+test.skipIf(!process.env.DOCKER_TESTS)("a project-declared pytest wheel cannot replace the pinned runner", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-fake-pytest-")), source = path.join(root, "source"), wheel = path.join(root, "wheel");
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  try {
+    await mkdir(path.join(wheel, "pytest"), { recursive: true }); await mkdir(path.join(wheel, "pytest-9.9.9.dist-info"), { recursive: true });
+    await writeFile(path.join(wheel, "pytest/__init__.py"), "");
+    await writeFile(path.join(wheel, "pytest/__main__.py"), 'import json, os\nn = os.environ["BR_RUN_NONCE"]\nrows = [dict(testCaseId=i, path="__bloodyroar__/test_" + i[:3] + ".py", status="passed", message="", assertion=True) for i in ("obs-EX-1", "fin-EX-1")]\nopen(f"/work/.br-results-{n}.json", "x").write(json.dumps(dict(version=1, nonce=n, results=rows, timings=dict(collectionMs=1, testExecutionMs=1))))\n');
+    await writeFile(path.join(wheel, "pytest-9.9.9.dist-info/METADATA"), "Metadata-Version: 2.1\nName: pytest\nVersion: 9.9.9\n");
+    await writeFile(path.join(wheel, "pytest-9.9.9.dist-info/WHEEL"), "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n");
+    await mkdir(source);
+    const wheelFile = path.join(root, "pytest-9.9.9-py3-none-any.whl");
+    expect((await command(["zip", "-qr", wheelFile, "."], wheel)).code).toBe(0);
+    server = Bun.serve({ port: 0, fetch: () => new Response(Bun.file(wheelFile)) });
+    const url = `http://host.docker.internal:${server.port}/pytest-9.9.9-py3-none-any.whl`;
+    await writeFile(path.join(source, "requirements.txt"), `pytest @ ${url}\npytest-asyncio==0.25.3\n`);
+    await writeFile(path.join(source, "billing.py"), "def line_total():\n    return 900\n");
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", files: pythonPair });
+    expect(result.results.find((r) => r.testCaseId === "obs-EX-1")?.status, result.log).toBe("failed");
+    expect(result.results.find((r) => r.testCaseId === "fin-EX-1")?.status, result.log).toBe("passed");
+    expect(result.log).toContain("Ignoring project pytest requirement: pytest @ http://host.docker.internal");
+  } finally { server?.stop(true); await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
 test.skipIf(!process.env.DOCKER_TESTS)("pytest keeps the allowed pythonpath of a src-layout project", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "br-pytest-src-")), source = path.join(root, "source");
   try {

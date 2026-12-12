@@ -184,4 +184,5 @@ else:
             lib.archive_read_free(handle)
 
 for directory, _, _ in os.walk(root):
-    pathlib.Path(directory).chmod(0o777)
+    if pathlib.Path(directory) != root:
+        pathlib.Path(directory).chmod(0o777)

@@ -32,6 +32,7 @@ type EvictableSocket = {
 };
 type RoomServer = {
   in(room: string): { fetchSockets(): Promise<EvictableSocket[]> };
+  to(room: string): { emit(event: "conversation:changed"): unknown };
 };
 
 const roomNames = (room: ChatRoom) => room.kind === "ISSUE_WORK" ? [`conv:${room.id}`, `task:${room.issueId}`] : [`conv:${room.id}`];
@@ -64,6 +65,7 @@ export async function evictIssueChat(io: RoomServer, issueId: string): Promise<v
     include: { issue: true, application: true, participants: true },
   });
   if (room) await evictUnauthorized(io, room, roomNames(room));
+  for (const { id } of await prisma.conversation.findMany({ where: { issueId }, select: { id: true } })) io.to(`conv:${id}`).emit("conversation:changed");
 }
 
 export function notifyIssueAccessChanged(issueId: string): void {

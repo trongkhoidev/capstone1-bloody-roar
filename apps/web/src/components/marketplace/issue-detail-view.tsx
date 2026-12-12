@@ -6,7 +6,7 @@ import { io } from "socket.io-client";
 import Link from "next/link";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat } from "@/lib/chat-access";
@@ -179,10 +179,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [commitSha, setCommitSha] = useState("");
   const [reviewNotes, setReviewNotes] = useState("");
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const checksParam = searchParams.get("checks");
   useEffect(() => {
     const saved = new URLSearchParams(window.location.search).get("tab");
     setActiveTab(DETAIL_TABS.find((tab) => tab === saved) ?? "overview");
-  }, [issueId]);
+  }, [issueId, tabParam]);
   const [discussionFocus, setDiscussionFocus] = useState<{ commentId?: string; notificationIds?: string[] } | null>(null);
   const [discussionCount, setDiscussionCount] = useState<number>();
   const [showChecks, setShowChecks] = useState(false);
@@ -373,6 +376,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     }
   }, [discussion, issueId]);
   useEffect(() => {
+    if (checksParam !== "open" || activeTab !== "overview" || !issue?.id) return;
+    setShowChecks(true);
+    requestAnimationFrame(() => {
+      const checks = document.getElementById("source-checks");
+      (checks?.querySelector("summary") ?? checks)?.focus();
+    });
+  }, [checksParam, activeTab, issue?.id]);
+  useEffect(() => {
     if (isEditing && activeTab === "overview") {
       editHeading.current?.focus();
     }
@@ -383,6 +394,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     if (tab !== "overview" && discussion) return router.replace(`/issues/${issueId}?tab=${tab}`, { scroll: false });
     const url = new URL(window.location.href);
     url.searchParams.set("tab", tab);
+    url.searchParams.delete("checks");
     window.history.replaceState(window.history.state, "", url);
   };
   // The server's availability entry for an action; absent means the action does not apply to this task right now.
@@ -1097,7 +1109,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   )}
 
                   {canEditBounty ? (
-                    <details ref={checksSection} className="card group" open={showChecks} onToggle={(event) => setShowChecks(event.currentTarget.open)}>
+                    <details id="source-checks" ref={checksSection} className="card group" open={showChecks} onToggle={(event) => setShowChecks(event.currentTarget.open)}>
                       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 p-4 text-sm [&::-webkit-details-marker]:hidden">
                         <ChevronDown className="h-4 w-4 group-open:rotate-180" aria-hidden="true" />
                         <span className="font-semibold">Source &amp; checks</span>
@@ -1106,7 +1118,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       </summary>
                       <div className="px-4 pb-4">{testPanels}</div>
                     </details>
-                  ) : testPanels}
+                  ) : <div id="source-checks" tabIndex={-1} style={{ display: "flex", flexDirection: "column", gap: 16 }}>{testPanels}</div>}
                 </>
               )}
 

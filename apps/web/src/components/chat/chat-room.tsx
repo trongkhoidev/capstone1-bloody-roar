@@ -6,6 +6,7 @@ import { uploadFile, uploadType } from "@/lib/upload";
 import { io, type Socket } from "socket.io-client";
 import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES } from "@bloody-roar/shared/constants";
 import { formatFileSize } from "@bloody-roar/shared/utils";
@@ -14,6 +15,12 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
 import type { ChatMessagePayload } from "@bloody-roar/shared/types";
 import { ChatCatchUp } from "./chat-catch-up";
+import { chatPrompts } from "@bloody-roar/shared/chat-prompts";
+import { issueStatus } from "@/lib/issue-status";
+
+const CONTEXT_QUERY = `query ChatContext($id: ID!, $page: ID!, $issueId: String!) { conversation(id: $id) { canWrite issue { clientId status deliveryDeadline escrow { deliveryDeadline } reservation { deliveryDeadline } latestSubmission { status changesRequested } } } issue(id: $page) { id } testCases(issueId: $issueId) { title isApproved } }`;
+type ContextIssue = { clientId: string; status: string; deliveryDeadline: string | null; escrow: { deliveryDeadline: string } | null; reservation: { deliveryDeadline: string } | null; latestSubmission: { status: string; changesRequested: boolean } | null };
+type ChatContext = { clientId: string; status: string; deliveryDeadline: string | null; delivered: boolean; criteria: string[]; canWrite: boolean; canOpenIssue: boolean };
 
 const CHAT_QUERY = `
   query TaskMessages($conversationId: ID!, $after: String) {
@@ -175,6 +182,27 @@ export function ChatRoom({
   const stickToBottom = useRef(true);
   const historyGeneration = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [context, setContext] = useState<ChatContext | null>(null);
+  const [contextVersion, setContextVersion] = useState(0);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    void graphqlRequest<{ conversation: { canWrite: boolean; issue: ContextIssue }; issue: { id: string } | null; testCases: Array<{ title: string; isApproved: boolean }> }>(CONTEXT_QUERY, { id: conversationId, page: issueId, issueId })
+      .then(({ conversation: { canWrite, issue }, issue: page, testCases }) => {
+        if (!active) return;
+        const submission = issue.latestSubmission;
+        setContext({
+          clientId: issue.clientId, status: issue.status, canWrite, canOpenIssue: Boolean(page),
+          deliveryDeadline: issue.escrow?.deliveryDeadline ?? issue.reservation?.deliveryDeadline ?? issue.deliveryDeadline,
+          delivered: submission?.status === "SUBMITTED" && !submission.changesRequested,
+          criteria: testCases.filter((c) => c.isApproved).map((c) => c.title),
+        });
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [conversationId, issueId, user, contextVersion]);
 
   useEffect(() => {
     if (!user) return;
@@ -234,6 +262,7 @@ export function ChatRoom({
     });
 
     if (kind === "ISSUE_WORK") client.on("escrow:invalidate", () => { if (active) void loadLatest(); });
+    client.on("conversation:changed", () => { if (active) setContextVersion((version) => version + 1); });
     void loadLatest();
 
     return () => {
@@ -326,7 +355,12 @@ export function ChatRoom({
   if (!user) return <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 text-sm text-[hsl(var(--foreground-muted))]">Connect your wallet to open task chat.</div>;
 
   const statusLabel = connection === "ready" ? "Room ready" : connection === "joining" ? "Joining room" : connection === "connecting" ? "Connecting" : "Reconnecting";
-  const canDrop = !readOnly && connection === "ready" && !isSending;
+  const locked = readOnly || context?.canWrite === false;
+  const conversationStarted = hasOlderMessages || messages.some((message) => message.type !== "SYSTEM");
+  const criteriaCount = context && <><span className="mono">{context.criteria.length}</span> {context.criteria.length === 1 ? "criterion" : "criteria"}</>;
+  const prompts = context && !locked && connection === "ready" && !content.trim() && !pendingFile && !conversationStarted
+    ? chatPrompts({ kind: kind ?? "ISSUE_WORK", status: context.status, delivered: context.delivered, asClient: context.clientId === user.id, criteria: context.criteria }) : [];
+  const canDrop = !locked && connection === "ready" && !isSending;
   const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer.types).includes("Files");
   const dropZone = (target: "attach" | "send") => ({
     onDragOver: (event: DragEvent) => {
@@ -351,7 +385,7 @@ export function ChatRoom({
       else void send(undefined, file);
     },
   });
-  const sendDisabled = readOnly || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
+  const sendDisabled = locked || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
 
   return (
     <section onDragOver={(event) => { if (hasFiles(event)) event.preventDefault(); }} onDrop={(event) => { if (hasFiles(event)) { event.preventDefault(); setDragTarget(null); } }} className="overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm" aria-label="Task chat">
@@ -362,8 +396,13 @@ export function ChatRoom({
             <h2 className="truncate text-sm font-semibold">{issueTitle || "Task conversation"}</h2>
             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]">
               <span className={`h-1.5 w-1.5 rounded-full ${connection === "ready" ? "bg-[hsl(var(--success))]" : "bg-[hsl(var(--warning))]"}`} />
-              {statusLabel} · private workroom
+              {statusLabel} · {kind === "APPLICATION" ? "Application chat" : "Work room"}
             </p>
+            {context && <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[color:var(--ink-3)]">
+              <span className={`badge ${issueStatus(context.status).badge}`}>{issueStatus(context.status).label}</span>
+              {context.deliveryDeadline && <span>Due {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(context.deliveryDeadline))}</span>}
+              {context.canOpenIssue ? <Link href={`/issues/${issueId}?tab=overview&checks=open`} className="text-[color:var(--link)] underline-offset-2 hover:text-[color:var(--link-h)] hover:underline">{criteriaCount}</Link> : <span>{criteriaCount}</span>}
+            </p>}
           </div>
         </div>
         <span title="Messages are saved to the task and can only be read by its participants." className="flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]"><ShieldCheck className="h-4 w-4" /> Protected chat</span>
@@ -416,12 +455,15 @@ export function ChatRoom({
         })}
       </div>
 
-      {readOnly ? <p className="border-t border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-4 py-3 text-xs text-[hsl(var(--foreground-muted))]">Read-only now. The bounty is complete, or a dispute is under review.</p> : <>
+      {locked ? <p className="border-t border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-4 py-3 text-xs text-[hsl(var(--foreground-muted))]">Read-only now. The bounty is complete, or a dispute is under review.</p> : <>
         {(pendingFile || fileError) && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]">{previewUrl && pendingFile && <Image src={previewUrl} alt={`Preview of ${pendingFile.name}`} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded object-cover" />}<span className="min-w-0 flex-1">{pendingFile && <span className="block truncate">Attached: {pendingFile.name} · {formatFileSize(pendingFile.size)}</span>}{fileError && <span role="alert" className="block text-[color:var(--bad)]">{fileError}</span>}</span><button type="button" onClick={() => { setPendingFile(null); setFileError(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Remove attachment"><X className="h-3.5 w-3.5" /></button></div>}
+        {prompts.length > 0 && <div role="group" aria-label="Suggested questions" className="flex flex-wrap gap-2 border-t border-[color:var(--line)] px-3 pt-3 sm:px-4">
+          {prompts.map((prompt) => <Button key={prompt} type="button" size="sm" variant="outline" className="h-auto max-w-full whitespace-normal py-1 text-left text-xs" onClick={() => { setContent(prompt); textareaRef.current?.focus(); }}>{prompt}</Button>)}
+        </div>}
         <form onSubmit={send} {...dropZone("attach")} className={`flex items-end gap-2 border-t border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 sm:gap-3 sm:p-4 ${dragTarget === "attach" ? "ring-2 ring-inset ring-[hsl(var(--primary))]" : ""}`}>
           <input ref={fileInputRef} type="file" accept={CHAT_FILE_TYPES.join(",")} className="hidden" onChange={(event) => { setPendingFile(event.target.files?.[0] ?? null); setFileError(null); }} aria-label="Attach file" />
           <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label="Attach a file"><Paperclip /></Button>
-          <textarea value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection === "ready" ? "Write a message…" : "Connecting to the private room…"} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-y rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
+          <textarea ref={textareaRef} value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection === "ready" ? "Write a message…" : "Connecting to the private room…"} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-y rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
           <Button type="submit" size="icon" disabled={sendDisabled} aria-label="Send message" title="Send message"><Send /></Button>
         </form>
         <p className="px-4 pb-3 text-[10px] text-[hsl(var(--foreground-subtle))]">{dragTarget ? "Drop on the message box to attach · drop on the messages to send now" : "Press Enter to send · Shift + Enter for a new line"}</p>

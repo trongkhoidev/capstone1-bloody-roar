@@ -34,7 +34,7 @@ export const testRunsJob: Job = {
     if (!run) return;
     const temp = await mkdtemp(path.join(tmpdir(), "br-patch-"));
     try {
-      const source = await db.sourceSnapshot.findUnique({ where: { issueId: run.issueId } });
+      const source = await db.sourceSnapshot.findUnique({ where: { issueId: run.issueId }, include: { issue: { select: { clientId: true } } } });
       const cases = await executableCases(db, run.issueId, run.kind === "SUBMISSION");
       if (!source?.storagePath || !source.framework || !sourceReleased(source)) throw new Error("Source is not ready");
       if (!cases.length || testBundleSha256(cases) !== run.bundleSha256) throw new Error("Criteria changed");
@@ -56,7 +56,7 @@ export const testRunsJob: Job = {
         }
         patchPath = path.join(temp, "submission.patch"); await writeFile(patchPath, bytes);
       }
-      const result = await runInSandbox({ onSecurityReport: observeSourceSecurity(db, source), snapshotPath: source.storagePath, ...(patchPath ? { patchPath } : { cacheDir: dependencyCacheDir(config.snapshotDir, source.sha256!, source.framework) }), files: cases.map((c) => ({ id: c.id, path: c.testFilePath ?? "", code: c.testCode! })), framework: source.framework, installCommand: source.installCommand ?? "" });
+      const result = await runInSandbox({ securityOwnerId: source.issue.clientId, onSecurityReport: observeSourceSecurity(db, source), snapshotPath: source.storagePath, ...(patchPath ? { patchPath } : { cacheDir: dependencyCacheDir(config.snapshotDir, source.sha256!, source.framework) }), files: cases.map((c) => ({ id: c.id, path: c.testFilePath ?? "", code: c.testCode! })), framework: source.framework, installCommand: source.installCommand ?? "" });
       await db.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM issues WHERE id = ${run.issueId} FOR UPDATE`;
         const currentSource = await tx.sourceSnapshot.findUnique({ where: { issueId: run.issueId } });

@@ -19,17 +19,18 @@ export async function guardContainer(args: string[], cwd: string, timeoutMs = 60
 export async function scanSource(root: string, image = guardImage, ownerId?: string): Promise<SecurityReport> {
   const unavailable: SecurityReport = { version: "", contentHash: "", complete: false, findings: [], engines: {}, scanMs: 0, issues: ["Source scanner unavailable, timed out or returned an invalid report. Retry later."] };
   const signatures = path.resolve(process.env.SOURCE_GUARD_SIGNATURES || fileURLToPath(new URL("../../../../.data/clamav", import.meta.url)));
+  const daemon = process.env.SOURCE_GUARD_CLAMD_SOCKET_VOLUME;
   const cache = ownerId ? path.join(path.dirname(signatures), "source-scan-cache", createHash("sha256").update(ownerId).digest("hex")) : null;
   if (cache) { await mkdir(cache, { recursive: true }); await chmod(cache, 0o777); }
-  const result = await guardContainer(["-v", `${root}:/src:ro`, "-v", `${signatures}:/var/lib/clamav:ro`, ...(cache ? ["-v", `${cache}:/cache`] : []), "--", "/guard/scan.py"], root, 60_000, image).catch(() => null);
+  const result = await guardContainer(["-v", `${root}:/src:ro`, "-v", `${signatures}:/var/lib/clamav:ro`, ...(cache ? ["-v", `${cache}:/cache`] : []), ...(daemon ? ["--mount", `type=volume,src=${daemon},dst=/run/clamav,readonly,volume-nocopy`, "-e", "SOURCE_GUARD_CLAMD=1"] : []), "--", "/guard/scan.py"], root, 60_000, image).catch(() => null);
   if (!result || result.code || result.timedOut) return unavailable;
   const parsed: unknown = await Promise.resolve().then(() => JSON.parse(result.log) as unknown).catch(() => null);
   return parseSecurityReport(parsed) ?? unavailable;
 }
 export type SourceSecurityObserver = (report: SecurityReport) => Promise<void>;
 
-export async function assertExecutableSource(root: string, observer?: SourceSecurityObserver) {
-  const report = await scanSource(root);
+export async function assertExecutableSource(root: string, observer?: SourceSecurityObserver, ownerId?: string) {
+  const report = await scanSource(root, undefined, ownerId);
   await observer?.(report);
   if (!["PASSED", "WARNING"].includes(securityDecision(report.findings, report.complete)) || report.findings.some(f => f.kind === "suspicious_script")) throw new Error("Source security guard does not permit execution");
   return report;

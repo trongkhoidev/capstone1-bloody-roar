@@ -121,7 +121,7 @@ export async function sourceSkeleton(work: string, temp: string) {
 }
 
 export const sourceSnapshotJob: Job = {
-  name: "source-snapshot", everyMs: 10_000,
+  name: "source-snapshot", everyMs: 2_000,
   async run({ db, config, now, log }) {
     const stale = { status: "PROCESSING" as const, updatedAt: { lt: new Date(now().getTime() - 20 * 60_000) } };
     const failed = await db.sourceSnapshot.updateMany({ where: { ...stale, attempts: { gte: 2 } }, data: { status: "FAILED", processingToken: null, error: "worker lost", errorCode: "WORKER_LOST" } });
@@ -213,7 +213,7 @@ export const sourceSnapshotJob: Job = {
       if (!saved.count) await rm(storagePath, { force: true });
       else if (accepted) {
         log?.info?.({ ...timing, processingMs: now().getTime() - started, scanMs: securityReport.scanMs, endToEndMs: now().getTime() - snapshot.requestedAt.getTime() }, "Source snapshot ready");
-        if (config.testRunnerEnabled && detected.framework) void prepareDependencies({ onSecurityReport: observeSourceSecurity(db, { ...snapshot, storagePath, sha256, securityReport }), snapshotPath: storagePath, framework: detected.framework, cacheDir: dependencyCacheDir(config.snapshotDir, sha256, detected.framework) }).catch(() => {
+        if (config.testRunnerEnabled && detected.framework) void prepareDependencies({ securityOwnerId: snapshot.issue.clientId, onSecurityReport: observeSourceSecurity(db, { ...snapshot, storagePath, sha256, securityReport }), snapshotPath: storagePath, framework: detected.framework, cacheDir: dependencyCacheDir(config.snapshotDir, sha256, detected.framework) }).catch(() => {
         log?.warn({ issueId: snapshot.issueId }, "Snapshot dependency cache preparation failed");
         });
       }

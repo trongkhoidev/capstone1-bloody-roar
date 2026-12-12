@@ -1,13 +1,18 @@
+import base64
+import binascii
 import concurrent.futures
-import datetime
 import hashlib
 import json
 import os
 import pathlib
 import re
+import runpy
 import subprocess
 import time
 
+clamav = runpy.run_path('/guard/clamd.py')
+daemon = os.environ.get('SOURCE_GUARD_CLAMD') == '1'
+rules = ''.join(pathlib.Path('/guard/' + name).read_text() for name in ('scan.py', 'gitleaks.toml', 'clamd.py', 'clamd.conf'))
 started = time.monotonic()
 root = pathlib.Path('/src')
 findings, issues, engines = [], [], {'rules': 'br-source-1'}
@@ -23,12 +28,41 @@ def finding(kind, file, rule, message, action, line=None, confidence='HIGH'):
     if kind in ('secret', 'sensitive_file'):
         excluded.add(str(file))
 
-credential_name = r'''\b[\w.-]*?(?:password|passwd|token|secret|api[_-]?key|private[_-]?key)(?:[_-]?(?:value|key)|\d+)?["']?\s*[:=]\s*'''
+credential_name = r'''(?<![\w.-])[\w.-]*?(?:password|passwd|token|secret|api[_-]?key|private[_-]?key)(?:[_-]?(?:value|key)|\d+)?["']?\s*[:=]\s*'''
 assignment = re.compile(credential_name + r'''["']([^"'\s]{8,})["']''', re.I)
 config_assignment = re.compile(r'^\s*(?:export\s+)?' + credential_name + r'''([^\s"'#;,]{8,})''', re.I)
 placeholder = re.compile(r'(?i)^(?:(?:example|sample|placeholder|changeme|change_me|dummy|test)(?:[-_](?:password|passwd|token|secret|api[-_]?key|value))?|your[-_](?:password|passwd|token|secret|api[-_]?key)(?:[-_]here)?|[x*]+|<[^>]+>|\$?\{\{[\w .|]+}}|\$\{[^}]+\}|\$[A-Z_][A-Z0-9_]*)$')
 credential_url = re.compile(r'''(?i)\b(?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?)://[^\s:@/"']+:([^\s@/"']+)@''')
 registry_auth = re.compile(r'''(?im)(?:^|[:\s])(?:_authToken|_auth|_password|password|token)\s*=\s*["']?([^\s"'#;]+)''')
+def public_ssh(data):
+    if len(data) > 16_384:
+        return False
+    match = re.fullmatch(rb'\s*(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) ([A-Za-z0-9+/=]+)(?: [^\r\n]*)?\s*', data)
+    if not match:
+        return False
+    try:
+        wire = base64.b64decode(match[2], validate=True)
+        fields = []
+        while wire:
+            if len(fields) >= 3:
+                return False
+            size = int.from_bytes(wire[:4], 'big')
+            if len(wire) < 4 or not size or size > len(wire) - 4:
+                return False
+            fields.append(wire[4:4 + size])
+            wire = wire[4 + size:]
+        if not fields or fields[0] != match[1]:
+            return False
+        if fields[0] == b'ssh-ed25519':
+            return len(fields) == 2 and len(fields[1]) == 32
+        if fields[0] == b'ssh-rsa':
+            return len(fields) == 3 and 1 <= len(fields[1]) <= 8 and 128 <= len(fields[2]) <= 1025
+        curve = fields[0].removeprefix(b'ecdsa-sha2-')
+        return len(fields) == 3 and fields[1] == curve and fields[2].startswith(b'\x04') and len(fields[2]) == {b'nistp256': 65, b'nistp384': 97, b'nistp521': 133}[curve]
+    except (ValueError, binascii.Error):
+        return False
+
+
 for file in files:
     rel = str(file.relative_to(root))
     data = file.read_bytes()
@@ -36,7 +70,7 @@ for file in files:
     name = file.name.lower()
     public_pem = re.fullmatch(rb'\s*-----BEGIN (PUBLIC KEY|RSA PUBLIC KEY|CERTIFICATE)-----\s+[A-Za-z0-9+/=\s]+-----END \1-----\s*', data)
     if ((name == '.env' or name.startswith('.env.') and name != '.env.example')
-            or re.search(r'\.(pem|key)$', name) and not public_pem
+            or re.search(r'\.(pem|key)$', name) and not (public_pem or public_ssh(data))
             or re.search(r'\.(p12|pfx|jks|keystore)$', name)
             or name.startswith('id_rsa') and not name.endswith('.pub')
             or re.match(r'^(secrets?|credentials)\.', name) or name == '.netrc'):
@@ -95,27 +129,27 @@ def leaks():
 
 
 def malware_metadata():
-    version = subprocess.run(['clamscan', '--database=/var/lib/clamav', '--version'], capture_output=True, timeout=5, check=True).stdout.decode().strip()
-    signatures = sorted(pathlib.Path('/var/lib/clamav').glob('*'))
-    digest = hashlib.sha256()
-    if not signatures:
-        raise ValueError()
-    for signature in signatures:
-        if signature.is_file():
-            with signature.open('rb') as stream:
-                for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-                    digest.update(chunk)
-    date = version.split('/', 2)[2]
-    if (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.strptime(date, '%a %b %d %H:%M:%S %Y').replace(tzinfo=datetime.timezone.utc)).days > 7:
-        raise ValueError()
-    return version + '/' + digest.hexdigest()
+    version = clamav['metadata']()
+    if daemon:
+        clamav['validate_daemon'](version)
+    return version
 
 def malware():
     version = clam_version
-    code = run(['clamscan', '--database=/var/lib/clamav', '--recursive', '--infected', '--stdout', '--max-filesize=201M', '--max-scansize=201M', '--max-files=20001', '--max-recursion=8', '--max-dir-recursion=40', '--alert-exceeds-max=yes', '--alert-encrypted=yes', '--alert-broken=yes', '/src'], '/tmp/clam.log')
+    if daemon:
+        clamav['validate_daemon'](version)
+        pathlib.Path('/tmp/clam-files').write_text(''.join(str(file) + '\n' for file in files))
+        code = run(['clamdscan', '--config-file=/guard/clamd.conf', '--stream', '--file-list=/tmp/clam-files', '--infected', '--stdout'], '/tmp/clam.log')
+    else:
+        code = run(['clamscan', '--database=/var/lib/clamav', '--recursive', '--infected', '--stdout', '--max-filesize=201M', '--max-scansize=201M', '--max-files=20001', '--max-recursion=8', '--max-dir-recursion=40', '--alert-exceeds-max=yes', '--alert-encrypted=yes', '--alert-broken=yes', '/src'], '/tmp/clam.log')
     with open('/tmp/clam.log') as output:
         log = output.read(2_000_000)
-    complete = code in (0, 1) and 'ERROR' not in log and 'WARNING' not in log and 'Scanned files:' in log
+    complete = code in (0, 1) and 'ERROR' not in log and 'WARNING' not in log and ('Infected files:' if daemon else 'Scanned files:') in log
+    if daemon:
+        try:
+            clamav['validate_daemon'](version)
+        except (OSError, ValueError):
+            complete = False
     return version, code, log, complete
 
 content_hash = hash_value.hexdigest()
@@ -125,7 +159,7 @@ try:
     clam_version = malware_metadata()
 except (OSError, ValueError, IndexError, subprocess.SubprocessError):
     issues.append('Scanner metadata or signatures unavailable or outdated.')
-cache_key = hashlib.sha256((content_hash + leak_version + clam_version + pathlib.Path(__file__).read_text() + pathlib.Path('/guard/gitleaks.toml').read_text()).encode()).hexdigest()
+cache_key = hashlib.sha256((content_hash + leak_version + clam_version + rules).encode()).hexdigest()
 cache = pathlib.Path('/cache') / (cache_key + '.json')
 if leak_version and clam_version and cache.is_file() and cache.stat().st_size < 2_000_000:
     try:
@@ -167,7 +201,7 @@ if len(findings) > 2000:
     issues.append('Finding limit exceeded; source cannot be released.')
 findings = sorted(findings, key=lambda f: (f['kind'] != 'malware', f['path'], f.get('line', 0), f['rule']))[:2000]
 content_hash = hash_value.hexdigest()
-version = hashlib.sha256(json.dumps(dict(contentHash=content_hash, engines=engines, findings=findings, rules=pathlib.Path('/guard/gitleaks.toml').read_text() + pathlib.Path(__file__).read_text()), sort_keys=True).encode()).hexdigest()
+version = hashlib.sha256(json.dumps(dict(contentHash=content_hash, engines=engines, findings=findings, rules=rules), sort_keys=True).encode()).hexdigest()
 report = dict(version=version, contentHash=content_hash, complete=not issues, findings=findings, engines=engines, scanMs=round((time.monotonic()-started)*1000), issues=sorted(set(issues)))
 if report['complete'] and cache.parent.is_dir():
     cache.write_text(json.dumps(report))

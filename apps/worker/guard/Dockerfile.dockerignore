@@ -9,3 +9,5 @@
 !apps/worker/src/runner/
 !apps/worker/src/runner/archive.py
 !apps/worker/guard/fetch.py
+!apps/worker/guard/clamd.py
+!apps/worker/guard/clamd.conf

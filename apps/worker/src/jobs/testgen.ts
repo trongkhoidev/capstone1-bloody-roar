@@ -125,7 +125,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
       budget.sandboxRuns++;
       await save();
       const result = await runInSandbox({
-        onSecurityReport: observeSourceSecurity(db, source),
+        securityOwnerId: issue.clientId, onSecurityReport: observeSourceSecurity(db, source),
         snapshotPath: storagePath, framework, installCommand: source.installCommand ?? "", deadlineMs: deadline,
         cacheDir: dependencyCacheDir(config.snapshotDir, run.sourceSha256, framework),
         files: tests.flatMap((test) => [instantiate(test, "obs"), instantiate(test, "fin")]),

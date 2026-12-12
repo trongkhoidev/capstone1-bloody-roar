@@ -58,14 +58,14 @@ print(json.dumps(r))`, file, JSON.stringify(files.map(({ id, path }) => ({ id, p
   if (result.code) throw new Error("Invalid JUnit report");
   return JSON.parse(result.log) as CaseResult[];
 }
-type SandboxSource = { snapshotPath: string; framework: "VITEST" | "PYTEST"; cacheDir?: string; onSecurityReport?: SourceSecurityObserver };
+type SandboxSource = { snapshotPath: string; framework: "VITEST" | "PYTEST"; cacheDir?: string; onSecurityReport?: SourceSecurityObserver; securityOwnerId?: string };
 
 async function extractExecutableSource(source: SandboxSource, destination: string, timeoutMs?: number) {
   await extractArchive(source.snapshotPath, destination, timeoutMs).catch(async error => {
     await source.onSecurityReport?.({ version: "", contentHash: "", complete: false, findings: [], engines: {}, scanMs: 0, issues: ["Source extraction could not be completed. Retry or replace the source."] });
     throw error;
   });
-  return assertExecutableSource(destination, source.onSecurityReport);
+  return assertExecutableSource(destination, source.onSecurityReport, source.securityOwnerId);
 }
 
 

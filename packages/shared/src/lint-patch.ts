@@ -11,9 +11,10 @@ function patchPath(value: string) {
   return unquoted.replace(/^b\//, "");
 }
 
-export function addedLines(patch: string) {
+export function addedLines(patch: string, hunkOffset?: (section: number, hunk: number) => number) {
   const files = new Map<string, Set<number>>();
   let current: Set<number> | null = null, next = 0, oldLines = 0, newLines = 0;
+  let section = 0, hunkIndex = 0, hasGitHeader = false;
   for (const raw of patch.split(/\r?\n/)) {
     if (oldLines > 0 || newLines > 0) {
       if (raw.startsWith("+")) { current?.add(next++); newLines--; }
@@ -21,8 +22,18 @@ export function addedLines(patch: string) {
       else if (raw.startsWith(" ")) { next++; oldLines--; newLines--; }
       continue;
     }
-    if (raw.startsWith("diff --git ")) current = null;
+    if (raw.startsWith("diff --git ")) {
+      current = null;
+      section++;
+      hunkIndex = 0;
+      hasGitHeader = true;
+    }
     if (raw.startsWith("+++ ")) {
+      if (!hasGitHeader) {
+        section++;
+        hunkIndex = 0;
+      }
+      hasGitHeader = false;
       const name = patchPath(raw.slice(4));
       current = name === "/dev/null" ? null : files.get(name) ?? new Set();
       if (current) files.set(name, current);
@@ -31,7 +42,7 @@ export function addedLines(patch: string) {
     const hunk = raw.match(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
     if (hunk) {
       oldLines = Number(hunk[1] ?? 1);
-      next = Number(hunk[2]);
+      next = Number(hunk[2]) + (hunkOffset?.(section, ++hunkIndex) ?? 0);
       newLines = Number(hunk[3] ?? 1);
     }
   }

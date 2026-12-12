@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Prisma, PrismaClient } from "@bloody-roar/database";
+import type { Prisma, PrismaClient, TestRun } from "@bloody-roar/database";
 import { completeAI, isAIConfigured } from "@bloody-roar/shared/ai/model-router";
 import { buildReviewMessages, ReviewOutput } from "@bloody-roar/shared/ai/review";
 import { submissionPatch, testBundleSha256 } from "@bloody-roar/shared/test-runner";
@@ -10,17 +10,15 @@ import { lintPatch } from "../runner/lint";
 import { readAttachment } from "../storage";
 import type { Job } from "../runtime/scheduler";
 
-export type ReviewInput = { submissionId: string; patchSha256: string; patch: string; flags: string[]; lint: { tool: string | null; version: string; findings: LintFinding[] } };
+export type ReviewInput = { submissionId: string; patch: string; flags: string[]; lint: { tool: string | null; version: string; findings: LintFinding[] } };
 export type ReviewAi = { ai: unknown; aiModel: string | null; aiProvider: string | null; error?: string };
-type ReviewDeps = { db: PrismaClient; fetcher?: typeof fetch };
+type ReviewDeps = { db: PrismaClient; run: Pick<TestRun, "status" | "results">; fetcher?: typeof fetch };
 
-export async function evaluateWithAi(input: ReviewInput, { db, fetcher }: ReviewDeps): Promise<ReviewAi | null> {
+export async function evaluateWithAi(input: ReviewInput, { db, run, fetcher }: ReviewDeps): Promise<ReviewAi | null> {
   const unavailable = (error: string): ReviewAi => ({ ai: null, aiModel: null, aiProvider: null, error: scanAndMask(error).content.slice(0, 500) });
   if (!isAIConfigured("REVIEW")) return unavailable("AI review is not configured");
   const submission = await db.submission.findUniqueOrThrow({ where: { id: input.submissionId }, include: { issue: true } });
   const cases = await db.testCase.findMany({ where: { issueId: submission.issueId, isApproved: true }, orderBy: { createdAt: "asc" } });
-  const run = await passingRun(db, input);
-  if (!run) return unavailable("Passing test results for this patch are unavailable");
   const mask = (value: string) => scanAndMask(value).content;
   const explicitCriteria = acceptanceCriteria(submission.issue.description);
   const criteria = explicitCriteria.length
@@ -54,7 +52,7 @@ export async function evaluateWithAi(input: ReviewInput, { db, fetcher }: Review
   return unavailable(error);
 }
 
-function passingRun(db: PrismaClient, input: Pick<ReviewInput, "submissionId" | "patchSha256">) {
+function passingRun(db: PrismaClient, input: { submissionId: string; patchSha256: string }) {
   return db.testRun.findFirst({
     where: { submissionId: input.submissionId, patchSha256: input.patchSha256, kind: "SUBMISSION", status: "PASSED" },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -123,7 +121,7 @@ export const reviewsJob: Job = {
       if (testBundleSha256(cases) === run.bundleSha256 && cases.some((item) => item.testCode && item.testFilePath && !usesStrictHelper(item.testCode, item.testFilePath))) flags.add("LOOSE_COMPARISON");
       const reviewFlags = [...flags];
       const lint = await lintPatch({ snapshotPath: source.storagePath, patch });
-      const ai = await evaluateWithAi({ submissionId: review.submissionId, patchSha256: review.patchSha256, patch, flags: reviewFlags, lint }, { db });
+      const ai = await evaluateWithAi({ submissionId: review.submissionId, patch, flags: reviewFlags, lint }, { db, run });
       await db.submissionReview.updateMany({ where: claimed, data: { status: "DONE", lint, flags: reviewFlags, ...(ai?.ai ? { ai: ai.ai as Prisma.InputJsonValue } : {}), aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: ai?.error ?? null, finishedAt: now() } });
     } catch (error) {
       const message = scanAndMask(String(error instanceof Error ? error.message : error)).content.slice(0, 500);

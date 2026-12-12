@@ -6,9 +6,10 @@ import { PATCH_FLAG_LABELS } from "@bloody-roar/shared/patch-scan";
 import { ReviewOutput } from "@bloody-roar/shared/ai/review";
 import type { LintFinding } from "@bloody-roar/shared/lint-patch";
 
-type Review = { id: string; patchUrl: string | null; status: string; lint: string | null; flags: string | null; ai: string | null; aiModel: string | null; error: string | null };
+type Review = { patchUrl: string | null; status: string; lint: string | null; flags: string | null; ai: string | null; aiModel: string | null };
 const ACTIVE = ["QUEUED", "RUNNING"];
 const POLL_MS = 5000;
+const MISSING_REPORT_RETRIES = 6;
 const LintOutput = z.object({ findings: z.array(z.object({
   file: z.string(), line: z.number().int().positive(), rule: z.string(), message: z.string(),
   severity: z.enum(["error", "warning", "info"]),
@@ -52,11 +53,16 @@ export function AcceptanceReport({ submissionId, followDraft = false }: { submis
 
   useEffect(() => {
     let active = true, timer: ReturnType<typeof setTimeout> | undefined;
+    let retries = 0;
     const tick = async () => {
-      const data = await graphqlRequest<{ submissionReview: Review | null }>(`query SubmissionReview($id: ID!) { submissionReview(submissionId: $id) { id patchUrl status lint flags ai aiModel error } }`, { id: submissionId }).catch(() => null);
+      const data = await graphqlRequest<{ submissionReview: Review | null }>(`query SubmissionReview($id: ID!) { submissionReview(submissionId: $id) { patchUrl status lint flags ai aiModel } }`, { id: submissionId }).catch(() => null);
       if (!active) return;
-      setReview(data?.submissionReview ?? null);
-      if (!data || followDraft || (data.submissionReview && ACTIVE.includes(data.submissionReview.status))) timer = setTimeout(() => void tick(), POLL_MS);
+      const next = data?.submissionReview ?? null;
+      setReview(next);
+      if (next) retries = 0;
+      if (followDraft || (next ? ACTIVE.includes(next.status) : retries++ < MISSING_REPORT_RETRIES)) {
+        timer = setTimeout(() => void tick(), POLL_MS);
+      }
     };
     void tick();
     return () => { active = false; clearTimeout(timer); };

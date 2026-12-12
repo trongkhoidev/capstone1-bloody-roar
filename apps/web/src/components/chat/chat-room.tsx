@@ -4,7 +4,7 @@ import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { uploadFile, uploadType } from "@/lib/upload";
 import { io, type Socket } from "socket.io-client";
-import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
+import { Check, CircleHelp, FileText, Paperclip, Pin, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
 import Image from "next/image";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES } from "@bloody-roar/shared/constants";
@@ -19,7 +19,7 @@ const CHAT_QUERY = `
   query TaskMessages($conversationId: ID!, $after: String) {
     messages(conversationId: $conversationId, first: 50, after: $after) {
       edges { cursor node {
-        id content type wasModified conversationId issueId senderId replyToId createdAt
+        id content type wasModified conversationId issueId senderId replyToId createdAt agreementProposedById agreementConfirmedById
         sender { name avatar }
         attachments { id fileName fileUrl fileSize fileMime }
       } }
@@ -37,6 +37,8 @@ type HistoryMessage = {
   issueId: string;
   senderId: string;
   replyToId?: string | null;
+  agreementProposedById?: string | null;
+  agreementConfirmedById?: string | null;
   createdAt: string;
   sender: { name?: string | null; avatar?: string | null };
   attachments: Array<{ id: string; fileName: string; fileUrl: string; fileSize: number; fileMime: string }>;
@@ -74,6 +76,8 @@ function toDisplayMessage(node: HistoryMessage): DisplayMessage {
     conversationId: node.conversationId ?? "",
     wasModified: node.wasModified,
     ...(node.replyToId ? { replyToId: node.replyToId } : {}),
+    ...(node.agreementProposedById ? { agreementProposedById: node.agreementProposedById } : {}),
+    ...(node.agreementConfirmedById ? { agreementConfirmedById: node.agreementConfirmedById } : {}),
     ...(attachment ? {
       attachmentId: attachment.id,
       fileUrl: attachment.fileUrl,
@@ -157,6 +161,7 @@ export function ChatRoom({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [viewing, setViewing] = useState<DisplayMessage | null>(null);
   const [dragTarget, setDragTarget] = useState<"attach" | "send" | null>(null);
+  const [showAgreements, setShowAgreements] = useState(false);
   const viewerOpener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!pendingFile || !INLINE_IMAGE_TYPES.includes(pendingFile.type)) return setPreviewUrl(null);
@@ -351,6 +356,24 @@ export function ChatRoom({
       else void send(undefined, file);
     },
   });
+  const changeAgreement = async (action: "proposeAgreement" | "confirmAgreement" | "withdrawAgreement", id: string) => {
+    try {
+      const result = await graphqlRequest<Record<string, { agreementProposedById: string | null; agreementConfirmedById: string | null }>>(`mutation Agreement($id: ID!) { ${action}(messageId: $id) { agreementProposedById agreementConfirmedById } }`, { id });
+      const changed = result[action];
+      setMessages((current) => current.map((message) => {
+        if (message.id !== id) return message;
+        const rest = { ...message };
+        delete rest.agreementProposedById;
+        delete rest.agreementConfirmedById;
+        return { ...rest, ...(changed?.agreementProposedById ? { agreementProposedById: changed.agreementProposedById } : {}), ...(changed?.agreementConfirmedById ? { agreementConfirmedById: changed.agreementConfirmedById } : {}) };
+      }));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update the agreement.");
+    }
+  };
+  const canAgree = kind === "ISSUE_WORK" && !readOnly;
+  // shortcut: counts agreements among loaded messages only, add a server query if rooms outgrow one history page
+  const agreements = messages.filter((message) => message.agreementConfirmedById);
   const sendDisabled = readOnly || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
 
   return (
@@ -368,6 +391,10 @@ export function ChatRoom({
         </div>
         <span title="Messages are saved to the task and can only be read by its participants." className="flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]"><ShieldCheck className="h-4 w-4" /> Protected chat</span>
       </header>
+      {agreements.length > 0 && <div className="border-b border-[hsl(var(--border))] px-4 py-2 text-xs sm:px-5">
+        <button type="button" aria-expanded={showAgreements} onClick={() => setShowAgreements((open) => !open)} className="flex items-center gap-1.5 font-medium"><Pin className="h-3.5 w-3.5" />Agreements ({agreements.length})</button>
+        {showAgreements && <ul className="mt-1.5 space-y-1">{agreements.map((agreement) => <li key={agreement.id}><button type="button" onClick={() => document.getElementById(`message-${agreement.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })} className="block w-full truncate text-left text-[hsl(var(--foreground-muted))] hover:underline">{agreement.content}</button></li>)}</ul>}
+      </div>}
       {kind === "ISSUE_WORK" && <ChatCatchUp conversationId={conversationId} />}
 
       <div
@@ -392,7 +419,7 @@ export function ChatRoom({
           );
           const own = message.senderId === user.id;
           return (
-            <article key={message.id} data-message-type={message.type} className={`flex items-end gap-2.5 ${own ? "justify-end" : "justify-start"}`}>
+            <article key={message.id} id={`message-${message.id}`} data-message-type={message.type} className={`flex items-end gap-2.5 ${own ? "justify-end" : "justify-start"}`}>
               {!own && <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--card))] text-[10px] font-semibold text-[hsl(var(--foreground-muted))] ring-1 ring-[hsl(var(--border))]">
                 {message.senderAvatar ? <Image src={message.senderAvatar} alt="" width={28} height={28} unoptimized className="h-full w-full object-cover" /> : initials(message.senderName || "Member")}
               </span>}
@@ -408,6 +435,11 @@ export function ChatRoom({
                     : <a className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs underline-offset-2 hover:underline ${own ? "border-current/25 bg-current/10" : "border-[hsl(var(--border))] text-[hsl(var(--foreground))]"}`} href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || "Open attachment"}</span>{message.fileSize != null && <span className="shrink-0 opacity-75">{formatFileSize(message.fileSize)}</span>}</a>)}
                   {message.wasModified && <p className={`mt-2 flex items-center gap-1 text-[10px] ${own ? "opacity-75" : "text-[hsl(var(--warning))]"}`}><ShieldCheck className="h-3 w-3" />Sensitive details masked</p>}
                 </div>
+                {message.agreementConfirmedById
+                  ? <p className={`mt-1 flex items-center gap-1 px-1 text-[10px] font-medium text-[hsl(var(--success))] ${own ? "justify-end" : ""}`}><Pin className="h-3 w-3" />Agreement</p>
+                  : message.agreementProposedById
+                    ? <p className={`mt-1 flex items-center gap-2 px-1 text-[10px] text-[hsl(var(--warning))] ${own ? "justify-end" : ""}`}>Awaiting confirmation{canAgree && <button type="button" onClick={() => void changeAgreement(message.agreementProposedById === user.id ? "withdrawAgreement" : "confirmAgreement", message.id)} className="font-medium underline-offset-2 hover:underline">{message.agreementProposedById === user.id ? "Withdraw" : "Confirm"}</button>}</p>
+                    : canAgree && <div className={`mt-1 flex px-1 ${own ? "justify-end" : ""}`}><button type="button" onClick={() => void changeAgreement("proposeAgreement", message.id)} className="text-[10px] text-[hsl(var(--foreground-muted))] underline-offset-2 hover:underline">Propose as agreement</button></div>}
                 {!own && message.attachmentId && <FileReport attachmentId={message.attachmentId} />}
                 {own && <p className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] text-[hsl(var(--foreground-subtle))]"><Check className="h-3 w-3" />Sent</p>}
               </div>

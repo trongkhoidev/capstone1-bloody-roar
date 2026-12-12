@@ -60,6 +60,10 @@ export const MessageRef = builder.prismaObject("Message", {
       resolve: (msg) => msg.editedAt?.toISOString() ?? null,
     }),
     isDeleted: t.exposeBoolean("isDeleted"),
+    agreementProposedById: t.exposeString("agreementProposedById", { nullable: true }),
+    agreementProposedAt: t.string({ nullable: true, resolve: (msg) => msg.agreementProposedAt?.toISOString() ?? null }),
+    agreementConfirmedById: t.exposeString("agreementConfirmedById", { nullable: true }),
+    agreementConfirmedAt: t.string({ nullable: true, resolve: (msg) => msg.agreementConfirmedAt?.toISOString() ?? null }),
     createdAt: t.string({
       resolve: (msg) => msg.createdAt.toISOString(),
     }),
@@ -220,7 +224,34 @@ async function findOwnWritableMessage(ctx: GraphQLContext, id: string, db: Prism
   await accessibleConversation(db, message.conversationId, user, true);
   if (!message.issue) throw new GraphQLError("Chat is closed for this task", { extensions: { code: "FORBIDDEN" } });
   if (message.issue.status === "DISPUTED") throw new GraphQLError("Messages are locked during a dispute", { extensions: { code: "CHAT_LOCKED" } });
+  if (message.agreementConfirmedAt) throw gqlError("A confirmed agreement cannot be changed", "INVALID_STATE");
   return message;
+}
+
+const AGREEMENT_STATES = new Set(["AWAITING_FUNDING", "IN_PROGRESS"]);
+type AgreementMessage = { agreementProposedById: string | null; agreementConfirmedAt: Date | null };
+
+// Either side of the work room proposes; only the other side confirms. Disputes freeze new agreements (QĐ-24).
+async function changeAgreement(ctx: GraphQLContext, id: string, change: (message: AgreementMessage, userId: string) => Prisma.MessageUpdateInput) {
+  const user = requireAuth(ctx);
+  if (user.isBanned) throw gqlError("You cannot access this conversation", "FORBIDDEN");
+  const updated = await ctx.db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT i.id FROM issues i JOIN messages m ON m."issueId" = i.id WHERE m.id = ${id} FOR UPDATE OF i`;
+    const message = await tx.message.findUnique({ where: { id }, include: { issue: { select: { status: true } }, conversation: { select: { kind: true } } } });
+    if (!message || message.isDeleted) throw gqlError("Message not found", "NOT_FOUND");
+    if (message.type === "SYSTEM") throw gqlError("System messages cannot become agreements", "FORBIDDEN");
+    await accessibleConversation(tx, message.conversationId, user, true);
+    if (message.conversation.kind !== "ISSUE_WORK" || !AGREEMENT_STATES.has(message.issue.status)) throw gqlError("Agreements can only change while the work is open", "INVALID_STATE");
+    return tx.message.update({ where: { id }, data: change(message, user.id), include: MESSAGE_INCLUDE });
+  });
+  broadcastModified(updated);
+  return updated;
+}
+
+function pendingAgreement(message: AgreementMessage) {
+  if (!message.agreementProposedById) throw gqlError("This message is not a proposed agreement", "INVALID_STATE");
+  if (message.agreementConfirmedAt) throw gqlError("This agreement is already confirmed", "INVALID_STATE");
+  return message.agreementProposedById;
 }
 
 async function updateOwnWritableMessage(ctx: GraphQLContext, id: string, data: Prisma.MessageUpdateInput) {
@@ -243,6 +274,30 @@ function broadcastModified(message: MessageNode) {
 }
 
 builder.mutationFields((t) => ({
+  proposeAgreement: t.field({
+    type: MessageRef,
+    args: { messageId: t.arg.id({ required: true }) },
+    resolve: (_root, args, ctx) => changeAgreement(ctx, String(args.messageId), (message, userId) => {
+      if (message.agreementProposedById) throw gqlError("This message is already a proposed agreement", "INVALID_STATE");
+      return { agreementProposedById: userId, agreementProposedAt: new Date() };
+    }),
+  }),
+  confirmAgreement: t.field({
+    type: MessageRef,
+    args: { messageId: t.arg.id({ required: true }) },
+    resolve: (_root, args, ctx) => changeAgreement(ctx, String(args.messageId), (message, userId) => {
+      if (pendingAgreement(message) === userId) throw gqlError("The other side must confirm this agreement", "FORBIDDEN");
+      return { agreementConfirmedById: userId, agreementConfirmedAt: new Date() };
+    }),
+  }),
+  withdrawAgreement: t.field({
+    type: MessageRef,
+    args: { messageId: t.arg.id({ required: true }) },
+    resolve: (_root, args, ctx) => changeAgreement(ctx, String(args.messageId), (message, userId) => {
+      if (pendingAgreement(message) !== userId) throw gqlError("Only the proposer can withdraw this agreement", "FORBIDDEN");
+      return { agreementProposedById: null, agreementProposedAt: null };
+    }),
+  }),
   editMessage: t.field({
     type: MessageRef,
     args: {
@@ -260,6 +315,8 @@ builder.mutationFields((t) => ({
           wasModified: guard.wasModified,
           originalHash: guard.wasModified ? auditHash(content) : null,
           editedAt: new Date(),
+          agreementProposedById: null,
+          agreementProposedAt: null,
       });
       broadcastModified(updated);
       return updated;
@@ -294,7 +351,7 @@ builder.mutationFields((t) => ({
     args: { id: t.arg.id({ required: true }) },
     resolve: async (_root, args, ctx) => {
       const message = await findOwnWritableMessage(ctx, String(args.id));
-      const updated = await updateOwnWritableMessage(ctx, message.id, { isDeleted: true, deletedAt: new Date(), content: "", wasModified: false, originalHash: null });
+      const updated = await updateOwnWritableMessage(ctx, message.id, { isDeleted: true, deletedAt: new Date(), content: "", wasModified: false, originalHash: null, agreementProposedById: null, agreementProposedAt: null });
       broadcastModified(updated);
       return true;
     },

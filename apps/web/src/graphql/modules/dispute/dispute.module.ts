@@ -17,10 +17,34 @@ const projectionOf = (dispute: { id: string }) => (dispute as { projection?: Rul
 const DisputeStatusEnum = builder.enumType(DisputeStatus, { name: "DisputeStatus" });
 const DISPUTE_INCLUDE = { raisedBy: true, resolvedBy: true } satisfies Prisma.DisputeInclude;
 
+type DisputeAgreement = { id: string; content: string; proposedBy: string; confirmedBy: string; confirmedAt: Date };
+const DisputeAgreementRef = builder.objectRef<DisputeAgreement>("DisputeAgreement").implement({
+  fields: (t) => ({
+    messageId: t.exposeID("id"),
+    content: t.exposeString("content"),
+    proposedBy: t.exposeString("proposedBy"),
+    confirmedBy: t.exposeString("confirmedBy"),
+    confirmedAt: t.string({ resolve: (agreement) => agreement.confirmedAt.toISOString() }),
+  }),
+});
+
 export const DisputeRef = builder.prismaObject("Dispute", {
   include: DISPUTE_INCLUDE,
   fields: (t) => ({
     id: t.exposeID("id"),
+    agreements: t.field({
+      type: [DisputeAgreementRef],
+      resolve: async (dispute, _args, ctx) => {
+        const issue = await ctx.db.issue.findUnique({ where: { id: dispute.issueId }, select: { clientId: true } });
+        const side = (userId: string | null) => (userId === issue?.clientId ? "Client" : "Developer");
+        const messages = await ctx.db.message.findMany({
+          where: { issueId: dispute.issueId, isDeleted: false, agreementConfirmedAt: { not: null } },
+          orderBy: { agreementConfirmedAt: "asc" },
+          select: { id: true, content: true, agreementProposedById: true, agreementConfirmedById: true, agreementConfirmedAt: true },
+        });
+        return messages.map((message) => ({ id: message.id, content: message.content, proposedBy: side(message.agreementProposedById), confirmedBy: side(message.agreementConfirmedById), confirmedAt: message.agreementConfirmedAt! }));
+      },
+    }),
     issueId: t.exposeString("issueId"),
     status: t.expose("status", { type: DisputeStatusEnum }),
     reason: t.exposeString("reason"),

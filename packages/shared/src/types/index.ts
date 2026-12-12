@@ -87,6 +87,8 @@ export interface ChatMessagePayload {
   fileName?: string;
   fileSize?: number;
   fileMime?: string;
+  agreementProposedById?: string;
+  agreementConfirmedById?: string;
   replyToId?: string;
   createdAt: string;
 }

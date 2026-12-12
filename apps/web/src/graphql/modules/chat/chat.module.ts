@@ -251,8 +251,6 @@ async function updateOwnWritableMessage(ctx: GraphQLContext, id: string, data: P
   });
 }
 
-// Either side of a writable room pins or unpins any message except SYSTEM lines.
-// One rule for the pin buttons and the pin mutations: a writable room whose task is not under dispute.
 function canPinIn(room: Awaited<ReturnType<typeof accessibleConversation>>, user: ChatActor & { isBanned?: boolean }) {
   return !user.isBanned && room.issue?.status !== "DISPUTED" && canWriteConversation(room, room.issue, room.application, user, room.participants.some((p) => p.userId === user.id));
 }
@@ -343,7 +341,7 @@ builder.mutationFields((t) => ({
     args: { id: t.arg.id({ required: true }) },
     resolve: async (_root, args, ctx) => {
       const message = await findOwnWritableMessage(ctx, String(args.id));
-      const updated = await updateOwnWritableMessage(ctx, message.id, { isDeleted: true, deletedAt: new Date(), content: "", wasModified: false, originalHash: null, pinnedById: null, pinnedAt: null });
+      const updated = await updateOwnWritableMessage(ctx, message.id, { isDeleted: true, deletedAt: new Date(), content: "", wasModified: false, originalHash: null, pinnedBy: { disconnect: true }, pinnedAt: null });
       broadcastModified(updated);
       return true;
     },

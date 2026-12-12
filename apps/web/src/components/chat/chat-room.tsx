@@ -426,7 +426,7 @@ export function ChatRoom({
       </header>
       {pinned.length > 0 && <div className="border-b border-[hsl(var(--border))] px-4 py-2 text-xs sm:px-5">
         <button type="button" aria-expanded={showPinned} onClick={() => setShowPinned((open) => !open)} className="flex items-center gap-1.5 font-medium"><Pin className="h-3.5 w-3.5" />Pinned ({pinned.length})</button>
-        {showPinned && <ul className="mt-1.5 space-y-1">{pinned.map((item) => <li key={item.id}><button type="button" onClick={() => { jumpPages.current = 0; setJumpTarget(item.id); }} className="block w-full truncate text-left text-[hsl(var(--foreground-muted))] hover:underline">{item.content}</button></li>)}</ul>}
+        {showPinned && <ul className="mt-1.5 space-y-1">{pinned.map((item) => <li key={item.id}><button type="button" onClick={() => { jumpPages.current = 0; setJumpTarget(item.id); }} className="block w-full truncate text-left text-[hsl(var(--foreground-muted))] hover:underline">{item.content || item.fileName || "Attachment"}</button></li>)}</ul>}
       </div>}
       {kind === "ISSUE_WORK" && <ChatCatchUp conversationId={conversationId} />}
 

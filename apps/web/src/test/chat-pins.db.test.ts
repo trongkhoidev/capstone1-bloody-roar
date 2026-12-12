@@ -110,4 +110,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("pinned chat messages (US-173)",
     expect((listed.data?.pinnedMessages as Array<{ id: string }>).map((m) => m.id)).toContain(old);
     expect(code(await execute(PINS, { user: outsider, db: prisma }, { id: conversationId }))).toBe("FORBIDDEN");
   });
+
+  it("clears the pin when the user who pinned is deleted", async () => {
+    const id = await message();
+    const pinner = await prisma.user.create({ data: { walletAddress: address(), role: "DEVELOPER" } });
+    await prisma.message.update({ where: { id }, data: { pinnedById: pinner.id, pinnedAt: new Date() } });
+    await prisma.user.delete({ where: { id: pinner.id } });
+    expect(await prisma.message.findUniqueOrThrow({ where: { id } })).toMatchObject({ pinnedById: null });
+  });
 });

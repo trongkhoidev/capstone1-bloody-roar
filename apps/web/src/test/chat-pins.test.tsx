@@ -138,4 +138,11 @@ describe("pinned chat messages (US-173)", () => {
     expect(within(await article("Evidence for the dispute")).queryByRole("button", { name: /Pin|Unpin/ })).toBeNull();
     expect(screen.getByRole("button", { name: /Pinned \(1\)/ })).toBeInTheDocument();
   });
+
+  it("names a pinned attachment-only message by its file", async () => {
+    const file = { ...node("m1", "", "client"), type: "FILE", attachments: [{ id: "a1", fileName: "invoice.pdf", fileUrl: "/files/a1", fileSize: 10, fileMime: "application/pdf" }] };
+    await renderRoom([file], {}, { pinned: [file] });
+    fireEvent.click(await screen.findByRole("button", { name: /Pinned \(1\)/ }));
+    expect(screen.getByRole("button", { name: "invoice.pdf" })).toBeInTheDocument();
+  });
 });

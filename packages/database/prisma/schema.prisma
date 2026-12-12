@@ -251,7 +251,8 @@ model User {
   postedIssues     Issue[]        @relation("ClientIssues")
   applications     Application[]
   assignedIssues   Issue[]        @relation("DeveloperIssues")
-  sentMessages     Message[]
+  sentMessages     Message[] @relation("MessageSender")
+  pinnedMessages   Message[] @relation("MessagePinner")
   notifications    Notification[]
   raisedDisputes   Dispute[]      @relation("DisputeRaiser")
   resolvedDisputes Dispute[]      @relation("DisputeResolver")
@@ -464,7 +465,7 @@ model Message {
   issueId  String
   issue    Issue  @relation(fields: [issueId], references: [id], onDelete: Cascade)
   senderId String
-  sender   User   @relation(fields: [senderId], references: [id])
+  sender   User   @relation("MessageSender", fields: [senderId], references: [id])
 
   // Real-world chat concerns
   clientMessageId String? // Idempotency key (dedupe retries)
@@ -474,6 +475,7 @@ model Message {
   deletedAt       DateTime?
   afterDispute    Boolean   @default(false) // Sent after a dispute was raised (QĐ-24)
   pinnedById      String?
+  pinnedBy        User?     @relation("MessagePinner", fields: [pinnedById], references: [id], onDelete: SetNull)
   pinnedAt        DateTime?
 
   createdAt   DateTime     @default(now())

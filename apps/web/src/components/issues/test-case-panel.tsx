@@ -2,7 +2,7 @@
 
 import { useUiPreferences } from "@/lib/ui-preferences";
 import { useToastState } from "@/lib/toast";
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Pencil, Sparkles, X, RefreshCw, RotateCw, Plus, Play, Save } from "lucide-react";
 import { graphqlRequest, GraphQLRequestError } from "@/lib/graphql-client";
 import { baseVerified } from "@bloody-roar/shared/test-verdict";
@@ -78,6 +78,9 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
   const [creating, setCreating] = useState(false);
   const [, setError] = useToastState("error");
   const [loadFailed, setLoadFailed] = useState(false);
+  const [confirm, setConfirm] = useState<{ kind: "regenerate" } | { kind: "delete"; id: string; title: string } | null>(null);
+  const cancelConfirm = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (confirm) cancelConfirm.current?.focus(); }, [confirm]);
 
   const [savedBrief, setSavedBrief] = useState<StoredBugBrief | null>(null);
   const [showDetails, setShowDetails] = useState(false);
@@ -111,7 +114,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
     await graphqlRequest<{ startTestGeneration: TestGenRun }>(START_GENERATION, { issueId }).then(({ startTestGeneration }) => {
       setRun(startTestGeneration);
       setRunLoaded(true);
-    }, (reason: unknown) => setError(reason instanceof Error ? reason.message : "Could not start test generation."));
+    }, (reason: unknown) => setError(reason instanceof GraphQLRequestError && reason.code === "RATE_LIMITED" ? "AI generation limit reached. Try again later or add criteria manually." : reason instanceof Error ? reason.message : "Could not start test generation."));
   }, [issueId, setError]);
 
   useEffect(() => {
@@ -257,8 +260,8 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
       const result = await graphqlRequest<{ generateTestCases: TestCase[] }>(GENERATE_TEST_CASES, { issueId });
       setTestCases(result.generateTestCases);
     } catch (reason) {
-      if (reason instanceof GraphQLRequestError && reason.code === "RATE_LIMITED" && verifiedFlow) {
-        setError("Daily limit reached (5 per issue)");
+      if (reason instanceof GraphQLRequestError && reason.code === "RATE_LIMITED") {
+        setError("AI generation limit reached. Try again later or add criteria manually.");
         return;
       }
       setError(reason instanceof GraphQLRequestError && reason.code === "AI_UNAVAILABLE" ? "AI is not enabled. Add criteria manually." : reason instanceof Error ? reason.message : "Could not generate acceptance criteria.");
@@ -283,13 +286,16 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
     finally { setSavingId(null); }
   };
 
-  const approve = async (testCase: TestCase) => {
+  const approve = async (testCase: TestCase, reportError = true) => {
     setSavingId(testCase.id); setError(null);
     try {
       const result = await graphqlRequest<{ updateTestCase: TestCase }>(UPDATE_TEST_CASE, { input: { id: testCase.id, isApproved: true } });
       setTestCases((current) => current.map((item) => item.id === testCase.id ? result.updateTestCase : item));
+      return null;
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not approve this criterion.");
+      const message = reason instanceof Error ? reason.message : "Could not approve this criterion.";
+      if (reportError) setError(message);
+      return message;
     } finally { setSavingId(null); }
   };
 
@@ -323,7 +329,14 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
     const tests = testCases.filter((c) => c.criterionRef && ids.has(c.criterionRef) && (c.isApproved || drafts.includes(c)));
     return { index: i + 1, text, tests };
   });
-  const approveSelected = async () => { for (const c of selected) await approve(c); };
+  const approveSelected = async () => {
+    const failed: string[] = [];
+    for (const c of selected) {
+      const reason = await approve(c, false);
+      if (reason) failed.push(`${c.title} (${reason})`);
+    }
+    if (failed.length) setError(`Could not approve: ${failed.join(", ")}. Review those tests and try again.`);
+  };
 
   if (loading) return <section className="h-24 animate-pulse rounded-xl bg-[hsl(var(--muted))]" aria-label="Loading acceptance criteria" />;
   if (!owner && testCases.length === 0 && !loadFailed) return null;
@@ -333,9 +346,13 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 id="test-case-heading" tabIndex={-1} className="font-semibold">{category === "BUG_FIX" ? "Automated checks" : "Acceptance criteria"}</h2><p className="mt-1 text-xs leading-5 text-[hsl(var(--foreground-muted))]">{category === "BUG_FIX" ? "Runs on every submission before you pay." : "Specific checks help both sides agree on what counts as complete."}</p></div>
         <div className="flex flex-wrap gap-2">
-          {owner && issueStatus === "OPEN" && !verifiedFlow && <Button size="sm" variant="outline" disabled={generating} onClick={() => void generate()}><Sparkles className="mr-2 h-4 w-4" />{generating ? "Generating…" : source?.status !== "READY" ? t(testCases.length ? "regenerateTextCriteria" : "draftTextCriteria") : testCases.length ? "Regenerate drafts" : "Generate with AI"}</Button>}
+          {owner && issueStatus === "OPEN" && !verifiedFlow && <Button size="sm" variant="outline" disabled={generating} onClick={() => testCases.some((item) => item.source === "AI" && !item.isApproved) ? setConfirm({ kind: "regenerate" }) : void generate()}><Sparkles className="mr-2 h-4 w-4" />{generating ? "Generating…" : source?.status !== "READY" ? t(testCases.length ? "regenerateTextCriteria" : "draftTextCriteria") : testCases.length ? "Regenerate drafts" : "Generate with AI"}</Button>}
         </div>
       </div>
+      {confirm && <div role="group" aria-label={confirm.kind === "regenerate" ? "Confirm regeneration" : "Confirm deletion"} className="mt-3 rounded-lg border border-[var(--warn)] bg-[var(--warn-bg)] p-3 text-sm text-[var(--ink)]">
+        <p>{confirm.kind === "regenerate" ? "Regenerating removes all unapproved AI drafts. Continue?" : `Deleting approved criterion “${confirm.title}” changes the bounty terms. Continue?`}</p>
+        <div className="mt-2 flex gap-2"><Button type="button" variant="outline" ref={cancelConfirm} onClick={() => setConfirm(null)}>Cancel</Button><Button type="button" variant="outline" onClick={() => { const target = confirm; setConfirm(null); if (target.kind === "regenerate") void generate(); else void remove(target.id); }}>{confirm.kind === "regenerate" ? "Confirm regenerate" : "Confirm delete"}</Button></div>
+      </div>}
       {owner && issueStatus === "OPEN" && category === "BUG_FIX" && <ol className="mt-3 flex flex-wrap gap-2" aria-label="Setup steps">
         {["Add source", "Describe the expected result", "Approve tests"].map((label, i) => <li key={label} aria-current={i === stepAt ? "step" : undefined} className={`flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3 text-[13px] ${i === stepAt ? "bg-[var(--sunk)] font-semibold text-[var(--ink)]" : i < stepAt ? "text-[var(--ok)]" : "text-[var(--ink-3)]"}`}>
           <span className={`mono inline-flex h-[22px] w-[22px] items-center justify-center rounded-full text-xs ${i === stepAt ? "bg-[var(--cta)] text-[var(--cta-ink)]" : i < stepAt ? "bg-[var(--ok-bg)]" : "border border-[var(--line-2)]"}`}>{i < stepAt ? "✓" : i + 1}</span>{label}
@@ -457,7 +474,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
                 {!editing && <p className="mt-1 text-xs leading-5 text-[hsl(var(--foreground-muted))]">{testCase.description}</p>}
                 {!editing && <PlanDetails validation={testCase.validation} expectBaseFail={testCase.expectBaseFail} />}
               </div>
-              {owner && issueStatus === "OPEN" && !editing && <div className="flex shrink-0 gap-1"><Button type="button" size="sm" variant="ghost" aria-label={`Edit ${testCase.title}`} onClick={() => { setEditingId(testCase.id); setDraft({ title: testCase.title, description: testCase.description, given: testCase.given, when: testCase.when, then: testCase.bddThen, isEdgeCase: testCase.isEdgeCase, priority: testCase.priority }); }}><Pencil className="h-3.5 w-3.5" /></Button><Button type="button" size="sm" variant="ghost" disabled={savingId === testCase.id} onClick={() => void remove(testCase.id)}>Delete</Button>{!testCase.isApproved && <Button type="button" size="sm" variant="outline" disabled={savingId === testCase.id || testCase.approvalEligible === false || Boolean(testCase.testCode && !baseVerified(testCase))} title={testCase.testCode && !baseVerified(testCase) ? (testCase.expectBaseFail && testCase.baseFailureKind ? `Fails for the wrong reason: ${testCase.baseFailureKind}` : "Base verification required before approval") : undefined} onClick={() => void approve(testCase)}><Check className="mr-1 h-3.5 w-3.5" />Approve</Button>}</div>}
+              {owner && issueStatus === "OPEN" && !editing && <div className="flex shrink-0 gap-1"><Button type="button" size="sm" variant="ghost" aria-label={`Edit ${testCase.title}`} onClick={() => { setEditingId(testCase.id); setDraft({ title: testCase.title, description: testCase.description, given: testCase.given, when: testCase.when, then: testCase.bddThen, isEdgeCase: testCase.isEdgeCase, priority: testCase.priority }); }}><Pencil className="h-3.5 w-3.5" /></Button><Button type="button" size="sm" variant="ghost" disabled={savingId === testCase.id} onClick={() => testCase.isApproved ? setConfirm({ kind: "delete", id: testCase.id, title: testCase.title }) : void remove(testCase.id)}>Delete</Button>{!testCase.isApproved && <Button type="button" size="sm" variant="outline" disabled={savingId === testCase.id || testCase.approvalEligible === false || Boolean(testCase.testCode && !baseVerified(testCase))} title={testCase.testCode && !baseVerified(testCase) ? (testCase.expectBaseFail && testCase.baseFailureKind ? `Fails for the wrong reason: ${testCase.baseFailureKind}` : "Base verification required before approval") : undefined} onClick={() => void approve(testCase)}><Check className="mr-1 h-3.5 w-3.5" />Approve</Button>}</div>}
             </div>
 
             {testCase.testCode && <details className="my-3 rounded border border-[var(--line)] p-3"><summary>Executable test · base: {needsBaseRecheck ? "needs recheck" : (testCase.baseStatus ?? "not verified")}{testCase.baseFailureKind && ` (${testCase.baseFailureKind})`} · expected: {testCase.expectBaseFail ? "failed" : "passed"}</summary>

@@ -3,12 +3,14 @@
 import { useToastState } from "@/lib/toast";
 import { uploadFile } from "@/lib/upload";
 import { SkillPicker } from "@/components/ui/skill-picker";
+import { DescriptionMarkdown } from "@/components/ui/description-markdown";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Settings, Rocket, Pencil, Eye, X } from "lucide-react";
 import { ISSUE_CATEGORIES, ISSUE_DIFFICULTY, BOUNTY_MIN_AMOUNT, BOUNTY_MAX_AMOUNT } from "@bloody-roar/shared/constants";
+import { acceptanceCriteria } from "@bloody-roar/shared/testgen/focus";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
@@ -52,11 +54,12 @@ export function CreateIssueForm() {
   const [tokens, setTokens] = useState<Token[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [criteria, setCriteria] = useState("");
   const [category, setCategory] = useState<(typeof ISSUE_CATEGORIES)[number]>("BUG_FIX");
-  const [amount, setAmount] = useState(100);
+  const [amount, setAmount] = useState("100");
   const [tokenId, setTokenId] = useState("");
   const [skills, setSkills] = useState<string[]>([]);
-  const [difficulty, setDifficulty] = useState<(typeof ISSUE_DIFFICULTY)[number] | "">("Hard");
+  const [difficulty, setDifficulty] = useState<(typeof ISSUE_DIFFICULTY)[number] | "">("");
   const [timeEstimate, setTimeEstimate] = useState("");
   const [deadline, setDeadline] = useState("");
   const [githubRepo, setGithubRepo] = useState("");
@@ -69,16 +72,33 @@ export function CreateIssueForm() {
   useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
   const [error, setError] = useToastState("error");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const criteriaLines = criteria.split("\n").map((line) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "")).filter(Boolean);
+  const descriptionHasCriteria = acceptanceCriteria(description).length > 0;
+  const submittedDescription = description.trim() + (criteriaLines.length && !descriptionHasCriteria
+    ? `\n\n## Acceptance criteria\n${criteriaLines.map((line) => `- ${line}`).join("\n")}`
+    : "");
+  const selectedToken = tokens.find((token) => token.id === tokenId);
+  const minDeadline = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const amountValid = /^\d+(?:\.\d+)?$/.test(amount)
+    && Number(amount) >= BOUNTY_MIN_AMOUNT && Number(amount) <= BOUNTY_MAX_AMOUNT
+    && (amount.split(".")[1]?.length ?? 0) <= (selectedToken?.decimals ?? 0);
+  const amountError = `Reward must be between ${BOUNTY_MIN_AMOUNT} and ${BOUNTY_MAX_AMOUNT} with at most ${selectedToken?.decimals ?? 0} decimal places.`;
+  const steps = [
+    { label: "Basics", done: title.trim().length >= 10 && title.trim().length <= 120 },
+    { label: "Scope & criteria", done: description.trim().length >= 30 && submittedDescription.length <= 5000 && (descriptionHasCriteria || criteriaLines.length <= 20) },
+    { label: "Budget & deadlines", done: amountValid && Boolean(tokenId) && (!deadline || deadline >= minDeadline) },
+  ];
+  const activeStep = steps.findIndex((step) => !step.done);
 
   const validateField = (event: React.SyntheticEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const field = event.currentTarget;
     const messages: Record<string, string> = {
       "issue-title": "Title must contain 10–120 characters.",
       "issue-description": "Scope must contain 30–5000 characters.",
-      "bounty-amount": `Reward must be between ${BOUNTY_MIN_AMOUNT} and ${BOUNTY_MAX_AMOUNT}.`,
+      "bounty-amount": amountError,
       deadline: "Deadline must be tomorrow or later.",
     };
-    setFieldErrors((current) => ({ ...current, [field.id]: field.validity.valid ? "" : messages[field.id] ?? field.validationMessage }));
+    setFieldErrors((current) => ({ ...current, [field.id]: (field.id === "bounty-amount" ? amountValid : field.validity.valid) ? "" : messages[field.id] ?? field.validationMessage }));
   };
 
   useEffect(() => {
@@ -118,14 +138,29 @@ export function CreateIssueForm() {
       setFieldErrors((current) => ({ ...current, "issue-description": "Scope must contain 30–5000 characters." }));
       return;
     }
+    if (!descriptionHasCriteria && criteriaLines.length > 20) {
+      setFieldErrors((current) => ({ ...current, "issue-criteria": "Enter at most 20 acceptance criteria." }));
+      document.getElementById("issue-criteria")?.focus();
+      return;
+    }
+    if (submittedDescription.length > 5000) {
+      setFieldErrors((current) => ({ ...current, "issue-criteria": "Description and acceptance criteria must fit within 5000 characters." }));
+      document.getElementById("issue-criteria")?.focus();
+      return;
+    }
+    if (!amountValid) {
+      setFieldErrors((current) => ({ ...current, "bounty-amount": amountError }));
+      document.getElementById("bounty-amount")?.focus();
+      return;
+    }
     setError(null);
     setSaving(true);
     try {
       const input = {
         title: title.trim(),
-        description: description.trim(),
+        description: submittedDescription,
         category,
-        bountyAmount: String(amount),
+        bountyAmount: amount,
         tokenId,
         requiredSkills: skills,
         ...(difficulty ? { difficulty } : {}),
@@ -232,24 +267,13 @@ export function CreateIssueForm() {
           <p className="sub">
             Publishing is free and needs no signature. You sign only when you fund a selected developer.
             By publishing you agree that the developer keeps a non-exclusive licence to reuse their fix.
+            After publishing, add criteria and tests; at least one must be approved before you select a developer.
           </p>
         </div>
       </div>
 
-      {/* Stepper Header */}
       <ol className="stepper" aria-label="Steps">
-        <li className="on">
-          <span className="n">1</span>Basics &amp; scope
-        </li>
-        <li className="done">
-          <span className="n">2</span>Criteria &amp; budget
-        </li>
-        <li>
-          <span className="n">3</span>Repository
-        </li>
-        <li>
-          <span className="n">4</span>Review &amp; publish
-        </li>
+        {steps.map((step, index) => <li key={step.label} className={step.done ? "done" : index === activeStep ? "on" : ""} aria-current={index === activeStep ? "step" : undefined}><span className="n">{index + 1}</span>{step.label}</li>)}
       </ol>
 
       {error && createdId && <div className="err" role="alert">{error}{createdId && <> <Link href={`/issues/${createdId}`} style={{ textDecoration: "underline" }}>Open bounty</Link></>}</div>}
@@ -259,7 +283,6 @@ export function CreateIssueForm() {
         <section className="form">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>1 · Basics</h2>
-            <span className="badge b-open">Step 1</span>
           </div>
 
           <div className="field">
@@ -310,7 +333,7 @@ export function CreateIssueForm() {
                     role="radio"
                     aria-checked={difficulty === diff}
                     className={difficulty === diff ? "on" : ""}
-                    onClick={() => setDifficulty(diff)}
+                    onClick={() => setDifficulty((current) => current === diff ? "" : diff)}
                   >
                     {diff}
                   </button>
@@ -330,7 +353,6 @@ export function CreateIssueForm() {
         <section className="form">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>2 · Scope &amp; Criteria</h2>
-            <span className="badge b-prog">In progress</span>
           </div>
 
           <div className="field">
@@ -407,8 +429,8 @@ export function CreateIssueForm() {
                   placeholder="## Problem&#10;Describe the vulnerability or feature...&#10;&#10;## Acceptance criteria&#10;- Passes all tests on main&#10;- CEI checks-effects-interactions applied&#10;&#10;For a bug, include at least one example: calling X with Y should return Z."
                 />
               ) : (
-                <div className="ed-area" style={{ whiteSpace: "pre-wrap", color: "var(--ink-2)" }}>
-                  {description || "No description provided yet."}
+                <div className="ed-area prose-d" data-testid="description-preview" style={{ color: "var(--ink-2)" }}>
+                  <DescriptionMarkdown>{description || "No description provided yet."}</DescriptionMarkdown>
                 </div>
               )}
 
@@ -418,6 +440,12 @@ export function CreateIssueForm() {
               </div>
             </div>
             {fieldErrors["issue-description"] && <span role="alert" className="err">{fieldErrors["issue-description"]}</span>}
+            <div className="field">
+              <label htmlFor="issue-criteria">Acceptance criteria</label>
+              <textarea id="issue-criteria" className="ed-area" value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="One criterion per line, up to 20" disabled={descriptionHasCriteria} />
+              {descriptionHasCriteria && <span className="hint">The description&apos;s acceptance criteria are used.</span>}
+              {!descriptionHasCriteria && fieldErrors["issue-criteria"] && <span role="alert" className="err">{fieldErrors["issue-criteria"]}</span>}
+            </div>
         <div style={{ marginTop: 12 }}>
           <label style={{ fontSize: 13 }}>
             Images (optional, up to {MAX_IMAGES})
@@ -467,7 +495,7 @@ export function CreateIssueForm() {
                 max={BOUNTY_MAX_AMOUNT}
                 step="any"
                 value={amount}
-                onChange={(e) => setAmount(Number(e.target.value))}
+                onChange={(e) => setAmount(e.target.value)}
                 onBlur={validateField}
                 onInvalid={validateField}
               />
@@ -517,7 +545,7 @@ export function CreateIssueForm() {
                 id="deadline"
                 className="inp"
                 type="date"
-                min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)}
+                min={minDeadline}
                 value={deadline}
                 onChange={(e) => setDeadline(e.target.value)}
                 onBlur={validateField}

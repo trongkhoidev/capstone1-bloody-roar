@@ -1,5 +1,5 @@
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatRoom } from "../components/chat/chat-room";
 
@@ -136,6 +136,16 @@ describe("chat image preview (US-178)", () => {
     expect(within(dialog).getByRole("link", { name: /download/i })).toHaveAttribute("href", "/api/uploads?key=screen.png");
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("returns keyboard focus to the thumbnail that opened the image", async () => {
+    await renderRoom([fileNode("m1", "screen.png", "image/png", 2048)]);
+    const thumbnail = await screen.findByRole("button", { name: "View screen.png" });
+    thumbnail.focus();
+    fireEvent.click(thumbnail);
+    fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(thumbnail).toHaveFocus());
   });
 });
 

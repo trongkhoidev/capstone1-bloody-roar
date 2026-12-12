@@ -6,7 +6,7 @@ import path from "node:path";
 
 const state = vi.hoisted(() => ({
   user: null as null | { id: string; role: string },
-  source: { id: "source", status: "READY", storagePath: "", issue: { clientId: "client", developerId: "dev", status: "IN_PROGRESS" } },
+  source: { id: "source", status: "READY", securityStatus: "PASSED", contentHash: "b".repeat(64), securityReport: { complete: true, version: "a".repeat(64), contentHash: "b".repeat(64), findings: [], engines: { gitleaks: "test", clamav: "test" }, issues: [], scanMs: 1 }, storagePath: "", issue: { clientId: "client", developerId: "dev", status: "IN_PROGRESS" } },
 }));
 vi.mock("@/lib/auth", () => ({ tokenFromRequest: () => state.user ? "session" : null, verifyJWT: async () => state.user }));
 vi.mock("@bloody-roar/database", () => ({ prisma: { sourceSnapshot: { findUnique: async () => state.source } } }));
@@ -32,4 +32,12 @@ it("downloads pinned bytes only for task parties, with admins limited to dispute
   state.source.storagePath = `${root}-outside/file`; expect((await get()).status).toBe(404);
   const link = path.join(root, "link.tar.gz"); await symlink(file, link);
   state.source.storagePath = link; expect((await get()).status).toBe(404);
+});
+
+it("denies snapshots whose processing status says READY but security did not release them", async () => {
+  state.user = { id: "client", role: "CLIENT" };
+  for (const securityStatus of ["PENDING", "BLOCKED", "INCOMPLETE", "WARNING"]) {
+    Object.assign(state.source, { status: "READY", securityStatus, acknowledgement: null });
+    expect((await GET(new Request("http://localhost/api/source-snapshots/source"), { params: { id: "source" } })).status).toBe(404);
+  }
 });

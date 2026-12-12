@@ -1,3 +1,4 @@
+import { releasedSourceSecurity } from "./helpers/source-security";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -51,7 +52,7 @@ it("still stores repo-sample tests as base-failing and queues the base check (US
   });
   completeAI.mockResolvedValueOnce({ text: JSON.stringify({ testCases: [1, 2, 3].map(testCase) }) });
   const created: Array<Record<string, unknown>> = [];
-  const source = { status: "READY", framework: "VITEST", context, sha256: "abc", fileTree: [] };
+  const source = { status: "READY", ...releasedSourceSecurity, framework: "VITEST", context, sha256: "abc", fileTree: [] };
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([]),
     issue: { findUnique: vi.fn().mockResolvedValue({ clientId: client.id, status: "OPEN" }) },

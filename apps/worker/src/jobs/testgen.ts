@@ -1,3 +1,5 @@
+import { observeSourceSecurity } from "../runner/source-security";
+import { sourceReleased } from "@bloody-roar/shared/source-security";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createNotificationIdempotent, Prisma, type TestGenStatus } from "@bloody-roar/database";
@@ -52,7 +54,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
     const issue = await tx.issue.findUnique({ where: { id: run.issueId }, include: { sourceSnapshot: true } });
     const source = issue?.sourceSnapshot;
     if (issue?.status !== "OPEN" || issue.category !== "BUG_FIX" || issue.clientId !== run.createdById ||
-        issue.briefHash !== run.briefHash || source?.status !== "READY" || source.sha256 !== run.sourceSha256 ||
+        issue.briefHash !== run.briefHash || (!source || !sourceReleased(source)) || source.sha256 !== run.sourceSha256 ||
         !source.storagePath || !source.framework) throw new Cancelled();
     return { issue, source, storagePath: source.storagePath, framework: source.framework };
   };
@@ -123,6 +125,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
       budget.sandboxRuns++;
       await save();
       const result = await runInSandbox({
+        onSecurityReport: observeSourceSecurity(db, source),
         snapshotPath: storagePath, framework, installCommand: source.installCommand ?? "", deadlineMs: deadline,
         cacheDir: dependencyCacheDir(config.snapshotDir, run.sourceSha256, framework),
         files: tests.flatMap((test) => [instantiate(test, "obs"), instantiate(test, "fin")]),

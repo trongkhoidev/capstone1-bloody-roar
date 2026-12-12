@@ -1,3 +1,5 @@
+import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
+import { guardContainer, assertExecutableSource, type SourceSecurityObserver } from "./source-security";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -29,10 +31,16 @@ export function completeResults(ids: string[], results: CaseResult[]): CaseResul
     return matches.find((r) => r.status === "failed") ?? matches.find((r) => r.status === "skipped") ?? matches[0] ?? { testCaseId: id, status: "failed", message: "No result" };
   });
 }
-const archiveScript = fileURLToPath(new URL("./archive.py", import.meta.url));
 export async function extractArchive(archive: string, destination: string, timeoutMs?: number) {
-  const result = await command(["python3", archiveScript, archive, destination], destination, timeoutMs);
-  if (result.code) throw new Error(result.log || "Invalid archive");
+  await chmod(destination, 0o777);
+  const result = await guardContainer(["-v", `${path.resolve(archive)}:/input:ro`, "-v", `${path.resolve(destination)}:/out`, "--", "/guard/archive.py", "/input", "/out"], destination, timeoutMs ?? 60_000);
+  if (result.timedOut) throw new Error("Source operation timed out");
+  if (result.code) {
+    if (/Multipart archive|Multipart or unreadable/.test(result.log)) throw new Error("Archive unreadable: multipart archives are not supported");
+    if (/Encrypted archive/.test(result.log)) throw new Error("Archive unreadable: encrypted archives cannot be inspected");
+    const reason = ["Archive exceeds", "Archive contains a link or special file", "Unsafe archive entry", "Archive has duplicate entries"].find(text => result.log.includes(text));
+    throw new Error(reason ?? "Archive unreadable or source guard unavailable");
+  }
 }
 export async function parseJunit(file: string, files: { id: string; path: string }[] = []): Promise<CaseResult[]> {
   const result = await command(["python3", "-c", `import json,re,sys,xml.etree.ElementTree as E
@@ -50,7 +58,17 @@ print(json.dumps(r))`, file, JSON.stringify(files.map(({ id, path }) => ({ id, p
   if (result.code) throw new Error("Invalid JUnit report");
   return JSON.parse(result.log) as CaseResult[];
 }
-type SandboxSource = { snapshotPath: string; framework: "VITEST" | "PYTEST"; cacheDir?: string };
+type SandboxSource = { snapshotPath: string; framework: "VITEST" | "PYTEST"; cacheDir?: string; onSecurityReport?: SourceSecurityObserver };
+
+async function extractExecutableSource(source: SandboxSource, destination: string, timeoutMs?: number) {
+  await extractArchive(source.snapshotPath, destination, timeoutMs).catch(async error => {
+    await source.onSecurityReport?.({ version: "", contentHash: "", complete: false, findings: [], engines: {}, scanMs: 0, issues: ["Source extraction could not be completed. Retry or replace the source."] });
+    throw error;
+  });
+  return assertExecutableSource(destination, source.onSecurityReport);
+}
+
+
 
 export const runnerImage = "bloodyroar-test-runner:2";
 
@@ -124,7 +142,7 @@ async function installDependencies(work: string, framework: SandboxSource["frame
 // shortcut: in-flight installs are shared only inside one worker process; add a file lock before running several workers.
 const preparing = new Map<string, Promise<void>>();
 
-export function prepareDependencies(source: Required<SandboxSource>) {
+export function prepareDependencies(source: SandboxSource & { cacheDir: string }) {
   const pending = preparing.get(source.cacheDir);
   if (pending) return pending;
   const promise = installCache(source).finally(() => preparing.delete(source.cacheDir));
@@ -132,17 +150,18 @@ export function prepareDependencies(source: Required<SandboxSource>) {
   return promise;
 }
 
-async function installCache({ snapshotPath, framework, cacheDir }: Required<SandboxSource>) {
-  if (await lstat(cacheDir).then((stat) => stat.isDirectory(), () => false)) {
-    await touchCache(cacheDir);
-    return;
-  }
+async function installCache(source: SandboxSource & { cacheDir: string }) {
+  const { framework, cacheDir } = source;
   const work = await mkdtemp(path.join(tmpdir(), "br-deps-"));
   try {
-    await extractArchive(snapshotPath, work);
+    const security = await extractExecutableSource(source, work);
+    if (await lstat(cacheDir).then((stat) => stat.isDirectory(), () => false)) {
+      await touchCache(cacheDir);
+      return;
+    }
     await rm(path.join(work, "__bloodyroar__"), { recursive: true, force: true });
     const installed = await installDependencies(work, framework);
-    if (installed.code) throw new Error(installed.log || "Dependency installation failed");
+    if (installed.code) throw new Error(security.findings.some(f => f.kind === "secret" || f.kind === "sensitive_file") ? "Dependency preparation failed; sensitive source output withheld" : scanAndMask(installed.log || "Dependency installation failed").content);
     await publishCache(work, cacheDir);
   } finally {
     await rm(work, { recursive: true, force: true });
@@ -154,10 +173,15 @@ export async function runInSandbox(input: SandboxSource & { patchPath?: string; 
   const cacheDir = input.patchPath ? undefined : input.cacheDir;
   const remaining = (limit: number) => Math.min(limit, Math.max(1, (input.deadlineMs ?? Infinity) - Date.now()));
   let log = "";
-  const finish = (status: "passed" | "failed" | "error" | "timeout", results: CaseResult[] = []) => ({ status, results, log: log.slice(-20_000) });
+  let privateOutput = false;
+  const finish = (status: "passed" | "failed" | "error" | "timeout", results: CaseResult[] = []) => ({ status, results: results.map(r => ({ ...r, message: privateOutput ? "Output withheld because source contains sensitive data" : scanAndMask(r.message ?? "").content })), log: privateOutput ? "Output withheld because source contains sensitive data" : scanAndMask(log).content.slice(-20_000) });
   try {
     if (!input.files.length || input.files.some((f) => !validTestPath(f.path)) || new Set(input.files.map((f) => f.path)).size !== input.files.length) throw new Error("Invalid test file paths");
     await mkdir(work);
+    const guarded = path.join(root, "guarded");
+    await mkdir(guarded);
+    const security = await extractExecutableSource(input, guarded, remaining(60_000));
+    privateOutput = security.findings.some(f => f.kind === "secret" || f.kind === "sensitive_file");
     let cached = false;
     const pending = cacheDir && preparing.get(cacheDir);
     if (pending) await Promise.race([pending.catch(() => undefined), sleep(remaining(300_000))]);
@@ -209,6 +233,12 @@ export async function runInSandbox(input: SandboxSource & { patchPath?: string; 
       if (patch.code) { log += "\nPatch does not apply"; return finish(patch.timedOut ? "timeout" : "error"); }
     }
     await rm(path.join(work, "__bloodyroar__"), { recursive: true, force: true });
+    if (input.patchPath) {
+      await rm(path.join(work, ".git"), { recursive: true, force: true });
+      await rm(path.join(work, ".br.patch"), { force: true });
+      const patchedSecurity = await assertExecutableSource(work);
+      privateOutput ||= patchedSecurity.findings.some(f => f.kind === "secret" || f.kind === "sensitive_file");
+    }
     if (!cached) {
       const installed = await installDependencies(work, input.framework, remaining(300_000));
       log = (log + installed.log).slice(-20_000);

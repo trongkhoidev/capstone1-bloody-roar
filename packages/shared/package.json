@@ -18,7 +18,10 @@
     "./ai/scanner": "./src/ai/scanner.ts",
     "./testgen": "./src/testgen/index.ts",
     "./testgen/gaps": "./src/testgen/gaps.ts",
-    "./source-archive": "./src/source-archive.ts"
+    "./source-archive": "./src/source-archive.ts",
+    "./source-security": "./src/source-security.ts",
+    "./source-request": "./src/source-request.ts",
+    "./source-upload": "./src/source-upload.ts"
   },
   "devDependencies": {
     "typescript": "^5.5.2"

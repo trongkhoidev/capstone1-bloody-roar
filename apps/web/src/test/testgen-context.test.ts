@@ -1,3 +1,4 @@
+import { releasedSourceSecurity } from "./helpers/source-security";
 // @vitest-environment node
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -62,7 +63,7 @@ it("generateTestCases sends selected files first when focusFiles is given (US-45
   completeAI.mockRejectedValueOnce(new Error("stop after inspecting prompt"));
   const db = {
     issue: { findUnique: async () => ({ id: "issue-1", clientId: client.id, status: "OPEN", title: "Cart", description: "Cart totals", requiredSkills: [] }) },
-    sourceSnapshot: { findUnique: async () => ({ status: "READY", framework: "VITEST", storagePath: archive, context: "src/cart.ts\npackage.json", fileTree: [{ path: "src/cart.ts", size: 55 }, { path: "package.json", size: 48 }] }) },
+    sourceSnapshot: { findUnique: async () => ({ status: "READY", ...releasedSourceSecurity, framework: "VITEST", storagePath: archive, context: "src/cart.ts\npackage.json", fileTree: [{ path: "src/cart.ts", size: 55 }, { path: "package.json", size: 48 }] }) },
   };
   const field = schema.getMutationType()!.getFields().generateTestCases!;
   await expect(field.resolve!({} as never, { issueId: "issue-1", focusFiles: ["src/cart.ts"] }, { db, user: client } as never, {} as never)).rejects.toThrow();

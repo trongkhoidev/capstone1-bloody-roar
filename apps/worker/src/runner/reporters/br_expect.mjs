@@ -14,8 +14,10 @@ function canon(value, path) {
   throw new AssertionError({ message: `Unsupported value of type ${kind} at ${path || "result"}`, actual: kind, expected: "plain value", operator: "brExpect" });
 }
 
+const show = (value) => typeof value === "bigint" ? `${value}n` : typeof value === "number" ? String(value) : JSON.stringify(value);
+
 export function brExpect(actual, expected) {
   const left = JSON.stringify(canon(actual, ""));
   const right = JSON.stringify(canon(expected, ""));
-  if (left !== right) throw new AssertionError({ message: `${left} != ${right}`, actual: left, expected: right, operator: "brExpect" });
+  if (left !== right) throw new AssertionError({ message: `expected ${show(actual)} to deeply equal ${show(expected)}`, actual: left, expected: right, operator: "brExpect" });
 }

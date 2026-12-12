@@ -23,4 +23,4 @@ def br_expect(actual, expected):
     left = json.dumps(_canon(actual, ""))
     right = json.dumps(_canon(expected, ""))
     if left != right:
-        raise AssertionError(f"{actual!r} != {expected!r}")
+        raise AssertionError(f"assert {actual!r} == {expected!r}")

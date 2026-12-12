@@ -60,6 +60,14 @@ describe("chat file and image UI (US-94)", () => {
     expect(image.className).toContain("max-w-full");
   });
 
+  it("falls back to the file card when a shared image cannot load", async () => {
+    await renderRoom([fileNode("m1", "legacy.png", "image/png", 2048)]);
+    fireEvent.error(await screen.findByRole("img", { name: "legacy.png" }));
+    expect(screen.queryByRole("img", { name: "legacy.png" })).toBeNull();
+    const link = screen.getByText("legacy.png").closest("a") as HTMLElement;
+    expect(within(link).getByText("2 KB")).toBeInTheDocument();
+  });
+
   it("shows the name and size of a shared file that is not an image", async () => {
     await renderRoom([fileNode("m1", "report.pdf", "application/pdf", 1536)]);
     const link = (await screen.findByText("report.pdf")).closest("a") as HTMLElement;

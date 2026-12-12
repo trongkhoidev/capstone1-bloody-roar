@@ -7,6 +7,7 @@ import { io, type Socket } from "socket.io-client";
 import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
 import Image from "next/image";
 import { CHAT_FILE_TYPES } from "@bloody-roar/shared/constants";
+import { formatFileSize } from "@bloody-roar/shared/utils";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
@@ -124,12 +125,6 @@ const CHAT_FILE_ERRORS: Record<string, string> = {
   FILE_CONTAINS_SECRET: "This file looks like it contains a secret, so it can't be sent in chat.",
 };
 
-function formatFileSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
 }
@@ -157,6 +152,7 @@ export function ChatRoom({
   const [content, setContent] = useState("");
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [brokenImages, setBrokenImages] = useState<Set<string>>(() => new Set());
   const [isSending, setIsSending] = useState(false);
   const [, setError] = useToastState("error");
   const [connection, setConnection] = useState<ConnectionState>("connecting");
@@ -365,8 +361,8 @@ export function ChatRoom({
                 </div>
                 <div className={`rounded-2xl px-3.5 py-2.5 ${own ? "rounded-br-md bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]" : "rounded-bl-md border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))]"}`}>
                   <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>
-                  {message.fileUrl && (message.fileMime && INLINE_IMAGE_TYPES.includes(message.fileMime)
-                    ? <a className="mt-2 block" href={message.fileUrl} target="_blank" rel="noreferrer"><Image src={message.fileUrl} alt={message.fileName || "Shared image"} width={480} height={360} unoptimized className="h-auto max-h-80 w-auto max-w-full rounded-lg object-contain" /></a>
+                  {message.fileUrl && (message.fileMime && INLINE_IMAGE_TYPES.includes(message.fileMime) && !brokenImages.has(message.id)
+                    ? <a className="mt-2 block" href={message.fileUrl} target="_blank" rel="noreferrer"><Image src={message.fileUrl} alt={message.fileName || "Shared image"} width={480} height={360} unoptimized onError={() => setBrokenImages((current) => new Set(current).add(message.id))} className="h-auto max-h-80 w-auto max-w-full rounded-lg object-contain" /></a>
                     : <a className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs underline-offset-2 hover:underline ${own ? "border-current/25 bg-current/10" : "border-[hsl(var(--border))] text-[hsl(var(--foreground))]"}`} href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || "Open attachment"}</span>{message.fileSize != null && <span className="shrink-0 opacity-75">{formatFileSize(message.fileSize)}</span>}</a>)}
                   {message.wasModified && <p className={`mt-2 flex items-center gap-1 text-[10px] ${own ? "opacity-75" : "text-[hsl(var(--warning))]"}`}><ShieldCheck className="h-3 w-3" />Sensitive details masked</p>}
                 </div>

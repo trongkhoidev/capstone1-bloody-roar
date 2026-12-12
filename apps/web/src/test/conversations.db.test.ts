@@ -62,4 +62,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("private application conversatio
     expect((await call(messages, admin, { id: work.id })).errors).toBeUndefined();
     expect((await call(send, admin, { id: work.id, text: "admin writes" })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
   }, 60_000);
+
+  it("gives room members the bounty context through the conversation even when the bounty is hidden (US-172)", async () => {
+    const [client, a, b] = users;
+    const call = (query: string, user = client, variables: Record<string, unknown> = {}) => execute(query, { user, db: prisma }, variables);
+    const hidden = await prisma.issue.create({ data: { clientId: client!.id, tokenId, title: "Hidden bounty", description: "Hidden while applicants talk", category: "BUG_FIX", bountyAmount: "100", requiredSkills: [], hiddenAt: new Date(), deliveryDeadline: new Date("2027-01-01T00:00:00Z") } });
+    try {
+      const application = await prisma.application.create({ data: { issueId: hidden.id, developerId: a!.id } });
+      const room = (await call(`mutation($id: ID!) { openApplicationChat(applicationId: $id) }`, client, { id: application.id })).data?.openApplicationChat as string;
+      const context = `query($id: ID!, $issue: ID!) { issue(id: $issue) { id } conversation(id: $id) { kind issue { clientId status deliveryDeadline } } }`;
+      const seen = await call(context, a, { id: room, issue: hidden.id });
+      expect(seen.errors).toBeUndefined();
+      expect(seen.data?.issue).toBeNull();
+      expect(seen.data?.conversation).toEqual({ kind: "APPLICATION", issue: { clientId: client!.id, status: "OPEN", deliveryDeadline: "2027-01-01T00:00:00.000Z" } });
+      expect((await call(`query($id: ID!) { conversation(id: $id) { kind } }`, b, { id: room })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+    } finally { await prisma.issue.delete({ where: { id: hidden.id } }); }
+  }, 60_000);
 });

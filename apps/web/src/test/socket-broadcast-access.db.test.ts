@@ -134,6 +134,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("socket broadcasts follow curren
     expect(await members(`task:${issueId}`)).toEqual([developer.user.id]);
   });
 
+  it("tells an open application room to refresh when the bounty changes (US-172)", async () => {
+    const application = await prisma.application.create({ data: { issueId, developerId: developer.user.id } });
+    const room = await prisma.conversation.create({ data: { kind: "APPLICATION", issueId, applicationId: application.id, participants: { create: [{ userId: client.user.id, role: "CLIENT" }, { userId: developer.user.id, role: "APPLICANT" }] } } });
+    const socket = await connect(developer);
+    expect(await new Promise((resolve) => socket.emit("conversation:join", room.id, resolve))).toBeUndefined();
+    let changed = 0;
+    socket.on("conversation:changed", () => { changed += 1; });
+
+    await bridge.handleNotification(io, "projection_changed", JSON.stringify({ issueId, escrowId: "esc_1", projectionVersion: 2 }));
+    await sleep(100);
+
+    expect(changed).toBe(1);
+  });
+
   it("removes a replaced developer from the task room before escrow events are sent", async () => {
     const [developerSocket, rejectedSocket] = await Promise.all([connect(developer), connect(rejected)]);
     expect(await joinTask(rejectedSocket)).toBeUndefined();

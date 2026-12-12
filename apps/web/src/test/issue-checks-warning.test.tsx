@@ -6,7 +6,7 @@ import { IssueDetailView } from "../components/marketplace/issue-detail-view";
 
 const { request, replace, session, uploadFile } = vi.hoisted(() => ({ request: vi.fn(), replace: vi.fn(), uploadFile: vi.fn(), session: { user: { id: "client", role: "CLIENT", walletAddress: "0x1111111111111111111111111111111111111111" } } }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace }), usePathname: () => "/issues/issue", useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace }), usePathname: () => "/issues/issue", useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("../lib/upload", () => ({ uploadFile }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
 vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light", t: (key: string) => key === "comments" ? "Discussion" : key }) }));
@@ -159,6 +159,16 @@ describe("workroom discussion and bounty management", () => {
     expect(await screen.findByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true");
     fireEvent.click(screen.getByRole("tab", { name: /delivery/i }));
     expect(replace).toHaveBeenCalledWith("/issues/issue?tab=delivery", { scroll: false });
+  });
+
+  it("follows a link to another tab of the same bounty, such as the chat's criteria link", async () => {
+    window.history.replaceState(null, "", "/issues/issue?tab=chat");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderIssue(client);
+    expect(await screen.findByRole("tab", { name: /bounty chat/i })).toHaveAttribute("aria-selected", "true");
+    window.history.pushState(null, "", "/issues/issue?tab=overview");
+    view.rerender(<QueryClientProvider client={client}><IssueDetailView issueId="issue" /></QueryClientProvider>);
+    expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true");
   });
 
   it("saves the selected tab in the URL", async () => {

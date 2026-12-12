@@ -6,7 +6,7 @@ import { io } from "socket.io-client";
 import Link from "next/link";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat } from "@/lib/chat-access";
@@ -179,10 +179,11 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [commitSha, setCommitSha] = useState("");
   const [reviewNotes, setReviewNotes] = useState("");
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
+  const tabParam = useSearchParams().get("tab");
   useEffect(() => {
     const saved = new URLSearchParams(window.location.search).get("tab");
     setActiveTab(DETAIL_TABS.find((tab) => tab === saved) ?? "overview");
-  }, [issueId]);
+  }, [issueId, tabParam]);
   const [discussionFocus, setDiscussionFocus] = useState<{ commentId?: string; notificationIds?: string[] } | null>(null);
   const [discussionCount, setDiscussionCount] = useState<number>();
   const [showChecks, setShowChecks] = useState(false);

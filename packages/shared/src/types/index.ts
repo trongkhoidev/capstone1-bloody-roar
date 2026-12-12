@@ -53,6 +53,7 @@ export type ServerToClientEvents = {
   // Chat
   "message:new": (data: ChatMessagePayload) => void;
   "message:modified": (data: ChatMessagePayload) => void; // AI Guard modified
+  "conversation:changed": () => void;
 
   // Notifications
   "notification:new": (data: NotificationPayload) => void;

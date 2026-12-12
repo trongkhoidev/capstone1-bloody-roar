@@ -13,11 +13,12 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
 import type { ChatMessagePayload } from "@bloody-roar/shared/types";
 import { ChatCatchUp } from "./chat-catch-up";
-import { chatPrompts } from "@/lib/chat-prompts";
+import { chatPrompts } from "@bloody-roar/shared/chat-prompts";
 import { issueStatus } from "@/lib/issue-status";
 
-const CONTEXT_QUERY = `query ChatContext($issueId: ID!, $caseIssueId: String!) { issue(id: $issueId) { clientId status deliveryDeadline } testCases(issueId: $caseIssueId) { title isApproved } }`;
-type ChatContext = { clientId: string; status: string; deliveryDeadline?: string | null; criteria: string[] };
+const CONTEXT_QUERY = `query ChatContext($id: ID!, $page: ID!, $issueId: String!) { conversation(id: $id) { canWrite issue { clientId status deliveryDeadline escrow { deliveryDeadline } reservation { deliveryDeadline } latestSubmission { status changesRequested } } } issue(id: $page) { id } testCases(issueId: $issueId) { title isApproved } }`;
+type ContextIssue = { clientId: string; status: string; deliveryDeadline: string | null; escrow: { deliveryDeadline: string } | null; reservation: { deliveryDeadline: string } | null; latestSubmission: { status: string; changesRequested: boolean } | null };
+type ChatContext = { clientId: string; status: string; deliveryDeadline: string | null; delivered: boolean; criteria: string[]; canWrite: boolean; canOpenIssue: boolean };
 
 const CHAT_QUERY = `
   query TaskMessages($conversationId: ID!, $after: String) {
@@ -161,15 +162,25 @@ export function ChatRoom({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [context, setContext] = useState<ChatContext | null>(null);
+  const [contextVersion, setContextVersion] = useState(0);
 
   useEffect(() => {
     if (!user) return;
     let active = true;
-    void graphqlRequest<{ issue?: Omit<ChatContext, "criteria"> | null; testCases?: Array<{ title: string; isApproved: boolean }> }>(CONTEXT_QUERY, { issueId, caseIssueId: issueId })
-      .then((data) => { if (active && data.issue) setContext({ ...data.issue, criteria: (data.testCases ?? []).filter((c) => c.isApproved).map((c) => c.title) }); })
+    void graphqlRequest<{ conversation: { canWrite: boolean; issue: ContextIssue }; issue: { id: string } | null; testCases: Array<{ title: string; isApproved: boolean }> }>(CONTEXT_QUERY, { id: conversationId, page: issueId, issueId })
+      .then(({ conversation: { canWrite, issue }, issue: page, testCases }) => {
+        if (!active) return;
+        const submission = issue.latestSubmission;
+        setContext({
+          clientId: issue.clientId, status: issue.status, canWrite, canOpenIssue: Boolean(page),
+          deliveryDeadline: issue.escrow?.deliveryDeadline ?? issue.reservation?.deliveryDeadline ?? issue.deliveryDeadline,
+          delivered: submission?.status === "SUBMITTED" && !submission.changesRequested,
+          criteria: testCases.filter((c) => c.isApproved).map((c) => c.title),
+        });
+      })
       .catch(() => undefined);
     return () => { active = false; };
-  }, [issueId, user]);
+  }, [conversationId, issueId, user, contextVersion]);
 
   useEffect(() => {
     if (!user) return;
@@ -229,6 +240,7 @@ export function ChatRoom({
     });
 
     if (kind === "ISSUE_WORK") client.on("escrow:invalidate", () => { if (active) void loadLatest(); });
+    client.on("conversation:changed", () => { if (active) setContextVersion((version) => version + 1); });
     void loadLatest();
 
     return () => {
@@ -314,9 +326,12 @@ export function ChatRoom({
   if (!user) return <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 text-sm text-[hsl(var(--foreground-muted))]">Connect your wallet to open task chat.</div>;
 
   const statusLabel = connection === "ready" ? "Room ready" : connection === "joining" ? "Joining room" : connection === "connecting" ? "Connecting" : "Reconnecting";
-  const sendDisabled = readOnly || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
-  const prompts = context && !readOnly && connection === "ready" && !content.trim() && !pendingFile
-    ? chatPrompts({ kind: kind ?? "ISSUE_WORK", asClient: context.clientId === user.id, criteria: context.criteria }) : [];
+  const locked = readOnly || context?.canWrite === false;
+  const conversationStarted = hasOlderMessages || messages.some((message) => message.type !== "SYSTEM");
+  const criteriaCount = context && <><span className="mono">{context.criteria.length}</span> {context.criteria.length === 1 ? "criterion" : "criteria"}</>;
+  const sendDisabled = locked || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
+  const prompts = context && !locked && connection === "ready" && !content.trim() && !pendingFile && !conversationStarted
+    ? chatPrompts({ kind: kind ?? "ISSUE_WORK", status: context.status, delivered: context.delivered, asClient: context.clientId === user.id, criteria: context.criteria }) : [];
 
   return (
     <section className="overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm" aria-label="Task chat">
@@ -332,7 +347,7 @@ export function ChatRoom({
             {context && <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[color:var(--ink-3)]">
               <span className={`badge ${issueStatus(context.status).badge}`}>{issueStatus(context.status).label}</span>
               {context.deliveryDeadline && <span>Due {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(context.deliveryDeadline))}</span>}
-              {context.criteria.length > 0 && <Link href={`/issues/${issueId}`} className="text-[color:var(--link)] underline-offset-2 hover:text-[color:var(--link-h)] hover:underline"><span className="mono">{context.criteria.length}</span> {context.criteria.length === 1 ? "criterion" : "criteria"}</Link>}
+              {context.canOpenIssue ? <Link href={`/issues/${issueId}?tab=overview`} className="text-[color:var(--link)] underline-offset-2 hover:text-[color:var(--link-h)] hover:underline">{criteriaCount}</Link> : <span>{criteriaCount}</span>}
             </p>}
           </div>
         </div>
@@ -382,7 +397,7 @@ export function ChatRoom({
         })}
       </div>
 
-      {readOnly ? <p className="border-t border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-4 py-3 text-xs text-[hsl(var(--foreground-muted))]">Read-only now. The bounty is complete, or a dispute is under review.</p> : <>
+      {locked ? <p className="border-t border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-4 py-3 text-xs text-[hsl(var(--foreground-muted))]">Read-only now. The bounty is complete, or a dispute is under review.</p> : <>
         {pendingFile && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]"><span className="truncate">Attached: {pendingFile.name}</span><button type="button" onClick={() => { setPendingFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Remove attachment"><X className="h-3.5 w-3.5" /></button></div>}
         {prompts.length > 0 && <div role="group" aria-label="Suggested questions" className="flex flex-wrap gap-2 border-t border-[color:var(--line)] px-3 pt-3 sm:px-4">
           {prompts.map((prompt) => <Button key={prompt} type="button" size="sm" variant="outline" className="h-auto max-w-full whitespace-normal py-1 text-left text-xs" onClick={() => { setContent(prompt); textareaRef.current?.focus(); }}>{prompt}</Button>)}

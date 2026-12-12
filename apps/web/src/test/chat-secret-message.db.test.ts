@@ -64,6 +64,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("secret chat messages (real data
     expect((await reveal(admin)).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
   });
 
+  it("leaves secrets out of the AI catch-up", async () => {
+    const result = await execute(`mutation($id: ID!) { summarizeConversation(conversationId: $id) { status messageCount } }`, { user: developer, db: prisma }, { id: conversationId });
+    expect(result.data).toEqual({ summarizeConversation: { status: "EMPTY", messageCount: 0 } });
+  });
+
   it("refuses a secret in an application room", async () => {
     await expect(saveConversationMessage(prisma, client, { conversationId: applicationRoomId, issueId: openIssueId, type: "SECRET", content: SECRET })).rejects.toMatchObject({ extensions: { code: "FORBIDDEN" } });
   });

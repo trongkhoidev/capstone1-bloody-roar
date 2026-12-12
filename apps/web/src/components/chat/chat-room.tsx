@@ -120,6 +120,7 @@ function FileReport({ attachmentId }: { attachmentId: string }) {
 
 function SecretReveal({ messageId }: { messageId: string }) {
   const [value, setValue] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reveal = async () => {
     setError(null);
@@ -137,8 +138,8 @@ function SecretReveal({ messageId }: { messageId: string }) {
         : <>
           <p className="mt-1 whitespace-pre-wrap break-all font-mono text-xs">{value}</p>
           <div className="mt-1 flex gap-3 text-xs">
-            <button type="button" onClick={() => void navigator.clipboard.writeText(value)} className="underline underline-offset-2">Copy</button>
-            <button type="button" onClick={() => setValue(null)} className="underline underline-offset-2">Hide</button>
+            <button type="button" onClick={() => { setError(null); void navigator.clipboard.writeText(value).then(() => setCopied(true), () => setError("Copy failed, select the text instead.")); }} className="underline underline-offset-2">{copied ? "Copied" : "Copy"}</button>
+            <button type="button" onClick={() => { setValue(null); setCopied(false); }} className="underline underline-offset-2">Hide</button>
           </div>
         </>}
       {error && <p role="alert" className="text-xs">{error}</p>}
@@ -356,7 +357,7 @@ export function ChatRoom({
   if (!user) return <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 text-sm text-[hsl(var(--foreground-muted))]">Connect your wallet to open task chat.</div>;
 
   const statusLabel = connection === "ready" ? "Room ready" : connection === "joining" ? "Joining room" : connection === "connecting" ? "Connecting" : "Reconnecting";
-  const canDrop = !readOnly && connection === "ready" && !isSending;
+  const canDrop = !readOnly && !secretMode && connection === "ready" && !isSending;
   const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer.types).includes("Files");
   const dropZone = (target: "attach" | "send") => ({
     onDragOver: (event: DragEvent) => {

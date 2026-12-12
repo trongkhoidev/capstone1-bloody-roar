@@ -4,3 +4,5 @@ d9fadf2ab9acb85098d6e7427d9665f5c4b3eb10:scripts/demo/wallets.ts:generic-api-key
 9c2a6065bd7266c0bb33be3e2acdefa13f3928f0:apps/contracts/test/foundry/HashVectors.t.sol:generic-api-key:19
 9c2a6065bd7266c0bb33be3e2acdefa13f3928f0:apps/contracts/test/foundry/HashVectors.t.sol:generic-api-key:26
 9c2a6065bd7266c0bb33be3e2acdefa13f3928f0:apps/web/src/test/escrow-core/hashing.test.ts:generic-api-key:38
+# Public-key fixture filename list; the finding captured a neighboring filename, not key material.
+faa0216c8ea4a30847582fe91d287219ecb8f1a7:apps/worker/test/source-security.test.ts:generic-api-key:597

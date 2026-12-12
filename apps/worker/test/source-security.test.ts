@@ -594,7 +594,7 @@ test.skipIf(!process.env.SOURCE_GUARD_TESTS)("validated OpenSSH public keys pass
     await writeFile(`${root}/mixed.pem`, publicText + privateKey.export({ format: "pem", type: "pkcs8" }));
     const report = await scanSource(root);
     expect(report.complete, JSON.stringify(report.issues)).toBe(true);
-    for (const file of ["public.key", "rsa.key", "nistp256.key", "nistp384.key", "nistp521.key"]) expect(report.findings.some(f => f.path === file), file).toBe(false);
+    for (const file of ["public", "rsa", "nistp256", "nistp384", "nistp521"].map(name => `${name}.key`)) expect(report.findings.some(f => f.path === file), file).toBe(false);
     for (const file of ["invalid.key", "mixed.pem"]) expect(report.findings).toContainEqual(expect.objectContaining({ path: file, kind: "sensitive_file" }));
     expect(report.findings).toContainEqual(expect.objectContaining({ path: "mixed.pem", kind: "secret" }));
   } finally { await rm(root, { recursive: true, force: true }); }

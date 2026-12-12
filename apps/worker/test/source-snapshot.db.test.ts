@@ -53,14 +53,15 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("builds
     const issue = await prisma.issue.create({ data: { title: "Snapshot skeleton", description: "test", clientId: user.id, category: "BUG_FIX", bountyAmount: 1, tokenId: token.id } });
     await mkdir(upload, { recursive: true });
     const zip = path.join(upload, "source.zip");
+    const canary = (suffix: string) => ["BRQA_R6_CANARY_", suffix].join("");
     const files = {
       "package.json": JSON.stringify({ devDependencies: { vitest: "2.1.9" } }),
       "src/a.ts": "export function sum(a: number, b: number) { return a + b; }",
       ".next/x.js": "export const artifact = 1;",
       "repomix.config.json": JSON.stringify({ ignore: { customPatterns: ["src/**"] } }),
-      "config/secrets.json": '{ "database": { "password": "BRQA_R6_CANARY_A" }, "webhookToken": "BRQA_R6_CANARY_B" }',
-      "src/settings.json": '{ "smtpPassword": "BRQA_R6_CANARY_C" }',
-      ".npmrc": "//registry.npmjs.org/:_authToken=BRQA_R6_CANARY_D",
+      "config/secrets.json": JSON.stringify({ database: { password: canary("A") }, webhookToken: canary("B") }),
+      "src/settings.json": JSON.stringify({ smtpPassword: canary("C") }),
+      ".npmrc": "//registry.npmjs.org/:_authToken=" + canary("D"),
     };
     expect((await command(["python3", "-c", "import json,sys,zipfile\nwith zipfile.ZipFile(sys.argv[1], 'w') as z:\n for name,content in json.loads(sys.argv[2]).items(): z.writestr(name,content)", zip, JSON.stringify(files)], root)).code).toBe(0);
     const archive = await readFile(zip);

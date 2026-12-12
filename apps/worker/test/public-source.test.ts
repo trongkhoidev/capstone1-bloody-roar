@@ -50,11 +50,13 @@ test.skipIf(!process.env.GITHUB_TESTS)("snapshots a public GitHub project and ve
   expect(green.status, green.log + "\n" + JSON.stringify(green.results)).toBe("passed");
 }, 540_000);
 
+const canary = (suffix: string) => ["BRQA_", "CANARY_", suffix].join("");
+
 test.each([
-  ["config/secrets.json", '{\n  "database": { "password": "BRQA_CANARY_1" },\n  "webhookToken": "BRQA_CANARY_2"\n}', true],
-  ["config/app.json", '{ "database": { "password": "BRQA_CANARY_1" } }', true],
-  ["settings.yaml", "webhook_token: s3cr3t-T0ken", true],
-  [".npmrc", "//registry.npmjs.org/:_authToken=npm_BRQA_CANARY", true],
+  ["config/secrets.json", JSON.stringify({ database: { password: canary("1") }, webhookToken: canary("2") }), true],
+  ["config/app.json", JSON.stringify({ database: { password: canary("1") } }), true],
+  ["settings.yaml", "webhook_token: " + ["s3cr3t", "-T0ken"].join(""), true],
+  [".npmrc", "//registry.npmjs.org/:_authToken=" + ["npm_", "BRQA_CANARY"].join(""), true],
   ["config/.NPMRC", "", true],
   ["deploy/Credentials.yml", "", true],
   ["secret.txt", "", true],

@@ -88,8 +88,11 @@ try {
   const missing = required.filter((n) => !files.some((file) => file.startsWith(`e${String(n).padStart(2, "0")}-`)));
   if (missing.length) throw new Error(`Missing G1 scenarios: ${missing.map((n) => `E${n}`).join(", ")}`);
   if (!(await Bun.file("apps/web/ui-e2e/e32-ui-flow.test.ts").exists())) throw new Error("Missing E32 UI scenario");
-  const ui = Bun.spawn(["bun", "test", "./ui-e2e"], { cwd: "apps/web", env: { ...env, NODE_ENV: "test" }, stdout: "inherit", stderr: "inherit" });
+  const uiFiles = [...new Bun.Glob("*.test.ts").scanSync("apps/web/ui-e2e")].sort();
+  const ui = Bun.spawn(["bun", "test", ...uiFiles.map((file) => `./ui-e2e/${file}`)], { cwd: "apps/web", env: { ...env, NODE_ENV: "test" }, stdout: "inherit", stderr: "inherit" });
   if (await ui.exited !== 0) throw new Error("E32 UI tests failed");
+  const sourceSecurity = Bun.spawn(["bun", "x", "playwright", "test", "--config", "ui-e2e/source-security.config.ts"], { cwd: "apps/web", env: { ...env, NODE_ENV: "test" }, stdout: "inherit", stderr: "inherit" });
+  if (await sourceSecurity.exited !== 0) throw new Error("Source security UI tests failed");
   summary = process.env.E2E_UI_ONLY === "1" ? "UI scenarios passed (E32, E34)" : "E2E scenarios passed (E1–E34)";
 } catch (error) {
   summary = error instanceof Error ? error.message : "Harness failed";

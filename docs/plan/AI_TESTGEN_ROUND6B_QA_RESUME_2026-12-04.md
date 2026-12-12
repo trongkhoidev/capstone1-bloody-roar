@@ -94,7 +94,7 @@ Tiền tố bounty: `[QA TestGen R6b]` (`QA_PREFIX`). Kết quả ghi vào `~/br
    - Ít nhất 1/3 tổng số ca lấy từ `~/br-qa/round5/upstream`.
    - Thêm 2 ca vào C để đo rủi ro mà vòng 6 tự nêu:
      - **c-async-pytest:** project upstream có test `async def` dùng pytest-asyncio. Ghi nhận verified, NEEDS_INFO hay skipped. Đây là chi phí của việc tắt autoload plugin.
-     - **c-source-token-literal:** module nguồn (`.py` hoặc `.ts`) có `token = "abcdefgh123"` hoặc `password: "fixture-pass-1"` trong test fixture. Ghi nhận file có bị xóa khỏi snapshot không, và testgen có hỏng import không. Luật R6-3 tính giá trị có nháy trong file code, nên có thể xóa nhầm module.
+     - **c-source-token-literal:** module nguồn (`.py` hoặc `.ts`) có token hoặc password giả trong test fixture. Ghi nhận file có bị xóa khỏi snapshot không, và testgen có hỏng import không. Luật R6-3 tính giá trị có nháy trong file code, nên có thể xóa nhầm module.
 
 ---
 

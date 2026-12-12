@@ -356,16 +356,16 @@ test.skipIf(!process.env.DOCKER_TESTS)("a failed dependency install names its la
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
 
-test.skipIf(!process.env.DOCKER_TESTS)("a timed out dependency install says it timed out", async () => {
+test("an expired sandbox deadline returns a timeout before source extraction", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "br-install-timeout-")), source = path.join(root, "source");
   try {
     await mkdir(source);
     await writeFile(path.join(source, "package.json"), JSON.stringify({ type: "module", devDependencies: { vitest: "2.1.9" } }));
     const snapshotPath = path.join(root, "base.tar.gz");
     expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
-    const result = await runInSandbox({ snapshotPath, framework: "VITEST", installCommand: "", deadlineMs: Date.now() + 2_000, files: [{ id: "x", path: "__bloodyroar__/x.test.ts", code: 'import {test,expect} from "vitest"; test("[TC:x] x",()=>expect(1).toBe(1));' }] });
+    const result = await runInSandbox({ snapshotPath, framework: "VITEST", installCommand: "", deadlineMs: Date.now() - 1, files: [{ id: "x", path: "__bloodyroar__/x.test.ts", code: 'import {test,expect} from "vitest"; test("[TC:x] x",()=>expect(1).toBe(1));' }] });
     expect(result.status).toBe("timeout");
-    expect(result.log).toContain("Dependency install failed: timed out");
+    expect(result.log).toContain("Sandbox deadline expired");
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
 

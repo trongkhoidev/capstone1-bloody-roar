@@ -253,7 +253,7 @@ test("measured blockers count as needs-info even when the planner called the cas
 
 test("keeps band, Unicode, three-player landing and recovery criteria when the planner only lists one branch", async () => {
   const { planTexts } = await import("@bloody-roar/shared/testgen");
-  const samples = await Bun.file(new URL("../../../sample/cases.json", import.meta.url)).json() as { id: string; client: { form: { description: string } } }[];
+  const samples = await Bun.file(new URL("./fixtures/plan-descriptions.json", import.meta.url)).json() as { id: string; client: { form: { description: string } } }[];
   for (const [prefix, count] of [["25-", 4], ["26-", 3], ["27-", 3]] as const) {
     const sample = samples.find((item) => item.id.startsWith(prefix))!;
     const brief = searchBrief();

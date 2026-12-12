@@ -351,7 +351,7 @@ const CreateIssueSchema = z.object({
           deadline > Date.now() && deadline <= Date.now() + ESCROW_CONSTANTS.MAX_DELIVERY_DAYS * DAY_MS
         );
       },
-      { message: "deliveryDeadline must be in the future and within 180 days" },
+      { message: "The delivery deadline must be in the future and within 180 days" },
     )
     .nullish(),
   requiredSkills: z.array(z.string().min(1).max(40)).max(10).nullish(),

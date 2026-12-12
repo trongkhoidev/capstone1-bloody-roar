@@ -37,3 +37,17 @@ export function canWriteConversation(conv: ConversationState, issue: ChatIssueSt
   if (actor.role === "ADMIN" || !canReadConversation(conv, issue, application, actor, isParticipant)) return false;
   return conv.kind === "ISSUE_WORK" ? canWriteIssueChat(workIssue(conv, issue), actor) : issue.status === "OPEN" && application?.status === "PENDING";
 }
+
+type ReadOnlyState = { kind: "ISSUE_WORK" | "APPLICATION"; issueStatus: string; applicationStatus?: string | null; isAdmin?: boolean };
+export function chatReadOnlyReason({ kind, issueStatus, applicationStatus, isAdmin }: ReadOnlyState): string {
+  if (kind === "APPLICATION") {
+    if (applicationStatus === "REJECTED") return "The client declined this application, so this conversation is closed.";
+    if (applicationStatus === "WITHDRAWN") return "This application was withdrawn, so this conversation is closed.";
+    if (issueStatus === "CANCELLED") return "The client cancelled this bounty, so this conversation is closed.";
+    if (issueStatus !== "OPEN") return "A developer was selected, so applications are closed. The work continues in the bounty room.";
+  }
+  if (issueStatus === "COMPLETED") return "This bounty is complete. The room is kept as a read-only record.";
+  if (issueStatus === "CANCELLED") return "This bounty was cancelled. The room is kept as a read-only record.";
+  if (isAdmin) return "Admins can read this room during a dispute but cannot post.";
+  return "You can read this room but cannot post in it.";
+}

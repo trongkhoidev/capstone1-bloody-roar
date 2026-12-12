@@ -21,6 +21,7 @@ const ConversationRef = builder.objectRef<InboxRow>("Conversation").implement({ 
   lastMessageAt: t.field({ type: "DateTime", nullable: true, resolve: (row) => row.lastMessageAt }),
   lastMessage: t.field({ type: MessageRef, nullable: true, resolve: (row) => row.messages[0] ?? null }),
   unreadCount: t.exposeInt("unreadCount"), canWrite: t.exposeBoolean("canWrite"),
+  applicationStatus: t.string({ nullable: true, resolve: (row) => row.application?.status ?? null }),
 }) });
 builder.queryField("myConversations", (t) => t.field({
   type: [ConversationRef], args: { first: t.arg.int(), after: t.arg.id() },

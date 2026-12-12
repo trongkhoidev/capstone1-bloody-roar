@@ -9,8 +9,9 @@ import { securityDecision, parseSecurityReport, type SecurityReport } from "@blo
 export const guardImage = process.env.SOURCE_GUARD_IMAGE || "bloodyroar-source-guard:1";
 export async function guardContainer(args: string[], cwd: string, timeoutMs = 60_000, image = guardImage, network: "none" | "bridge" = "none") {
   const name = `br-guard-${randomUUID()}`;
+  const uid = process.getuid?.(), user = uid ? `${uid}:${process.getgid?.() || 1000}` : "1000:1000";
   try {
-    return await command(["docker", "run", "--rm", "--pull=never", "--name", name, `--network=${network}`, "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--memory=1g", "--cpus=2", "--pids-limit=64", "--ulimit", "fsize=268435456:268435456", "--user=1000:1000", "--tmpfs", "/tmp:rw,nosuid,noexec,size=64m", ...args.slice(0, args.indexOf("--")), image, ...args.slice(args.indexOf("--") + 1)], cwd, timeoutMs, 2_000_000);
+    return await command(["docker", "run", "--rm", "--pull=never", "--name", name, `--network=${network}`, "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--memory=1g", "--cpus=2", "--pids-limit=64", "--ulimit", "fsize=268435456:268435456", `--user=${user}`, "--tmpfs", "/tmp:rw,nosuid,noexec,size=64m", ...args.slice(0, args.indexOf("--")), image, ...args.slice(args.indexOf("--") + 1)], cwd, timeoutMs, 2_000_000);
   } finally {
     await command(["docker", "rm", "-f", name], cwd, 10_000).catch(() => undefined);
   }

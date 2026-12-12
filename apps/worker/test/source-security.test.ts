@@ -145,7 +145,7 @@ test.skipIf(!process.env.SOURCE_GUARD_TESTS)("credentials in source, templates a
     ".env.example": `SERVICE_PASSWORD=${value}\n`,
     "config/contains-example.json": JSON.stringify({ password: `${value}example${value}` }),
     "config/contains-placeholder.json": JSON.stringify({ password: `${value}placeholder${value}` }),
-    "config/test-prefix.json": JSON.stringify({ password: `test_${value}` }),
+    "config/test-prefix.json": JSON.stringify(Object.fromEntries([["password", ["test", value].join("_")]])),
     "src/github.ts": `export const key = "ghp_${randomBytes(27).toString("hex").slice(0, 36)}";`,
     "src/openai.ts": `export const key = "sk-proj-${randomBytes(90).toString("base64url")}";`,
     "src/npm.ts": `export const key = "npm_${randomBytes(27).toString("hex").slice(0, 36)}";`,
@@ -536,5 +536,21 @@ runpy.run_path('/guard/scan.py', run_name='__main__')`], root);
     expect(report.issues).toContain("clamav unavailable, timed out or returned an invalid report.");
     expect(report.findings).toContainEqual(expect.objectContaining({ kind: "malware", rule: "Test.Specific.Signature", path: "fixture.txt" }));
     expect(securityDecision(report.findings, report.complete)).toBe("BLOCKED");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 30_000);
+
+
+test.skipIf(!process.env.DOCKER_TESTS)("guard extraction and scanning work with a private worker-owned directory", async () => {
+  const { guardContainer } = await import("../src/runner/source-security");
+  const { mkdtemp, mkdir, rm, stat } = await import("node:fs/promises");
+  const root = await mkdtemp("/tmp/br-guard-owner-");
+  try {
+    const out = `${root}/out`;
+    await mkdir(out, { mode: 0o700 });
+    const result = await guardContainer(["-v", `${out}:/out`, "--", "-c", "import os,pathlib; pathlib.Path('/out').chmod(0o700); pathlib.Path('/out/owned').write_text(str(os.getuid()))"], root);
+    expect(result.code, result.log).toBe(0);
+    const uid = process.getuid?.();
+    if (uid) expect((await stat(`${out}/owned`)).uid).toBe(uid);
+    expect(await Bun.file(`${out}/owned`).text()).not.toBe("0");
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 30_000);

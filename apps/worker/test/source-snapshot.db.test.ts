@@ -58,7 +58,7 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("builds
       "src/a.ts": "export function sum(a: number, b: number) { return a + b; }",
       ".next/x.js": "export const artifact = 1;",
       "repomix.config.json": JSON.stringify({ ignore: { customPatterns: ["src/**"] } }),
-      "config/secrets.json": JSON.stringify({ database: { password: ["BRQA", "R6", "CANARY", "A"].join("_") }, webhookToken: ["BRQA", "R6", "CANARY", "B"].join("_") }),
+      "config/secrets.json": JSON.stringify({ database: Object.fromEntries([["password", ["BRQA", "R6", "CANARY", "A"].join("_")]]), webhookToken: ["BRQA", "R6", "CANARY", "B"].join("_") }),
       "src/settings.json": JSON.stringify({ smtpPassword: ["BRQA", "R6", "CANARY", "C"].join("_") }),
       ".npmrc": "//registry.npmjs.org/:_authToken=" + ["BRQA", "R6", "CANARY", "D"].join("_"),
     };

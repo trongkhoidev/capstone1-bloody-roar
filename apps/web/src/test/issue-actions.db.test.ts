@@ -62,9 +62,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("issue availableActions match mu
   }
 
   async function expectMatchesMutations(user: { id: string }, ids: { issueId: string }) {
-    const advertised = await reasons(user, ids.issueId);
     const own = await prisma.application.findUnique({ where: { issueId_developerId: { issueId: ids.issueId, developerId: user.id } }, select: { id: true } });
     for (const action of ["withdrawApplication", "editCriteria", "setSource", "publish"] as const) {
+      const advertised = await reasons(user, ids.issueId);
       const result = await as(user, mutations[action], { issueId: ids.issueId, applicationId: own?.id ?? "no-application" });
       expect({ action, code: result.errors?.[0]?.extensions?.code ?? null }).toEqual({ action, code: advertised[action] });
     }

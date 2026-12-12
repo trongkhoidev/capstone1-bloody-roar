@@ -13,15 +13,15 @@ Jira: `https://trongkhoidev.atlassian.net/browse/<key>`. Drive folder: "Bloody-R
 | US-103 | Client UI/UX review and full client flow test | `feat/US-103-client-ui-testing`, PR #77 | Merged into main | Client flow test report (Drive, below) |
 | US-94 | Chat file and image UI: thumbnails, file size, rejection reasons | `feat/US-94-chat-file-ui`, PR to open | In Review | `docs/test-progress/US-94.md` on the branch |
 | US-177 | Admin review of uploaded credential files (follow-up to Han's PR #88; the profile redesign and file upload are Han's) | `feat/US-177-credential-admin-review` (`da65067`), PR to open after #88 merges | Pushed; old `feat/US-177-credential-review` superseded | `docs/CREDENTIAL_REVIEW.md` |
+| US-51 | Dispute countdown: stages, countdown of the current stage, who acts; reuses the US-85 countdown | `feat/US-51-dispute-countdown` (`62a0f4d`), on Han's PR #68; PR to open after #68 merges | In Review | `docs/test-progress/US-51.md` on the branch |
+| US-55 | Playwright CLI check of post bounty, issue, submit, review and inbox at 360/768/1440 px (E55) | `feat/US-55-ui-screen-check` (`3287389`), PR to open | In Review | `docs/test-progress/US-55.md` on the branch |
 
 Not started, with the reason:
 
 | Jira | Work | Reason |
 | --- | --- | --- |
-| US-51 | Dispute countdown | Must reuse the countdown of US-85 (Han), which is still In Review. Deferred after 15-Dec in the roadmap. |
 | US-63 | Advisory report UI | Needs US-59 (`ai_reviews` table and read API), still To Do. EP-8 is deferred after 15-Dec. |
-| US-40 | Inbox upgrade | Deferred after 15-Dec in `docs/plan/ROADMAP_2026-08-01_to_2026-12-15.md`. |
-| US-55 | UI checks with playwright-cli | Deferred after 15-Dec; depends on US-40 and US-42. |
+| US-40 | Inbox upgrade | Report and block menu needs US-32 (S-302) and US-33 (S-303), both To Do (Khoi). Deferred after 15-Dec in the roadmap. |
 | US-26 | Weekly time log | Needs Tram's real hours in `docs/management/time-log.csv`. |
 
 ## Documents

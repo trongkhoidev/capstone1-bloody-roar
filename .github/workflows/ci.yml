@@ -183,7 +183,7 @@ jobs:
           docker pull python:3.12-slim
       - name: Update source scanner signatures
         run: |
-          mkdir -p .data/clamav
+          mkdir -p .data/clamav && chmod 777 .data/clamav
           docker run --rm --user 0:0 -v "$PWD/.data/clamav:/var/lib/clamav" --entrypoint freshclam bloodyroar-source-guard:1 --stdout
       - name: Start Hardhat for reorg tests
         run: |

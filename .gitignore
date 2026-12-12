@@ -99,3 +99,6 @@ docs/plan/*PROMPT*.md
 docs/plan/KHOI_TODO_*.md
 docs/plan/DIAGRAM_ASSIGNMENT_*.md
 scripts/deepseek-probe.ts
+
+# Local agent tickets
+.scratch/

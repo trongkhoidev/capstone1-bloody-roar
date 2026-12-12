@@ -1,0 +1,24 @@
+{"id":"UP-001","status":"Pass","actual":"'me' returned all profile fields: {\"walletAddress\":\"0xfabb0ac9d68b0b445fb7357272ff202c5651694a\",\"name\":null,\"bio\":null,\"skills\":[],\"reputationScore\":0,\"completedTaskCount\":0}","at":"2026-12-12T06:04:40.131Z"}
+{"id":"UP-002","status":"Pass","actual":"Saved through /profile in headless Chrome: the notice 'Profile saved.' is shown and users.name = 'Alice Dev', users.bio = 'Fullstack Web3 Engineer'.","at":"2026-12-12T06:04:56.801Z"}
+{"id":"UP-003","status":"Pass","actual":"55 characters rejected (BAD_USER_INPUT: Invalid input); 50 characters accepted.","at":"2026-12-12T06:04:56.932Z"}
+{"id":"UP-004","status":"Pass","actual":"201 characters rejected (BAD_USER_INPUT); stored bio unchanged.","at":"2026-12-12T06:04:56.957Z"}
+{"id":"UP-005","status":"Pass","actual":"All 5 skills stored in User.skills in the entered order and shown as badges on /users/[id].","at":"2026-12-12T06:05:03.120Z"}
+{"id":"UP-006","status":"Pass","actual":"PNG uploaded; server SHA-256 6b7fa434f92a… equals the local hash. 256 KB + 1 byte rejected: HTTP 400 {\"error\":\"Avatars must be a JPG, PNG or WebP image up to 256 KB\"}.","at":"2026-12-12T06:05:05.060Z"}
+{"id":"UP-007","status":"Pass","actual":"Vietnamese name 'Nguyễn Văn Hùng' and location 'Đà Nẵng, Việt Nam' stored and read back identically.","at":"2026-12-12T06:05:05.228Z"}
+{"id":"UP-008","status":"Pass","actual":"200 characters accepted and stored without truncation.","at":"2026-12-12T06:05:05.250Z"}
+{"id":"UP-009","status":"Pass","actual":"Display name and bio stored as 'Alice Engineer' and 'spaced bio', without leading or trailing spaces.","at":"2026-12-12T06:05:05.286Z"}
+{"id":"UP-010","status":"Pass","actual":"The payload rendered as plain text on /users/[id]; no script or onerror handler ran (window.__xss undefined).","at":"2026-12-12T06:05:06.387Z"}
+{"id":"UP-011","status":"Pass","actual":"15 badges wrapped onto 3 rows at 360 px; no badge clipped and page scroll width 360.","at":"2026-12-12T06:05:07.368Z"}
+{"id":"UP-012","status":"Pass","actual":"Passing another user's id is rejected (HTTP 200, GraphQL error 'Unknown argument \"id\" on field \"Mutation.updateProfile\".', no data); the other profile is unchanged.","at":"2026-12-12T06:05:07.397Z"}
+{"id":"CDD-001","status":"Pass","actual":"userStats matches the database: postedTasks 2; full result {\"postedTasks\":2,\"workingTasks\":0,\"completedTasks\":0,\"applications\":0,\"completedPayouts\":0}.","at":"2026-12-12T06:05:07.534Z"}
+{"id":"CDD-002","status":"Pass","actual":"Developer dashboard lists work with status badges (Pending) and 2 links to /issues/[id].","at":"2026-12-12T06:05:11.004Z"}
+{"id":"CDD-006","status":"Pass","actual":"completedTaskCount went from 0 to 1 after the release was indexed (whole flow 12 s).","at":"2026-12-12T06:05:22.783Z"}
+{"id":"CDD-003","status":"Pass","actual":"'Available to withdraw' shows 100 USDC, equal to the indexed claimable balance (100); 'Withdraw funds' is enabled.","at":"2026-12-12T06:05:23.808Z"}
+{"id":"CDD-004","status":"Pass","actual":"New account: 'No tasks here yet' empty state and the 'Explore marketplace' link are shown.","at":"2026-12-12T06:05:24.823Z"}
+{"id":"CDD-005","status":"Pass","actual":"No horizontal overflow: 375 px viewport -> page scroll width 375 px; 768 px viewport -> page scroll width 768 px.","at":"2026-12-12T06:05:26.817Z"}
+{"id":"CDD-007","status":"Pass","actual":"The aborted request shows 'Your dashboard could not be loaded' with a 'Try again' button; the dashboard loaded after the retry.","at":"2026-12-12T06:05:27.942Z"}
+{"id":"WE-001","status":"Pass","actual":"Outsider's socket join refused (\"You cannot access this task room\"); workConversation returned FORBIDDEN.","at":"2026-12-12T06:05:41.699Z"}
+{"id":"WE-002","status":"Pass","actual":"Issue page shows the title, scope, the approved criterion, the 100 USDC escrow summary and the delivery deadline.","at":"2026-12-12T06:05:53.696Z"}
+{"id":"WE-003","status":"Pass","actual":"The client's open page updated without reload after the on-chain submission: tab 'Delivery & Submissions' became 'Delivery & Submissions (1)'.","at":"2026-12-12T06:05:55.288Z"}
+{"id":"WE-005","status":"Pass","actual":"No horizontal overflow: 375 px viewport -> page scroll width 375 px; 768 px viewport -> page scroll width 768 px.","at":"2026-12-12T06:05:57.529Z"}
+{"id":"WE-007","status":"Pass","actual":"After reload (F5) the selected tab is still 'Delivery & Submissions' (URL keeps ?tab=delivery).","at":"2026-12-12T06:06:00.033Z"}

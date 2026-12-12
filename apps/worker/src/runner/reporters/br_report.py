@@ -39,7 +39,7 @@ def pytest_runtest_makereport(item, call):
         message=report.longreprtext[-2000:] if report.failed else "",
         assertion=bool(report.when == "call" and call.excinfo and
                        call.excinfo.errisinstance(AssertionError) and
-                       Path(call.excinfo.traceback[-1].path).resolve() == item.path.resolve()),
+                       Path(call.excinfo.traceback[-1].path).resolve() in (item.path.resolve(), Path("/br-reporters/br_expect.py"))),
     ))
 
 def pytest_sessionfinish(session, exitstatus):

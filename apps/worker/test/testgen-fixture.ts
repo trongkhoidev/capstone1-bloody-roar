@@ -54,7 +54,7 @@ export function fixtureCompletion(actualLiteral = "2", importPath = "../src/fee"
   return JSON.stringify({ cases: [{
     exampleId: "EX-1", title: "fee(100) returns 2.5", given: "an amount of 100", when: "fee is calculated",
     then: "the fee is 2.5", testFilePath: "__bloodyroar__/fee.test.ts",
-    testCode: `import { test, expect } from "vitest"; import { fee } from "${importPath}"; test("[TC:{{ID}}] fee(100)", () => expect(fee(100)).toEqual(__BR_EXPECT__));`,
+    testCode: `import { test } from "vitest"; import { brExpect } from "/br-reporters/br_expect.mjs"; import { fee } from "${importPath}"; test("[TC:{{ID}}] fee(100)", () => brExpect(fee(100), __BR_EXPECT__));`,
     actualLiteral, expectedLiteral,
   }], skipped: [] });
 }

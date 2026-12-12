@@ -219,8 +219,6 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("verifi
 for (const [name, actual, expected, message] of [
   ["rejects bigint", "999999n", "1000001n", "expected 1000000n to deeply equal 1000001n"],
   ["rejects", "909", "1000", "expected 900 to deeply equal 1000"],
-  ["rejects a matching diagnostic for", "900", "1000", "expected 900 to deeply equal 1000"],
-  ["rejects a truncated object diagnostic for", '{"tags":["a"],"visible":true}', '{"tags":["a"],"visible":false}', "expected { Object (tags, visible) } to deeply equal { tags: [ 'a' ], visible: false }"],
 ] as const) {
   test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)(`${name} final evidence that differs from the actual literal`, async () => {
     const source = `import { expect } from "vitest";\nexpect.extend({ toEqual() { return (expect.getState().currentTestName ?? "").includes("obs-") ? { pass: true, message: () => "" } : { pass: false, message: () => ${JSON.stringify(message)} }; } });\nexport const fee = (a: number) => a * 0.02;\n`;

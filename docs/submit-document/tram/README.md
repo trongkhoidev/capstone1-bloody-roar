@@ -12,7 +12,7 @@ Jira: `https://trongkhoidev.atlassian.net/browse/<key>`. Drive folder: "Bloody-R
 | US-101 | English UI strings and notices | `fix/US-101-english-copy`, PR #73 | Merged into main | |
 | US-103 | Client UI/UX review and full client flow test | `feat/US-103-client-ui-testing`, PR #77 | Merged into main | Client flow test report (Drive, below) |
 | US-94 | Chat file and image UI: thumbnails, file size, rejection reasons | `feat/US-94-chat-file-ui`, PR to open | In Review | `docs/test-progress/US-94.md` on the branch |
-| US-177 | Certificate upload and admin credential review | `feat/US-177-credential-review`, PR to open | Pushed for review (Jira story assigned to Han) | |
+| US-177 | Admin review of uploaded credential files (follow-up to Han's PR #88; the profile redesign and file upload are Han's) | `feat/US-177-credential-admin-review` (`da65067`), PR to open after #88 merges | Pushed; old `feat/US-177-credential-review` superseded | `docs/CREDENTIAL_REVIEW.md` |
 
 Not started, with the reason:
 

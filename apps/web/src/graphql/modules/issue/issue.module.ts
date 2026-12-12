@@ -772,16 +772,22 @@ builder.mutationField("updateIssue", (t) =>
       const deadline =
         input.deliveryDeadline != null ? new Date(input.deliveryDeadline) : current.deliveryDeadline;
 
-      // Sửa thực chất (ngân sách, token, deadline, repo) làm tăng termsVersion (BE-16)
+      const description = input.description === undefined
+        ? undefined
+        : (await guardMessage(input.description, { issueId: current.id })).content;
+      const categoryChanged = input.category !== undefined && input.category !== current.category;
       const material =
         bountyRaw !== issueBountyRaw(current) ||
         (input.tokenId !== undefined && input.tokenId !== current.tokenId) ||
         deadline?.getTime() !== current.deliveryDeadline?.getTime() ||
-        (input.githubRepo !== undefined && input.githubRepo !== current.githubRepo);
+        (input.githubRepo !== undefined && input.githubRepo !== current.githubRepo) ||
+        (input.title !== undefined && input.title !== current.title) ||
+        (description !== undefined && description !== current.description) ||
+        categoryChanged;
 
       const updateData: Prisma.IssueUncheckedUpdateManyInput = {};
       if (input.title !== undefined) updateData.title = input.title;
-      if (input.description !== undefined) updateData.description = (await guardMessage(input.description, { issueId: current.id })).content;
+      if (description !== undefined) updateData.description = description;
       if (input.category !== undefined) updateData.category = input.category;
       if (input.bountyAmount !== undefined)
         updateData.bountyAmount = formatTokenAmount(bountyRaw, token.decimals);
@@ -794,10 +800,19 @@ builder.mutationField("updateIssue", (t) =>
       if (input.githubRepo !== undefined) updateData.githubRepo = input.githubRepo;
       if (material) updateData.termsVersion = { increment: 1 };
 
-      const updated = await ctx.db.issue.updateMany({
+      const update = {
         where: { id: current.id, clientId: user.id, status: IssueStatus.OPEN },
         data: updateData,
-      });
+      };
+      const updated = categoryChanged
+        ? await ctx.db.$transaction(async (tx) => {
+            const result = await tx.issue.updateMany(update);
+            if (result.count === 1) {
+              await tx.testCase.updateMany({ where: { issueId: current.id }, data: { isApproved: false } });
+            }
+            return result;
+          })
+        : await ctx.db.issue.updateMany(update);
       if (updated.count !== 1)
         throw gqlError("This bounty was just taken and can no longer be edited", "ISSUE_NOT_EDITABLE");
       return ctx.db.issue.findUniqueOrThrow({

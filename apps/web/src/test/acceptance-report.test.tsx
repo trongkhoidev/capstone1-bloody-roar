@@ -83,6 +83,14 @@ describe("AcceptanceReport", () => {
     expect(screen.queryByText("AI review unavailable")).toBeNull();
   });
 
+  it("keeps the advisory card visible when report JSON is malformed", async () => {
+    await show(review({ ai: "{", lint: "{", flags: '[null, {"bad":true}]' }));
+    expect(screen.getByText("AI review unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Lint unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Flags")).toBeNull();
+    expect(screen.getByText(/advisory only/i)).toBeInTheDocument();
+  });
+
   it("treats malformed AI data as unavailable", async () => {
     await show(review({ ai: "{\"nope\":1}" }));
     expect(screen.getByText("AI review unavailable")).toBeInTheDocument();

@@ -12,10 +12,14 @@ if requirements.exists():
 else:
     with open("pyproject.toml", "rb") as source:
         dependencies = tomllib.load(source).get("project", {}).get("dependencies", [])
+named_requirement = re.compile(r"^\s*([A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?)(?=\s*(?:\[|[<>=!~;@]|$))")
+wheel_url = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^?#]*/([A-Za-z0-9_.]+)-[^/?#]+\.whl(?:[?#].*)?", re.IGNORECASE)
 kept = []
 for dependency in dependencies:
-    if isinstance(dependency, str) and (dependency.rsplit("/", 1)[-1] if "://" in dependency else dependency).lower().startswith("pytest"):
-        print("Ignoring project pytest requirement:", dependency)
+    match = (named_requirement.match(dependency) or wheel_url.fullmatch(dependency)) if isinstance(dependency, str) else None
+    name = re.sub(r"[-_.]+", "-", match[1]).lower() if match else ""
+    if name == "pytest" or name.startswith("pytest-"):
+        print("Ignoring project pytest requirement:", name)
     else:
         kept.append(dependency)
 dependencies = kept

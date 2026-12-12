@@ -1,5 +1,16 @@
 export type LintFinding = { file: string; line: number; rule: string; message: string; severity: "error" | "warning" | "info" };
 
+const GIT_ESCAPES: Record<string, string> = { '"': '"', "\\": "\\", a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
+
+function patchPath(value: string) {
+  const path = value.split("\t")[0]!;
+  const unquoted = path.startsWith('"') && path.endsWith('"')
+    ? path.slice(1, -1).replace(/(?:\\[0-3][0-7]{2})+|\\(["\\abfnrtv])/g, (match, escape?: string) =>
+        escape ? GIT_ESCAPES[escape]! : Buffer.from(match.slice(1).split("\\").map((byte) => parseInt(byte, 8))).toString("utf8"))
+    : path;
+  return unquoted.replace(/^b\//, "");
+}
+
 export function addedLines(patch: string) {
   const files = new Map<string, Set<number>>();
   let current: Set<number> | null = null, next = 0, oldLines = 0, newLines = 0;
@@ -12,7 +23,7 @@ export function addedLines(patch: string) {
     }
     if (raw.startsWith("diff --git ")) current = null;
     if (raw.startsWith("+++ ")) {
-      const name = raw.slice(4).split("\t")[0]!.replace(/^b\//, "");
+      const name = patchPath(raw.slice(4));
       current = name === "/dev/null" ? null : files.get(name) ?? new Set();
       if (current) files.set(name, current);
       continue;

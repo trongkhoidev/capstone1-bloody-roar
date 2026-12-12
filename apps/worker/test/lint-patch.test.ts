@@ -44,3 +44,14 @@ test("drops findings outside added lines", () => {
   ], added);
   expect(kept.map((f) => f.message)).toEqual(["new"]);
 });
+
+test("matches findings for paths Git quotes with UTF-8 octal bytes", () => {
+  const patch = String.raw`diff --git "a/src/caf\303\251.py" "b/src/caf\303\251.py"
+--- "a/src/caf\303\251.py"
++++ "b/src/caf\303\251.py"
+@@ -1 +1,2 @@
+ print("hello")
++import os`;
+  const finding = { file: "src/café.py", line: 2, rule: "F401", message: "unused import", severity: "warning" as const };
+  expect(onlyAddedLines([finding], addedLines(patch))).toEqual([finding]);
+});

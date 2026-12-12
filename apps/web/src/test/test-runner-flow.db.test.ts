@@ -101,6 +101,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("so
     const passed = await prisma.testRun.findFirstOrThrow({ where: { submissionId: draft } });
     expect(passed.status, passed.log ?? "").toBe("PASSED");
     const report = 'query($id: ID!) { submissionReview(submissionId: $id) { patchSha256 patchUrl status } }';
+    expect((await call(report, developer, { id: "invalid" })).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
     expect((await call(report, developer, { id: draft })).data?.submissionReview).toMatchObject({ patchSha256: delivery.sha256, patchUrl: `/api/uploads?key=${encodeURIComponent(`${developer.id}/fix.patch`)}`, status: "QUEUED" });
     const otherPatch = await prisma.attachment.create({ data: { issueId, uploaderId: developer.id, purpose: "DELIVERY", status: "ATTACHED", fileName: "next.patch", fileMime: "text/x-diff", fileSize: Buffer.byteLength(patch), sha256: "a".repeat(64), fileUrl: `http://localhost/api/uploads?key=${encodeURIComponent(`${developer.id}/next.patch`)}` } });
     const save = 'mutation($issue: ID!, $draft: ID!, $files: [ID!]) { createSubmissionDraft(issueId: $issue, submissionId: $draft, attachmentIds: $files) { id } }';

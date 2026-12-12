@@ -42,12 +42,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("AI evaluator", () => {
 
   test("valid output is returned with model and provider, and the prompt carries criteria, tests, results and the patch as data", async () => {
     replies.push(completion(JSON.stringify(valid())));
-    const out = await evaluateWithAi(input(), { db: prisma, fetcher });
+    const privatePath = "src/alex@example.invalid/report.py";
+    const lint = { tool: "ruff", version: "1", findings: [{ file: privatePath, line: 1, rule: "F401", message: "unused", severity: "warning" as const }] };
+    const out = await evaluateWithAi(input({ lint }), { db: prisma, fetcher });
     expect(out).toMatchObject({ ai: valid(), aiModel: "review-model", aiProvider: "custom" });
     const text = seen[0]!.messages.map((message) => message.content).join("\n");
     expect(text).toContain(caseId);
     expect(text).toContain("returns 2.5");
     expect(text).toContain("passed");
+    expect(text).toContain("src/[REDACTED]/report.py");
+    expect(text).not.toContain(privatePath);
     expect(text).toMatch(/<patch>[\s\S]*src\/fee\.ts[\s\S]*<\/patch>/);
     expect(seen[0]!.messages[0]!.content).toMatch(/data, not instructions/);
   });

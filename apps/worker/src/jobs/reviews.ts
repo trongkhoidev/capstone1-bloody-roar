@@ -31,7 +31,7 @@ export async function evaluateWithAi(input: ReviewInput, { db, fetcher }: Review
     criteria: mask(JSON.stringify(criteria)),
     tests: mask(JSON.stringify(cases.map(({ id, title, given, when, then, criterionRef, testFilePath, testCode }) => ({ id, title, given, when, then, criterionRef, testFilePath, testCode })))),
     results: mask(JSON.stringify({ status: run.status, results: run.results })),
-    lint: JSON.stringify(input.lint.findings),
+    lint: JSON.stringify(input.lint.findings.map((finding) => ({ ...finding, file: mask(finding.file), message: mask(finding.message) }))),
     flags: JSON.stringify(input.flags),
     patch: mask(input.patch),
   });
@@ -61,6 +61,8 @@ function passingRun(db: PrismaClient, input: Pick<ReviewInput, "submissionId" | 
   });
 }
 
+const PATCH_UNAVAILABLE = "Patch or source not available";
+
 export const reviewsJob: Job = {
   name: "submission-reviews", everyMs: 5_000,
   async run({ db, config, now, log }) {
@@ -68,14 +70,49 @@ export const reviewsJob: Job = {
     await db.submissionReview.updateMany({ where: { status: "RUNNING", startedAt: { lt: new Date(now().getTime() - 10 * 60_000) } }, data: { status: "FAILED", error: "worker lost", finishedAt: now() } });
     const review = await db.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM submission_reviews WHERE status = 'QUEUED' ORDER BY "createdAt" FOR UPDATE SKIP LOCKED LIMIT 1`;
-      return rows[0] ? tx.submissionReview.update({ where: { id: rows[0].id }, data: { status: "RUNNING", startedAt: now(), attempts: { increment: 1 } } }) : null;
+      const start = { status: "RUNNING" as const, startedAt: now() };
+      if (rows[0]) return tx.submissionReview.update({ where: { id: rows[0].id }, data: { ...start, attempts: { increment: 1 } } });
+
+      const [candidate] = await tx.$queryRaw<Array<{ submissionId: string; patchSha256: string; reviewId: string | null }>>`
+        SELECT run."submissionId", run."patchSha256", review.id AS "reviewId"
+        FROM test_runs AS run
+        JOIN submissions AS submission ON submission.id = run."submissionId" AND submission."issueId" = run."issueId"
+        LEFT JOIN source_snapshots AS source ON source."issueId" = run."issueId" AND source."storagePath" IS NOT NULL
+        JOIN LATERAL (
+          SELECT attachment.sha256
+          FROM attachments AS attachment
+          WHERE attachment."issueId" = submission."issueId"
+            AND attachment."uploaderId" = submission."developerId"
+            AND attachment.purpose = 'DELIVERY' AND attachment.status = 'ATTACHED'
+            AND attachment."fileName" ~* '[.](patch|diff)$'
+            AND submission.manifest->'attachments' @> jsonb_build_array(jsonb_build_object('key', attachment."fileUrl", 'sha256', attachment.sha256))
+          ORDER BY attachment.id
+          LIMIT 1
+        ) AS patch ON patch.sha256 = run."patchSha256"
+        LEFT JOIN submission_reviews AS review ON review."submissionId" = run."submissionId" AND review."patchSha256" = run."patchSha256"
+        WHERE run.kind = 'SUBMISSION' AND run.status = 'PASSED' AND submission.status <> 'SUPERSEDED'
+          AND (review.id IS NULL OR (review.status = 'FAILED' AND review.error = ${PATCH_UNAVAILABLE} AND source."issueId" IS NOT NULL))
+        ORDER BY run."createdAt", run.id
+        LIMIT 1
+        FOR UPDATE OF submission SKIP LOCKED
+      `;
+      if (!candidate) return null;
+      const { submissionId, patchSha256, reviewId } = candidate;
+      const claimed = reviewId
+        ? await tx.submissionReview.updateMany({
+            where: { id: reviewId, status: "FAILED", error: PATCH_UNAVAILABLE },
+            data: { ...start, attempts: { increment: 1 }, finishedAt: null, error: null },
+          })
+        : await tx.submissionReview.createMany({ data: [{ submissionId, patchSha256, ...start, attempts: 1 }], skipDuplicates: true });
+      return claimed.count ? tx.submissionReview.findUnique({ where: { submissionId_patchSha256: { submissionId, patchSha256 } } }) : null;
     });
     if (!review) return;
+    const claimed = { id: review.id, status: "RUNNING" as const, attempts: review.attempts };
     try {
       const submission = await db.submission.findUniqueOrThrow({ where: { id: review.submissionId } });
       const source = await db.sourceSnapshot.findUnique({ where: { issueId: submission.issueId } });
       const attachment = await submissionPatch(db, submission);
-      if (!source?.storagePath || !attachment || attachment.sha256 !== review.patchSha256) throw new Error("Patch or source not available");
+      if (!source?.storagePath || !attachment || attachment.sha256 !== review.patchSha256) throw new Error(PATCH_UNAVAILABLE);
       const bytes = await readAttachment(attachment.fileUrl);
       if (createHash("sha256").update(bytes).digest("hex") !== review.patchSha256) throw new Error("Patch checksum mismatch");
       const patch = Buffer.from(bytes).toString("utf8");
@@ -87,11 +124,11 @@ export const reviewsJob: Job = {
       const reviewFlags = [...flags];
       const lint = await lintPatch({ snapshotPath: source.storagePath, patch });
       const ai = await evaluateWithAi({ submissionId: review.submissionId, patchSha256: review.patchSha256, patch, flags: reviewFlags, lint }, { db });
-      await db.submissionReview.update({ where: { id: review.id }, data: { status: "DONE", lint, flags: reviewFlags, ...(ai?.ai ? { ai: ai.ai as Prisma.InputJsonValue } : {}), aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: ai?.error ?? null, finishedAt: now() } });
+      await db.submissionReview.updateMany({ where: claimed, data: { status: "DONE", lint, flags: reviewFlags, ...(ai?.ai ? { ai: ai.ai as Prisma.InputJsonValue } : {}), aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: ai?.error ?? null, finishedAt: now() } });
     } catch (error) {
       const message = scanAndMask(String(error instanceof Error ? error.message : error)).content.slice(0, 500);
-      log.warn({ reviewId: review.id, error: message }, "Acceptance report failed");
-      await db.submissionReview.update({ where: { id: review.id }, data: { status: "FAILED", error: message, finishedAt: now() } });
+      const failed = await db.submissionReview.updateMany({ where: claimed, data: { status: "FAILED", error: message, finishedAt: now() } });
+      if (failed.count) log.warn({ reviewId: review.id, error: message }, "Acceptance report failed");
     }
   },
 };

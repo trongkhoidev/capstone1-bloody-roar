@@ -78,12 +78,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     } finally {
       await prisma.$executeRawUnsafe(`ALTER TABLE submission_reviews DROP CONSTRAINT "${constraint}"`);
     }
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findFirst({ where: { submissionId } })).toMatchObject({ patchSha256, attempts: 1, ...(process.env.DOCKER_TESTS ? { status: "DONE" } : {}) });
   });
 
   test("a failing run queues no report", async () => {
     sandboxRun.mockResolvedValue({ status: "failed", results: [], log: "no" } as never);
     await queueRun();
     await testRunsJob.run(context());
+    await reviewsJob.run(context());
     expect(await prisma.submissionReview.count({ where: { submissionId } })).toBe(0);
   });
 
@@ -95,6 +98,31 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     expect(review.lint).toMatchObject({ tool: "biome+ruff", findings: [{ file: "a.ts", line: 2, rule: "lint/correctness/noUnusedImports" }, { file: "a.py", line: 3, rule: "F401" }] });
     expect(review).toMatchObject({ status: "DONE", attempts: 1, flags: ["LOOSE_COMPARISON"], ai: null, finishedAt: now });
   }, 180_000);
+
+  test("a reaped attempt cannot overwrite the worker-lost result", async () => {
+    await queueRun();
+    await testRunsJob.run(context());
+    readPatch.mockImplementationOnce(async () => {
+      const later = new Date(now.getTime() + 11 * 60_000);
+      await reviewsJob.run({ ...context(), now: () => later });
+      throw new Error("late read failure");
+    });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findFirst({ where: { submissionId } })).toMatchObject({ status: "FAILED", error: "worker lost" });
+  });
+
+  test("a passing patch can be reviewed after being selected again", async () => {
+    await queueRun();
+    await testRunsJob.run(context());
+    const submission = await prisma.submission.findUniqueOrThrow({ where: { id: submissionId } });
+    const previous = await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } });
+    await prisma.submission.update({ where: { id: submissionId }, data: { manifest: { attachments: [] } } });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findUnique({ where: { id: previous.id } })).toMatchObject({ status: "FAILED", attempts: 1 });
+    await prisma.submission.update({ where: { id: submissionId }, data: { manifest: submission.manifest as object } });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findMany({ where: { submissionId } })).toMatchObject([{ id: previous.id, attempts: 2, ...(process.env.DOCKER_TESTS ? { status: "DONE" } : {}) }]);
+  });
 
   test("a report whose patch changed ends FAILED and never touches the test run", async () => {
     await prisma.submissionReview.create({ data: { submissionId, patchSha256: "0".repeat(64) } });

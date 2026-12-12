@@ -1,8 +1,10 @@
+import { z } from "zod";
 import { submissionPatch } from "@bloody-roar/shared/test-runner";
 import { builder } from "../../builder";
 import { requireAuth } from "../../context";
-import { gqlError } from "../../errors";
+import { gqlError, parseOrThrow } from "../../errors";
 
+const submissionId = z.string().uuid().or(z.string().regex(/^c[a-z0-9]{24}$/));
 const json = (value: unknown) => value == null ? null : JSON.stringify(value);
 
 export const SubmissionReviewRef = builder.prismaObject("SubmissionReview", { fields: (t) => ({
@@ -23,7 +25,8 @@ builder.queryField("submissionReview", (t) => t.prismaField({
   type: SubmissionReviewRef, nullable: true, args: { submissionId: t.arg.id({ required: true }) },
   resolve: async (query, _root, args, ctx) => {
     const user = requireAuth(ctx);
-    const submission = await ctx.db.submission.findUnique({ where: { id: String(args.submissionId) }, include: { issue: { select: { clientId: true, developerId: true } } } });
+    const id = parseOrThrow(submissionId, args.submissionId);
+    const submission = await ctx.db.submission.findUnique({ where: { id }, include: { issue: { select: { clientId: true, developerId: true } } } });
     if (!submission) return null;
     const isDeveloper = submission.developerId === user.id, isClient = submission.issue.clientId === user.id;
     if (user.role !== "ADMIN" && !isDeveloper && !(isClient && submission.status !== "DRAFT")) throw gqlError("The report is private to task participants", "FORBIDDEN");

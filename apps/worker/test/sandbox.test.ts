@@ -81,13 +81,22 @@ test.skipIf(!process.env.DOCKER_TESTS)("Docker runs base red, fixed patch green,
 test.skipIf(!process.env.DOCKER_TESTS)("Python sandbox runs pytest with a red base and a green patch", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "br-python-")), source = path.join(root, "source");
   try {
-    await mkdir(source); await writeFile(path.join(source, "requirements.txt"), "pytest==8.3.5\n");
+    await mkdir(source);
+    await writeFile(path.join(source, "requirements.txt"), [
+      "pytest==8.3.5",
+      "PyTest._Mock @ https://example.invalid/plugin.whl",
+      "https://example.invalid/pytest_asyncio-0.25.3-py3-none-any.whl?download=1",
+      'pytestish; python_version < "0"',
+    ].join("\n"));
     await writeFile(path.join(source, "sum.py"), "def add(a, b):\n    return a - b\n");
     const snapshotPath = path.join(root, "base.tar.gz");
     expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
     const input = { snapshotPath, files: [{ id: "py-fix", path: "__bloodyroar__/test_sum.py", code: 'import pytest\nfrom sum import add\n@pytest.mark.parametrize("a,b,expected", [(2,3,5)], ids=["TC:py-fix"])\ndef test_add(a,b,expected):\n    assert add(a,b)==expected\n' }], framework: "PYTEST" as const, installCommand: "pip install -r requirements.txt pytest", timeoutMs: 60_000 };
     const red = await runInSandbox(input); expect(red.status, red.log).toBe("failed");
     expect(red.results).toMatchObject([{ testCaseId: "py-fix", status: "failed" }]);
+    expect(red.log).toContain("Ignoring project pytest requirement: pytest-mock");
+    expect(red.log).toContain("Ignoring project pytest requirement: pytest-asyncio");
+    expect(red.log).not.toContain("Ignoring project pytest requirement: pytestish");
     const patchPath = path.join(root, "fix.patch");
     await writeFile(patchPath, 'diff --git a/sum.py b/sum.py\n--- a/sum.py\n+++ b/sum.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b\n+    return a + b\n');
     const green = await runInSandbox({ ...input, patchPath }); expect(green.status, green.log).toBe("passed");
@@ -354,7 +363,7 @@ test.skipIf(!process.env.DOCKER_TESTS)("a project-declared pytest wheel cannot r
     const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", files: pythonPair });
     expect(result.results.find((r) => r.testCaseId === "obs-EX-1")?.status, result.log).toBe("failed");
     expect(result.results.find((r) => r.testCaseId === "fin-EX-1")?.status, result.log).toBe("passed");
-    expect(result.log).toContain("Ignoring project pytest requirement: pytest @ http://host.docker.internal");
+    expect(result.log).toContain("Ignoring project pytest requirement: pytest");
   } finally { server?.stop(true); await rm(root, { recursive: true, force: true }); }
 }, 300_000);
 

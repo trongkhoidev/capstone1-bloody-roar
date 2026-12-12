@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { z } from "zod";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { PATCH_FLAG_LABELS } from "@bloody-roar/shared/patch-scan";
 import { ReviewOutput } from "@bloody-roar/shared/ai/review";
@@ -8,6 +9,15 @@ import type { LintFinding } from "@bloody-roar/shared/lint-patch";
 type Review = { id: string; patchUrl: string | null; status: string; lint: string | null; flags: string | null; ai: string | null; aiModel: string | null; error: string | null };
 const ACTIVE = ["QUEUED", "RUNNING"];
 const POLL_MS = 5000;
+const LintOutput = z.object({ findings: z.array(z.object({
+  file: z.string(), line: z.number().int().positive(), rule: z.string(), message: z.string(),
+  severity: z.enum(["error", "warning", "info"]),
+})) });
+const ReviewFlags = z.array(z.string());
+
+function readReviewJson(value: string | null): unknown {
+  try { return value ? JSON.parse(value) : null; } catch { return null; }
+}
 
 function lintSummary(findings: LintFinding[]) {
   const parts = (["error", "warning", "info"] as const).flatMap((severity) => {
@@ -20,8 +30,7 @@ function lintSummary(findings: LintFinding[]) {
 const VERDICTS = { met: ["Met", "b-open"], not_met: ["Not met", "b-bad"], unclear: ["Unclear", "b-attn"] } as const;
 
 function AiSection({ ai, aiModel, patchUrl }: { ai: string | null; aiModel: string | null; patchUrl: string | null }) {
-  const parsed = ai ? ReviewOutput.safeParse(JSON.parse(ai)) : null;
-  const result = parsed?.success ? parsed.data : null;
+  const result = ReviewOutput.safeParse(readReviewJson(ai)).data;
   return <div>
     <h4 className="text-xs font-medium text-[var(--ink-2)]">AI review</h4>
     {!result ? <p className="text-xs text-[var(--ink-3)]">AI review unavailable</p> : <div className="flex flex-col gap-2 text-xs">
@@ -54,8 +63,8 @@ export function AcceptanceReport({ submissionId, followDraft = false }: { submis
   }, [submissionId, followDraft]);
 
   if (!review) return null;
-  const lint = review.lint ? JSON.parse(review.lint) as { version: string; findings: LintFinding[] } : null;
-  const flags: string[] = review.flags ? JSON.parse(review.flags) : [];
+  const lint = LintOutput.safeParse(readReviewJson(review.lint)).data;
+  const flags = ReviewFlags.safeParse(readReviewJson(review.flags)).data ?? [];
 
   return <section className="my-3 rounded-lg border border-[var(--line)] p-3 text-sm" aria-label="Acceptance report">
     <div className="flex flex-wrap items-center gap-2">
@@ -70,7 +79,7 @@ export function AcceptanceReport({ submissionId, followDraft = false }: { submis
         {lint && lint.findings.length > 0 ? <details>
           <summary className="cursor-pointer text-xs mono">{lintSummary(lint.findings)}</summary>
           <ul className="mt-1 flex flex-col gap-1 text-xs">{lint.findings.map((finding) => <li key={`${finding.file}:${finding.line}:${finding.rule}`}><span className="mono">{finding.file}:{finding.line}</span> <span className="mono text-[var(--ink-3)]">{finding.rule}</span> <span>{finding.message}</span></li>)}</ul>
-        </details> : <p className="text-xs text-[var(--ink-3)]">No lint findings on the lines you added</p>}
+        </details> : <p className="text-xs text-[var(--ink-3)]">{lint ? "No lint findings on the lines you added" : "Lint unavailable"}</p>}
       </div>
       {flags.length > 0 && <div>
         <h4 className="text-xs font-medium text-[var(--ink-2)]">Flags</h4>

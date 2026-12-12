@@ -124,6 +124,7 @@ builder.mutationField("summarizeConversation", (t) => t.field({
     const where = {
       conversationId: room.id,
       isDeleted: false,
+      type: { not: "SECRET" as const },
       senderId: { not: user.id },
       ...(member.lastReadAt ? { createdAt: { gt: member.lastReadAt } } : {}),
     };

@@ -12,6 +12,7 @@ import { createLogger } from "../lib/logger";
 import { tokenFromCookieHeader, verifyJWT } from "../lib/auth";
 import { accessibleConversation, workConversation } from "../lib/conversations";
 import { saveConversationMessage, enforceMessageRate } from "../lib/chat-messages";
+import { visibleContent } from "../lib/chat-secret";
 import { canReadConversation } from "../lib/chat-access";
 
 const log = createLogger("socket.io");
@@ -81,7 +82,7 @@ export function toMessagePayload(
   const attachment = message.attachments[0];
   return {
     id: message.id,
-    content: message.content,
+    content: visibleContent(message),
     type: message.type,
     senderId: sender.id,
     senderName: sender.name || "Anonymous",
@@ -181,7 +182,7 @@ export function registerSocketHandlers(
         log.error({ error }, "Failed to process message");
         const code = error && typeof error === "object" && "extensions" in error ? (error.extensions as { code?: string }).code : null;
         if (code === "FORBIDDEN") return callback?.(data.conversationId ? "You cannot send messages in this conversation" : "You cannot send messages in this task");
-        callback?.(error instanceof Error && ["RATE_LIMITED", "NOT_FOUND"].includes(code ?? "") ? error.message : "Failed to send message");
+        callback?.(error instanceof Error && ["RATE_LIMITED", "NOT_FOUND", "SECRET_UNAVAILABLE"].includes(code ?? "") ? error.message : "Failed to send message");
       }
     });
 

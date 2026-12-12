@@ -243,7 +243,7 @@ builder.mutationField("analyzeDispute", (t) =>
         messages: [...dispute.issue.messages].reverse().map((message) => ({
           id: message.id,
           participant: message.senderId === dispute.issue.clientId ? "CLIENT" : "DEVELOPER",
-          content: message.type === "FILE" ? "[Attachment shared]" : message.content,
+          content: message.type === "FILE" ? "[Attachment shared]" : message.type === "SECRET" ? "[Secret shared]" : message.content,
           createdAt: message.createdAt.toISOString(),
         })),
         submissions: dispute.issue.submissions.map((submission) => ({

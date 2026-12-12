@@ -4,7 +4,7 @@ import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { uploadFile, uploadType } from "@/lib/upload";
 import { io, type Socket } from "socket.io-client";
-import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
+import { Check, CircleHelp, FileText, KeyRound, Paperclip, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
 import Image from "next/image";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES } from "@bloody-roar/shared/constants";
@@ -32,7 +32,7 @@ type HistoryMessage = {
   conversationId?: string | null;
   id: string;
   content: string;
-  type: "TEXT" | "FILE" | "SYSTEM";
+  type: "TEXT" | "FILE" | "SYSTEM" | "SECRET";
   wasModified: boolean;
   issueId: string;
   senderId: string;
@@ -118,6 +118,35 @@ function FileReport({ attachmentId }: { attachmentId: string }) {
   );
 }
 
+function SecretReveal({ messageId }: { messageId: string }) {
+  const [value, setValue] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const reveal = async () => {
+    setError(null);
+    try {
+      setValue((await graphqlRequest<{ revealSecretMessage: string }>(`mutation RevealSecret($id: ID!) { revealSecretMessage(id: $id) }`, { id: messageId })).revealSecretMessage);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not reveal this secret.");
+    }
+  };
+  return (
+    <div className="text-sm leading-6">
+      <p className="flex items-center gap-1.5 font-medium"><KeyRound className="h-3.5 w-3.5" />Secret</p>
+      {value === null
+        ? <button type="button" onClick={() => void reveal()} className="text-xs underline underline-offset-2">Reveal</button>
+        : <>
+          <p className="mt-1 whitespace-pre-wrap break-all font-mono text-xs">{value}</p>
+          <div className="mt-1 flex gap-3 text-xs">
+            <button type="button" onClick={() => { setError(null); void navigator.clipboard.writeText(value).then(() => setCopied(true), () => setError("Copy failed, select the text instead.")); }} className="underline underline-offset-2">{copied ? "Copied" : "Copy"}</button>
+            <button type="button" onClick={() => { setValue(null); setCopied(false); }} className="underline underline-offset-2">Hide</button>
+          </div>
+        </>}
+      {error && <p role="alert" className="text-xs">{error}</p>}
+    </div>
+  );
+}
+
 const INLINE_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const CHAT_FILE_ERRORS: Record<string, string> = {
   FILE_TYPE_NOT_ALLOWED: "This file type can't be sent in chat.",
@@ -152,6 +181,7 @@ export function ChatRoom({
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [content, setContent] = useState("");
   const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [secretMode, setSecretMode] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Set<string>>(() => new Set());
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -297,7 +327,7 @@ export function ChatRoom({
         const timeout = window.setTimeout(() => reject(new Error("Chat server did not confirm the message. Try again.")), 15000);
         socket.emit("message:send", {
           content: messageContent,
-          type: file ? "FILE" : "TEXT",
+          type: file ? "FILE" : secretMode ? "SECRET" : "TEXT",
           issueId,
           conversationId,
           clientMessageId: crypto.randomUUID(),
@@ -310,6 +340,7 @@ export function ChatRoom({
       });
       if (!dropped) {
         setContent("");
+        setSecretMode(false);
         setPendingFile(null);
         if (fileInputRef.current) fileInputRef.current.value = "";
       }
@@ -321,12 +352,12 @@ export function ChatRoom({
     } finally {
       setIsSending(false);
     }
-  }, [connection, content, issueId, conversationId, isSending, pendingFile, socket, user, setError]);
+  }, [connection, content, issueId, conversationId, isSending, pendingFile, secretMode, socket, user, setError]);
 
   if (!user) return <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 text-sm text-[hsl(var(--foreground-muted))]">Connect your wallet to open task chat.</div>;
 
   const statusLabel = connection === "ready" ? "Room ready" : connection === "joining" ? "Joining room" : connection === "connecting" ? "Connecting" : "Reconnecting";
-  const canDrop = !readOnly && connection === "ready" && !isSending;
+  const canDrop = !readOnly && !secretMode && connection === "ready" && !isSending;
   const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer.types).includes("Files");
   const dropZone = (target: "attach" | "send") => ({
     onDragOver: (event: DragEvent) => {
@@ -402,7 +433,7 @@ export function ChatRoom({
                   <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
                 </div>
                 <div className={`rounded-2xl px-3.5 py-2.5 ${own ? "rounded-br-md bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]" : "rounded-bl-md border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))]"}`}>
-                  <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>
+                  {message.type === "SECRET" ? <SecretReveal messageId={message.id} /> : <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>}
                   {message.fileUrl && (message.fileMime && INLINE_IMAGE_TYPES.includes(message.fileMime) && !brokenImages.has(message.id)
                     ? <button type="button" className="mt-2 block" onClick={(event) => { viewerOpener.current = event.currentTarget; setViewing(message); }} aria-label={`View ${message.fileName || "shared image"}`}><Image src={message.fileUrl} alt={message.fileName || "Shared image"} width={480} height={360} unoptimized onError={() => setBrokenImages((current) => new Set(current).add(message.id))} className="h-auto max-h-80 w-auto max-w-full rounded-lg object-contain" /></button>
                     : <a className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs underline-offset-2 hover:underline ${own ? "border-current/25 bg-current/10" : "border-[hsl(var(--border))] text-[hsl(var(--foreground))]"}`} href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || "Open attachment"}</span>{message.fileSize != null && <span className="shrink-0 opacity-75">{formatFileSize(message.fileSize)}</span>}</a>)}
@@ -420,8 +451,9 @@ export function ChatRoom({
         {(pendingFile || fileError) && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]">{previewUrl && pendingFile && <Image src={previewUrl} alt={`Preview of ${pendingFile.name}`} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded object-cover" />}<span className="min-w-0 flex-1">{pendingFile && <span className="block truncate">Attached: {pendingFile.name} · {formatFileSize(pendingFile.size)}</span>}{fileError && <span role="alert" className="block text-[color:var(--bad)]">{fileError}</span>}</span><button type="button" onClick={() => { setPendingFile(null); setFileError(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Remove attachment"><X className="h-3.5 w-3.5" /></button></div>}
         <form onSubmit={send} {...dropZone("attach")} className={`flex items-end gap-2 border-t border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 sm:gap-3 sm:p-4 ${dragTarget === "attach" ? "ring-2 ring-inset ring-[hsl(var(--primary))]" : ""}`}>
           <input ref={fileInputRef} type="file" accept={CHAT_FILE_TYPES.join(",")} className="hidden" onChange={(event) => { setPendingFile(event.target.files?.[0] ?? null); setFileError(null); }} aria-label="Attach file" />
-          <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label="Attach a file"><Paperclip /></Button>
-          <textarea value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection === "ready" ? "Write a message…" : "Connecting to the private room…"} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-y rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
+          {!secretMode && <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label="Attach a file"><Paperclip /></Button>}
+          {kind === "ISSUE_WORK" && !pendingFile && <Button type="button" variant={secretMode ? "default" : "ghost"} size="icon" disabled={connection !== "ready" || isSending} onClick={() => setSecretMode((on) => !on)} aria-pressed={secretMode} aria-label="Send as secret" title="Send as secret: encrypted, shown only when revealed"><KeyRound /></Button>}
+          <textarea value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection !== "ready" ? "Connecting to the private room…" : secretMode ? "Paste a key or password. Only the two of you can reveal it." : "Write a message…"} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-y rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
           <Button type="submit" size="icon" disabled={sendDisabled} aria-label="Send message" title="Send message"><Send /></Button>
         </form>
         <p className="px-4 pb-3 text-[10px] text-[hsl(var(--foreground-subtle))]">{dragTarget ? "Drop on the message box to attach · drop on the messages to send now" : "Press Enter to send · Shift + Enter for a new line"}</p>

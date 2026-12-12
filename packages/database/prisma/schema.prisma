@@ -124,6 +124,7 @@ enum MessageType {
   TEXT
   FILE
   SYSTEM // System messages (e.g., "Task assigned")
+  SECRET
 }
 
 enum SubmissionStatus {

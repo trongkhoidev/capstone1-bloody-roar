@@ -101,7 +101,7 @@ export async function captureResolvedUndo(tx: Prisma.TransactionClient, effect: 
   }
   return { issue: issue ? { ...issue, completedAt: issue.completedAt?.toISOString() ?? null } : null, resolution: effect.resolution, settlement,
     credits: [...credits].map(([address, amount]) => ({ address, amount: amount.toString() })), intents,
-    ...(["RULING", "ARBITER_TIMEOUT_SPLIT"].includes(effect.resolution) ? { dispute: await captureDisputeUndo(tx, effect.escrowIdHash) } : {}) };
+    ...(["RULING", "ARBITER_TIMEOUT_SPLIT", "SETTLEMENT"].includes(effect.resolution) ? { dispute: await captureDisputeUndo(tx, effect.escrowIdHash) } : {}) };
 }
 
 export async function undoResolved(tx: Prisma.TransactionClient, eventId: string, snapshot: ResolvedUndo, chainId: number, contractAddress: string): Promise<void> {

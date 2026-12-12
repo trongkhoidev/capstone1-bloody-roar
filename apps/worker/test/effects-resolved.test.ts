@@ -126,4 +126,29 @@ for (const [raiser, clientBps, loser] of [["client", 0, "client"], ["developer",
     await prisma.user.deleteMany({ where: { id: { in: [parties.client.id, parties.developer.id] } } });
   });
 
+test("a settlement during a dispute resolves the dispute with the accepted split, and undo reopens it", async () => {
+  const issue = await prisma.issue.create({ data: { title: "settled dispute", description: "settlement", category: "BUG_FIX", status: "DISPUTED", bountyAmount: "100", tokenId, clientId: client.id, developerId: developer.id, requiredSkills: [] } });
+  issueIds.push(issue.id);
+  const key = `settled-dispute-${issue.id}`, escrowIdHash = keccakUtf8(key), deadline = new Date(Date.now() + 86400_000);
+  escrowHashes.push(escrowIdHash);
+  await prisma.settlementProposal.create({ data: { escrowIdHash, proposer: client.walletAddress, clientBps: 2000, status: "PENDING", proposedEventId: `proposal-${issue.id}` } });
+  await prisma.escrowProjection.create({ data: { issueId: issue.id, escrowKey: key, escrowIdHash, chainId, contractAddress, client: client.walletAddress, developer: developer.walletAddress,
+    arbiter: address(), feeRecipient: fee.walletAddress, amountRaw: "100", depositedAt: new Date(), deliveryDeadline: deadline, reviewDeadline: deadline,
+    termsHash: `0x${"11".repeat(32)}`, phase: "FUNDED", lastProjectedBlock: 100n } });
+  await prisma.dispute.create({ data: { issueId: issue.id, reason: "settlement test", raisedById: client.id, status: "CHALLENGED" } });
+  const effect: Extract<FoldEffect, { kind: "ESCROW_RESOLVED" }> = { kind: "ESCROW_RESOLVED", escrowIdHash, resolution: "SETTLEMENT", client: client.walletAddress as Hex,
+    developer: developer.walletAddress as Hex, feeRecipient: fee.walletAddress as Hex, clientAmount: 20n, developerAmount: 78n, platformFee: 2n, decisionHash: `0x${"00".repeat(32)}` };
+  const meta = { chainId, contractAddress, chainEventId: `settled-dispute-${issue.id}`, escrowIdHash, blockNumber: 101n, blockHash: `0x${"11".repeat(32)}` as Hex,
+    txHash: `0x${"22".repeat(32)}` as Hex, txIndex: 0, logIndex: 0, blockTimestamp: BigInt(Math.floor(Date.now() / 1000)) };
+  eventIds.push(meta.chainEventId);
+  const undo = await prisma.$transaction(async (tx) => { const snapshot = await captureResolvedUndo(tx, effect); await applyFoldEffects(tx, [effect], meta); return snapshot; });
+  expect(await prisma.dispute.findUniqueOrThrow({ where: { issueId: issue.id } })).toMatchObject({ status: "RESOLVED", phase: "RESOLVED", finalClientBps: 2000 });
+  expect((await prisma.dispute.findUniqueOrThrow({ where: { issueId: issue.id } })).resolvedAt).not.toBeNull();
+  await prisma.$transaction((tx) => undoResolved(tx, meta.chainEventId, undo, chainId, contractAddress));
+  const reopened = await prisma.dispute.findUniqueOrThrow({ where: { issueId: issue.id } });
+  expect(reopened).toMatchObject({ status: "CHALLENGED", finalClientBps: null });
+  expect(reopened.resolvedAt).toBeNull();
+  await prisma.dispute.deleteMany({ where: { issueId: issue.id } });
+});
+
 });

@@ -42,6 +42,9 @@ export async function applyResolved(tx: Prisma.TransactionClient, effect: Resolv
     method: { in: ["releaseFunds", "claimMissedDeliveryRefund", "claimReviewTimeout", "acceptSettlement", "finalizeRuling", "finalizeArbiterTimeoutSplit"] } }, data: { status: IntentStatus.CONFIRMED, confirmedByEventId: meta.chainEventId } });
   const recipients = await tx.user.findMany({ where: { walletAddress: { in: [...credits.keys()], mode: "insensitive" } }, select: { id: true, walletAddress: true } });
   const disputeResolution = effect.resolution === "RULING" || effect.resolution === "ARBITER_TIMEOUT_SPLIT";
+  if (effect.resolution === "SETTLEMENT") {
+    await tx.dispute.updateMany({ where: { issueId: projection.issueId, status: { not: "RESOLVED" } }, data: { status: "RESOLVED", phase: "RESOLVED", finalClientBps: pending?.clientBps ?? null, resolvedAt: new Date(Number(meta.blockTimestamp) * 1000) } });
+  }
   if (disputeResolution) {
     const ruling = effect.resolution === "RULING" ? await tx.rulingRecord.findFirst({ where: { escrowIdHash: effect.escrowIdHash, decisionHash: { equals: effect.decisionHash, mode: "insensitive" } }, orderBy: { postedAt: "desc" } }) : null;
     await tx.dispute.updateMany({ where: { issueId: projection.issueId }, data: { status: "RESOLVED", phase: "RESOLVED", finalClientBps: effect.resolution === "ARBITER_TIMEOUT_SPLIT" ? 5000 : ruling?.clientBps ?? null, resolvedAt: new Date(Number(meta.blockTimestamp) * 1000) } });

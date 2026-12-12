@@ -46,10 +46,11 @@ type TestCase = {
 
 type TestCaseDraft = Pick<TestCase, "title" | "description" | "given" | "when" | "isEdgeCase" | "priority"> & { then: string };
 
-const TEST_CASES_QUERY = `query TaskTestCases($issueId: String!) { testCases(issueId: $issueId) { id title description given when bddThen isEdgeCase priority source isApproved clientNotes testCode testFilePath expectBaseFail baseStatus baseFailureKind criterionRef validation approvalEligible reverifyEligible looseComparison } }`;
-const GENERATE_TEST_CASES = `mutation GenerateTestCases($issueId: String!) { generateTestCases(issueId: $issueId) { id title description given when bddThen isEdgeCase priority source isApproved clientNotes testCode testFilePath expectBaseFail baseStatus baseFailureKind criterionRef validation approvalEligible reverifyEligible looseComparison } }`;
-const UPDATE_TEST_CASE = `mutation UpdateTestCase($input: UpdateTestCaseInput!) { updateTestCase(input: $input) { id title description given when bddThen isEdgeCase priority source isApproved clientNotes testCode testFilePath expectBaseFail baseStatus baseFailureKind criterionRef validation approvalEligible reverifyEligible looseComparison } }`;
-const CREATE_TEST_CASE = `mutation CreateTestCase($input: CreateTestCaseInput!) { createTestCase(input: $input) { id title description given when bddThen isEdgeCase priority source isApproved clientNotes testCode testFilePath expectBaseFail baseStatus baseFailureKind criterionRef validation approvalEligible reverifyEligible looseComparison } }`;
+const TEST_CASE_FIELDS = "id title description given when bddThen isEdgeCase priority source isApproved clientNotes testCode testFilePath expectBaseFail baseStatus baseFailureKind criterionRef validation approvalEligible reverifyEligible looseComparison";
+const TEST_CASES_QUERY = `query TaskTestCases($issueId: String!) { testCases(issueId: $issueId) { ${TEST_CASE_FIELDS} } }`;
+const GENERATE_TEST_CASES = `mutation GenerateTestCases($issueId: String!) { generateTestCases(issueId: $issueId) { ${TEST_CASE_FIELDS} } }`;
+const UPDATE_TEST_CASE = `mutation UpdateTestCase($input: UpdateTestCaseInput!) { updateTestCase(input: $input) { ${TEST_CASE_FIELDS} } }`;
+const CREATE_TEST_CASE = `mutation CreateTestCase($input: CreateTestCaseInput!) { createTestCase(input: $input) { ${TEST_CASE_FIELDS} } }`;
 const GENERATION_FIELDS = "id reverifyCaseId status stage repairAttempt examples needsInfo error createdAt finishedAt";
 const LATEST_GENERATION = `query LatestTestGeneration($issueId: String!) { testGenRun(issueId: $issueId) { ${GENERATION_FIELDS} } }`;
 const START_GENERATION = `mutation StartTestGeneration($issueId: String!) { startTestGeneration(issueId: $issueId) { ${GENERATION_FIELDS} } }`;

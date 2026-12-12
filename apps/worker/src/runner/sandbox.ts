@@ -1,8 +1,6 @@
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
 import { guardContainer, assertExecutableSource, type SourceSecurityObserver } from "./source-security";
 import { randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -258,10 +256,9 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
       // git apply does not execute project code and rejects paths outside the work tree.
       const initialized = await command(["git", "init", "-q"], work);
       if (initialized.code) throw new Error("Could not initialize patch work tree");
-      let stdout: string;
-      try {
-        ({ stdout } = await promisify(execFile)("git", ["apply", "--numstat", "-z", ".br.patch"], { cwd: work, maxBuffer: 10_000_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } }));
-      } catch { log += "Patch does not apply"; return finish("error"); }
+      let stdout = "";
+      const numstat = await command(["git", "apply", "--numstat", "-z", ".br.patch"], work, undefined, undefined, { stdin: "", stdout: (chunk) => { if (stdout.length <= 10_000_000) stdout += chunk; } });
+      if (numstat.code !== 0 || stdout.length > 10_000_000) { log += "Patch does not apply"; return finish("error"); }
       const fields = stdout.split("\0");
       for (let i = 0; i < fields.length; i++) {
         const entry = fields[i]!;
@@ -324,7 +321,7 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
     }
     const testPaths = input.files.map((file) => `'${file.path.replaceAll("'", "'\\''")}'`).join(" ");
     const executionStart = performance.now();
-    const result = await docker(work, input.framework, input.framework === "VITEST" ? `node /opt/br-runner/node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths}` : `python -P -S -m pytest -p br_report -p pytest_asyncio -p pytest_mock -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} -q`, "none", remaining(input.timeoutMs ?? 600_000), { nonce, probeNonce: input.probe ? probeNonce : undefined, report: chunk => { if (reportText.length <= 2_000_000) reportText += chunk; } });
+    const result = await docker(work, input.framework, input.framework === "VITEST" ? `node /opt/br-runner/node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths}` : `python -P -S -m pytest -p br_report -p pytest_asyncio.plugin -p pytest_mock -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} -q`, "none", remaining(input.timeoutMs ?? 600_000), { nonce, probeNonce: input.probe ? probeNonce : undefined, report: chunk => { if (reportText.length <= 2_000_000) reportText += chunk; } });
     timings.importCollectionExecutionMs = performance.now() - executionStart;
     log = (log + result.log).slice(-20_000);
     if (result.timedOut) return finish("timeout");

@@ -830,7 +830,7 @@ builder.mutationField("updateTestCase", (t) =>
           throw gqlError(kind ? `This test must fail on the base source because of an assertion, not because of ${kind}. Fix the test and re-run the base check.` : "Verify this test on the base source before approving it", "TEST_NOT_VERIFIED");
         }
         const nextCode = input.testCode ?? testCase.testCode, nextPath = input.testFilePath ?? testCase.testFilePath;
-        if (nextCode && nextPath && (input.testCode !== undefined || input.isApproved && !testCase.isApproved) && !usesStrictHelper(nextCode, nextPath)) {
+        if (nextCode && nextPath && (input.testCode !== undefined || input.testFilePath !== undefined || input.isApproved && !testCase.isApproved) && !usesStrictHelper(nextCode, nextPath)) {
           throw gqlError("Compare results with br_expect (pytest) or brExpect (vitest) so the check cannot be satisfied by an always-equal result.", "TEST_NEEDS_STRICT_HELPER");
         }
         if (input.isApproved && testCase.generationRunId && (editsCriteria || !await approvalEligible(tx, testCase))) {

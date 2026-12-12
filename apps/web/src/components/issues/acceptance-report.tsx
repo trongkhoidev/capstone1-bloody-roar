@@ -5,11 +5,11 @@ import { PATCH_FLAG_LABELS } from "@bloody-roar/shared/patch-scan";
 import { ReviewOutput } from "@bloody-roar/shared/ai/review";
 import type { LintFinding } from "@bloody-roar/shared/lint-patch";
 
-type Review = { id: string; status: string; lint: string | null; flags: string | null; ai: string | null; aiModel: string | null; error: string | null };
+type Review = { id: string; patchUrl: string | null; status: string; lint: string | null; flags: string | null; ai: string | null; aiModel: string | null; error: string | null };
 const ACTIVE = ["QUEUED", "RUNNING"];
 const POLL_MS = 5000;
 
-function count(findings: LintFinding[]) {
+function lintSummary(findings: LintFinding[]) {
   const parts = (["error", "warning", "info"] as const).flatMap((severity) => {
     const n = findings.filter((finding) => finding.severity === severity).length;
     return n ? [`${n} ${severity}${n === 1 || severity === "info" ? "" : "s"}`] : [];
@@ -19,7 +19,7 @@ function count(findings: LintFinding[]) {
 
 const VERDICTS = { met: ["Met", "b-open"], not_met: ["Not met", "b-bad"], unclear: ["Unclear", "b-attn"] } as const;
 
-function AiSection({ ai, aiModel }: { ai: string | null; aiModel: string | null }) {
+function AiSection({ ai, aiModel, patchUrl }: { ai: string | null; aiModel: string | null; patchUrl: string | null }) {
   const parsed = ai ? ReviewOutput.safeParse(JSON.parse(ai)) : null;
   const result = parsed?.success ? parsed.data : null;
   return <div>
@@ -27,7 +27,9 @@ function AiSection({ ai, aiModel }: { ai: string | null; aiModel: string | null 
     {!result ? <p className="text-xs text-[var(--ink-3)]">AI review unavailable</p> : <div className="flex flex-col gap-2 text-xs">
       <ul className="flex flex-col gap-1">{result.criteria.map((criterion) => <li key={criterion.id}>
         <span className="mono">{criterion.id}</span> <span className={`badge ${VERDICTS[criterion.verdict][1]}`}>{VERDICTS[criterion.verdict][0]}</span>
-        {criterion.evidence.length > 0 && <ul className="mt-1 pl-4">{criterion.evidence.map((item, index) => <li key={index}><span className="mono">{item.line ? `${item.file}:${item.line}` : item.file}</span> <span>{item.note}</span></li>)}</ul>}
+        {criterion.evidence.length > 0 && <ul className="mt-1 pl-4">{criterion.evidence.map((item, index) => <li key={index}>{patchUrl
+          ? <a className="mono text-[var(--link)] underline" href={patchUrl} title="Download the submitted patch">{item.line ? `${item.file}:${item.line}` : item.file}</a>
+          : <span className="mono">{item.line ? `${item.file}:${item.line}` : item.file}</span>} <span>{item.note}</span></li>)}</ul>}
       </li>)}</ul>
       {result.risks.length > 0 && <ul className="list-disc pl-4">{result.risks.map((risk, index) => <li key={index}><span className="mono text-[var(--ink-3)]">{risk.severity}</span> <span>{risk.note}</span></li>)}</ul>}
       <p>{result.summary}</p>
@@ -36,20 +38,20 @@ function AiSection({ ai, aiModel }: { ai: string | null; aiModel: string | null 
   </div>;
 }
 
-export function AcceptanceReport({ submissionId, pollEmpty = false }: { submissionId: string; pollEmpty?: boolean }) {
+export function AcceptanceReport({ submissionId, followDraft = false }: { submissionId: string; followDraft?: boolean }) {
   const [review, setReview] = useState<Review | null>(null);
 
   useEffect(() => {
     let active = true, timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
-      const data = await graphqlRequest<{ submissionReview: Review | null }>(`query SubmissionReview($id: ID!) { submissionReview(submissionId: $id) { id status lint flags ai aiModel error } }`, { id: submissionId }).catch(() => null);
+      const data = await graphqlRequest<{ submissionReview: Review | null }>(`query SubmissionReview($id: ID!) { submissionReview(submissionId: $id) { id patchUrl status lint flags ai aiModel error } }`, { id: submissionId }).catch(() => null);
       if (!active) return;
       setReview(data?.submissionReview ?? null);
-      if (!data || (!data.submissionReview && pollEmpty) || (data.submissionReview && ACTIVE.includes(data.submissionReview.status))) timer = setTimeout(() => void tick(), POLL_MS);
+      if (!data || followDraft || (data.submissionReview && ACTIVE.includes(data.submissionReview.status))) timer = setTimeout(() => void tick(), POLL_MS);
     };
     void tick();
     return () => { active = false; clearTimeout(timer); };
-  }, [submissionId, pollEmpty]);
+  }, [submissionId, followDraft]);
 
   if (!review) return null;
   const lint = review.lint ? JSON.parse(review.lint) as { version: string; findings: LintFinding[] } : null;
@@ -66,7 +68,7 @@ export function AcceptanceReport({ submissionId, pollEmpty = false }: { submissi
       <div>
         <h4 className="text-xs font-medium text-[var(--ink-2)]">Lint</h4>
         {lint && lint.findings.length > 0 ? <details>
-          <summary className="cursor-pointer text-xs mono">{count(lint.findings)}</summary>
+          <summary className="cursor-pointer text-xs mono">{lintSummary(lint.findings)}</summary>
           <ul className="mt-1 flex flex-col gap-1 text-xs">{lint.findings.map((finding) => <li key={`${finding.file}:${finding.line}:${finding.rule}`}><span className="mono">{finding.file}:{finding.line}</span> <span className="mono text-[var(--ink-3)]">{finding.rule}</span> <span>{finding.message}</span></li>)}</ul>
         </details> : <p className="text-xs text-[var(--ink-3)]">No lint findings on the lines you added</p>}
       </div>
@@ -74,7 +76,7 @@ export function AcceptanceReport({ submissionId, pollEmpty = false }: { submissi
         <h4 className="text-xs font-medium text-[var(--ink-2)]">Flags</h4>
         <ul className="list-disc pl-4 text-xs">{flags.map((flag) => <li key={flag}>{PATCH_FLAG_LABELS[flag as keyof typeof PATCH_FLAG_LABELS] ?? flag}</li>)}</ul>
       </div>}
-      <AiSection ai={review.ai} aiModel={review.aiModel} />
+      <AiSection ai={review.ai} aiModel={review.aiModel} patchUrl={review.patchUrl} />
       <p className="text-xs text-[var(--ink-3)]">Advisory only. This report never blocks a release.</p>
     </div>}
   </section>;

@@ -22,12 +22,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("AI evaluator", () => {
     server = Bun.serve({ port: 0, async fetch(request) { seen.push(await request.json() as never); return (replies.shift() ?? (() => new Response("none", { status: 500 })))(); } });
     for (const key of ["AI_BASE_URL", "AI_API_KEY", "DEEPSEEK_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"]) delete process.env[key];
     process.env.AI_BASE_URL = "http://review.invalid/v1";
+    process.env.AI_MODEL_REVIEW = "review-model";
     userId = (await prisma.user.create({ data: { walletAddress: randomUUID() } })).id;
     tokenId = (await prisma.token.create({ data: { name: "Rv", symbol: "RV", address: randomUUID(), chainId: 31337, decimals: 6 } })).id;
     issueId = (await prisma.issue.create({ data: { title: "Fee bug", description: "fee is wrong", clientId: userId, developerId: userId, category: "BUG_FIX", bountyAmount: 1, tokenId } })).id;
     caseId = (await prisma.testCase.create({ data: { issueId, title: "fee", description: "d", given: "amount 100", when: "fee runs", then: "returns 2.5", isApproved: true } })).id;
     submissionId = (await prisma.submission.create({ data: { issueId, developerId: userId, status: "DRAFT" } })).id;
-    runId = (await prisma.testRun.create({ data: { issueId, submissionId, kind: "SUBMISSION", bundleSha256: "b".repeat(64), status: "PASSED", flags: [], results: [{ id: caseId, status: "passed" }] } })).id;
+    runId = (await prisma.testRun.create({ data: { issueId, submissionId, kind: "SUBMISSION", bundleSha256: "b".repeat(64), patchSha256: input().patchSha256, status: "PASSED", flags: [], results: [{ id: caseId, status: "passed" }] } })).id;
   });
   afterEach(async () => {
     await server.stop(true);
@@ -49,6 +50,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("AI evaluator", () => {
     expect(text).toContain("passed");
     expect(text).toMatch(/<patch>[\s\S]*src\/fee\.ts[\s\S]*<\/patch>/);
     expect(seen[0]!.messages[0]!.content).toMatch(/data, not instructions/);
+  });
+
+  test("review uses the persisted brief, explicit criteria and the passing run for this patch", async () => {
+    const patch = "diff --git a/src/fee.ts b/src/fee.ts\n--- a/src/fee.ts\n+++ b/src/fee.ts\n@@ -1 +1 @@\n-export const fee = 5;\n+export const fee = 2.5;\n";
+    await prisma.issue.update({ where: { id: issueId }, data: { description: "## Acceptance criteria\n- Return a 2.5 percent fee", brief: { expectedResult: "Persisted fee brief" } } });
+    await prisma.testCase.update({ where: { id: caseId }, data: { testCode: "assert fee == 2.5", testFilePath: "__bloodyroar__/test_fee.py" } });
+    await prisma.testRun.update({ where: { id: runId }, data: { patchSha256: input().patchSha256, results: [{ note: "matching patch result" }] } });
+    await prisma.testRun.create({ data: { issueId, submissionId, kind: "SUBMISSION", bundleSha256: "b".repeat(64), patchSha256: "c".repeat(64), status: "PASSED", results: [{ note: "other patch result" }] } });
+    const criterion = { id: "AC-1", verdict: "met", evidence: [] };
+    replies.push(completion(JSON.stringify({ ...valid(), criteria: [] })), completion(JSON.stringify({ ...valid(), criteria: [criterion] })));
+    const out = await evaluateWithAi(input({ patch }), { db: prisma, fetcher });
+    expect(out?.ai).toMatchObject({ criteria: [criterion] });
+    expect(seen).toHaveLength(2);
+    const prompt = seen[0]!.messages[1]!.content;
+    expect(prompt).toContain("Persisted fee brief");
+    expect(prompt).toContain("Return a 2.5 percent fee");
+    expect(prompt).toContain("assert fee == 2.5");
+    expect(prompt).toContain("matching patch result");
+    expect(prompt).not.toContain("other patch result");
   });
 
   test("invalid output is retried once and the second answer is used", async () => {

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { prisma } from "@bloody-roar/database";
+import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,6 +28,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     const source = path.join(root, "source"), snapshotPath = path.join(root, "source.tar.gz");
     await mkdir(source);
     await writeFile(path.join(source, "a.py"), "import json\nimport sys\nprint(sys.argv)\n");
+    await writeFile(path.join(source, "a.ts"), 'import { join } from "node:path";\nexport const value = 1;\n');
     await command(["tar", "czf", snapshotPath, "-C", source, "."], root);
     const sha = createHash("sha256").update(await Bun.file(snapshotPath).bytes()).digest("hex");
     userId = (await prisma.user.create({ data: { walletAddress: randomUUID() } })).id;
@@ -36,7 +38,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     const locked = await prisma.testCase.create({ data: { issueId, title: "locked", description: "test", given: "base", when: "patch", then: "pass", isApproved: true, testFilePath: "__bloodyroar__/locked.test.py", testCode: "locked test" } });
     bundleSha256 = testBundleSha256([locked]);
     submissionId = (await prisma.submission.create({ data: { issueId, developerId: userId, status: "DRAFT" } })).id;
-    const bytes = Buffer.from("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,3 +1,4 @@\n import json\n import sys\n+import os\n print(sys.argv)\n");
+    const bytes = Buffer.from("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,3 +1,4 @@\n import json\n import sys\n+import os\n print(sys.argv)\ndiff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,3 @@\n import { join } from \"node:path\";\n+import { readFile } from \"node:fs\";\n export const value = 1;\n");
     patchSha256 = createHash("sha256").update(bytes).digest("hex");
     const fileUrl = "/api/uploads?key=review/delivery.patch";
     readPatch.mockResolvedValue(bytes);
@@ -64,6 +66,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     expect(await prisma.submissionReview.findMany({ where: { submissionId } })).toMatchObject([{ patchSha256, status: "QUEUED" }]);
   });
 
+  test("a failed acceptance report insert preserves the passing run", async () => {
+    assertTestDatabase(process.env.DATABASE_URL);
+    const run = await queueRun();
+    const constraint = `br_review_${submissionId}`;
+    await prisma.$executeRawUnsafe(`ALTER TABLE submission_reviews ADD CONSTRAINT "${constraint}" CHECK ("submissionId" <> '${submissionId}') NOT VALID`);
+    try {
+      await testRunsJob.run(context());
+      expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED" });
+      expect(await prisma.submissionReview.count({ where: { submissionId } })).toBe(0);
+    } finally {
+      await prisma.$executeRawUnsafe(`ALTER TABLE submission_reviews DROP CONSTRAINT "${constraint}"`);
+    }
+  });
+
   test("a failing run queues no report", async () => {
     sandboxRun.mockResolvedValue({ status: "failed", results: [], log: "no" } as never);
     await queueRun();
@@ -71,12 +87,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     expect(await prisma.submissionReview.count({ where: { submissionId } })).toBe(0);
   });
 
-  test("the review job stores the added-line lint finding, flags and an unavailable AI section", async () => {
-    await prisma.submissionReview.create({ data: { submissionId, patchSha256 } });
+  test.skipIf(!process.env.DOCKER_TESTS)("the review job stores the added-line lint finding, flags and an unavailable AI section", async () => {
+    await queueRun();
+    await testRunsJob.run(context());
     await reviewsJob.run(context());
     const review = await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } });
-    expect(review.lint).toMatchObject({ tool: "ruff", findings: [{ file: "a.py", line: 3, rule: "F401" }] });
-    expect(review).toMatchObject({ status: "DONE", attempts: 1, ai: null, finishedAt: now });
+    expect(review.lint).toMatchObject({ tool: "biome+ruff", findings: [{ file: "a.ts", line: 2, rule: "lint/correctness/noUnusedImports" }, { file: "a.py", line: 3, rule: "F401" }] });
+    expect(review).toMatchObject({ status: "DONE", attempts: 1, flags: ["LOOSE_COMPARISON"], ai: null, finishedAt: now });
   }, 180_000);
 
   test("a report whose patch changed ends FAILED and never touches the test run", async () => {

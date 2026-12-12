@@ -267,12 +267,13 @@ describe("automated checks warning on the issue page", () => {
     expect(screen.queryByRole("heading", { name: "Set up checks" })).not.toBeInTheDocument();
   });
 
-  it("never shows the owner the warning and refreshes the server field after approving executable code", async () => {
+  it("labels the missing checks for the owner and refreshes the server field after approving executable code", async () => {
     cases = [criterion];
     await showIssue();
+    expect(screen.getByText("No automated checks")).toBeInTheDocument();
     await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Approve" })); });
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("query IssueDetail"), { id: "issue", initial: false, includeApplications: false }));
-    expect(screen.queryByText(headline)).not.toBeInTheDocument();
+    expect(screen.queryByText("No automated checks")).not.toBeInTheDocument();
   });
 
   it("keeps cached applicants visible after an overview-only refresh", async () => {

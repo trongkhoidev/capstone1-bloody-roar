@@ -46,6 +46,19 @@ describe("AcceptanceReport", () => {
     expect(screen.getByText(/does not affect your tests or the submission/i)).toBeInTheDocument();
   });
 
+  it("follows a draft after its report finishes", async () => {
+    vi.useFakeTimers();
+    try {
+      request.mockResolvedValueOnce({ submissionReview: review({}) }).mockResolvedValueOnce({ submissionReview: null });
+      await act(async () => { render(<AcceptanceReport submissionId="s" followDraft />); });
+      expect(screen.getByLabelText("Acceptance report")).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(screen.queryByLabelText("Acceptance report")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("renders nothing when there is no report", async () => {
     await show(null);
     expect(screen.queryByLabelText("Acceptance report")).toBeNull();
@@ -57,12 +70,12 @@ describe("AcceptanceReport", () => {
       { id: "tc-2", verdict: "not_met", evidence: [] },
       { id: "tc-3", verdict: "unclear", evidence: [] },
     ], risks: [{ severity: "high", note: "no rounding" }], summary: "Mostly right" };
-    await show(review({ ai: JSON.stringify(ai), aiModel: "review-model" }));
+    await show(review({ ai: JSON.stringify(ai), aiModel: "review-model", patchUrl: "/api/uploads?key=delivery.patch" }));
     expect(screen.getByText("tc-1")).toBeInTheDocument();
     expect(screen.getByText("Met")).toBeInTheDocument();
     expect(screen.getByText("Not met")).toBeInTheDocument();
     expect(screen.getByText("Unclear")).toBeInTheDocument();
-    expect(screen.getByText("src/fee.ts:12")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "src/fee.ts:12" })).toHaveAttribute("href", "/api/uploads?key=delivery.patch");
     expect(screen.getByText("fee uses 2.5 percent")).toBeInTheDocument();
     expect(screen.getByText("no rounding")).toBeInTheDocument();
     expect(screen.getByText("Mostly right")).toBeInTheDocument();

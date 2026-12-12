@@ -504,3 +504,20 @@ test.skipIf(!process.env.DOCKER_TESTS).each([
     expect(honest.results, honest.log).toMatchObject([{ testCaseId: "strict", status: "passed" }]);
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("Python sandbox executes approved async pytest tests", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-python-async-")), source = path.join(root, "source");
+  try {
+    await mkdir(source);
+    await writeFile(path.join(source, "requirements.txt"), "");
+    await writeFile(path.join(source, "sum.py"), "async def add(a, b):\n    return a + b\n");
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({
+      snapshotPath, framework: "PYTEST", installCommand: "",
+      files: [{ id: "async", path: "__bloodyroar__/test_sum.py", code: 'import pytest\nfrom sum import add\n@pytest.mark.asyncio\n@pytest.mark.parametrize("a,b", [(2,3)], ids=["TC:async"])\nasync def test_add(a,b):\n    assert await add(a,b) == 5\n' }],
+    });
+    expect(result.status, result.log).toBe("passed");
+    expect(result.results).toMatchObject([{ testCaseId: "async", status: "passed" }]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 180_000);

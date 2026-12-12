@@ -206,7 +206,7 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("verifi
   const source = "export function toMicroUsdc(value) { return BigInt(Math.floor(Number(value) * 1_000_000)); }";
   const fixture = await testgenFixture(actual, expected, [], source, undefined, input);
   const reply = JSON.parse(fixtureCompletion(actual, "../src/fee", expected));
-  reply.cases[0].testCode = reply.cases[0].testCode.replace("{ fee }", "{ toMicroUsdc }").replace("expect(fee(100))", `expect(${input})`);
+  reply.cases[0].testCode = reply.cases[0].testCode.replace("{ fee }", "{ toMicroUsdc }").replace("brExpect(fee(100),", `brExpect(${input},`);
   try {
     await runTestGeneration(fixture.ctx, async () => ({ text: JSON.stringify(reply), model: "fixture", provider: "fixture", latencyMs: 0, promptTokens: 1, cacheHitTokens: 0, completionTokens: 1, status: "SUCCESS" }));
     const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });

@@ -945,6 +945,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
             </div>
           </header>
 
+          {issue.noExecutableTests === true && isClient && <span className="badge b-attn">No automated checks</span>}
           {issue.noExecutableTests === true && !isClient && (
             <aside role="alert" aria-label="Automated checks warning" style={{ display: "flex", gap: 12, padding: 18, borderRadius: 10, border: "1px solid var(--gold-line)", background: "var(--warn-bg)", color: "var(--warn)" }}>
               <AlertTriangle aria-hidden="true" style={{ width: 24, height: 24, flexShrink: 0 }} />
@@ -1302,7 +1303,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           {requiresTests && <>
                             <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(e.message)).finally(() => setIsWorking(false)); }}><Save />Save draft to run tests</Button>
                             {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
-                            {draftId && <AcceptanceReport key={`${draftId}:${draftSaves}`} submissionId={draftId} pollEmpty />}
+                            {draftId && <AcceptanceReport key={`${draftId}:${draftSaves}`} submissionId={draftId} followDraft />}
                             {!testsPassed && <p className="text-sm">Pass the approved tests on this draft before you prepare the submission.</p>}
                           </>}
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end" }}>

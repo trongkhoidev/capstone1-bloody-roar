@@ -99,7 +99,7 @@ function buildProviders(task: AIWorkload): AIProvider[] {
       name: "custom",
       endpoint: customBaseUrl.endsWith("/chat/completions") ? customBaseUrl : `${customBaseUrl}/chat/completions`,
       ...(process.env.AI_API_KEY ? { apiKey: process.env.AI_API_KEY } : {}),
-      model: modelOverride("AI", task) || (task === "VISION" ? "" : "openai/gpt-oss-20b"),
+      model: modelOverride("AI", task) || (task === "VISION" || task === "REVIEW" ? "" : "openai/gpt-oss-20b"),
     });
   }
 
@@ -108,7 +108,7 @@ function buildProviders(task: AIWorkload): AIProvider[] {
       name: "deepseek",
       endpoint: "https://api.deepseek.com/chat/completions",
       apiKey: process.env.DEEPSEEK_API_KEY,
-      model: modelOverride("DEEPSEEK", task) || "deepseek-flash",
+      model: modelOverride("DEEPSEEK", task) || (task === "REVIEW" ? "" : "deepseek-flash"),
     });
   }
 

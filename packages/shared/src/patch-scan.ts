@@ -1,4 +1,5 @@
 export const PATCH_FLAG_LABELS = {
+  LOOSE_COMPARISON: "An approved test uses a loose comparison",
   FORCED_EXIT: "Forces the process to exit",
   MODULE_TABLE: "Reads or edits the module table",
   GC_ACCESS: "Inspects live objects through the garbage collector",

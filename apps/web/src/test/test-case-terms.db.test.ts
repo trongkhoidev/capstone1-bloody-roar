@@ -222,6 +222,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
       const loose = await prisma.testCase.create({ data: { issueId: issue.id, title: "Legacy", description: "Criterion", given: "inputs", when: "fee is calculated", then: "it returns 2.5", source: "MANUAL", isApproved: true, testCode: "expect(fee(100)).toBe(2.5)", testFilePath: "__bloodyroar__/fee.test.ts", expectBaseFail: true, baseStatus: "failed", baseFailureKind: "ASSERTION" } });
       const flags = async () => (await execute('query($id: String!) { testCases(issueId: $id) { id isApproved looseComparison } }', user, { id: issue.id })).data?.testCases;
       expect(await flags()).toMatchObject([{ id: loose.id, isApproved: true, looseComparison: true }]);
+      const moved = await execute('mutation($input: UpdateTestCaseInput!) { updateTestCase(input: $input) { id } }', user, { input: { id: loose.id, testFilePath: "__bloodyroar__/moved.test.ts" } });
+      expect(moved.errors?.[0]?.extensions?.code).toBe("TEST_NEEDS_STRICT_HELPER");
       expect((await execute(UPDATE, user, { input: { id: loose.id, isApproved: false } })).errors).toBeUndefined();
       const code = (input: object) => execute(UPDATE, user, { input: { id: loose.id, ...input } });
       expect((await code({ isApproved: true })).errors?.[0]?.extensions?.code).toBe("TEST_NEEDS_STRICT_HELPER");

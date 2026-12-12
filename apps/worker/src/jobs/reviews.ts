@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@bloody-roar/database";
 import { completeAI, isAIConfigured } from "@bloody-roar/shared/ai/model-router";
 import { buildReviewMessages, ReviewOutput } from "@bloody-roar/shared/ai/review";
-import { submissionPatch } from "@bloody-roar/shared/test-runner";
+import { submissionPatch, testBundleSha256 } from "@bloody-roar/shared/test-runner";
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
-import { scanPatch } from "@bloody-roar/shared/patch-scan";
+import { acceptanceCriteria, usesStrictHelper } from "@bloody-roar/shared/testgen";
 import type { LintFinding } from "@bloody-roar/shared/lint-patch";
 import { lintPatch } from "../runner/lint";
 import { readAttachment } from "../storage";
@@ -19,18 +19,23 @@ export async function evaluateWithAi(input: ReviewInput, { db, fetcher }: Review
   if (!isAIConfigured("REVIEW")) return unavailable("AI review is not configured");
   const submission = await db.submission.findUniqueOrThrow({ where: { id: input.submissionId }, include: { issue: true } });
   const cases = await db.testCase.findMany({ where: { issueId: submission.issueId, isApproved: true }, orderBy: { createdAt: "asc" } });
-  const run = await db.testRun.findFirst({ where: { submissionId: input.submissionId, kind: "SUBMISSION" }, orderBy: { createdAt: "desc" } });
+  const run = await passingRun(db, input);
+  if (!run) return unavailable("Passing test results for this patch are unavailable");
   const mask = (value: string) => scanAndMask(value).content;
+  const explicitCriteria = acceptanceCriteria(submission.issue.description);
+  const criteria = explicitCriteria.length
+    ? explicitCriteria.map((text, index) => ({ id: `AC-${index + 1}`, text }))
+    : cases.map((item) => ({ id: item.id, text: `Given ${item.given}, when ${item.when}, then ${item.then}` }));
   const messages = buildReviewMessages({
-    issue: mask(`${submission.issue.title}\n${submission.issue.description}`),
-    criteria: cases.map((item) => `${item.id}: Given ${item.given}, when ${item.when}, then ${item.then}`).join("\n"),
-    tests: cases.map((item) => `${item.id}: ${item.title} (${item.testFilePath ?? "no file"})`).join("\n"),
-    results: JSON.stringify({ status: run?.status ?? null, results: run?.results ?? null }),
+    issue: mask(JSON.stringify({ title: submission.issue.title, description: submission.issue.description, brief: submission.issue.brief })),
+    criteria: mask(JSON.stringify(criteria)),
+    tests: mask(JSON.stringify(cases.map(({ id, title, given, when, then, criterionRef, testFilePath, testCode }) => ({ id, title, given, when, then, criterionRef, testFilePath, testCode })))),
+    results: mask(JSON.stringify({ status: run.status, results: run.results })),
     lint: JSON.stringify(input.lint.findings),
     flags: JSON.stringify(input.flags),
     patch: mask(input.patch),
   });
-  const ids = new Set(cases.map((item) => item.id));
+  const ids = new Set(criteria.map((item) => item.id));
   let error = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const completion = await completeAI({ task: "REVIEW", messages, issueId: submission.issueId, jsonMode: true, maxTokens: 3000, timeoutMs: 60_000 }, (fetcher ? { fetcher } : {})).catch((reason: unknown) => reason instanceof Error ? reason : new Error(String(reason)));
@@ -39,10 +44,21 @@ export async function evaluateWithAi(input: ReviewInput, { db, fetcher }: Review
     try { json = JSON.parse(completion.text.replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { error = "AI output is not valid JSON"; continue; }
     const parsed = ReviewOutput.safeParse(json);
     if (!parsed.success) { error = `AI output failed validation: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}`; continue; }
-    if (parsed.data.criteria.some((item) => !ids.has(item.id))) { error = "AI output names an unknown criterion"; continue; }
+    const outputIds = new Set(parsed.data.criteria.map((item) => item.id));
+    if (parsed.data.criteria.length !== ids.size || outputIds.size !== ids.size || [...ids].some((id) => !outputIds.has(id))) {
+      error = "AI output must cover each acceptance criterion exactly once";
+      continue;
+    }
     return { ai: parsed.data, aiModel: completion.model, aiProvider: completion.provider };
   }
   return unavailable(error);
+}
+
+function passingRun(db: PrismaClient, input: Pick<ReviewInput, "submissionId" | "patchSha256">) {
+  return db.testRun.findFirst({
+    where: { submissionId: input.submissionId, patchSha256: input.patchSha256, kind: "SUBMISSION", status: "PASSED" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
 }
 
 export const reviewsJob: Job = {
@@ -63,10 +79,15 @@ export const reviewsJob: Job = {
       const bytes = await readAttachment(attachment.fileUrl);
       if (createHash("sha256").update(bytes).digest("hex") !== review.patchSha256) throw new Error("Patch checksum mismatch");
       const patch = Buffer.from(bytes).toString("utf8");
-      const flags = scanPatch(patch).flags;
+      const run = await passingRun(db, review);
+      if (!run) throw new Error("Passing test results for this patch are unavailable");
+      const flags = new Set(Array.isArray(run.flags) ? run.flags.filter((flag): flag is string => typeof flag === "string") : []);
+      const cases = await db.testCase.findMany({ where: { issueId: submission.issueId, isApproved: true, testCode: { not: null } } });
+      if (testBundleSha256(cases) === run.bundleSha256 && cases.some((item) => item.testCode && item.testFilePath && !usesStrictHelper(item.testCode, item.testFilePath))) flags.add("LOOSE_COMPARISON");
+      const reviewFlags = [...flags];
       const lint = await lintPatch({ snapshotPath: source.storagePath, patch });
-      const ai = await evaluateWithAi({ submissionId: review.submissionId, patchSha256: review.patchSha256, patch, flags, lint }, { db });
-      await db.submissionReview.update({ where: { id: review.id }, data: { status: "DONE", lint, flags, ...(ai?.ai ? { ai: ai.ai as Prisma.InputJsonValue } : {}), aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: ai?.error ?? null, finishedAt: now() } });
+      const ai = await evaluateWithAi({ submissionId: review.submissionId, patchSha256: review.patchSha256, patch, flags: reviewFlags, lint }, { db });
+      await db.submissionReview.update({ where: { id: review.id }, data: { status: "DONE", lint, flags: reviewFlags, ...(ai?.ai ? { ai: ai.ai as Prisma.InputJsonValue } : {}), aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: ai?.error ?? null, finishedAt: now() } });
     } catch (error) {
       const message = scanAndMask(String(error instanceof Error ? error.message : error)).content.slice(0, 500);
       log.warn({ reviewId: review.id, error: message }, "Acceptance report failed");

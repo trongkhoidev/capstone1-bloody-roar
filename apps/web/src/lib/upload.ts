@@ -11,8 +11,8 @@ export async function uploadFile(file: File, purpose: UploadPurpose, issueId?: s
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ fileName: file.name, fileType, fileSize: file.size, purpose, ...(issueId ? { issueId } : {}), ...(conversationId ? { conversationId } : {}) }),
   });
-  const announced = (await start.json().catch(() => ({}))) as { attachmentId?: string; uploadUrl?: string; fileUrl?: string; error?: string };
-  if (!start.ok || !announced.attachmentId || !announced.uploadUrl) throw new Error(announced.error ?? "Could not start the upload.");
+  const announced = (await start.json().catch(() => ({}))) as { attachmentId?: string; uploadUrl?: string; fileUrl?: string; error?: string; code?: string };
+  if (!start.ok || !announced.attachmentId || !announced.uploadUrl) throw Object.assign(new Error(announced.error ?? "Could not start the upload."), { code: announced.code });
 
   const sent = await fetch(announced.uploadUrl, {
     method: "PUT",
@@ -28,7 +28,7 @@ export async function uploadFile(file: File, purpose: UploadPurpose, issueId?: s
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ attachmentId: announced.attachmentId }),
   });
-  const confirmed = (await done.json().catch(() => ({}))) as { sha256?: string; error?: string };
-  if (!done.ok || !confirmed.sha256) throw new Error(confirmed.error ?? "Could not confirm the upload.");
+  const confirmed = (await done.json().catch(() => ({}))) as { sha256?: string; error?: string; code?: string };
+  if (!done.ok || !confirmed.sha256) throw Object.assign(new Error(confirmed.error ?? "Could not confirm the upload."), { code: confirmed.code });
   return { attachmentId: announced.attachmentId, sha256: confirmed.sha256, fileUrl: announced.fileUrl ?? "" };
 }

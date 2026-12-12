@@ -1,0 +1,51 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { io, type Socket } from "socket.io-client";
+import { Phone, PhoneOff } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useAuthStore } from "@/lib/store/use-auth-store";
+import { callRooms } from "./voice-call";
+
+type Ringing = { conversationId: string; callerName: string };
+
+export function IncomingCall() {
+  const userId = useAuthStore((state) => state.user?.id);
+  const router = useRouter();
+  const [ringing, setRinging] = useState<Ringing | null>(null);
+  const socket = useRef<Socket | null>(null);
+
+  useEffect(() => {
+    if (!userId) return;
+    const client = io({ withCredentials: true });
+    socket.current = client;
+    client.on("call:incoming", (data: Ringing) => { if (!callRooms.mounted.has(data.conversationId)) setRinging(data); });
+    client.on("call:ended", (data: { conversationId: string }) => setRinging((current) => current?.conversationId === data.conversationId ? null : current));
+    return () => {
+      client.disconnect();
+      socket.current = null;
+      setRinging(null);
+    };
+  }, [userId]);
+
+  if (!ringing) return null;
+  const accept = () => {
+    callRooms.accept = ringing.conversationId;
+    window.dispatchEvent(new Event("voice-call:accept"));
+    router.push(`/messages?c=${ringing.conversationId}`);
+    setRinging(null);
+  };
+  const decline = () => {
+    socket.current?.emit("call:decline", ringing.conversationId);
+    setRinging(null);
+  };
+  return (
+    <div role="alertdialog" aria-label="Incoming voice call" className="fixed bottom-4 right-4 z-50 flex flex-wrap items-center gap-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4 text-sm shadow-lg">
+      <Phone className="h-4 w-4" aria-hidden />
+      <span>{ringing.callerName} is calling</span>
+      <Button size="sm" onClick={accept}><Phone /> Accept</Button>
+      <Button size="sm" variant="outline" onClick={decline}><PhoneOff /> Decline</Button>
+    </div>
+  );
+}

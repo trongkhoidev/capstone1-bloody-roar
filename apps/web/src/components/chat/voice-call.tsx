@@ -1,0 +1,223 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Socket } from "socket.io-client";
+import { Mic, MicOff, Phone, PhoneOff } from "lucide-react";
+import type { CallSignal } from "@bloody-roar/shared/types";
+import { Button } from "@/components/ui/button";
+import { useToastState } from "@/lib/toast";
+
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+const ICE_SERVERS = ((): RTCIceServer[] => {
+  try {
+    const parsed: unknown = JSON.parse(process.env.NEXT_PUBLIC_ICE_SERVERS || "null");
+    return Array.isArray(parsed) && parsed.length ? parsed : DEFAULT_ICE_SERVERS;
+  } catch {
+    return DEFAULT_ICE_SERVERS;
+  }
+})();
+export const callRooms = { mounted: new Set<string>(), accept: null as string | null };
+const ENDED_REASON = { declined: "The other party declined the call.", "no-answer": "No answer." };
+type CallState = "idle" | "calling" | "ringing" | "connecting" | "live";
+type ActiveCall = { pc: RTCPeerConnection; stream: MediaStream; queue: Promise<void> };
+const CONNECT_MS = 45_000;
+const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+
+export function VoiceCall({ socket, conversationId }: { socket: Socket; conversationId: string }) {
+  const [state, setState] = useState<CallState>("idle");
+  const [caller, setCaller] = useState("");
+  const [muted, setMuted] = useState(false);
+  const [startedAt, setStartedAt] = useState(0);
+  const [now, setNow] = useState(0);
+  const [, setError] = useToastState("error");
+  const [, setInfo] = useToastState("info");
+  const outgoing = useRef(false);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const call = useRef<ActiveCall | null>(null);
+  const session = useRef(0);
+  const mutedRef = useRef(false);
+
+  const cleanup = useCallback(() => {
+    session.current += 1;
+    outgoing.current = false;
+    call.current?.stream.getTracks().forEach((track) => track.stop());
+    call.current?.pc.close();
+    call.current = null;
+    if (audio.current) audio.current.srcObject = null;
+    setState("idle");
+    mutedRef.current = false;
+    setMuted(false);
+  }, []);
+
+  const hangUp = useCallback((event: "call:end" | "call:decline") => {
+    socket.emit(event, conversationId);
+    cleanup();
+  }, [socket, conversationId, cleanup]);
+
+  const openLine = async () => {
+    const opened = session.current;
+    const stream = await navigator.mediaDevices?.getUserMedia({ audio: true }).catch(() => null);
+    if (session.current !== opened) {
+      stream?.getTracks().forEach((track) => track.stop());
+      return null;
+    }
+    if (!stream) {
+      setError("Microphone access is blocked. Allow it in the browser to call.");
+      return null;
+    }
+    for (const track of stream.getAudioTracks()) track.enabled = !mutedRef.current;
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    for (const track of stream.getTracks()) pc.addTrack(track, stream);
+    pc.onicecandidate = (event) => { if (event.candidate) socket.emit("call:signal", conversationId, { candidate: event.candidate.toJSON() }); };
+    pc.ontrack = (event) => {
+      audio.current ??= new Audio();
+      audio.current.srcObject = event.streams[0] ?? null;
+      void audio.current.play().catch(() => setError("The browser blocked call audio. Click the page and try again."));
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "connected") {
+        socket.emit("call:connected", conversationId);
+        setStartedAt(Date.now());
+        setNow(Date.now());
+        setState("live");
+      }
+      if (pc.connectionState === "failed") {
+        setError("The network blocked a direct connection. A TURN server may be needed.");
+        hangUp("call:end");
+      }
+    };
+    call.current = { pc, stream, queue: Promise.resolve() };
+    return call.current;
+  };
+
+  const startCall = async () => {
+    setState("calling");
+    outgoing.current = true;
+    const started = session.current;
+    if (!await openLine()) return session.current === started ? cleanup() : undefined;
+    socket.emit("call:invite", conversationId, (error?: string) => {
+      if (!error) return;
+      setError(error);
+      cleanup();
+    });
+  };
+
+  const accept = async () => {
+    setState("connecting");
+    const accepted = session.current;
+    if (!await openLine()) return session.current === accepted ? hangUp("call:decline") : undefined;
+    if (callRooms.accept === conversationId) callRooms.accept = null;
+    socket.emit("call:accept", conversationId, (error?: string) => {
+      if (!error) return;
+      setError(error);
+      cleanup();
+    });
+  };
+
+  useEffect(() => {
+    callRooms.mounted.add(conversationId);
+    const answer = () => { if (callRooms.accept === conversationId) void accept(); };
+    answer();
+    window.addEventListener("voice-call:accept", answer);
+    return () => {
+      callRooms.mounted.delete(conversationId);
+      window.removeEventListener("voice-call:accept", answer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId]);
+
+  useEffect(() => {
+    const mine = (data: { conversationId: string }) => data.conversationId === conversationId;
+    const enqueue = (step: (active: ActiveCall) => Promise<void>) => {
+      const active = call.current;
+      if (active) active.queue = active.queue.then(() => step(active)).catch(() => {
+        setError("Could not set up the call connection.");
+        hangUp("call:end");
+      });
+    };
+    const onIncoming = (data: { conversationId: string; callerName: string }) => {
+      if (!mine(data)) return;
+      setCaller(data.callerName);
+      setState("ringing");
+    };
+    const onAccepted = (data: { conversationId: string }) => {
+      if (!mine(data)) return;
+      setState("connecting");
+      enqueue(async ({ pc }) => {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        socket.emit("call:signal", conversationId, { description: offer });
+      });
+    };
+    const onSignal = (data: { conversationId: string; signal: CallSignal }) => {
+      if (!mine(data)) return;
+      enqueue(async ({ pc }) => {
+        const { description, candidate } = data.signal;
+        if (candidate) await pc.addIceCandidate(candidate);
+        if (!description) return;
+        await pc.setRemoteDescription(description);
+        if (description.type !== "offer") return;
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit("call:signal", conversationId, { description: answer });
+      });
+    };
+    const onEnded = (data: { conversationId: string; reason?: keyof typeof ENDED_REASON }) => {
+      if (!mine(data)) return;
+      if (outgoing.current && data.reason) setInfo(ENDED_REASON[data.reason]);
+      cleanup();
+    };
+    socket.on("call:incoming", onIncoming);
+    socket.on("call:accepted", onAccepted);
+    socket.on("call:signal", onSignal);
+    socket.on("call:ended", onEnded);
+    return () => {
+      socket.off("call:incoming", onIncoming);
+      socket.off("call:accepted", onAccepted);
+      socket.off("call:signal", onSignal);
+      socket.off("call:ended", onEnded);
+      cleanup();
+    };
+  }, [socket, conversationId, cleanup, hangUp, setError, setInfo]);
+
+  useEffect(() => {
+    if (state !== "connecting") return;
+    const timer = setTimeout(() => {
+      setError("Could not connect the call. The network may need a TURN server.");
+      hangUp("call:end");
+    }, CONNECT_MS);
+    return () => clearTimeout(timer);
+  }, [state, hangUp, setError]);
+
+  useEffect(() => {
+    if (state !== "live") return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [state]);
+
+  const toggleMute = () => {
+    mutedRef.current = !mutedRef.current;
+    for (const track of call.current?.stream.getAudioTracks() ?? []) track.enabled = !mutedRef.current;
+    setMuted(mutedRef.current);
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      {state === "idle" && <Button size="sm" variant="outline" onClick={() => void startCall()}><Phone /> Call</Button>}
+      {state === "ringing" && (
+        <div role="alert" className="flex items-center gap-2 text-xs">
+          <span>{caller} is calling</span>
+          <Button size="sm" onClick={() => void accept()}><Phone /> Accept</Button>
+          <Button size="sm" variant="outline" onClick={() => hangUp("call:decline")}><PhoneOff /> Decline</Button>
+        </div>
+      )}
+      {(state === "calling" || state === "connecting" || state === "live") && (
+        <>
+          <span role="timer" className="mono text-xs text-[hsl(var(--foreground-muted))]" aria-live="polite">{state === "live" ? clock(Math.max(0, Math.floor((now - startedAt) / 1000))) : state === "calling" ? "Calling…" : "Connecting…"}</span>
+          <Button size="icon" variant="outline" className="h-8 w-8" aria-pressed={muted} aria-label={muted ? "Unmute microphone" : "Mute microphone"} onClick={toggleMute}>{muted ? <MicOff /> : <Mic />}</Button>
+          <Button size="sm" variant="destructive" onClick={() => hangUp("call:end")}><PhoneOff /> End</Button>
+        </>
+      )}
+    </div>
+  );
+}

@@ -14,6 +14,7 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
 import type { ChatMessagePayload } from "@bloody-roar/shared/types";
 import { ChatCatchUp } from "./chat-catch-up";
+import { VoiceCall } from "./voice-call";
 
 const CHAT_QUERY = `
   query TaskMessages($conversationId: ID!, $after: String) {
@@ -366,7 +367,10 @@ export function ChatRoom({
             </p>
           </div>
         </div>
-        <span title="Messages are saved to the task and can only be read by its participants." className="flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]"><ShieldCheck className="h-4 w-4" /> Protected chat</span>
+        <div className="flex flex-wrap items-center gap-3">
+          {kind === "ISSUE_WORK" && !readOnly && connection === "ready" && socket && <VoiceCall socket={socket} conversationId={conversationId} />}
+          <span title="Messages are saved to the task and can only be read by its participants." className="flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]"><ShieldCheck className="h-4 w-4" /> Protected chat</span>
+        </div>
       </header>
       {kind === "ISSUE_WORK" && <ChatCatchUp conversationId={conversationId} />}
 

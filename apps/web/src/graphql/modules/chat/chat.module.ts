@@ -203,6 +203,14 @@ builder.queryFields((t) => ({
       };
     },
   }),
+  pinnedMessages: t.field({
+    type: [MessageRef],
+    args: { conversationId: t.arg.id({ required: true }) },
+    resolve: async (_root, args, ctx) => {
+      const conversation = await accessibleConversation(ctx.db, String(args.conversationId), requireAuth(ctx));
+      return ctx.db.message.findMany({ where: { conversationId: conversation.id, isDeleted: false, pinnedById: { not: null } }, orderBy: { pinnedAt: "desc" }, take: 100, include: MESSAGE_INCLUDE });
+    },
+  }),
 }));
 
 const EditMessageSchema = z.object({ content: z.string().trim().min(1).max(4000) });
@@ -239,11 +247,16 @@ async function updateOwnWritableMessage(ctx: GraphQLContext, id: string, data: P
 async function setPinned(ctx: GraphQLContext, id: string, pinned: boolean) {
   const user = requireAuth(ctx);
   if (user.isBanned) throw gqlError("You cannot access this conversation", "FORBIDDEN");
-  const message = await ctx.db.message.findUnique({ where: { id } });
-  if (!message || message.isDeleted) throw gqlError("Message not found", "NOT_FOUND");
-  if (message.type === "SYSTEM") throw gqlError("System messages cannot be pinned", "FORBIDDEN");
-  await accessibleConversation(ctx.db, message.conversationId, user, true);
-  const updated = await ctx.db.message.update({ where: { id }, data: pinned ? { pinnedById: user.id, pinnedAt: new Date() } : { pinnedById: null, pinnedAt: null }, include: MESSAGE_INCLUDE });
+  const updated = await ctx.db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT i.id FROM issues i JOIN messages m ON m."issueId" = i.id WHERE m.id = ${id} FOR UPDATE OF i`;
+    await tx.$queryRaw`SELECT a.id FROM applications a JOIN conversations c ON c."applicationId" = a.id JOIN messages m ON m."conversationId" = c.id WHERE m.id = ${id} FOR SHARE OF a`;
+    const message = await tx.message.findUnique({ where: { id }, include: { issue: { select: { status: true } } } });
+    if (!message || message.isDeleted || !message.conversationId) throw gqlError("Message not found", "NOT_FOUND");
+    if (message.type === "SYSTEM") throw gqlError("System messages cannot be pinned", "FORBIDDEN");
+    await accessibleConversation(tx, message.conversationId, user, true);
+    if (message.issue?.status === "DISPUTED") throw gqlError("Messages are locked during a dispute", "CHAT_LOCKED");
+    return tx.message.update({ where: { id }, data: pinned ? { pinnedById: user.id, pinnedAt: new Date() } : { pinnedById: null, pinnedAt: null }, include: MESSAGE_INCLUDE });
+  });
   broadcastModified(updated);
   return updated;
 }

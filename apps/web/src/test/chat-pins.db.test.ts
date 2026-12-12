@@ -80,4 +80,29 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("pinned chat messages (US-173)",
     await execute(`mutation($id: ID!) { deleteMessage(id: $id) }`, { user: developer, db: prisma }, { id });
     expect(await prisma.message.findUniqueOrThrow({ where: { id } })).toMatchObject({ isDeleted: true, pinnedById: null, pinnedAt: null });
   });
+
+  it("refuses pins while the task is disputed", async () => {
+    const id = await message();
+    await prisma.issue.update({ where: { id: issue.id }, data: { status: "DISPUTED" } });
+    expect(code(await run(PIN, client, id))).toMatch(/FORBIDDEN|CHAT_LOCKED/);
+  });
+
+  it("never leaves a deleted message pinned when pin and delete race", async () => {
+    for (let round = 0; round < 5; round++) {
+      const id = await message();
+      await Promise.all([run(PIN, client, id), execute(`mutation($id: ID!) { deleteMessage(id: $id) }`, { user: developer, db: prisma }, { id })]);
+      const stored = await prisma.message.findUniqueOrThrow({ where: { id } });
+      expect(stored.isDeleted && stored.pinnedById !== null).toBe(false);
+    }
+  });
+
+  it("lists pins beyond the latest history page to room members only", async () => {
+    const old = await message("Old agreement");
+    await run(PIN, client, old);
+    await prisma.message.createMany({ data: Array.from({ length: 51 }, (_, index) => ({ conversationId, issueId: issue.id, senderId: developer.id, content: `filler ${index}` })) });
+    const PINS = `query($id: ID!) { pinnedMessages(conversationId: $id) { id } }`;
+    const listed = await execute(PINS, { user: developer, db: prisma }, { id: conversationId });
+    expect((listed.data?.pinnedMessages as Array<{ id: string }>).map((m) => m.id)).toContain(old);
+    expect(code(await execute(PINS, { user: outsider, db: prisma }, { id: conversationId }))).toBe("FORBIDDEN");
+  });
 });

@@ -94,6 +94,7 @@ export function toMessagePayload(
     ...(attachment?.fileName ? { fileName: attachment.fileName } : {}),
     ...(attachment ? { fileSize: attachment.fileSize, fileMime: attachment.fileMime } : {}),
     ...(message.pinnedById ? { pinnedById: message.pinnedById } : {}),
+    ...(message.isDeleted ? { isDeleted: true } : {}),
     ...(message.replyToId ? { replyToId: message.replyToId } : {}),
     createdAt: message.createdAt.toISOString(),
   };

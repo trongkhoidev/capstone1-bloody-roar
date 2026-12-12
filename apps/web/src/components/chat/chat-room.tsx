@@ -27,6 +27,15 @@ const CHAT_QUERY = `
     }
   }
 `;
+const PINNED_QUERY = `
+  query PinnedMessages($conversationId: ID!) {
+    pinnedMessages(conversationId: $conversationId) {
+      id content type wasModified conversationId issueId senderId replyToId createdAt pinnedById
+      sender { name avatar }
+      attachments { id fileName fileUrl fileSize fileMime }
+    }
+  }
+`;
 
 type HistoryMessage = {
   conversationId?: string | null;
@@ -160,6 +169,7 @@ export function ChatRoom({
   const [viewing, setViewing] = useState<DisplayMessage | null>(null);
   const [dragTarget, setDragTarget] = useState<"attach" | "send" | null>(null);
   const [showPinned, setShowPinned] = useState(false);
+  const [pins, setPins] = useState<DisplayMessage[]>([]);
   const viewerOpener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!pendingFile || !INLINE_IMAGE_TYPES.includes(pendingFile.type)) return setPreviewUrl(null);
@@ -203,6 +213,9 @@ export function ChatRoom({
           if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load chat history.");
         });
     };
+    const loadPins = () => graphqlRequest<{ pinnedMessages: HistoryMessage[] }>(PINNED_QUERY, { conversationId }, controller.signal)
+      .then((response) => { if (active) setPins(response.pinnedMessages.map(toDisplayMessage)); })
+      .catch(() => undefined);
 
     client.on("connect", () => {
       if (!active) return;
@@ -216,6 +229,7 @@ export function ChatRoom({
           return;
         }
         setConnection("ready");
+        void loadPins();
         if (kind === "ISSUE_WORK") client.emit("task:join", issueId, () => undefined);
       });
     });
@@ -228,7 +242,11 @@ export function ChatRoom({
       setConnection("offline");
       setError(event.message || "Chat connection failed.");
     });
-    client.on("message:modified", (message) => { if (active && message.conversationId === conversationId) setMessages((current) => mergeMessages(current, [message])); });
+    client.on("message:modified", (message) => {
+      if (!active || message.conversationId !== conversationId) return;
+      setMessages((current) => mergeMessages(current, [message]));
+      setPins((current) => mergeMessages(current, [message]));
+    });
     client.on("message:new", (message) => {
       if (!active || message.conversationId !== conversationId) return;
       received.push(message.id);
@@ -358,19 +376,21 @@ export function ChatRoom({
     const action = message.pinnedById ? "unpinMessage" : "pinMessage";
     try {
       const result = await graphqlRequest<Record<string, { pinnedById: string | null }>>(`mutation Pin($id: ID!) { ${action}(messageId: $id) { pinnedById } }`, { id: message.id });
+      if (connection === "ready") return;
       const pinnedById = result[action]?.pinnedById;
-      setMessages((current) => current.map((item) => {
+      const apply = (current: DisplayMessage[]) => current.map((item) => {
         if (item.id !== message.id) return item;
         const next = { ...item };
         delete next.pinnedById;
         return pinnedById ? { ...next, pinnedById } : next;
-      }));
+      });
+      setMessages(apply);
+      setPins((current) => mergeMessages(current, apply([message])));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not update the pin.");
     }
   };
-  // shortcut: lists pins among loaded messages only, add a server query if rooms outgrow one history page
-  const pinned = messages.filter((message) => message.pinnedById);
+  const pinned = mergeMessages(pins, messages).filter((message) => message.pinnedById && !message.isDeleted);
   const sendDisabled = readOnly || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
 
   return (
@@ -432,9 +452,9 @@ export function ChatRoom({
                     : <a className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs underline-offset-2 hover:underline ${own ? "border-current/25 bg-current/10" : "border-[hsl(var(--border))] text-[hsl(var(--foreground))]"}`} href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || "Open attachment"}</span>{message.fileSize != null && <span className="shrink-0 opacity-75">{formatFileSize(message.fileSize)}</span>}</a>)}
                   {message.wasModified && <p className={`mt-2 flex items-center gap-1 text-[10px] ${own ? "opacity-75" : "text-[hsl(var(--warning))]"}`}><ShieldCheck className="h-3 w-3" />Sensitive details masked</p>}
                 </div>
-                {(message.pinnedById || !readOnly) && <div className={`mt-1 flex items-center gap-1 px-1 text-[10px] text-[hsl(var(--foreground-muted))] ${own ? "justify-end" : ""}`}>
+                {(message.pinnedById || (!readOnly && !message.isDeleted)) && <div className={`mt-1 flex items-center gap-1 px-1 text-[10px] text-[hsl(var(--foreground-muted))] ${own ? "justify-end" : ""}`}>
                   {message.pinnedById && <Pin className="h-3 w-3" aria-label="Pinned" />}
-                  {!readOnly && <button type="button" onClick={() => void togglePin(message)} className="underline-offset-2 hover:underline">{message.pinnedById ? "Unpin" : "Pin"}</button>}
+                  {!readOnly && !message.isDeleted && <button type="button" onClick={() => void togglePin(message)} className="underline-offset-2 hover:underline">{message.pinnedById ? "Unpin" : "Pin"}</button>}
                 </div>}
                 {!own && message.attachmentId && <FileReport attachmentId={message.attachmentId} />}
                 {own && <p className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] text-[hsl(var(--foreground-subtle))]"><Check className="h-3 w-3" />Sent</p>}

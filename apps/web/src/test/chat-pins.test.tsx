@@ -27,9 +27,10 @@ const node = (id: string, content: string, pinnedById: string | null = null) => 
 
 afterEach(() => { cleanup(); request.mockReset(); emit.mockReset(); });
 
-async function renderRoom(nodes: unknown[], props: { readOnly?: boolean } = {}) {
+async function renderRoom(nodes: unknown[], props: { readOnly?: boolean } = {}, pinnedNodes: unknown[] = []) {
   request.mockImplementation(async (query: string) => {
     if (query.includes("TaskMessages")) return { messages: { edges: nodes.map((n, index) => ({ cursor: String(index), node: n })), pageInfo: { hasNextPage: false, startCursor: null } } };
+    if (query.includes("PinnedMessages")) return { pinnedMessages: pinnedNodes };
     if (query.includes("unpinMessage")) return { unpinMessage: { pinnedById: null } };
     if (query.includes("pinMessage")) return { pinMessage: { pinnedById: "dev" } };
     return {};
@@ -43,6 +44,9 @@ async function renderRoom(nodes: unknown[], props: { readOnly?: boolean } = {}) 
 }
 
 const article = async (text: string) => (await screen.findByText(text)).closest("article") as HTMLElement;
+const live = (id: string, content: string, extra: Record<string, unknown> = {}) => act(() => listeners["message:modified"]!({
+  id, content, type: "TEXT", senderId: "client", senderName: "Client", issueId: "issue", conversationId: "conv", wasModified: false, createdAt: `2026-12-05T10:0${id.slice(-1)}:00Z`, ...extra,
+}));
 
 describe("pinned chat messages (US-173)", () => {
   it("pins a message and lists it in the pinned bar", async () => {
@@ -50,12 +54,14 @@ describe("pinned chat messages (US-173)", () => {
     expect(screen.queryByRole("button", { name: /Pinned/ })).toBeNull();
     await act(async () => { fireEvent.click(within(await article("Deadline moves to Friday")).getByRole("button", { name: "Pin" })); });
     expect(request.mock.calls.some(([query]) => String(query).includes("pinMessage"))).toBe(true);
+    live("m1", "Deadline moves to Friday", { pinnedById: "dev" });
     expect(screen.getByRole("button", { name: /Pinned \(1\)/ })).toBeInTheDocument();
   });
 
   it("unpins a pinned message", async () => {
     await renderRoom([node("m1", "Deadline moves to Friday", "client")]);
     await act(async () => { fireEvent.click(within(await article("Deadline moves to Friday")).getByRole("button", { name: "Unpin" })); });
+    live("m1", "Deadline moves to Friday");
     expect(screen.queryByRole("button", { name: /Pinned/ })).toBeNull();
   });
 
@@ -78,5 +84,30 @@ describe("pinned chat messages (US-173)", () => {
     await renderRoom([node("m1", "Deadline moves to Friday", "client")], { readOnly: true });
     expect(within(await article("Deadline moves to Friday")).queryByRole("button", { name: /Pin|Unpin/ })).toBeNull();
     expect(screen.getByRole("button", { name: /Pinned \(1\)/ })).toBeInTheDocument();
+  });
+
+  it("lists pins older than the loaded history page", async () => {
+    await renderRoom([node("m9", "Latest note")], {}, [node("m1", "Old agreement", "client")]);
+    fireEvent.click(await screen.findByRole("button", { name: /Pinned \(1\)/ }));
+    expect(screen.getByRole("button", { name: /Old agreement/ })).toBeInTheDocument();
+    live("m1", "Old agreement");
+    expect(screen.queryByRole("button", { name: /Pinned/ })).toBeNull();
+  });
+
+  it("keeps the later live state when a pin response arrives late", async () => {
+    await renderRoom([node("m1", "Two more days")]);
+    let respond: (value: unknown) => void = () => undefined;
+    request.mockImplementationOnce(() => new Promise((resolve) => { respond = resolve; }));
+    fireEvent.click(within(await article("Two more days")).getByRole("button", { name: "Pin" }));
+    live("m1", "Two more days", { pinnedById: "dev" });
+    live("m1", "Two more days");
+    await act(async () => { respond({ pinMessage: { pinnedById: "dev" } }); });
+    expect(screen.queryByRole("button", { name: /Pinned/ })).toBeNull();
+  });
+
+  it("hides the pin button on a deleted message", async () => {
+    await renderRoom([node("m1", "Wrong file")]);
+    live("m1", "", { isDeleted: true });
+    expect(within(document.getElementById("message-m1")!).queryByRole("button", { name: /Pin/ })).toBeNull();
   });
 });

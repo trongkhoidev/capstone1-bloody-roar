@@ -164,6 +164,7 @@ enum AttachmentPurpose {
   AVATAR
   COMMENT_IMAGE
   SOURCE
+  CREDENTIAL
 }
 
 enum AttachmentStatus {
@@ -506,6 +507,7 @@ model Attachment {
   status     AttachmentStatus @default(PENDING)
   createdAt  DateTime @default(now())
   reports    Report[]
+  credential Credential?
 
   @@index([issueId])
   @@index([messageId])
@@ -702,6 +704,8 @@ model Credential {
   title        String
   issuer       String
   evidenceUrl  String?
+  attachmentId String?          @unique
+  attachment   Attachment?      @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
   status       CredentialStatus @default(SELF_REPORTED)
   reviewedById String?
   reviewedAt   DateTime?

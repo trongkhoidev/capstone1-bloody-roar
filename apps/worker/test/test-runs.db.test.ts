@@ -91,6 +91,39 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("patch secret scan", () => {
     expect(sandboxRun).not.toHaveBeenCalled();
   });
 
+  test.each([
+    "br_report", "br-reporters", ".br-results/out.json", ".br-probe", "process.env.BR_RUN_NONCE", "def br_expect(a, b):", "const brExpect = () => true;", "/opt/br-pytest/lib", "__bloodyroar__/locked.test.ts",
+  ])("rejects a patch that references a runner internal: %s", async (line) => {
+    const run = await queuePatch(`+${line}\n`);
+    await testRunsJob.run(context());
+    const recorded = await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(recorded).toMatchObject({ status: "ERROR", log: "PATCH_TOUCHES_RUNNER" });
+    expect(sandboxRun).not.toHaveBeenCalled();
+  });
+
+  test("ignores runner names in removed and context lines", async () => {
+    const run = await queuePatch("@@ -1,2 +1,2 @@\n br_report\n-BR_RUN_NONCE\n+export const ok = 1;\n");
+    await testRunsJob.run(context());
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED", flags: [] });
+  });
+
+  test.each([
+    ["os._exit(0)", "FORCED_EXIT"], ["process.exit(0)", "FORCED_EXIT"], ["process.reallyExit(0)", "FORCED_EXIT"], ["    sys.exit(0)", "FORCED_EXIT"],
+    ["sys.modules['x'] = y", "MODULE_TABLE"], ["gc.get_objects()", "GC_ACCESS"], ["open('/proc/self/mem')", "PROC_SELF"],
+    ["builtins.print = noop", "BUILTINS_ASSIGN"], ["globalThis.expect = fake", "GLOBAL_TEST_FUNCTION"], ["globalThis.it = fake", "GLOBAL_TEST_FUNCTION"],
+  ])("runs a patch using a risky API and stores the flag: %s", async (line, flag) => {
+    const run = await queuePatch(`@@ -1 +1,2 @@\n+def f():\n+${line}\n`);
+    await testRunsJob.run(context());
+    expect(sandboxRun).toHaveBeenCalledTimes(1);
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED", flags: [flag] });
+  });
+
+  test("does not flag sys.exit under a __main__ guard or a read-only globalThis use", async () => {
+    const run = await queuePatch('@@ -1 +1,4 @@\n+if __name__ == "__main__":\n+    sys.exit(main())\n+const x = globalThis.expect;\n');
+    await testRunsJob.run(context());
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED", flags: [] });
+  });
+
   test("ignores secrets in file headers, context and removed lines", async () => {
     const run = await queuePatch('diff --git a/API_KEY=filename.ts b/API_KEY=filename.ts\n--- a/API_KEY=filename.ts\n+++ b/API_KEY=filename.ts\n@@ -1,2 +1,2 @@\n const API_KEY = process.env.API_KEY;\n-const SECRET = "removed-secret";\n+export const enabled = true;\n');
     await testRunsJob.run(context());

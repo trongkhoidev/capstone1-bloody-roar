@@ -12,6 +12,7 @@
     "./chain-guard": "./src/chain-guard.ts",
     "./source-privacy": "./src/source-privacy.ts",
     "./test-runner": "./src/test-runner.ts",
+    "./patch-scan": "./src/patch-scan.ts",
     "./test-verdict": "./src/test-verdict.ts",
     "./ai/model-router": "./src/ai/model-router.ts",
     "./ai/hash": "./src/ai/hash.ts",

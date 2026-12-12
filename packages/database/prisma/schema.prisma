@@ -1264,6 +1264,7 @@ model TestRun {
   bundleSha256 String
   patchSha256 String?
   results Json?
+  flags String[] @default([])
   log String?
   startedAt DateTime?
   finishedAt DateTime?

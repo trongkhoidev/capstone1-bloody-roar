@@ -1,0 +1,285 @@
+{
+  "branch": "fix/US-46-testgen-flow-fixes",
+  "head": "ba2a9f858e1b59e7adfc8aa44d39080c9208879d",
+  "baseline": "/tmp/capstone-testgen-baseline-20261211",
+  "stagedUnchanged": true,
+  "files": [
+    {
+      "path": "apps/web/src/components/issues/coverage-plan.tsx",
+      "beforeSha256": "0ff9599f1db63bd786288ceb51d44362799f7a7861cb57c6a17f081e9cdcd0f3",
+      "afterSha256": "132d6a851b69117644d7f29d86ccdeb9e1ec9911f5f16ece2a7320c1d298f663",
+      "currentWorkspaceSha256": "132d6a851b69117644d7f29d86ccdeb9e1ec9911f5f16ece2a7320c1d298f663",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/web/src/graphql/modules/ai/ai.module.ts",
+      "beforeSha256": "98661bb9df045b6eb1ef21affbeb308a5a8b5a1cab4bd8be601f50ce7b2e49a0",
+      "afterSha256": "e8459eaf50724e1f4997254d00e6114846943ad89c0777d972b6cbf9f06c2312",
+      "currentWorkspaceSha256": "e8459eaf50724e1f4997254d00e6114846943ad89c0777d972b6cbf9f06c2312",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/web/src/test/coverage-plan.db.test.ts",
+      "beforeSha256": "88101a3258c6ccf2db062fd14edb3a0d8440153872c56a9e8e0472239039bc7a",
+      "afterSha256": "ddd10951b68690e81fb2e2a5cc7086ea3c9b7aab12f43c547e61c5aad8f1f9fc",
+      "currentWorkspaceSha256": "ddd10951b68690e81fb2e2a5cc7086ea3c9b7aab12f43c547e61c5aad8f1f9fc",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/web/src/test/coverage-plan.test.tsx",
+      "beforeSha256": "c1b17dc1b564c63bfe28e8b20b1148e8d8ff5b1d51befec7afcbd6cb93ddeaa2",
+      "afterSha256": "734b293cf00a642a2d4c7e0e8ab0a622e5ee7b12af6ca7c376ed099b1579b951",
+      "currentWorkspaceSha256": "734b293cf00a642a2d4c7e0e8ab0a622e5ee7b12af6ca7c376ed099b1579b951",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/worker/scripts/evaluate-testgen.ts",
+      "beforeSha256": "e25245063780c9d6b357f95573e97fcb75daf045a87ac0fed2c451fda56f63a7",
+      "afterSha256": "5a53f1723c162db41967c76ac5e86e9d6e3dfdcb6a34c265b05038d71b2e20a0",
+      "currentWorkspaceSha256": "5a53f1723c162db41967c76ac5e86e9d6e3dfdcb6a34c265b05038d71b2e20a0",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/worker/src/jobs/bug-probes.ts",
+      "beforeSha256": "5514922376292656a8299728ba1ef38a6494e07f92fee7807f8a967cbb89f239",
+      "afterSha256": "ae06497e2ade764d00bd6bec495f2ad6edd73c6f18979a35f0dfc1eeda2a6ac3",
+      "currentWorkspaceSha256": "928b9bc4a7c2b2337a4df986fdb52f593ae523519994dfd3090f3e16854c38d6",
+      "concurrentEditsPresent": true
+    },
+    {
+      "path": "apps/worker/src/jobs/testgen.ts",
+      "beforeSha256": "8ba30006399caea7cf311a8cf08e577dbc3f17cbc3ccae4bd6b54f2d4b8cd996",
+      "afterSha256": "6f56278749fe25ecc070cd74d1fa421f045793d31a16350eff923fe3b0f827df",
+      "currentWorkspaceSha256": "a44e4f92bdfef24855196eb38040b01efdb16f6d5fb9b92b12b605fb5ad15583",
+      "concurrentEditsPresent": true
+    },
+    {
+      "path": "apps/worker/src/runner/reporters/br_report.py",
+      "beforeSha256": "28497c30520f1b7a72d2b5de6d68ac8c9e6fd9ffc6d465ae76480c07ed23ae27",
+      "afterSha256": "66b7f9996f2bb672bca051f75616aba79fcf82d81b8b7d233e42c49fc0b736d8",
+      "currentWorkspaceSha256": "66b7f9996f2bb672bca051f75616aba79fcf82d81b8b7d233e42c49fc0b736d8",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/worker/src/runner/reporters/vitest.mjs",
+      "beforeSha256": "4b8f6af60f370f92a9da6be0b3ee9f23bd2adf9886bae6da56c91f765361393e",
+      "afterSha256": "dd98fb581809fd23696e71a6352d7559e966b7cf40eb7d8a6ba1a700c4266680",
+      "currentWorkspaceSha256": "dd98fb581809fd23696e71a6352d7559e966b7cf40eb7d8a6ba1a700c4266680",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/worker/src/runner/sandbox.ts",
+      "beforeSha256": "38ea23c15acc8919df9ad1ce79ea67e0002bc820e68b81dc8e2309b5e11dd5cf",
+      "afterSha256": "96adf87c23facd04c7b78a93744d635a3bc700591ca44ec65a87bbef9098f607",
+      "currentWorkspaceSha256": "91ff2e030fe3c4d152e9361ea83199c7199dde9d9035953443a2587989fb22a5",
+      "concurrentEditsPresent": true
+    },
+    {
+      "path": "apps/worker/test/bug-probe.test.ts",
+      "beforeSha256": "e02c55157e7afbd6789d29b749aedd64fea97d884d0a8f6dcdf616da9b0a4e84",
+      "afterSha256": "b23919ac40986beefa3ebf7c780e7fe834233704d3f8206ea2a4e3b30ef8c7b8",
+      "currentWorkspaceSha256": "b23919ac40986beefa3ebf7c780e7fe834233704d3f8206ea2a4e3b30ef8c7b8",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/worker/test/testgen-capacity.db.test.ts",
+      "beforeSha256": "a04c683fb379abf33960a04b5863b470e4167c1cf2f35942a12e12da1ce7211f",
+      "afterSha256": "3cdbf0b12b63faea0d64ec12209ddccc9e016a09790c193ede3a18f0944773ec",
+      "currentWorkspaceSha256": "3cdbf0b12b63faea0d64ec12209ddccc9e016a09790c193ede3a18f0944773ec",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/worker/test/testgen-coverage-faults.db.test.ts",
+      "beforeSha256": "351be5a3a6bca809a1af0348b73c8ae664303a3a7fbfea70e7acd423d455e9e3",
+      "afterSha256": "d537259a88b5ce72fb0baaa10fe328c501fe2ab6f0d019d85bf8653b7975012e",
+      "currentWorkspaceSha256": "d537259a88b5ce72fb0baaa10fe328c501fe2ab6f0d019d85bf8653b7975012e",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/worker/test/testgen-coverage.db.test.ts",
+      "beforeSha256": "40301b6cf6a0f069396d61cc67fde7c2413abbbc06c59668ea68a6ce7be75a85",
+      "afterSha256": "d89d1fb6d7ca5f97bf99f005e199379e3ff9e9539301ccd9993ac2026b6a148f",
+      "currentWorkspaceSha256": "d89d1fb6d7ca5f97bf99f005e199379e3ff9e9539301ccd9993ac2026b6a148f",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/worker/test/testgen-evaluation.test.ts",
+      "beforeSha256": "0678e873b3d422bf165aca0e4c9a83d59ae544479495f909cc55e31c2eab1f22",
+      "afterSha256": "befcb8e50a05b0e976dcde2beb1943f512c82e28d21bd7b8315e12a64e6b510f",
+      "currentWorkspaceSha256": "befcb8e50a05b0e976dcde2beb1943f512c82e28d21bd7b8315e12a64e6b510f",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/worker/test/testgen-evidence.test.ts",
+      "beforeSha256": "f0d7b50495cde01a1f0b3f104d18432b51a610925b01334dac6bbeacf5848aeb",
+      "afterSha256": "17e509fea8166217575e6ff115803696287e77c6f22e601e86ffa6fbcf1afee5",
+      "currentWorkspaceSha256": "17e509fea8166217575e6ff115803696287e77c6f22e601e86ffa6fbcf1afee5",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/worker/test/testgen-plan.test.ts",
+      "beforeSha256": "b9dde3fd9ba3f3684c3c4d3c046f79b9dbe2703136476bb3b96c4ffa110ced6e",
+      "afterSha256": "40385bcf762ef2bcdbb528ccb1dc3573e230efdcf76c08bcbccac1f8bc283548",
+      "currentWorkspaceSha256": "40385bcf762ef2bcdbb528ccb1dc3573e230efdcf76c08bcbccac1f8bc283548",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/worker/test/testgen-protocol.db.test.ts",
+      "beforeSha256": "2d9720218845f1ff9ea5a056646cf796a940cb500aec715a8426c4a41bf6c49e",
+      "afterSha256": "8ebef8380984699d7ef42a39eda8b0c0d2f344ca1d0cf4ce4f084a68efe8d38d",
+      "currentWorkspaceSha256": "8ebef8380984699d7ef42a39eda8b0c0d2f344ca1d0cf4ce4f084a68efe8d38d",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "packages/shared/src/testgen/brief.ts",
+      "beforeSha256": "112302ca42befeaa494211b8641ca20df2494fc9a62e83405e50389cdbb9d034",
+      "afterSha256": "a285cb992ab74cc71073e19275519549705e6e806493ba6db0888c64c37381cc",
+      "currentWorkspaceSha256": "a285cb992ab74cc71073e19275519549705e6e806493ba6db0888c64c37381cc",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "packages/shared/src/testgen/call.ts",
+      "beforeSha256": "f88782fea4a951da77e9fc1c9a1863e682b2a3814932c0655f56412c3f2bd38f",
+      "afterSha256": "c97117f3f43c6da30d0cc7376b4dc70d757c9d3988b7b12aaacf26f8b12396d2",
+      "currentWorkspaceSha256": "c97117f3f43c6da30d0cc7376b4dc70d757c9d3988b7b12aaacf26f8b12396d2",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "packages/shared/src/testgen/evidence.ts",
+      "beforeSha256": "f5493ac59273369b804800ee0cb44f011ea452f21484b3a4b508dd2132e6cce9",
+      "afterSha256": "802f5263d3e4fed5b1a4a361bf93d4081b4945fd038800df472c15eaa4b935ab",
+      "currentWorkspaceSha256": "802f5263d3e4fed5b1a4a361bf93d4081b4945fd038800df472c15eaa4b935ab",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "packages/shared/src/testgen/index.ts",
+      "beforeSha256": "924b72ed2c38eeb61df69023dcdc1eaf789da5de4192d0dcdd7477ed83a67002",
+      "afterSha256": "86b0d710f40f0b333fc30ed619d16509f233887d96063c981263d2356e8d88ad",
+      "currentWorkspaceSha256": "86b0d710f40f0b333fc30ed619d16509f233887d96063c981263d2356e8d88ad",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "packages/shared/src/testgen/plan.ts",
+      "beforeSha256": "4b2c72622f631edb3b76f5521a772b6115a5db594ccbbc8dde6961d7c3f0333a",
+      "afterSha256": "75bbc9be169e0ad721a45e47c3a2aa0b9d3f00e66e9b82576464c81b0f6d521b",
+      "currentWorkspaceSha256": "75bbc9be169e0ad721a45e47c3a2aa0b9d3f00e66e9b82576464c81b0f6d521b",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "packages/shared/src/testgen/lifecycle.ts",
+      "beforeSha256": null,
+      "afterSha256": "fdeb04f32a8d8d4a53a7b99759d798778d7e4fe0b78d7d5eefa68330dfd236c8",
+      "currentWorkspaceSha256": "fdeb04f32a8d8d4a53a7b99759d798778d7e4fe0b78d7d5eefa68330dfd236c8",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "apps/worker/test/testgen-lifecycle.test.ts",
+      "beforeSha256": null,
+      "afterSha256": "7dd55c5d7a1f599672078765fe009a07aaa574261c42dbbbc3f22c64509a60cd",
+      "currentWorkspaceSha256": "7dd55c5d7a1f599672078765fe009a07aaa574261c42dbbbc3f22c64509a60cd",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "tests/e2e/testgen-live.mjs",
+      "beforeSha256": null,
+      "afterSha256": "6bea21a88386553c6e8bbe3d5e2709c2dde8d6f16536c26dd9c42786d7f9f0ae",
+      "currentWorkspaceSha256": "6bea21a88386553c6e8bbe3d5e2709c2dde8d6f16536c26dd9c42786d7f9f0ae",
+      "concurrentEditsPresent": false
+    },
+    {
+      "path": "tests/e2e/testgen-benchmark.mjs",
+      "beforeSha256": null,
+      "afterSha256": "a2055022ea7e44d657fe3c2dce86af069779337482ffbfcd7a94d458e7c6130b",
+      "currentWorkspaceSha256": "a2055022ea7e44d657fe3c2dce86af069779337482ffbfcd7a94d458e7c6130b",
+      "concurrentEditsPresent": false
+    }
+  ],
+  "environment": {
+    "bun": "1.4.0",
+    "runnerImage": "bloodyroar-test-runner:3",
+    "runnerImageId": "sha256:8ea14ca6f57c17fd721247cfdba023b037a96cbede5093e150931910ddc52b38",
+    "pythonImage": "python:3.12-slim",
+    "pythonImageId": "sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+  },
+  "report": "docs/plan/AI_TESTGEN_TRUST_LIFECYCLE_RESULT_US46_2026-12-11.md",
+  "artifacts": {
+    "benchmark-final-gold.json": "6a0c5616d9ce0aa2764d92f2d6210514de2766691f58e2db646dd1d4abcf3812",
+    "benchmark-final-inputs.json": "c967c0fa8bcd5eb85affc9c2ad16e8d81e896c6cba6b549c30571d45dac58b94",
+    "benchmark-final.json": "8879c98f65a811c251fbc1c5ec7d36e2c7c227f194a14c512680c70f554c5c50",
+    "benchmark-gold.json": "6a0c5616d9ce0aa2764d92f2d6210514de2766691f58e2db646dd1d4abcf3812",
+    "benchmark-inputs.json": "c967c0fa8bcd5eb85affc9c2ad16e8d81e896c6cba6b549c30571d45dac58b94",
+    "benchmark-measured-gold.json": "6a0c5616d9ce0aa2764d92f2d6210514de2766691f58e2db646dd1d4abcf3812",
+    "benchmark-measured-inputs.json": "c967c0fa8bcd5eb85affc9c2ad16e8d81e896c6cba6b549c30571d45dac58b94",
+    "benchmark-measured.json": "3507a2b5fd8be96bdcfcd562d701ac32e77e4b30f7c53b7a92c05518e4117b19",
+    "benchmark.json": "9f8df51c6ae63155391b43ca3b31f298f3967e23907e74e83f2cfd8d868d75f9",
+    "live-reviewed-replay.json": "0674d59e8a0a4481ba2f804e4674d44d611890bd1b7fdcb8564f851714cca729",
+    "live-round1.json": "fe0f2f8db1a12eb7cd36ff4cb93918b4c9e8ecec6f696efecfe7d26094a67d74",
+    "live-round2.json": "0290b31f50f9d4a62f086940ca6063c1f92e88d5a45536309bbc23095c0a08e3",
+    "live-round3.json": "261e3bb6584a7d48f41898f1a9d92d81bad2cb3678043e4c7e4223e2de750649",
+    "session-changes.patch": "d957c47c9ff8a769ba48a8d3c64200d8104b53a93c86c2c25c95ce055cdef250",
+    "validation/benchmark-final.log": "9f26e06e40dbc225d1ced2d82467f7b03ac84595331e795c5d11ad8ca9574e6b",
+    "validation/build-isolated.log": "83908cdf9f9274a26614dec3d9d2755a5a04448717e65409ca0b49fb307a7f5b",
+    "validation/coverage-db-docker.log": "382d3e943110b5ab3b67b4ccfd43d1b7290023f87cf4ce4dfde1a1af7ba35140",
+    "validation/current-guard-block.log": "658e9eeea37a6b133683eaf1228137d595803a2171470056326c26517efae458",
+    "validation/current-guard-execution-block.log": "519e99b589dbc4068ee6da5c263c41318780c36238471681df6a29b2515e13d8",
+    "validation/faults-capacity-db-docker.log": "c035d795a292dd80409c702d4ba2d3035127565a99bca2fffcef1153fd53c601",
+    "validation/green-legacy-evidence-reuse.log": "7f9d3ff2513a390f3c3432f37afe43138f5f314df6127d6936bc7d95cdd9bc75",
+    "validation/isolated-db-migrate.log": "6b919d0fd168ae37e05ad1db8f28b974938e31fa68be2a20b985089e91c079d3",
+    "validation/lifecycle-docker.log": "7a99d9cfff206230ed15d86311aacb8b203dc16df2cf180dfbef8e1a57af668b",
+    "validation/lint-integrated.log": "1dab7155d501879b0ae94a17137317a6d1ab4467355981a294d13d7c65ef91e7",
+    "validation/lint.log": "1dab7155d501879b0ae94a17137317a6d1ab4467355981a294d13d7c65ef91e7",
+    "validation/live-reviewed-replay.log": "232a0c345f767e7a9132199470587082f8881a9d23c5ff63cdd65b2a1b7240f0",
+    "validation/live-round1.log": "87a9c8da8a41d2b7e9b018cc49cc4b1a7df200628051fc3835e317399a6cd7a2",
+    "validation/live-round2.log": "aee003cb8c9a4811bd356a9fd576b536ef8a20a8409915f2eb1507e703937d69",
+    "validation/live-round3.log": "cddf0fe0e7ae8e9ac6fbb63b2ba11bc685eb2d81aed8d54b498dab7675b0953e",
+    "validation/protocol-checkpoint-final.log": "f8e00bd0fa31619cb75b9d18fd8b649eb6e87f3329f9b0ca41ebe0fbb04fe694",
+    "validation/protocol-db-docker.log": "1d827703ca7a24d92da27f7bcb3f34ac8fa55a5057d2f2614fa38d50e435a27c",
+    "validation/red-dependency-timeout.log": "b69d40db9793efbcc726b0d1ee6b805308b4106664376e6009ff8dd0fcc7957b",
+    "validation/red-legacy-evidence-reuse.log": "481cf5af26bd6a2c8adea65016d8a9f8036c6a32921efcbd8c86dc5daf139bab",
+    "validation/red-omission-and-oracle.log": "9ac6fd8a54b9fa9e779c35542fbc78c39139066fa8b1154518897c14198b41a6",
+    "validation/red-oracle-approval.log": "a37cbd3508e161693d07cb8a2a05d8f2187ce1c444e78407c0d4a117aa2fbada",
+    "validation/red-repair-request-checkpoint.log": "df23588aad85b6c9975fafe72a501f63ee12a61e99084021d6f367f500e914c9",
+    "validation/scenario-evaluator-docker.log": "4f16d82e078b289b8e0e650d01abc243e5c8fef5315e81d1b92089716b922db8",
+    "validation/typecheck-integrated.log": "339186ebc0884a8c1aaee94ff93587bdaacf234cc9ccdd407c7460cde7882224",
+    "validation/typecheck.log": "339186ebc0884a8c1aaee94ff93587bdaacf234cc9ccdd407c7460cde7882224",
+    "validation/unit.log": "8cb6f08c3dea9ea83d457f2e122ba9b8ec760285c6b84368d34b44b9ef3edd77",
+    "validation/web.log": "9d88ddb4a386eff9e98aceea00a4e8a2ae7a9ff40b91c9375b92dbdc9217dbd4"
+  },
+  "checkpoint": "/tmp/capstone-testgen-checkpoint-umvelmg3",
+  "isolatedTestDatabase": {
+    "host": "localhost",
+    "port": 5433,
+    "name": "bloody_testgen_1211_141b819e_test",
+    "originalSharedDatabaseNotMigrated": true
+  },
+  "currentIntegratedExecution": "blocked before testgen by concurrent source security guard",
+  "finalCheckpointProtocolTests": {
+    "passed": 11,
+    "failed": 0
+  },
+  "reportSha256": "e9f848229385d8dedcafcd0943f86237f7ef4bcf19021dbd5f308889cc86f2b6",
+  "concurrentTrackedPathsOutsideThisSession": [
+    "apps/web/src/app/api/source-snapshots/[id]/route.ts",
+    "apps/web/src/app/api/uploads/complete/route.ts",
+    "apps/web/src/app/api/uploads/route.ts",
+    "apps/web/src/components/issues/source-panel.tsx",
+    "apps/web/src/graphql/generated/pothos-types.ts",
+    "apps/web/src/graphql/modules/issue/issue-source.module.ts",
+    "apps/web/src/graphql/modules/issue/issue.module.ts",
+    "apps/web/src/graphql/modules/submission/test-runs.module.ts",
+    "apps/web/src/lib/source-archive.ts",
+    "apps/web/src/lib/test-runs.ts",
+    "apps/web/src/lib/ui-preferences.tsx",
+    "apps/web/src/lib/upload.ts",
+    "apps/web/src/test/issue-source.test.ts",
+    "apps/web/src/test/source-download.test.ts",
+    "apps/web/src/test/source-panel.test.tsx",
+    "apps/worker/src/jobs/source-snapshot.ts",
+    "apps/worker/src/jobs/test-runs.ts",
+    "apps/worker/src/runner/archive.py",
+    "packages/database/prisma/schema.prisma",
+    "packages/shared/package.json",
+    "packages/shared/src/source-privacy.ts",
+    "packages/shared/src/source-request.ts"
+  ]
+}

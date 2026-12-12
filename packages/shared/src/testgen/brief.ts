@@ -12,6 +12,7 @@ export const BugBrief = z.object({
     input: z.string().trim().min(1).max(500),
     expected: z.string().trim().min(1).max(500),
     actual: z.string().trim().min(1).max(500),
+    criterion: z.number().int().min(1).max(20).optional(),
   })).min(1).max(5).refine((examples) => new Set(examples.map(({ id }) => id)).size === examples.length, "Duplicate example IDs"),
   focusFiles: z.array(z.string().min(1)).min(1).max(3),
   logs: z.string().max(4000).optional(),
@@ -27,6 +28,25 @@ export const CallTarget = z.object({
 }).strict();
 export type CallTarget = z.infer<typeof CallTarget>;
 
+const identifier = z.string().regex(/^[A-Za-z_][A-Za-z_0-9]*$/);
+export const ScenarioTarget = z.object({
+  profile: z.literal("ucyield-internal-v1").optional(),
+  title: z.string().trim().min(3).max(120),
+  imports: z.array(z.object({ file: z.string().min(1).max(500), names: z.array(identifier).min(1).max(8) }).strict()).min(1).max(4),
+  body: z.string().min(1).max(2000),
+}).strict();
+export type ScenarioTarget = z.infer<typeof ScenarioTarget>;
+export const ProbeTarget = z.union([CallTarget, ScenarioTarget]);
+export type ProbeTarget = z.infer<typeof ProbeTarget>;
+
+export { isScenario, targetLabel, targetFiles } from "./target";
+
+export const CaseId = z.string().regex(/^(?:EX-[1-5]|SC-[1-9]\d?)$/);
+
+export const OracleConfirmation = z.object({
+  actual: z.string().min(1).max(500), expected: z.string().min(1).max(500), contract: z.string().trim().min(10).max(500),
+}).strict();
+
 export const BugBriefV2 = z.object({
   version: z.literal(2),
   kind: z.literal("BUG"),
@@ -35,11 +55,13 @@ export const BugBriefV2 = z.object({
   examples: z.array(z.object({
     id: z.string().regex(/^EX-[1-5]$/),
     kind: z.enum(["bug", "guard"]),
-    call: CallTarget,
+    call: ProbeTarget,
     probeId: z.string().min(1),
     actualSource: z.literal("probe"),
     actual: z.string().min(1).max(500),
     expected: z.string().min(1).max(500),
+    oracleConfirmation: OracleConfirmation.optional(),
+    criterion: z.number().int().min(1).max(20).optional(),
   }).strict()).min(1).max(5).refine(examples => new Set(examples.map(e => e.id)).size === examples.length, "Duplicate example IDs")
     .refine(examples => examples.some(e => e.kind === "bug"), "Include at least one bug example"),
 }).strict();

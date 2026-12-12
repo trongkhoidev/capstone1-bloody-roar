@@ -1,0 +1,421 @@
+{
+  "version": 2,
+  "elapsedMs": 196365.379,
+  "goldSha256": "e7d707730ce7da96da22fcaeb504e325d2618b9feb04fa5ff6a8587cc5771841",
+  "oracleSummary": {
+    "correct": 6,
+    "incorrect": 0,
+    "unreviewed": 0
+  },
+  "execution": {
+    "finalTestProbes": 6,
+    "notRunProbes": 0,
+    "sandboxInvocations": 18,
+    "finalVerdicts": 18
+  },
+  "behaviorEvidence": "pending_independent_review",
+  "oracleEvidence": "evaluation_only_gold",
+  "analysisSha256": "76e0073ec35331dfe396487ce99bc1220acb25e97b2c453170ef2e90259d2203",
+  "measurementsSha256": "464693f2e23b601e35f8adf2e37cf5f228db23d6904c5cf6771d114076aaaa40",
+  "summary": {
+    "cases": 6,
+    "probes": 6,
+    "correctAcceptedCases": 6,
+    "witnessAcceptedCases": 6,
+    "discriminatingCases": 5,
+    "correctAcceptedProbes": 6,
+    "discriminatingProbes": 5
+  },
+  "cases": [
+    {
+      "id": "ucyield-existing-wrong",
+      "framework": "VITEST",
+      "reason": null,
+      "failures": [],
+      "status": "evaluated",
+      "probes": [
+        {
+          "oracle": "correct",
+          "oracleProvenance": "client_contract",
+          "probe": 1,
+          "expected": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"verifying\",\"notice\":\"verifySlow\",\"polling\":true},\"completed\":{\"phase\":\"done\",\"notice\":null},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+          "actualType": "null",
+          "expectedType": "object<string:number, string:object<string:string, string:string, string:boolean>, string:object<string:null, string:string>, string:object<string:null, string:string>, string:object<string:string, string:string>, string:object<string:null, string:string, string:number>, string:number>",
+          "representationMismatch": null,
+          "probeValueDifference": null,
+          "results": {
+            "base": {
+              "status": "assertion_failed",
+              "stage": "final_assertion",
+              "detail": "AssertionError: expected { before: { …(2) }, …(6) } to deeply equal { before: { …(2) }, …(6) }\n    at /work/__bloodyroar__/ex_1.test.ts:92:30\n    at file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:533:5\n    at runTest (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1056:11)\n    at runSuite (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1205:15)\n    at runFiles (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1262:5)\n    at startTests (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1271:3)\n    at file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11\n    at withEnv (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:90:5)\n    at run (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:112:3)\n    at runBaseTests (file:///opt/br-runner/node_modules/vitest/dist/chunks/base.BZZh4cSm.js:29:3)",
+              "archiveSha256": "3e8e1c0cffe82a5e2c078c0d3f0f08af4c3ccb944aab617b693da7650694bf6e",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 305.7810419999996,
+                "dependenciesMs": 9064.181417,
+                "importCollectionExecutionMs": 1336.1683329999996,
+                "totalMs": 10714.654959
+              }
+            },
+            "correct": {
+              "status": "passed",
+              "stage": "final_assertion",
+              "detail": "",
+              "archiveSha256": "1b0a59fb18c37dcb5e6401561e071da16523832ba35a12209a5834c33ac10c00",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 326.4443339999998,
+                "dependenciesMs": 6498.015374999999,
+                "importCollectionExecutionMs": 2642.751,
+                "totalMs": 9471.293416
+              }
+            },
+            "wrong": {
+              "status": "assertion_failed",
+              "stage": "final_assertion",
+              "detail": "AssertionError: expected { before: { …(2) }, …(6) } to deeply equal { before: { …(2) }, …(6) }\n    at /work/__bloodyroar__/ex_1.test.ts:92:30\n    at file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:533:5\n    at runTest (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1056:11)\n    at runSuite (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1205:15)\n    at runFiles (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1262:5)\n    at startTests (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1271:3)\n    at file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11\n    at withEnv (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:90:5)\n    at run (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:112:3)\n    at runBaseTests (file:///opt/br-runner/node_modules/vitest/dist/chunks/base.BZZh4cSm.js:29:3)",
+              "archiveSha256": "d1e29deac8bdc31646ef61c6855d89b1d910c8411b93045653e827db5a080c85",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 335.28399999999965,
+                "dependenciesMs": 6556.539333000001,
+                "importCollectionExecutionMs": 1512.327959000002,
+                "totalMs": 8407.583999999995
+              }
+            }
+          },
+          "testSha256": "30b21104466d0ae5405335ae20100a76ad99ac01730dfb18a2b4ec587cb1b9a4",
+          "fileId": "fin-EX-1",
+          "correctAccepted": true,
+          "discriminates": true
+        }
+      ]
+    },
+    {
+      "id": "ucyield-off-by-one",
+      "framework": "VITEST",
+      "reason": null,
+      "failures": [],
+      "status": "evaluated",
+      "probes": [
+        {
+          "oracle": "correct",
+          "oracleProvenance": "client_contract",
+          "probe": 1,
+          "expected": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"verifying\",\"notice\":\"verifySlow\",\"polling\":true},\"completed\":{\"phase\":\"done\",\"notice\":null},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+          "actualType": "null",
+          "expectedType": "object<string:number, string:object<string:string, string:string, string:boolean>, string:object<string:null, string:string>, string:object<string:null, string:string>, string:object<string:string, string:string>, string:object<string:null, string:string, string:number>, string:number>",
+          "representationMismatch": null,
+          "probeValueDifference": null,
+          "results": {
+            "base": {
+              "status": "assertion_failed",
+              "stage": "final_assertion",
+              "detail": "AssertionError: expected { before: { …(2) }, …(6) } to deeply equal { before: { …(2) }, …(6) }\n    at /work/__bloodyroar__/ex_1.test.ts:92:30\n    at file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:533:5\n    at runTest (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1056:11)\n    at runSuite (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1205:15)\n    at runFiles (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1262:5)\n    at startTests (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1271:3)\n    at file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11\n    at withEnv (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:90:5)\n    at run (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:112:3)\n    at runBaseTests (file:///opt/br-runner/node_modules/vitest/dist/chunks/base.BZZh4cSm.js:29:3)",
+              "archiveSha256": "3e8e1c0cffe82a5e2c078c0d3f0f08af4c3ccb944aab617b693da7650694bf6e",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 349.9006669999944,
+                "dependenciesMs": 8800.917000000001,
+                "importCollectionExecutionMs": 2225.0120000000024,
+                "totalMs": 11380.889667000003
+              }
+            },
+            "correct": {
+              "status": "passed",
+              "stage": "final_assertion",
+              "detail": "",
+              "archiveSha256": "1b0a59fb18c37dcb5e6401561e071da16523832ba35a12209a5834c33ac10c00",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 527.3034580000021,
+                "dependenciesMs": 8915.753834000003,
+                "importCollectionExecutionMs": 1281.653459000001,
+                "totalMs": 10728.142999999996
+              }
+            },
+            "wrong": {
+              "status": "assertion_failed",
+              "stage": "final_assertion",
+              "detail": "AssertionError: expected { before: { …(2) }, …(6) } to deeply equal { before: { …(2) }, …(6) }\n    at /work/__bloodyroar__/ex_1.test.ts:92:30\n    at file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:533:5\n    at runTest (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1056:11)\n    at runSuite (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1205:15)\n    at runFiles (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1262:5)\n    at startTests (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1271:3)\n    at file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11\n    at withEnv (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:90:5)\n    at run (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:112:3)\n    at runBaseTests (file:///opt/br-runner/node_modules/vitest/dist/chunks/base.BZZh4cSm.js:29:3)",
+              "archiveSha256": "4a098a8582aadf351545fcacc86de98630bcc5170ae41aa8346c0f870fbf002e",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 337.5665000000008,
+                "dependenciesMs": 7128.913124999999,
+                "importCollectionExecutionMs": 1167.3674580000006,
+                "totalMs": 8636.122374999999
+              }
+            }
+          },
+          "testSha256": "30b21104466d0ae5405335ae20100a76ad99ac01730dfb18a2b4ec587cb1b9a4",
+          "fileId": "fin-EX-1",
+          "correctAccepted": true,
+          "discriminates": true
+        }
+      ]
+    },
+    {
+      "id": "ucyield-missing-reset",
+      "framework": "VITEST",
+      "reason": null,
+      "failures": [],
+      "status": "evaluated",
+      "probes": [
+        {
+          "oracle": "correct",
+          "oracleProvenance": "client_contract",
+          "probe": 1,
+          "expected": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"verifying\",\"notice\":\"verifySlow\",\"polling\":true},\"completed\":{\"phase\":\"done\",\"notice\":null},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+          "actualType": "null",
+          "expectedType": "object<string:number, string:object<string:string, string:string, string:boolean>, string:object<string:null, string:string>, string:object<string:null, string:string>, string:object<string:string, string:string>, string:object<string:null, string:string, string:number>, string:number>",
+          "representationMismatch": null,
+          "probeValueDifference": null,
+          "results": {
+            "base": {
+              "status": "assertion_failed",
+              "stage": "final_assertion",
+              "detail": "AssertionError: expected { before: { …(2) }, …(6) } to deeply equal { before: { …(2) }, …(6) }\n    at /work/__bloodyroar__/ex_1.test.ts:92:30\n    at file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:533:5\n    at runTest (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1056:11)\n    at runSuite (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1205:15)\n    at runFiles (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1262:5)\n    at startTests (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1271:3)\n    at file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11\n    at withEnv (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:90:5)\n    at run (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:112:3)\n    at runBaseTests (file:///opt/br-runner/node_modules/vitest/dist/chunks/base.BZZh4cSm.js:29:3)",
+              "archiveSha256": "3e8e1c0cffe82a5e2c078c0d3f0f08af4c3ccb944aab617b693da7650694bf6e",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 346.44520800000464,
+                "dependenciesMs": 6533.264292000007,
+                "importCollectionExecutionMs": 1693.265333000003,
+                "totalMs": 8576.211500000005
+              }
+            },
+            "correct": {
+              "status": "passed",
+              "stage": "final_assertion",
+              "detail": "",
+              "archiveSha256": "1b0a59fb18c37dcb5e6401561e071da16523832ba35a12209a5834c33ac10c00",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 345.35591700000805,
+                "dependenciesMs": 11179.615042000005,
+                "importCollectionExecutionMs": 2016.0404160000035,
+                "totalMs": 13543.752124999999
+              }
+            },
+            "wrong": {
+              "status": "assertion_failed",
+              "stage": "final_assertion",
+              "detail": "AssertionError: expected { before: { …(2) }, …(6) } to deeply equal { before: { …(2) }, …(6) }\n    at /work/__bloodyroar__/ex_1.test.ts:92:30\n    at file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:533:5\n    at runTest (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1056:11)\n    at runSuite (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1205:15)\n    at runFiles (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1262:5)\n    at startTests (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1271:3)\n    at file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11\n    at withEnv (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:90:5)\n    at run (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:112:3)\n    at runBaseTests (file:///opt/br-runner/node_modules/vitest/dist/chunks/base.BZZh4cSm.js:29:3)",
+              "archiveSha256": "948a0c89fc45520051b63a051b4d8843e4a17fc186c9053e2a48ef72ddb080ec",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 339.4223340000026,
+                "dependenciesMs": 6073.2437079999945,
+                "importCollectionExecutionMs": 1387.8057079999999,
+                "totalMs": 7806.828208000006
+              }
+            }
+          },
+          "testSha256": "30b21104466d0ae5405335ae20100a76ad99ac01730dfb18a2b4ec587cb1b9a4",
+          "fileId": "fin-EX-1",
+          "correctAccepted": true,
+          "discriminates": true
+        }
+      ]
+    },
+    {
+      "id": "ucyield-duplicate-transaction",
+      "framework": "VITEST",
+      "reason": null,
+      "failures": [],
+      "status": "evaluated",
+      "probes": [
+        {
+          "oracle": "correct",
+          "oracleProvenance": "client_contract",
+          "probe": 1,
+          "expected": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"verifying\",\"notice\":\"verifySlow\",\"polling\":true},\"completed\":{\"phase\":\"done\",\"notice\":null},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+          "actualType": "null",
+          "expectedType": "object<string:number, string:object<string:string, string:string, string:boolean>, string:object<string:null, string:string>, string:object<string:null, string:string>, string:object<string:string, string:string>, string:object<string:null, string:string, string:number>, string:number>",
+          "representationMismatch": null,
+          "probeValueDifference": null,
+          "results": {
+            "base": {
+              "status": "assertion_failed",
+              "stage": "final_assertion",
+              "detail": "AssertionError: expected { before: { …(2) }, …(6) } to deeply equal { before: { …(2) }, …(6) }\n    at /work/__bloodyroar__/ex_1.test.ts:92:30\n    at file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:533:5\n    at runTest (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1056:11)\n    at runSuite (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1205:15)\n    at runFiles (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1262:5)\n    at startTests (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1271:3)\n    at file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11\n    at withEnv (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:90:5)\n    at run (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:112:3)\n    at runBaseTests (file:///opt/br-runner/node_modules/vitest/dist/chunks/base.BZZh4cSm.js:29:3)",
+              "archiveSha256": "3e8e1c0cffe82a5e2c078c0d3f0f08af4c3ccb944aab617b693da7650694bf6e",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 350.35725000000093,
+                "dependenciesMs": 4906.765625,
+                "importCollectionExecutionMs": 1263.405040999991,
+                "totalMs": 6529.054292000001
+              }
+            },
+            "correct": {
+              "status": "passed",
+              "stage": "final_assertion",
+              "detail": "",
+              "archiveSha256": "1b0a59fb18c37dcb5e6401561e071da16523832ba35a12209a5834c33ac10c00",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 318.16191600001184,
+                "dependenciesMs": 5635.880625000005,
+                "importCollectionExecutionMs": 1189.984540999998,
+                "totalMs": 7146.83316699999
+              }
+            },
+            "wrong": {
+              "status": "assertion_failed",
+              "stage": "final_assertion",
+              "detail": "AssertionError: expected { before: { …(2) }, …(6) } to deeply equal { before: { …(2) }, …(6) }\n    at /work/__bloodyroar__/ex_1.test.ts:92:30\n    at file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:533:5\n    at runTest (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1056:11)\n    at runSuite (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1205:15)\n    at runFiles (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1262:5)\n    at startTests (file:///opt/br-runner/node_modules/@vitest/runner/dist/index.js:1271:3)\n    at file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11\n    at withEnv (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:90:5)\n    at run (file:///opt/br-runner/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:112:3)\n    at runBaseTests (file:///opt/br-runner/node_modules/vitest/dist/chunks/base.BZZh4cSm.js:29:3)",
+              "archiveSha256": "d7f6c433bb3724ef71e9bff10a3ee78673fc1a8bdf6f68d4699817e4c3d77293",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 322.5994999999966,
+                "dependenciesMs": 4305.413625000001,
+                "importCollectionExecutionMs": 1225.4515000000101,
+                "totalMs": 5856.056625000012
+              }
+            }
+          },
+          "testSha256": "30b21104466d0ae5405335ae20100a76ad99ac01730dfb18a2b4ec587cb1b9a4",
+          "fileId": "fin-EX-1",
+          "correctAccepted": true,
+          "discriminates": true
+        }
+      ]
+    },
+    {
+      "id": "sympy-existing-wrong",
+      "framework": "PYTEST",
+      "reason": null,
+      "failures": [],
+      "status": "evaluated",
+      "probes": [
+        {
+          "oracle": "correct",
+          "oracleProvenance": "client_contract",
+          "probe": 1,
+          "expected": "True",
+          "actualType": "boolean",
+          "expectedType": "boolean",
+          "representationMismatch": null,
+          "probeValueDifference": null,
+          "results": {
+            "base": {
+              "status": "assertion_failed",
+              "stage": "final_assertion",
+              "detail": "case = 0\n\n    @pytest.mark.parametrize(\"case\", [0], ids=[\"[TC:fin-EX-1]\"])\n    def test_value(case):\n        result = asyncio.run(br_measure())\n        expected = ast.literal_eval(\"True\")\n>       assert br_same(result, expected), f\"{result!r} != {expected!r}\"\nE       AssertionError: False != True\nE       assert False\nE        +  where False = br_same(False, True)\n\n__bloodyroar__/test_ex_1.py:39: AssertionError",
+              "archiveSha256": "d45fefd7bd8449bd9f46b6455aa6b4c4e3e8522ca2a20f72ad3dc18847c070a4",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 928.997125000009,
+                "dependenciesMs": 8461.523583000002,
+                "importCollectionExecutionMs": 4171.118875,
+                "totalMs": 13565.888124999998
+              }
+            },
+            "correct": {
+              "status": "passed",
+              "stage": "final_assertion",
+              "detail": "",
+              "archiveSha256": "de36084ecf62ca65dc0ca777cd904c12aab0287e1969aae6b0823d309b335118",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 917.1241670000163,
+                "dependenciesMs": 6366.192375000013,
+                "importCollectionExecutionMs": 3924.9314170000143,
+                "totalMs": 11211.301334000003
+              }
+            },
+            "wrong": {
+              "status": "RUNTIME_ERROR",
+              "stage": "final_assertion",
+              "detail": "ncio/runners.py:195: in run\n    return runner.run(main)\n           ^^^^^^^^^^^^^^^^\n/usr/local/lib/python3.12/asyncio/runners.py:118: in run\n    return self._loop.run_until_complete(task)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n/usr/local/lib/python3.12/asyncio/base_events.py:691: in run_until_complete\n    return future.result()\n           ^^^^^^^^^^^^^^^\n__bloodyroar__/test_ex_1.py:22: in br_measure\n    return await br_scenario()\n           ^^^^^^^^^^^^^^^^^^^\n__bloodyroar__/test_ex_1.py:20: in br_scenario\n    return bool(expr > 1)\n           ^^^^^^^^^^^^^^\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nself = Mod(63/10, 1.26) > 1\n\n    def __bool__(self) -> bool:\n>       raise TypeError(\n            LazyExceptionMessage(\n                lambda: f\"cannot determine truth value of Relational: {self}\"\n            )\n        )\nE       TypeError: cannot determine truth value of Relational: Mod(63/10, 1.26) > 1\n\nsympy/core/relational.py:901: TypeError",
+              "archiveSha256": "8c604400d53d97745d5b76352c5b6821882ea6efb9e8403937a07cc2b4822363",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 1044.0050000000047,
+                "dependenciesMs": 8562.512500000012,
+                "importCollectionExecutionMs": 7999.184042000008,
+                "totalMs": 17609.25662500001
+              }
+            }
+          },
+          "testSha256": "b0eac864e94e586039a2bfbd352ef501da8aada4347f2fa5e9aee2c69a2d0246",
+          "fileId": "fin-EX-1",
+          "correctAccepted": true,
+          "discriminates": false
+        }
+      ]
+    },
+    {
+      "id": "sympy-rounding-loss",
+      "framework": "PYTEST",
+      "reason": null,
+      "failures": [],
+      "status": "evaluated",
+      "probes": [
+        {
+          "oracle": "correct",
+          "oracleProvenance": "client_contract",
+          "probe": 1,
+          "expected": "True",
+          "actualType": "boolean",
+          "expectedType": "boolean",
+          "representationMismatch": null,
+          "probeValueDifference": null,
+          "results": {
+            "base": {
+              "status": "assertion_failed",
+              "stage": "final_assertion",
+              "detail": "case = 0\n\n    @pytest.mark.parametrize(\"case\", [0], ids=[\"[TC:fin-EX-1]\"])\n    def test_value(case):\n        result = asyncio.run(br_measure())\n        expected = ast.literal_eval(\"True\")\n>       assert br_same(result, expected), f\"{result!r} != {expected!r}\"\nE       AssertionError: False != True\nE       assert False\nE        +  where False = br_same(False, True)\n\n__bloodyroar__/test_ex_1.py:39: AssertionError",
+              "archiveSha256": "d45fefd7bd8449bd9f46b6455aa6b4c4e3e8522ca2a20f72ad3dc18847c070a4",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 2409.144874999998,
+                "dependenciesMs": 8011.673291000014,
+                "importCollectionExecutionMs": 4004.7902920000197,
+                "totalMs": 14430.918291000009
+              }
+            },
+            "correct": {
+              "status": "passed",
+              "stage": "final_assertion",
+              "detail": "",
+              "archiveSha256": "de36084ecf62ca65dc0ca777cd904c12aab0287e1969aae6b0823d309b335118",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 1443.1846250000235,
+                "dependenciesMs": 7238.987792,
+                "importCollectionExecutionMs": 3853.358499999973,
+                "totalMs": 12538.979791999998
+              }
+            },
+            "wrong": {
+              "status": "assertion_failed",
+              "stage": "final_assertion",
+              "detail": "case = 0\n\n    @pytest.mark.parametrize(\"case\", [0], ids=[\"[TC:fin-EX-1]\"])\n    def test_value(case):\n        result = asyncio.run(br_measure())\n        expected = ast.literal_eval(\"True\")\n>       assert br_same(result, expected), f\"{result!r} != {expected!r}\"\nE       AssertionError: False != True\nE       assert False\nE        +  where False = br_same(False, True)\n\n__bloodyroar__/test_ex_1.py:39: AssertionError",
+              "archiveSha256": "d2b5639b835801fc1ed4f978ffcefbeebaa1d0431fc07b09f10517244e50ba58",
+              "cache": "cold",
+              "timings": {
+                "extractionMs": 1028.0222079999803,
+                "dependenciesMs": 7370.7725419999915,
+                "importCollectionExecutionMs": 4083.466041000007,
+                "totalMs": 12484.960041999992
+              }
+            }
+          },
+          "testSha256": "b0eac864e94e586039a2bfbd352ef501da8aada4347f2fa5e9aee2c69a2d0246",
+          "fileId": "fin-EX-1",
+          "correctAccepted": true,
+          "discriminates": true
+        }
+      ]
+    }
+  ],
+  "benchmark": "testgen-v2",
+  "generation": "reviewed deterministic targets; no live model",
+  "sourceFamilies": 2,
+  "faultVariants": 6,
+  "harnessVersion": "ucyield-internal-v1",
+  "cost": null
+}

@@ -20,3 +20,12 @@ for (const framework of ["VITEST", "PYTEST"] as const) {
     } finally { await rm(root, { recursive: true, force: true }); }
   }, 120_000);
 }
+
+test("classifies missing dependencies and collection errors separately from measurements", async () => {
+  const { probeFailure } = await import("../src/jobs/bug-probes");
+  expect(probeFailure({ status: "failed", log: "", results: [{ message: "Collection failure: Cannot find module consola" }] })).toEqual({ error: "IMPORT_ERROR: collection: Collection failure: Cannot find module consola" });
+  expect(probeFailure({ status: "error", log: "Dependency install failed", results: [] })).toEqual({ error: "DEPENDENCIES: setup: Dependency install failed" });
+  expect(probeFailure({ status: "timeout", log: "Dependency install failed: timed out", results: [] })).toEqual({ error: "TIMEOUT: setup" });
+  expect(probeFailure({ status: "timeout", log: "", results: [] })).toEqual({ error: "TIMEOUT: execution" });
+  expect(probeFailure({ status: "failed", log: "", results: [{ message: "Collection failure: SyntaxError: bad token" }] })).toEqual({ error: "SYNTAX_ERROR: collection: Collection failure: SyntaxError: bad token" });
+});

@@ -121,3 +121,8 @@ describe("attachment download rules by purpose", () => {
     expect(await download("client")).toBe(200);
   });
 });
+
+it("never serves raw SOURCE attachments, including to owner or developer", async () => {
+  state.attachment = attachment("SOURCE", { issueId: "issue-1", issue: issue() });
+  for (const who of ["client", "developer", "admin", "outsider"] as Who[]) expect(await download(who)).toBe(403);
+});

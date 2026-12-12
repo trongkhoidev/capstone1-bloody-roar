@@ -12,6 +12,7 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { useUiPreferences } from "@/lib/ui-preferences";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { ImageZoom } from "@/components/ui/image-zoom";
 
 const ConnectModal = dynamic(() => import("@/components/auth/connect-modal").then((m) => m.ConnectModal), { ssr: false });
 
@@ -48,8 +49,7 @@ function CommentBody({ text }: { text: string }) {
     const url = match[1] ?? "";
     let own = false;
     try { const parsed = new URL(url, window.location.origin); own = parsed.origin === window.location.origin && parsed.pathname === "/api/uploads" && parsed.searchParams.has("key"); } catch { /* not a URL */ }
-    // eslint-disable-next-line @next/next/no-img-element
-    parts.push(own ? <a key={match.index} href={url} target="_blank" rel="noreferrer" className="my-2 block"><img src={url} alt="Attached" className="max-h-72 max-w-full rounded-lg border border-[hsl(var(--border))]" /></a> : match[0]);
+    parts.push(own ? <span key={match.index} className="my-2 block"><ImageZoom src={url} alt="Attached" className="max-h-72 max-w-full rounded-lg border border-[hsl(var(--border))]" /></span> : match[0]);
     last = (match.index ?? 0) + match[0].length;
   }
   parts.push(text.slice(last));

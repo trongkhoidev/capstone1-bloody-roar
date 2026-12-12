@@ -22,6 +22,7 @@ import {
   REUSE_LICENCE_TERMS,
   type Hex,
 } from "@bloody-roar/shared/escrow";
+import { testApprovalEligible } from "@bloody-roar/shared/testgen";
 import { bpsOf, parseTokenAmount } from "@bloody-roar/shared/money";
 
 import { builder } from "../../builder";
@@ -155,7 +156,7 @@ builder.mutationField("selectDeveloper", (t) =>
           async (tx) => {
             const issue = await tx.issue.findUnique({
               where: { id: input.issueId },
-              include: { token: true },
+              include: { token: true, sourceSnapshot: true, testPlan: true },
             });
             if (!issue || issue.isDraft) throw gqlError("Bounty not found", "NOT_FOUND");
             if (issue.clientId !== user.id)
@@ -175,10 +176,12 @@ builder.mutationField("selectDeveloper", (t) =>
 
             const criteria = await tx.testCase.findMany({
               where: { issueId: issue.id },
-              select: { id: true, given: true, when: true, then: true, isApproved: true, testCode: true, testFilePath: true },
             });
             if (!criteria.some((criterion) => criterion.isApproved))
               throw gqlError("At least one approved criterion is required", "NO_APPROVED_CRITERIA");
+
+            if (criteria.some((criterion) => criterion.isApproved && !testApprovalEligible(criterion, issue)))
+              throw gqlError("Approved test evidence is no longer current. Verify and approve the tests again", "STALE_TEST_EVIDENCE");
 
             const sequence = (await tx.fundingReservation.count({ where: { issueId: issue.id } })) + 1;
             const escrowKey = buildEscrowKey(issue.id, sequence);

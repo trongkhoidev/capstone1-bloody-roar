@@ -20,6 +20,7 @@ export interface AICompletionInput {
 
 export interface AICompletion {
   text: string;
+  finishReason?: string | null;
   model: string;
   provider: string;
   latencyMs: number;
@@ -127,7 +128,8 @@ function buildProviders(task: AIWorkload): AIProvider[] {
     });
   }
 
-  return providers.filter((provider) => provider.model);
+  const usable = providers.filter((provider) => provider.model);
+  return task === "VISION" ? usable.sort((a, b) => Number(a.name === "custom") - Number(b.name === "custom")) : usable;
 }
 
 export function isAIConfigured(task: AIWorkload) {
@@ -215,7 +217,7 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
         }
         const body = await response.json() as {
           model?: string;
-          choices?: Array<{ message?: { content?: string | null } }>;
+          choices?: Array<{ finish_reason?: string | null; message?: { content?: string | null } }>;
           usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number };
         };
         const usage = {
@@ -239,6 +241,7 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
       const status = index === 0 ? "SUCCESS" : "FALLBACK";
       const result: AICompletion = {
         text,
+        finishReason: body.choices?.[0]?.finish_reason == null ? null : ["stop", "length", "content_filter", "tool_calls", "function_call"].includes(body.choices[0].finish_reason) ? body.choices[0].finish_reason : "unknown",
         model: body.model || provider.model,
         provider: provider.name,
         latencyMs,
@@ -259,7 +262,8 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
         completionTokens: result.completionTokens,
         inputHash,
         outputHash: auditHash(text),
-        status,
+        status: result.finishReason && result.finishReason !== "stop" ? "ERROR" : status,
+        ...(result.finishReason && result.finishReason !== "stop" ? { errorMessage: `${result.finishReason === "length" ? "OUTPUT_TRUNCATED" : "OUTPUT_INCOMPLETE"}: finish_reason=${result.finishReason}` } : {}),
       }).catch(() => undefined);
 
       return result;

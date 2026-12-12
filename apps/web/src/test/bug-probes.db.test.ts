@@ -4,6 +4,7 @@ import { prisma } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { beforeAll, expect, it } from "vitest";
 import { execute, loadSchema } from "./graphql-execute";
+import { releasedSourceSecurity } from "./helpers/source-security";
 
 beforeAll(loadSchema, 60_000);
 it.skipIf(!process.env.TEST_DATABASE_URL)("deduplicates calls, reads actual from the owner’s probe and rejects a stale measurement", async () => {
@@ -14,7 +15,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("deduplicates calls, reads actual from
   const ctx = { user: owner, db: prisma };
   const call = { file: "fee.ts", export: "fee", args: ["100"] };
   try {
-    await prisma.sourceSnapshot.create({ data: { issueId: issue.id, framework: "VITEST", status: "READY", sha256: "a".repeat(64), storagePath: "fixture.zip", fileTree: [{ path: "fee.ts", size: 20 }], skeleton: { "fee.ts": "export function fee(x)" } } });
+    await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId: issue.id, framework: "VITEST", status: "READY", sha256: "a".repeat(64), storagePath: "fixture.zip", fileTree: [{ path: "fee.ts", size: 20 }], skeleton: { "fee.ts": "export function fee(x)" } } });
     const enqueue = () => execute("mutation($i:String!,$c:String!){enqueueBugProbes(issueId:$i,calls:$c){id status}}", ctx, { i: issue.id, c: JSON.stringify([call]) });
     const [one, two] = await Promise.all([enqueue(), enqueue()]);
     expect(one.errors).toBeUndefined();
@@ -30,6 +31,36 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("deduplicates calls, reads actual from
     expect((await prisma.issue.findUniqueOrThrow({ where: { id: issue.id } })).brief).toMatchObject({ version: 2, examples: [{ actual: "2", actualSource: "probe" }] });
     await prisma.sourceSnapshot.update({ where: { issueId: issue.id }, data: { attempt: { increment: 1 } } });
     expect((await confirm()).errors).toBeDefined();
+  } finally {
+    await prisma.issue.delete({ where: { id: issue.id } });
+    await prisma.user.delete({ where: { id: owner.id } });
+    await prisma.token.delete({ where: { id: token.id } });
+  }
+});
+
+it.skipIf(!process.env.TEST_DATABASE_URL)("polls probes without loading the file tree, the skeleton or the symbol index", async () => {
+  assertTestDatabase(process.env.TEST_DATABASE_URL);
+  const owner = await prisma.user.create({ data: { walletAddress: randomUUID() } });
+  const token = await prisma.token.create({ data: { name: "poll", symbol: "Q", address: randomUUID(), decimals: 6, chainId: 31337 } });
+  const issue = await prisma.issue.create({ data: { title: "Fee", description: "wrong fee", category: "BUG_FIX", clientId: owner.id, bountyAmount: 1, tokenId: token.id } });
+  const loaded: string[][] = [];
+  const db = prisma.$extends({ query: { issue: { async findUniqueOrThrow({ args, query }) {
+    const row = await query(args) as { sourceSnapshot?: Record<string, unknown> | null };
+    loaded.push(Object.keys(row.sourceSnapshot ?? {}));
+    return row as never;
+  } } } });
+  try {
+    await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId: issue.id, framework: "VITEST", status: "READY", sha256: "a".repeat(64), storagePath: "fixture.zip", fileTree: [{ path: "fee.ts", size: 20 }], skeleton: { "fee.ts": "export function fee(x)" }, symbols: { fee: ["fee.ts"] }, context: "ctx" } });
+    const call = { file: "fee.ts", export: "fee", args: ["100"] };
+    const queued = await execute("mutation($i:String!,$c:String!){enqueueBugProbes(issueId:$i,calls:$c){id}}", { user: owner, db }, { i: issue.id, c: JSON.stringify([call]) });
+    expect(queued.errors).toBeUndefined();
+    const id = (queued.data!.enqueueBugProbes as { id: string }[])[0]!.id;
+    loaded.length = 0;
+    const polled = await execute("query($i:String!,$ids:[String!]!){bugProbes(issueId:$i,ids:$ids){id status}}", { user: owner, db }, { i: issue.id, ids: [id] });
+    expect(polled.errors).toBeUndefined();
+    expect(polled.data).toEqual({ bugProbes: [{ id, status: "QUEUED" }] });
+    expect(loaded).toHaveLength(1);
+    for (const column of ["fileTree", "skeleton", "symbols", "context"]) expect(loaded[0]).not.toContain(column);
   } finally {
     await prisma.issue.delete({ where: { id: issue.id } });
     await prisma.user.delete({ where: { id: owner.id } });

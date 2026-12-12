@@ -5,6 +5,7 @@ import { prisma } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { BugBrief, briefHash, testContentHash } from "@bloody-roar/shared/testgen";
 import { execute, loadSchema } from "./graphql-execute";
+import { releasedSourceSecurity } from "./helpers/source-security";
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("reverifyTestCase on the test database", () => {
   let owner: Awaited<ReturnType<typeof prisma.user.create>>;
@@ -20,7 +21,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("reverifyTestCase on the test da
     const brief = BugBrief.parse({ kind: "BUG", actual: "The fee is too low for an amount of 100.", expected: "The fee should be 2.5 for an amount of 100.", steps: ["Call fee(100)"], focusFiles: ["src/fee.ts"], examples: [{ id: "EX-1", input: "fee(100)", actual: "2", expected: "2.5" }] });
     const hash = briefHash(brief);
     issueId = (await prisma.issue.create({ data: { title: "Reverify", description: "Re-run one case", category: "BUG_FIX", status: "OPEN", clientId: owner.id, tokenId, bountyAmount: "100", requiredSkills: [], brief, briefHash: hash } })).id;
-    await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", framework: "VITEST", sha256: sha, storagePath: "/tmp/none.tar.gz", fileTree: [{ path: "src/fee.ts", size: 1 }] } });
+    await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId, status: "READY", framework: "VITEST", sha256: sha, storagePath: "/tmp/none.tar.gz", fileTree: [{ path: "src/fee.ts", size: 1 }] } });
     const run = await prisma.testGenRun.create({ data: { issueId, createdById: owner.id, briefHash: hash, sourceSha256: sha, status: "DONE" } });
     const base = { issueId, given: "g", when: "w", then: "t", description: "d", source: "AI" as const, generationRunId: run.id, criterionRef: "EX-1", testCode: "code", expectBaseFail: true, baseStatus: "failed", baseFailureKind: "ASSERTION" };
     budgetId = randomUUID();

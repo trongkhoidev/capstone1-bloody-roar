@@ -3,10 +3,11 @@ import type { Prisma, TestFramework } from "@prisma/client";
 
 export const probeVersion = "runner3-call-v2";
 type Coordinates = { id: string; attempt: number; sha256: string | null; framework: TestFramework | null };
-type Target = { file: string; export: string; args: string[] };
+type Target = { file: string; export: string; args: string[] } | { title: string; imports: { file: string; names: string[] }[]; body: string };
 
 export function probeCallHash(call: Target) {
-  return createHash("sha256").update(JSON.stringify([call.file, call.export, call.args])).digest("hex");
+  const key = "body" in call ? ["scenario", call.title, call.imports, call.body] : [call.file, call.export, call.args];
+  return createHash("sha256").update(JSON.stringify(key)).digest("hex");
 }
 
 export function probeScope(issueId: string, ownerId: string, source: Coordinates) {

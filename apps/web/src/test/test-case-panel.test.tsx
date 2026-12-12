@@ -95,7 +95,7 @@ describe("verified bug test generation", () => {
     testCode: "locked test code", testFilePath: "__bloodyroar__/fee.test.ts", baseStatus: "failed", expectBaseFail: true,
     reverifyEligible: true, baseFailureKind: "ASSERTION", criterionRef: "EX-1", validation: JSON.stringify({ evidence: "2", rerun: "stable" }),
   };
-  function show(status: string | null, reloadCases?: Promise<{ testCases: typeof criterion[] }>, reverifyCaseId: string | null = null) {
+  function show(status: string | null, reloadCases?: Promise<{ testCases: typeof criterion[] }>, reverifyCaseId: string | null = null, cases: typeof criterion[] = [criterion]) {
     let caseRequests = 0;
     const run = {
       id: "test-run", status, reverifyCaseId, stage: "REPAIRING", repairAttempt: 1, error: null,
@@ -103,7 +103,7 @@ describe("verified bug test generation", () => {
       needsInfo: JSON.stringify(status === "NEEDS_INFO" ? [{ exampleId: "EX-1", received: "2", clientActual: "1.8" }] : []),
     };
     request.mockImplementation(async (query: string) => {
-      if (query.includes("TaskTestCases")) return ++caseRequests > 1 && reloadCases ? reloadCases : { testCases: [criterion] };
+      if (query.includes("TaskTestCases")) return ++caseRequests > 1 && reloadCases ? reloadCases : { testCases: cases };
       if (query.includes("IssueBrief")) return { issueBrief: JSON.stringify(brief) };
       if (query.includes("StartTestGeneration")) return { startTestGeneration: { ...run, status: "QUEUED" } };
       if (query.includes("ReverifyTestCase")) return { reverifyTestCase: { ...run, status: "QUEUED" } };
@@ -113,6 +113,17 @@ describe("verified bug test generation", () => {
     });
     render(<TestCasePanel issueId="verified" owner issueStatus="OPEN" category="BUG_FIX" source={source} />);
   }
+
+  it("shows the input, the expected value and the wrong behaviour a derived case catches right in the review list", async () => {
+    const derived = { ...criterion, id: "tc2", title: "SC-1 VIP rounds to zero", criterionRef: "SC-1", validation: JSON.stringify({
+      evidence: "50", rerun: "stable", example: { call: { file: "src/fee.ts", export: "computeFee", args: ["49", '"VIP"'] }, expected: "0", actual: "50" },
+      plan: { obligation: "O-1", hypothesis: "applies the minimum fee on top of rounding to zero", reason: "VIP never pays the minimum", basis: "derived" },
+    }) };
+    show("DONE", undefined, null, [derived]);
+    expect(await screen.findByText(/computeFee\(49, "VIP"\)/)).toBeInTheDocument();
+    expect(screen.getByText("Expected: 0")).toBeInTheDocument();
+    expect(screen.getByText("AI fault hypothesis: applies the minimum fee on top of rounding to zero (discrimination not yet measured)")).toBeInTheDocument();
+  });
 
   it("keeps approval disabled when the server marks the generated evidence incomplete", async () => {
     request.mockResolvedValue({ testCases: [{ ...criterion, approvalEligible: false, validation: JSON.stringify({ evidence: "2", rerun: "budget" }) }] });
@@ -222,4 +233,15 @@ it("asks for a bug brief before generating from a ready source", async () => {
   expect(await screen.findByRole("button", { name: "Generate tests" })).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Use the saved brief" })).toBeNull();
   expect(screen.queryByText("Draft criteria from description")).toBeNull();
+});
+
+it("keeps the panel on screen while criteria reload after the source changes", async () => {
+  request.mockResolvedValueOnce({ testCases: [] }).mockImplementation(() => new Promise(() => undefined));
+  const source = { status: "PENDING", framework: null, repoUrl: null, ref: null, commitSha: null, error: null };
+  const view = render(<TestCasePanel issueId="reload" owner issueStatus="OPEN" source={source} sourceSlot={<p>slot</p>} />);
+  expect(await screen.findByText("slot")).toBeInTheDocument();
+  view.rerender(<TestCasePanel issueId="reload" owner issueStatus="OPEN" source={{ ...source, status: "FAILED" }} sourceSlot={<p>slot</p>} />);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(screen.queryByLabelText("Loading acceptance criteria")).toBeNull();
+  expect(screen.getByText("slot")).toBeInTheDocument();
 });

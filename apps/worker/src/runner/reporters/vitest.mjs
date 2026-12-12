@@ -28,6 +28,6 @@ export default class RunReporter {
       }
     }
     const nonce = process.env.BR_RUN_NONCE;
-    writeFileSync(`/work/.br-results-${nonce}.json`, JSON.stringify({ version: 1, nonce, results }), { flag: "wx" });
+    writeFileSync(`/work/.br-results-${nonce}.json`, JSON.stringify({ version: 1, nonce, results, timings: { collectionMs: files.reduce((sum, file) => sum + (file.collectDuration ?? 0), 0), testExecutionMs: files.reduce((sum, file) => sum + (file.result?.duration ?? 0), 0) } }), { flag: "wx" });
   }
 }

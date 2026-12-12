@@ -133,7 +133,7 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("accept
     expect(cases).toHaveLength(1);
     expect(cases[0]).toMatchObject({ criterionRef: "EX-1", validation: { rerun: "stable" } });
     expect(cases[0]?.testCode).toContain(`[TC:${cases[0]?.id}]`);
-    expect(warnings.filter((args) => args[1] !== "Generated test failed the static check")).toEqual([[{ runId: fixture.run.id, response: expect.stringContaining("not json from") }, "Test generation reply was not valid JSON"]]);
+    expect(warnings.filter((args) => args[1] !== "Generated test failed the static check")).toEqual([[{ runId: fixture.run.id, finishReason: null, failures: [{ kind: "INVALID_JSON", log: expect.stringContaining("not complete JSON") }], excerpt: expect.stringContaining("not json from") }, "Generated candidates failed protocol validation"]]);
     expect(JSON.stringify(warnings)).not.toContain("leak@example.com");
   } finally {
     if (key === undefined) delete process.env.DEEPSEEK_API_KEY;

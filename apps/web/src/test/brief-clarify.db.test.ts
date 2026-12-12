@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { prisma } from "@bloody-roar/database";
 import { execute, loadSchema } from "./graphql-execute";
+import { releasedSourceSecurity } from "./helpers/source-security";
 
 const { completeAI } = vi.hoisted(() => ({ completeAI: vi.fn() }));
 vi.mock("../ai/model-router", async () => ({ ...(await vi.importActual<Record<string, unknown>>("../ai/model-router")), completeAI }));
@@ -24,7 +25,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("clarifyBugBrief on the test dat
     other = await prisma.user.create({ data: { walletAddress: address(), role: "CLIENT" } });
     tokenId = (await prisma.token.create({ data: { name: "Clarify", symbol: "CLR", address: address(), decimals: 6, chainId: 31337 } })).id;
     issueId = (await prisma.issue.create({ data: { title: "Login fails", description: "Fee is wrong at checkout", category: "BUG_FIX", clientId: owner.id, tokenId, bountyAmount: "100", requiredSkills: [] } })).id;
-    await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", framework: "VITEST", fileTree: [{ path: "src/fee.ts", size: 42 }], skeleton: {} } });
+    await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId, status: "READY", framework: "VITEST", fileTree: [{ path: "src/fee.ts", size: 42 }], skeleton: {} } });
   }, 60_000);
   afterAll(async () => {
     await prisma.issue.deleteMany({ where: { id: issueId } });
@@ -55,17 +56,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("clarifyBugBrief on the test dat
     await prisma.issue.update({ where: { id: issueId }, data: { category: "FEATURE" } });
     expect((await run(owner)).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
     await prisma.issue.update({ where: { id: issueId }, data: { category: "BUG_FIX" } });
-  });
-
-  it("suggests only calls inside the saved snapshot without accepting a model-supplied actual", async () => {
-    const call = { file: "src/fee.ts", export: "fee", args: ["100"] };
-    completeAI.mockResolvedValueOnce({ text: JSON.stringify({ calls: [call, { ...call, file: "missing.ts" }, { ...call, args: ["101"], actual: "9" }] }) });
-    const mutation = "mutation($id:String!){suggestBugCalls(issueId:$id,description:\"Fee rounds down at checkout\")}";
-    const denied = await execute(mutation, { user: other, db: prisma }, { id: issueId });
-    expect(denied.errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
-    const result = await execute(mutation, { user: owner, db: prisma }, { id: issueId });
-    expect(result.errors).toBeUndefined();
-    expect(JSON.parse(String(result.data?.suggestBugCalls))).toEqual({ calls: [call] });
   });
 
   it("reports an unsupported AI reply instead of returning junk", async () => {

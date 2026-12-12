@@ -404,7 +404,7 @@ export function CreateIssueForm() {
                     const images = Array.from(e.clipboardData.files).filter((file) => file.type.startsWith("image/"));
                     if (images.length) { e.preventDefault(); addImages(images); }
                   }}
-                  placeholder="## Problem&#10;Describe the vulnerability or feature...&#10;&#10;## Acceptance criteria&#10;- Passes all tests on main&#10;- CEI checks-effects-interactions applied"
+                  placeholder="## Problem&#10;Describe the vulnerability or feature...&#10;&#10;## Acceptance criteria&#10;- Passes all tests on main&#10;- CEI checks-effects-interactions applied&#10;&#10;For a bug, include at least one example: calling X with Y should return Z."
                 />
               ) : (
                 <div className="ed-area" style={{ whiteSpace: "pre-wrap", color: "var(--ink-2)" }}>

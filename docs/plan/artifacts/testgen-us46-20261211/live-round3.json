@@ -1,0 +1,682 @@
+{
+  "version": 2,
+  "samplePerSource": 1,
+  "results": [
+    {
+      "id": "sympy-original-zip",
+      "finish": "DONE",
+      "approved": 1,
+      "costs": null,
+      "sample": 1,
+      "archiveBytes": 9360499,
+      "ingestion": {
+        "status": "READY",
+        "errorCode": null,
+        "sourceSha256": "4b9aa04f12fe4975309219479b72d43cd691b3ebf7af14e838123f775611e15e",
+        "commitSha": null,
+        "files": 2096,
+        "preparationMs": 24771.660792,
+        "rssMiB": 181.0625
+      },
+      "analysis": {
+        "session": "f9e38614-b972-428e-8adf-68c2cf451547",
+        "round": 0,
+        "framework": "PYTEST",
+        "calls": [
+          {
+            "title": "Mod(3*x,6.0*y) subs with rational/float compared to 1",
+            "imports": [
+              {
+                "file": "sympy/core/mod.py",
+                "names": [
+                  "Mod"
+                ]
+              },
+              {
+                "file": "sympy/core/symbol.py",
+                "names": [
+                  "Symbol"
+                ]
+              },
+              {
+                "file": "sympy/core/numbers.py",
+                "names": [
+                  "Rational",
+                  "Float"
+                ]
+              }
+            ],
+            "body": "x = Symbol(\"x\")\ny = Symbol(\"y\")\nexpr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float(\"0.21\")})\nreturn bool(expr > 1)"
+          }
+        ],
+        "files": [
+          "sympy/core/numbers.py",
+          "sympy/core/symbol.py",
+          "sympy/core/mod.py"
+        ],
+        "criteria": [],
+        "images": {
+          "count": 0,
+          "status": "NONE"
+        }
+      },
+      "analysisMs": 2208.0250830000004,
+      "measurementMs": 19003.47925,
+      "measurements": [
+        {
+          "call": {
+            "body": "x = Symbol(\"x\")\ny = Symbol(\"y\")\nexpr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float(\"0.21\")})\nreturn bool(expr > 1)",
+            "title": "Mod(3*x,6.0*y) subs with rational/float compared to 1",
+            "imports": [
+              {
+                "file": "sympy/core/mod.py",
+                "names": [
+                  "Mod"
+                ]
+              },
+              {
+                "file": "sympy/core/symbol.py",
+                "names": [
+                  "Symbol"
+                ]
+              },
+              {
+                "file": "sympy/core/numbers.py",
+                "names": [
+                  "Rational",
+                  "Float"
+                ]
+              }
+            ]
+          },
+          "status": "DONE",
+          "actual": "False",
+          "error": null
+        }
+      ],
+      "confirmation": {
+        "confirmBugBriefV2": {
+          "errors": [],
+          "briefHash": "93fabf874a41fbfbaee0b6aad0937b747dcd2a7f087c665c6e3a2a01e11d950b"
+        }
+      },
+      "generationAndRerunMs": 15199.973875000003,
+      "run": {
+        "status": "DONE",
+        "calls": 0,
+        "sandboxRuns": 2,
+        "examples": [
+          {
+            "id": "EX-1",
+            "status": "verified"
+          }
+        ],
+        "error": null
+      },
+      "verified": 1,
+      "evidence": [
+        {
+          "testCode": "import pytest\nimport ast, asyncio, importlib, inspect\nfrom pathlib import Path\ndef br_load(name, file):\n    module = importlib.import_module(name)\n    if Path(module.__file__).resolve() != Path(file):\n        raise ImportError(\"IMPORT_PATH\")\n    return module\nbr_module_0 = br_load(\"sympy.core.mod\", \"/work/sympy/core/mod.py\")\nMod = br_module_0.Mod\nbr_module_1 = br_load(\"sympy.core.symbol\", \"/work/sympy/core/symbol.py\")\nSymbol = br_module_1.Symbol\nbr_module_2 = br_load(\"sympy.core.numbers\", \"/work/sympy/core/numbers.py\")\nRational = br_module_2.Rational\nFloat = br_module_2.Float\nasync def br_scenario():\n    x = Symbol(\"x\")\n    y = Symbol(\"y\")\n    expr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float(\"0.21\")})\n    return bool(expr > 1)\nasync def br_measure():\n    return await br_scenario()\n\ndef br_same(a, b):\n    if type(a) is not type(b):\n        return False\n    if isinstance(a, (list, tuple)):\n        return len(a) == len(b) and all(br_same(x, y) for x, y in zip(a, b))\n    if isinstance(a, dict):\n        return len(a) == len(b) and all(any(br_same(k, j) and br_same(v, b[j]) for j in b) for k, v in a.items())\n    if isinstance(a, (set, frozenset)):\n        return len(a) == len(b) and all(any(br_same(x, y) for y in b) for x in a)\n    return a == b\n\n@pytest.mark.parametrize(\"case\", [0], ids=[\"[TC:e3d04d33-f447-4e58-b2e9-585069ac05b3]\"])\ndef test_value(case):\n    result = asyncio.run(br_measure())\n    expected = ast.literal_eval(\"True\")\n    assert br_same(result, expected), f\"{result!r} != {expected!r}\"\n",
+          "validation": {
+            "call": {
+              "body": "x = Symbol(\"x\")\ny = Symbol(\"y\")\nexpr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float(\"0.21\")})\nreturn bool(expr > 1)",
+              "title": "Mod(3*x,6.0*y) subs with rational/float compared to 1",
+              "imports": [
+                {
+                  "file": "sympy/core/mod.py",
+                  "names": [
+                    "Mod"
+                  ]
+                },
+                {
+                  "file": "sympy/core/symbol.py",
+                  "names": [
+                    "Symbol"
+                  ]
+                },
+                {
+                  "file": "sympy/core/numbers.py",
+                  "names": [
+                    "Rational",
+                    "Float"
+                  ]
+                }
+              ]
+            },
+            "kind": "bug",
+            "first": {
+              "fin": "assertion_failed",
+              "obs": "passed",
+              "cache": "warm",
+              "nonce": "e2056a6b-502e-470c-8462-db37066c8705",
+              "timings": {
+                "totalMs": 6938.558792000003,
+                "collectionMs": 3497.953168000095,
+                "extractionMs": 0.0007079999995767139,
+                "dependenciesMs": 0,
+                "testExecutionMs": 196.6987079940736,
+                "importCollectionExecutionMs": 5114.303374999996
+              }
+            },
+            "rerun": "stable",
+            "runId": "cmxiy64yq000ik9zbn0bm4hwy",
+            "caseId": "e3d04d33-f447-4e58-b2e9-585069ac05b3",
+            "probeId": "cmxiy5q7v000ck9zb8ztpzl58",
+            "version": 1,
+            "evidence": "False",
+            "observed": "False",
+            "briefHash": "93fabf874a41fbfbaee0b6aad0937b747dcd2a7f087c665c6e3a2a01e11d950b",
+            "exampleId": "EX-1",
+            "testSha256": "2cbe01eb5e6e9819129f8c2afe1d233444631eea17d10d3a3dfcea42889f9ed7",
+            "confirmation": {
+              "fin": "assertion_failed",
+              "obs": "passed",
+              "cache": "warm",
+              "nonce": "6a7ac86e-75dc-425a-ad75-c2f0d94d7575",
+              "timings": {
+                "totalMs": 7410.255750000004,
+                "collectionMs": 4022.825335996458,
+                "extractionMs": 0.0007499999992433004,
+                "dependenciesMs": 0,
+                "testExecutionMs": 333.5419170034584,
+                "importCollectionExecutionMs": 5824.905417000002
+              }
+            },
+            "sourceSha256": "4b9aa04f12fe4975309219479b72d43cd691b3ebf7af14e838123f775611e15e",
+            "testFilePath": "__bloodyroar__/test_ex_1.py",
+            "templateVersion": "call-v2"
+          }
+        }
+      ],
+      "approval": [
+        {
+          "id": "e3d04d33-f447-4e58-b2e9-585069ac05b3",
+          "approvalEligible": true,
+          "isApproved": false
+        }
+      ],
+      "audit": [
+        {
+          "model": "deepseek-flash",
+          "provider": "deepseek",
+          "promptTokens": 28762,
+          "cacheHitTokens": 768,
+          "completionTokens": 193,
+          "latencyMs": 1521,
+          "status": "SUCCESS",
+          "errorMessage": null
+        }
+      ],
+      "elapsedMs": 61477.968167000006,
+      "promptVersion": "testgen-v2-20261211",
+      "configuration": {
+        "analysisMaxTokens": 2500,
+        "initialAnalysisTimeoutMs": 45000,
+        "repairAnalysisTimeoutMs": 30000,
+        "jsonMode": true
+      },
+      "promptSourceSha256": "e8459eaf50724e1f4997254d00e6114846943ad89c0777d972b6cbf9f06c2312",
+      "modelRouterSha256": "4e9a2e3049bda00a09869d25c2d1e9d38fe4971c44db4507cf383ed5c95a68cf"
+    },
+    {
+      "id": "sympy-github",
+      "finish": "oracle_review_required",
+      "approved": 0,
+      "costs": null,
+      "sample": 1,
+      "ingestion": {
+        "status": "READY",
+        "errorCode": null,
+        "sourceSha256": "5a59c4245b3d5232a96fc621de13a594ec6c66bac92bfc1dc62c6e49f23d7738",
+        "commitSha": "ca350db4db3dc2a6216fcef52d9e6c83f7d54504",
+        "files": 2096,
+        "preparationMs": 55225.452124999996,
+        "rssMiB": 217.28125
+      },
+      "analysis": {
+        "session": "e5167b34-62bf-4558-8497-dcf6df8557f7",
+        "round": 0,
+        "framework": "PYTEST",
+        "calls": [
+          {
+            "title": "Mod(3*x, 6.0*y) subs x=21/10, y=Float('0.21') compared to 1",
+            "imports": [
+              {
+                "file": "sympy/core/symbol.py",
+                "names": [
+                  "Symbol"
+                ]
+              },
+              {
+                "file": "sympy/core/numbers.py",
+                "names": [
+                  "Rational",
+                  "Float"
+                ]
+              },
+              {
+                "file": "sympy/core/mod.py",
+                "names": [
+                  "Mod"
+                ]
+              }
+            ],
+            "body": "x = Symbol('x')\ny = Symbol('y')\nexpr = Mod(3*x, 6.0*y)\nsubbed = expr.subs({x: Rational(21, 10), y: Float('0.21')})\nreturn bool(subbed > 1)"
+          }
+        ],
+        "files": [
+          "sympy/core/numbers.py",
+          "sympy/core/symbol.py",
+          "sympy/core/mod.py"
+        ],
+        "criteria": [],
+        "images": {
+          "count": 0,
+          "status": "NONE"
+        }
+      },
+      "analysisMs": 1818.2452090000006,
+      "measurementMs": 16305.811874999985,
+      "measurements": [
+        {
+          "call": {
+            "body": "x = Symbol('x')\ny = Symbol('y')\nexpr = Mod(3*x, 6.0*y)\nsubbed = expr.subs({x: Rational(21, 10), y: Float('0.21')})\nreturn bool(subbed > 1)",
+            "title": "Mod(3*x, 6.0*y) subs x=21/10, y=Float('0.21') compared to 1",
+            "imports": [
+              {
+                "file": "sympy/core/symbol.py",
+                "names": [
+                  "Symbol"
+                ]
+              },
+              {
+                "file": "sympy/core/numbers.py",
+                "names": [
+                  "Rational",
+                  "Float"
+                ]
+              },
+              {
+                "file": "sympy/core/mod.py",
+                "names": [
+                  "Mod"
+                ]
+              }
+            ]
+          },
+          "status": "DONE",
+          "actual": "False",
+          "error": null
+        }
+      ],
+      "audit": [
+        {
+          "model": "deepseek-flash",
+          "provider": "deepseek",
+          "promptTokens": 28741,
+          "cacheHitTokens": 1152,
+          "completionTokens": 222,
+          "latencyMs": 1253,
+          "status": "SUCCESS",
+          "errorMessage": null
+        }
+      ],
+      "elapsedMs": 73378.001042,
+      "promptVersion": "testgen-v2-20261211",
+      "configuration": {
+        "analysisMaxTokens": 2500,
+        "initialAnalysisTimeoutMs": 45000,
+        "repairAnalysisTimeoutMs": 30000,
+        "jsonMode": true
+      },
+      "promptSourceSha256": "e8459eaf50724e1f4997254d00e6114846943ad89c0777d972b6cbf9f06c2312",
+      "modelRouterSha256": "4e9a2e3049bda00a09869d25c2d1e9d38fe4971c44db4507cf383ed5c95a68cf"
+    },
+    {
+      "id": "ucyield-zip",
+      "finish": "DONE",
+      "approved": 1,
+      "costs": null,
+      "sample": 1,
+      "archiveBytes": 822363,
+      "ingestion": {
+        "status": "READY",
+        "errorCode": null,
+        "sourceSha256": "dd05af345363eac94e9bc037939456fd318490ebdd0ccae9751cab1eeb4ea2f3",
+        "commitSha": null,
+        "files": 659,
+        "preparationMs": 6010.13949999999,
+        "rssMiB": 144.46875
+      },
+      "analysis": {
+        "session": "5b65c002-4992-42ca-a245-10053c49a18c",
+        "round": 0,
+        "framework": "VITEST",
+        "calls": [
+          {
+            "profile": "ucyield-internal-v1",
+            "title": "Internal saved record verification lifecycle",
+            "imports": [
+              {
+                "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                "names": [
+                  "useCommitProgress"
+                ]
+              }
+            ],
+            "body": "return await lifecycle();",
+            "expected": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"verifying\",\"notice\":\"verifySlow\",\"polling\":true},\"completed\":{\"phase\":\"done\",\"notice\":null},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+            "quote": "Its exact expected return is {\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"verifying\",\"notice\":\"verifySlow\",\"polling\":true},\"completed\":{\"phase\":\"done\",\"notice\":null},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}"
+          }
+        ],
+        "files": [
+          "apps/issuer-dashboard/src/api/anchor.ts",
+          "apps/issuer-dashboard/src/api/assets.ts",
+          "apps/issuer-dashboard/src/api/client.ts"
+        ],
+        "criteria": [],
+        "images": {
+          "count": 0,
+          "status": "NONE"
+        }
+      },
+      "analysisMs": 1574.5057919999817,
+      "measurementMs": 7460.256583999988,
+      "measurements": [
+        {
+          "call": {
+            "body": "return await lifecycle();",
+            "title": "Internal saved record verification lifecycle",
+            "imports": [
+              {
+                "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                "names": [
+                  "useCommitProgress"
+                ]
+              }
+            ],
+            "profile": "ucyield-internal-v1"
+          },
+          "status": "DONE",
+          "actual": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"stopped\",\"notice\":\"verifyTimeout\",\"polling\":false},\"completed\":{\"phase\":\"stopped\",\"notice\":\"verifyTimeout\"},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+          "error": null
+        }
+      ],
+      "confirmation": {
+        "confirmBugBriefV2": {
+          "errors": [],
+          "briefHash": "db2a39fb47288cfb2150c20b93af4e4a24c69e7529ba1ad4c83872968eabea64"
+        }
+      },
+      "generationAndRerunMs": 5873.2175419999985,
+      "run": {
+        "status": "DONE",
+        "calls": 0,
+        "sandboxRuns": 2,
+        "examples": [
+          {
+            "id": "EX-1",
+            "status": "verified"
+          }
+        ],
+        "error": null
+      },
+      "verified": 1,
+      "evidence": [
+        {
+          "testCode": "import { it, expect } from \"vitest\";\nimport { createElement } from \"react\";\nimport { act, create, type ReactTestRenderer } from \"react-test-renderer\";\nimport { QueryClient, QueryClientProvider } from \"@tanstack/react-query\";\nimport { vi } from \"vitest\";\nimport { useCommitProgress } from \"@/hooks/use-commit-progress\";\n\nconst state = vi.hoisted(() => { vi.stubGlobal(\"window\", { addEventListener() {}, removeEventListener() {} }); return ({ load: vi.fn(), start: vi.fn(), query: vi.fn(), retry: vi.fn() }); });\nvi.mock(\"@ucyield/contracts\", () => ({ AnchorPlanQuerySchema: { parse: (input: unknown) => input } }));\nvi.mock(\"@/api/anchor\", () => ({ anchorKeys: {}, getAnchorPlan: vi.fn() }));\nvi.mock(\"@/api/shadow-ledger\", () => ({\n  getShadowLedgerCommitment: state.load,\n  shadowLedgerKeys: { commitments: () => [\"commitments\"] },\n}));\nvi.mock(\"@/hooks/mutations/use-commit-offchain\", () => ({ useCommitOffchain: () => ({}) }));\nvi.mock(\"@/hooks/queries/use-anchor\", () => ({ useAnchorPlan: () => ({}), useAnchorBatch: () => ({}) }));\nvi.mock(\"@/hooks/queries/use-org-plan\", () => ({ useOrgPlan: () => ({}) }));\nvi.mock(\"@/hooks/queries/use-query\", async () => {\n  const { useQuery } = await import(\"@tanstack/react-query\");\n  return { useQuery: (options: Parameters<typeof useQuery>[0]) => {\n    state.query(options);\n    return useQuery(options);\n  } };\n});\nvi.mock(\"@/hooks/queries/use-query-client\", async () => ({\n  useQueryClient: (await import(\"@tanstack/react-query\")).useQueryClient,\n}));\nvi.mock(\"@/hooks/shadow-ledger/use-retry-verification\", () => ({ useRetryVerification: () => ({ mutateAsync: state.retry }) }));\nvi.mock(\"@/hooks/use-anchor-flow\", () => ({ useAnchorFlow: () => ({ start: state.start }) }));\nvi.mock(\"@/hooks/use-api-error-message\", () => ({ useApiErrorMessage: () => String }));\nvi.mock(\"@/stores/auth-store\", () => ({\n  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { id: \"user\", role: \"IssuerAdmin\" } }),\n}));\n\nasync function brScenario() {\n  state.load.mockReset(); state.start.mockReset(); state.query.mockReset(); state.retry.mockReset();\n  vi.useFakeTimers();\n  vi.stubGlobal(\"IS_REACT_ACT_ENVIRONMENT\", true);\n  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });\n  const target = { recordId: \"record\", plantId: \"plant\", plantName: \"Plant\", recordType: \"operations\",\n    periods: [\"2026-09\"], recordRoot: \"0x01\", timezone: \"UTC\", saved: true } as const;\n  const pending = { timeline: { offchainVerified: { state: \"pending\" }, onchainVerified: { state: \"not_started\" },\n    anchored: { state: \"not_started\" } } };\n  state.load.mockResolvedValue(pending);\n  let renderer: ReactTestRenderer | undefined;\n  let progress!: ReturnType<typeof useCommitProgress>;\n  function Screen() {\n    progress = useCommitProgress(target, \"internal\");\n    return null;\n  }\n  try {\n    await act(async () => {\n      renderer = create(createElement(QueryClientProvider, { client }, createElement(Screen)));\n    });\n    await act(() => progress.begin());\n    await act(async () => vi.advanceTimersByTimeAsync(59_999));\n    const before = { phase: progress.phase, notice: progress.notice };\n    await act(async () => vi.advanceTimersByTimeAsync(1));\n    const query = state.query.mock.lastCall?.[0];\n    const atDeadline = { phase: progress.phase, notice: progress.notice, polling: query?.enabled && query?.refetchInterval === 2000 };\n    state.load.mockResolvedValue({ timeline: { ...pending.timeline, offchainVerified: { state: \"done\" } } });\n    await act(async () => {\n      await vi.advanceTimersByTimeAsync(2_000);\n      await vi.advanceTimersByTimeAsync(1);\n    });\n    const completed = { phase: progress.phase, notice: progress.notice };\n    await act(async () => renderer?.unmount());\n    client.clear();\n    state.load.mockResolvedValue({ ...pending, timelineAttention: \"failed\" });\n    await act(async () => { renderer = create(createElement(QueryClientProvider, { client }, createElement(Screen))); });\n    await act(() => progress.begin());\n    await act(async () => vi.advanceTimersByTimeAsync(1));\n    const failed = { phase: progress.phase, notice: progress.notice };\n    state.load.mockResolvedValue(pending);\n    await act(() => progress.begin());\n    await act(async () => vi.advanceTimersByTimeAsync(1));\n    const retried = { phase: progress.phase, notice: progress.notice, retries: state.retry.mock.calls.length };\n    await act(async () => renderer?.unmount());\n    client.clear();\n    const requests = state.load.mock.calls.length;\n    await act(async () => vi.advanceTimersByTimeAsync(62_000));\n    return { before, atDeadline, completed, failed, retried, afterUnmountRequests: state.load.mock.calls.length - requests, transactions: state.start.mock.calls.length };\n  } finally {\n    await act(async () => renderer?.unmount());\n    client.clear();\n    vi.useRealTimers();\n    vi.unstubAllGlobals();\n  }\n}\n\nit(\"[TC:c23d62ec-fb5c-4c87-b6b6-32a0e105c727] return value\", async () => {\n  expect(await brScenario()).toEqual(JSON.parse(\"\\u007b\\\"before\\\":\\u007b\\\"phase\\\":\\\"verifying\\\",\\\"notice\\\":null},\\\"atDeadline\\\":\\u007b\\\"phase\\\":\\\"verifying\\\",\\\"notice\\\":\\\"verifySlow\\\",\\\"polling\\\":true},\\\"completed\\\":\\u007b\\\"phase\\\":\\\"done\\\",\\\"notice\\\":null},\\\"failed\\\":\\u007b\\\"phase\\\":\\\"stopped\\\",\\\"notice\\\":\\\"verifyFailed\\\"},\\\"retried\\\":\\u007b\\\"phase\\\":\\\"verifying\\\",\\\"notice\\\":null,\\\"retries\\\":1},\\\"afterUnmountRequests\\\":0,\\\"transactions\\\":0}\"));\n}, 20_000);\n",
+          "validation": {
+            "call": {
+              "body": "return await lifecycle();",
+              "title": "Internal saved record verification lifecycle",
+              "imports": [
+                {
+                  "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                  "names": [
+                    "useCommitProgress"
+                  ]
+                }
+              ],
+              "profile": "ucyield-internal-v1"
+            },
+            "kind": "bug",
+            "first": {
+              "fin": "assertion_failed",
+              "obs": "passed",
+              "cache": "warm",
+              "nonce": "0cf5a95e-bd63-4f50-a173-298ec0957d5b",
+              "timings": {
+                "totalMs": 2675.659374999988,
+                "collectionMs": 663.395125,
+                "extractionMs": 0.0005830000154674053,
+                "dependenciesMs": 0,
+                "testExecutionMs": 83.53808299999992,
+                "importCollectionExecutionMs": 1712.906541999982
+              }
+            },
+            "rerun": "stable",
+            "runId": "cmxiy8d64001jk9zbd87hkvox",
+            "caseId": "c23d62ec-fb5c-4c87-b6b6-32a0e105c727",
+            "probeId": "cmxiy87ct001dk9zbnnxu4lyh",
+            "version": 1,
+            "evidence": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"stopped\",\"notice\":\"verifyTimeout\",\"polling\":false},\"completed\":{\"phase\":\"stopped\",\"notice\":\"verifyTimeout\"},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+            "observed": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"stopped\",\"notice\":\"verifyTimeout\",\"polling\":false},\"completed\":{\"phase\":\"stopped\",\"notice\":\"verifyTimeout\"},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+            "briefHash": "db2a39fb47288cfb2150c20b93af4e4a24c69e7529ba1ad4c83872968eabea64",
+            "exampleId": "EX-1",
+            "testSha256": "4deeaf94f417111752b1c3e785bc18239022d765cbdea678511cdc1979346052",
+            "confirmation": {
+              "fin": "assertion_failed",
+              "obs": "passed",
+              "cache": "warm",
+              "nonce": "a2c01853-ff84-4d4f-87d1-856ab66dd5df",
+              "timings": {
+                "totalMs": 2650.31366699998,
+                "collectionMs": 436.4266670000001,
+                "extractionMs": 0.0002079999831039459,
+                "dependenciesMs": 0,
+                "testExecutionMs": 68.68995900000004,
+                "importCollectionExecutionMs": 1603.666875000024
+              }
+            },
+            "sourceSha256": "dd05af345363eac94e9bc037939456fd318490ebdd0ccae9751cab1eeb4ea2f3",
+            "testFilePath": "__bloodyroar__/ex_1.test.ts",
+            "templateVersion": "call-v2"
+          }
+        }
+      ],
+      "approval": [
+        {
+          "id": "c23d62ec-fb5c-4c87-b6b6-32a0e105c727",
+          "approvalEligible": true,
+          "isApproved": false
+        }
+      ],
+      "audit": [
+        {
+          "model": "deepseek-flash",
+          "provider": "deepseek",
+          "promptTokens": 27756,
+          "cacheHitTokens": 640,
+          "completionTokens": 302,
+          "latencyMs": 1487,
+          "status": "SUCCESS",
+          "errorMessage": null
+        }
+      ],
+      "elapsedMs": 21093.736124999996,
+      "promptVersion": "testgen-v2-20261211",
+      "configuration": {
+        "analysisMaxTokens": 2500,
+        "initialAnalysisTimeoutMs": 45000,
+        "repairAnalysisTimeoutMs": 30000,
+        "jsonMode": true
+      },
+      "promptSourceSha256": "e8459eaf50724e1f4997254d00e6114846943ad89c0777d972b6cbf9f06c2312",
+      "modelRouterSha256": "4e9a2e3049bda00a09869d25c2d1e9d38fe4971c44db4507cf383ed5c95a68cf"
+    },
+    {
+      "id": "larger-5001",
+      "finish": "DONE",
+      "approved": 1,
+      "costs": null,
+      "sample": 1,
+      "archiveBytes": 657110,
+      "ingestion": {
+        "status": "READY",
+        "errorCode": null,
+        "sourceSha256": "3ab93e033583125ecf0b5d58b22e85d91a43c51c75638c76d86fc8f60d5549db",
+        "commitSha": null,
+        "files": 5001,
+        "preparationMs": 7129.846292000002,
+        "rssMiB": 170.453125
+      },
+      "analysis": {
+        "session": "94158183-023f-468c-bd4b-8e998f57737d",
+        "round": 0,
+        "framework": "VITEST",
+        "calls": [
+          {
+            "file": "src/billing/fee.ts",
+            "export": "late_fee",
+            "args": [
+              "100"
+            ],
+            "expected": "2.5",
+            "quote": "late_fee(100) must return 2.5."
+          }
+        ],
+        "files": [
+          "src/billing/fee.ts",
+          "src/m0.ts",
+          "src/m1.ts"
+        ],
+        "criteria": [],
+        "images": {
+          "count": 0,
+          "status": "NONE"
+        }
+      },
+      "analysisMs": 1695.137291000021,
+      "measurementMs": 16529.238249999995,
+      "measurements": [
+        {
+          "call": {
+            "args": [
+              "100"
+            ],
+            "file": "src/billing/fee.ts",
+            "export": "late_fee"
+          },
+          "status": "DONE",
+          "actual": "2",
+          "error": null
+        }
+      ],
+      "confirmation": {
+        "confirmBugBriefV2": {
+          "errors": [],
+          "briefHash": "3bc2cee03136b755edcec332a5c03217c30817064e77c56e0f41f861fd978f7c"
+        }
+      },
+      "generationAndRerunMs": 23394.143249999994,
+      "run": {
+        "status": "DONE",
+        "calls": 0,
+        "sandboxRuns": 2,
+        "examples": [
+          {
+            "id": "EX-1",
+            "status": "verified"
+          }
+        ],
+        "error": null
+      },
+      "verified": 1,
+      "evidence": [
+        {
+          "testCode": "import { it, expect } from \"vitest\";\nimport { late_fee as brTarget } from \"../src/billing/fee.ts\";\nit(\"[TC:f9375af4-56c7-4560-ab95-5f3e47b18a89] return value\", async () => {\n  expect(await brTarget(100)).toEqual(2.5);\n}, 20_000);\n",
+          "validation": {
+            "call": {
+              "args": [
+                "100"
+              ],
+              "file": "src/billing/fee.ts",
+              "export": "late_fee"
+            },
+            "kind": "bug",
+            "first": {
+              "fin": "assertion_failed",
+              "obs": "passed",
+              "cache": "warm",
+              "nonce": "02aaf5a1-c7f4-4be5-a497-5e4eaa7dfeb5",
+              "timings": {
+                "totalMs": 11297.10845900001,
+                "collectionMs": 7808.381004,
+                "extractionMs": 0.0002499999827705324,
+                "dependenciesMs": 0,
+                "testExecutionMs": 13.13724999999997,
+                "importCollectionExecutionMs": 8929.194500000012
+              }
+            },
+            "rerun": "stable",
+            "runId": "cmxiy91g50027k9zb3hq9gxyq",
+            "caseId": "f9375af4-56c7-4560-ab95-5f3e47b18a89",
+            "probeId": "cmxiy8om20021k9zbtcnf7aa2",
+            "version": 1,
+            "evidence": "2",
+            "observed": "2",
+            "briefHash": "3bc2cee03136b755edcec332a5c03217c30817064e77c56e0f41f861fd978f7c",
+            "exampleId": "EX-1",
+            "testSha256": "d450c53607b7aae778f071520e0152d7117d279514d62c6c159497a8dcfd2d4b",
+            "confirmation": {
+              "fin": "assertion_failed",
+              "obs": "passed",
+              "cache": "warm",
+              "nonce": "d20c2964-12a6-4d59-8a16-75ef7fc9963f",
+              "timings": {
+                "totalMs": 11213.73887500001,
+                "collectionMs": 7982.416254,
+                "extractionMs": 0.0002079999831039459,
+                "dependenciesMs": 0,
+                "testExecutionMs": 10.75858300000024,
+                "importCollectionExecutionMs": 9060.50658300001
+              }
+            },
+            "sourceSha256": "3ab93e033583125ecf0b5d58b22e85d91a43c51c75638c76d86fc8f60d5549db",
+            "testFilePath": "__bloodyroar__/ex_1.test.ts",
+            "templateVersion": "call-v2"
+          }
+        }
+      ],
+      "approval": [
+        {
+          "id": "f9375af4-56c7-4560-ab95-5f3e47b18a89",
+          "approvalEligible": true,
+          "isApproved": false
+        }
+      ],
+      "audit": [
+        {
+          "model": "deepseek-flash",
+          "provider": "deepseek",
+          "promptTokens": 79529,
+          "cacheHitTokens": 1024,
+          "completionTokens": 49,
+          "latencyMs": 1513,
+          "status": "SUCCESS",
+          "errorMessage": null
+        }
+      ],
+      "elapsedMs": 48961.788417,
+      "promptVersion": "testgen-v2-20261211",
+      "configuration": {
+        "analysisMaxTokens": 2500,
+        "initialAnalysisTimeoutMs": 45000,
+        "repairAnalysisTimeoutMs": 30000,
+        "jsonMode": true
+      },
+      "promptSourceSha256": "e8459eaf50724e1f4997254d00e6114846943ad89c0777d972b6cbf9f06c2312",
+      "modelRouterSha256": "4e9a2e3049bda00a09869d25c2d1e9d38fe4971c44db4507cf383ed5c95a68cf"
+    }
+  ]
+}

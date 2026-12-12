@@ -7,6 +7,7 @@ import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { prisma } from "@bloody-roar/database";
 import { localUploadPath } from "../lib/storage";
 import { execute, loadSchema } from "./graphql-execute";
+import { releasedSourceSecurity } from "./helpers/source-security";
 
 const { completeAI } = vi.hoisted(() => ({ completeAI: vi.fn() }));
 vi.mock("../ai/model-router", async () => ({ ...(await vi.importActual<Record<string, unknown>>("../ai/model-router")), completeAI }));
@@ -40,7 +41,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     other = await prisma.user.create({ data: { walletAddress: address(), role: "CLIENT" } });
     tokenId = (await prisma.token.create({ data: { name: "Analyze", symbol: "ANZ", address: address(), decimals: 6, chainId: 31337 } })).id;
     issueId = (await prisma.issue.create({ data: { title: "Checkout fee is wrong", description: "The checkout fee is rounded down to a whole number.", category: "BUG_FIX", clientId: owner.id, tokenId, bountyAmount: "100", requiredSkills: ["TypeScript"] } })).id;
-    await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", framework: "VITEST", sha256: "a".repeat(64), storagePath: "fixture.zip", fileTree: [{ path: "src/fee.ts", size: 42 }], skeleton: {} } });
+    await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId, status: "READY", framework: "VITEST", sha256: "a".repeat(64), storagePath: "fixture.zip", fileTree: [{ path: "src/fee.ts", size: 42 }], skeleton: {} } });
   }, 60_000);
   afterEach(() => { completeAI.mockReset(); vi.unstubAllEnvs(); });
   afterAll(async () => {
@@ -58,6 +59,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
       { ...call, args: ["200"], expected: "5", quote: "fee(200) should return 5" },
       { ...call, args: ["300"], expected: "Math.round(7.5)", quote: "fee(100)" },
       { ...call, args: ["400"], expected: "10" },
+      { ...call, args: ["500"], expected: "1", quote: "1" },
       { ...call, file: "src/ghost.ts" },
     ] });
     const result = await data(await analyze());
@@ -66,11 +68,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
       { ...call, args: ["200"] },
       { ...call, args: ["300"] },
       { ...call, args: ["400"] },
+      { ...call, args: ["500"] },
     ]);
     expect(result.images).toEqual({ count: 0, status: "NONE" });
     const sent = JSON.stringify(completeAI.mock.calls[0]![0].messages);
     expect(completeAI.mock.calls[0]![0].task).toBe("TESTGEN");
     for (const text of ["Checkout fee is wrong", "rounded down to a whole number", "TypeScript", expectedResult, "Math.floor"]) expect(sent).toContain(text);
+  });
+
+  it("lets the model infer expected from prose but still demands the client's own words as quote", async () => {
+    visionKeys(false);
+    const prose = "Off-topic transcripts must be rejected, even when the score is borderline";
+    reply({ calls: [
+      { ...call, args: ["1"], expected: "false", quote: "Off-topic transcripts must be rejected" },
+      { ...call, args: ["2"], expected: "false", quote: "must be rejected by the moon" },
+    ] });
+    const result = await data(await analyze(owner, prose));
+    expect(result.calls).toEqual([{ ...call, args: ["1"], expected: "false", quote: "Off-topic transcripts must be rejected" }, { ...call, args: ["2"] }]);
+    const system = completeAI.mock.calls[0]![0].messages[0].content as string;
+    expect(system).toContain("or make it follow");
+    expect(system).not.toContain("Never guess expected values");
   });
 
   it("reads attached screenshots through a vision provider and masks what it saw", async () => {
@@ -147,6 +164,278 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     expect((await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).brief).toMatchObject({ version: 2, expectedResult, examples: [{ actual: "2", expected: "2.5" }] });
     await prisma.sourceSnapshot.update({ where: { issueId }, data: { attempt: { increment: 1 } } });
     expect((await execute(CONFIRM, { user: owner, db: prisma }, { i: issueId, e: examples, r: expectedResult })).errors?.[0]?.extensions?.code).toBe("STALE_PROBE");
+  });
+
+  const admin = () => ({ ...owner, role: "ADMIN" as const });
+  it("accepts a quote from the description and drops a screenshot question when no screenshot was read", async () => {
+    visionKeys(false);
+    reply({ calls: [{ ...call, expected: "2", quote: "rounded down to a whole number" }], imageQuestion: "Same bug?" });
+    const result = await data(await analyze(admin()));
+    expect(result.calls).toEqual([{ ...call, expected: "2", quote: "rounded down to a whole number" }]);
+    expect(result.images.status).toBe("UNAVAILABLE");
+    expect(result.imageQuestion).toBeUndefined();
+  });
+
+  it("sends at most three attached, supported and small screenshots and survives a vision failure", async () => {
+    const url = `http://localhost/api/uploads?key=${encodeURIComponent(imageKey)}`;
+    const base = { issueId, uploaderId: owner.id, fileName: "s.png", fileUrl: url, fileSize: 8, fileMime: "image/png", purpose: "ISSUE_IMAGE" as const, status: "ATTACHED" as const };
+    await prisma.attachment.createMany({ data: [
+      { ...base, status: "PENDING" }, { ...base, fileMime: "image/svg+xml" }, { ...base, fileSize: 5_000_000 }, base, base, base,
+    ] });
+    visionKeys(true);
+    reply("Fee shows 2");
+    reply({ calls: [call] });
+    const result = await data(await analyze(admin()));
+    expect(result.images).toEqual({ count: 3, status: "READ" });
+    const parts = completeAI.mock.calls[0]![0].messages[1].content as Array<{ type: string }>;
+    expect(parts.filter((part) => part.type === "image_url")).toHaveLength(3);
+
+    completeAI.mockRejectedValueOnce(new Error("vision down"));
+    reply({ calls: [call] });
+    const fallback = await data(await analyze(admin()));
+    expect(fallback.images).toEqual({ count: 3, status: "UNAVAILABLE" });
+    expect(fallback.calls).toEqual([call]);
+  });
+
+  it("rejects bad input before calling AI and reports AI failures by code", async () => {
+    visionKeys(false);
+    expect((await analyze(admin(), "x".repeat(2001))).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+    expect((await execute(NORMALIZE, { user: admin(), db: prisma }, { i: issueId, c: JSON.stringify(call), t: "x".repeat(501) })).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+    const typed = await execute(NORMALIZE, { user: admin(), db: prisma }, { i: issueId, c: JSON.stringify(call), t: " 2.5 " });
+    expect(typed.data?.normalizeExpected).toBe("2.5");
+    expect(completeAI).not.toHaveBeenCalled();
+    reply("not json at all");
+    reply("not json at all");
+    expect(await data(await analyze(admin()))).toMatchObject({ calls: [], reason: "PROBES_REJECTED", failures: [{ label: "Probe response", error: expect.stringContaining("INVALID_RESPONSE") }] });
+    completeAI.mockRejectedValueOnce(new Error("No AI provider is configured"));
+    expect((await analyze(admin())).errors?.[0]?.extensions?.code).toBe("AI_UNAVAILABLE");
+  });
+
+  it("refuses calls when the source changes during analysis or the bounty is not open", async () => {
+    visionKeys(false);
+    completeAI.mockImplementationOnce(async () => {
+      await prisma.sourceSnapshot.update({ where: { issueId }, data: { attempt: { increment: 1 } } });
+      return { text: JSON.stringify({ calls: [call] }) };
+    });
+    expect((await analyze(admin())).errors?.[0]?.extensions?.code).toBe("CONFLICT");
+    await prisma.issue.update({ where: { id: issueId }, data: { status: "IN_PROGRESS" } });
+    expect((await analyze(admin())).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+    await prisma.issue.update({ where: { id: issueId }, data: { status: "OPEN" } });
+  });
+
+  it("needs a bug example, masks the stored expected result and only starts on fresh probes", async () => {
+    await execute("mutation($i:String!,$c:String!){enqueueBugProbes(issueId:$i,calls:$c,fresh:true){id}}", { user: admin(), db: prisma }, { i: issueId, c: JSON.stringify([call]) });
+    const probe = await prisma.bugProbe.findFirstOrThrow({ where: { issueId, status: "QUEUED" }, orderBy: { createdAt: "desc" } });
+    await prisma.bugProbe.update({ where: { id: probe.id }, data: { status: "DONE", actual: "2" } });
+    const confirm = (examples: unknown[], r = expectedResult) => execute(CONFIRM, { user: admin(), db: prisma }, { i: issueId, e: JSON.stringify(examples), r });
+    const guard = { id: "EX-1", kind: "guard", call, probeId: probe.id, expected: "2" };
+    expect((await confirm([guard])).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+    const bug = { id: "EX-1", kind: "bug", call, probeId: probe.id, expected: "2.5" };
+    expect((await confirm([bug, { ...bug, expected: "3" }])).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+    const saved = await confirm([bug], "fee(100) should return 2.5. Ask ops@example.com");
+    expect(saved.errors).toBeUndefined();
+    const brief = (await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).brief as { expectedResult: string };
+    expect(brief.expectedResult).toContain("should return 2.5");
+    expect(brief.expectedResult).not.toContain("ops@example.com");
+    const START = "mutation($i:String!){startTestGeneration(issueId:$i){id status}}";
+    await prisma.sourceSnapshot.update({ where: { issueId }, data: { attempt: { increment: 1 } } });
+    expect((await execute(START, { user: admin(), db: prisma }, { i: issueId })).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+  });
+
+  it("keeps partial rejection and reports the exact expected source-literal field on one repair", async () => {
+    visionKeys(false);
+    reply({ calls: [call, { ...call, args: ["200"], expected: 30 }] });
+    const partial = await data(await analyze(admin()));
+    expect(partial.calls).toEqual([call]);
+    expect(partial.failures).toEqual([expect.objectContaining({ error: expect.stringContaining("expected: Expected string, received number") })]);
+    expect(completeAI).toHaveBeenCalledTimes(1);
+    completeAI.mockClear();
+    reply({ calls: [{ ...call, expected: 30 }] });
+    reply({ calls: [{ ...call, expected: 30 }] });
+    const rejected = await data(await analyze(admin()));
+    expect(rejected.reason).toBe("PROBES_REJECTED");
+    expect(rejected.failures[0].error).toContain("expected: Expected string, received number");
+    expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("expected: Expected string, received number");
+    expect(completeAI).toHaveBeenCalledTimes(2);
+  });
+
+  it("repairs output exhaustion once even when the partial reply happens to be valid JSON", async () => {
+    visionKeys(false);
+    completeAI.mockResolvedValueOnce({ text: JSON.stringify({ calls: [call] }), finishReason: "length" });
+    reply({ calls: [call] });
+    const result = await data(await analyze(admin()));
+    expect(result.calls).toEqual([call]);
+    expect(completeAI).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("OUTPUT_TRUNCATED");
+  });
+
+  it("repairs an interrupted provider response before accepting its complete-looking probes", async () => {
+    visionKeys(false);
+    completeAI.mockResolvedValueOnce({ text: JSON.stringify({ calls: [call] }), finishReason: "content_filter" });
+    reply({ calls: [call] });
+    const result = await data(await analyze(admin()));
+    expect(result.calls).toEqual([call]);
+    expect(completeAI).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("OUTPUT_INCOMPLETE");
+  });
+
+  describe("incomplete oracle and fallback completions", () => {
+    let completionUser: typeof owner, completionIssueId = "", criteriaIssueId = "", criteriaDraftId = "";
+    beforeAll(async () => {
+      completionUser = await prisma.user.create({ data: { walletAddress: address(), role: "ADMIN" } });
+      completionIssueId = (await prisma.issue.create({ data: { title: "Completion boundary", description: "Fee should retain the confirmed decimal result", category: "BUG_FIX", clientId: completionUser.id, tokenId, bountyAmount: "100" } })).id;
+      await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId: completionIssueId, status: "READY", framework: "VITEST", sha256: "c".repeat(64), storagePath: "fixture.zip", fileTree: [{ path: "src/fee.ts", size: 42 }], skeleton: {} } });
+      criteriaIssueId = (await prisma.issue.create({ data: { title: "Draft acceptance criteria", description: "Confirm the feature acceptance criteria", category: "FEATURE", clientId: completionUser.id, tokenId, bountyAmount: "100" } })).id;
+      criteriaDraftId = (await prisma.testCase.create({ data: { issueId: criteriaIssueId, source: "AI", title: "Existing client-reviewed draft", description: "Keep this draft until a complete response is available", given: "A valid input", when: "The feature is executed", then: "The confirmed outcome remains", isApproved: false } })).id;
+    });
+    afterAll(async () => {
+      await prisma.issue.deleteMany({ where: { id: { in: [completionIssueId, criteriaIssueId] } } });
+      await prisma.user.deleteMany({ where: { id: completionUser.id } });
+    });
+
+    it.each(["length", "content_filter", "tool_calls"])("rejects incomplete expected normalization (%s)", async finishReason => {
+      visionKeys(false);
+      completeAI.mockResolvedValueOnce({ text: JSON.stringify({ literal: "2.5" }), finishReason });
+      const result = await execute(NORMALIZE, { user: completionUser, db: prisma }, { i: completionIssueId, c: JSON.stringify(call), t: "two and a half" });
+      expect(result.errors?.[0]?.extensions?.code).toBe("AI_INVALID_RESPONSE");
+      expect(result.data?.normalizeExpected).toBeFalsy();
+      expect(completeAI).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["length", "content_filter", "tool_calls"])("rejects an incomplete fallback brief (%s)", async finishReason => {
+      visionKeys(false);
+      completeAI.mockResolvedValueOnce({ text: JSON.stringify({ actual: "The fee is rounded down", expected: expectedResult, steps: ["Call fee(100)"], examples: [{ input: "fee(100)", expected: "2.5" }], focusFiles: ["src/fee.ts"] }), finishReason });
+      const result = await execute("mutation($i:String!,$e:String!){draftBugBrief(issueId:$i,expectedResult:$e)}", { user: completionUser, db: prisma }, { i: completionIssueId, e: expectedResult });
+      expect(result.errors?.[0]?.extensions?.code).toBe("AI_INVALID_RESPONSE");
+      expect(result.data?.draftBugBrief).toBeFalsy();
+      expect(completeAI).toHaveBeenCalledTimes(1);
+    });
+
+    it("accepts completed normalization and fallback output", async () => {
+      visionKeys(false);
+      completeAI.mockResolvedValueOnce({ text: JSON.stringify({ literal: "2.5" }), finishReason: "stop" });
+      const normalized = await execute(NORMALIZE, { user: completionUser, db: prisma }, { i: completionIssueId, c: JSON.stringify(call), t: "two and a half" });
+      expect(normalized.errors).toBeUndefined();
+      expect(normalized.data?.normalizeExpected).toBe("2.5");
+      completeAI.mockResolvedValueOnce({ text: JSON.stringify({ actual: "The fee is rounded down", expected: expectedResult, steps: ["Call fee(100)"], examples: [{ input: "fee(100)", expected: "2.5" }], focusFiles: ["src/fee.ts"] }), finishReason: "stop" });
+      const drafted = await execute("mutation($i:String!,$e:String!){draftBugBrief(issueId:$i,expectedResult:$e)}", { user: completionUser, db: prisma }, { i: completionIssueId, e: expectedResult });
+      expect(drafted.errors).toBeUndefined();
+      expect(JSON.parse(String(drafted.data?.draftBugBrief))).toMatchObject({ expected: expectedResult, examples: [{ input: "fee(100)", expected: "2.5" }] });
+    });
+
+    it.each(["length", "content_filter", "tool_calls"])("rejects incomplete clarification (%s)", async finishReason => {
+      visionKeys(false);
+      completeAI.mockResolvedValueOnce({ text: JSON.stringify({ questions: [] }), finishReason });
+      const brief = { actual: "The fee is rounded down", expected: expectedResult, steps: ["Call fee(100)"], examples: [], focusFiles: ["src/fee.ts"] };
+      const result = await execute("mutation($i:String!,$b:String!){clarifyBugBrief(issueId:$i,brief:$b)}", { user: completionUser, db: prisma }, { i: completionIssueId, b: JSON.stringify(brief) });
+      expect(result.errors?.[0]?.extensions?.code).toBe("AI_INVALID_RESPONSE");
+      expect(result.data?.clarifyBugBrief).toBeFalsy();
+    });
+
+    it.each(["length", "content_filter", "tool_calls"])("never stores acceptance criteria from incomplete output (%s)", async finishReason => {
+      visionKeys(false);
+      const candidate = { title: "Valid acceptance criterion", description: "Client confirms this observable outcome", given: "A valid input", when: "The feature is executed", then: "The expected result is returned", priority: "NORMAL", isEdgeCase: false };
+      completeAI.mockResolvedValueOnce({ text: JSON.stringify({ testCases: [candidate, candidate, candidate] }), finishReason });
+      const result = await execute("mutation($i:String!){generateTestCases(issueId:$i){id}}", { user: completionUser, db: prisma }, { i: criteriaIssueId });
+      expect(result.errors?.[0]?.extensions?.code).toBe("AI_INVALID_RESPONSE");
+      expect(await prisma.testCase.count({ where: { issueId: criteriaIssueId } })).toBe(1);
+      expect(await prisma.testCase.findUnique({ where: { id: criteriaDraftId } })).not.toBeNull();
+    });
+  });
+
+  it("shows a source string argument as escaped JSON and identifies the invalid argument during repair", async () => {
+    visionKeys(false);
+    reply({ calls: [{ ...call, args: ["Hello World"] }] });
+    reply({ calls: [{ ...call, args: ["Hello World"] }] });
+    const result = await data(await analyze(admin()));
+    expect(result.failures[0].error).toContain("args.0:");
+    expect(completeAI.mock.calls[0]![0].messages[0].content).toContain(JSON.stringify({ file: "src/example.ts", export: "format_text", args: [JSON.stringify("Hello World")] }));
+    expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("args.0:");
+  });
+
+  it("keeps the field path when canonical import lifting exceeds the scenario schema", async () => {
+    visionKeys(false);
+    const source = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { issueId } });
+    await prisma.sourceSnapshot.update({ where: { issueId }, data: { framework: "PYTEST", fileTree: [{ path: "src/fee.py" }] } });
+    const scenario = { title: "Calculate the fee", imports: ["fee", "helper", "value", "other"].map(name => ({ file: "src/fee.py", names: [name] })), body: "import math\nreturn fee(100)" };
+    try {
+      reply({ calls: [scenario] });
+      reply({ calls: [scenario] });
+      const result = await data(await analyze(admin()));
+      expect(result.calls).toEqual([]);
+      expect(result.failures[0].error).toContain("imports:");
+      expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("imports:");
+    } finally {
+      await prisma.sourceSnapshot.update({ where: { issueId }, data: { framework: source.framework, fileTree: source.fileTree! } });
+    }
+  });
+
+  it("keeps the full expected result and unknown fixture answers in symptom intake", async () => {
+    visionKeys(false);
+    const expected = "Login should open the dashboard. " + "Preserve the signed in session. ".repeat(25);
+    reply({ calls: [], questions: [{ text: "Which actions fail and what error appears?" }] });
+    const result = await data(await analyze(admin(), expected));
+    expect(result.questions).toHaveLength(1);
+    const messages = completeAI.mock.calls[0]![0].messages;
+    expect(JSON.parse(messages[1].content).expectedResult).toBe(expected);
+    expect(messages[0].content).toContain("symptoms");
+    expect(messages[0].content).not.toContain("which function or file holds the bug");
+  });
+
+  it("enforces typed oracle confirmation at the API and preserves a legitimate type change", async () => {
+    await execute("mutation($i:String!,$c:String!){enqueueBugProbes(issueId:$i,calls:$c,fresh:true){id}}", { user: admin(), db: prisma }, { i: issueId, c: JSON.stringify([call]) });
+    const probe = await prisma.bugProbe.findFirstOrThrow({ where: { issueId, status: "QUEUED" }, orderBy: { createdAt: "desc" } });
+    await prisma.bugProbe.update({ where: { id: probe.id }, data: { status: "DONE", actual: '\"0\"' } });
+    const example = { id: "EX-1", kind: "bug", call, probeId: probe.id, expected: "1" };
+    const confirm = (e: unknown) => execute(CONFIRM, { user: admin(), db: prisma }, { i: issueId, e: JSON.stringify([e]), r: "Return numeric one" });
+    const held = await confirm(example);
+    expect(held.errors).toBeUndefined();
+    expect(held.data?.confirmBugBriefV2).toMatchObject({ briefHash: null, errors: [expect.stringContaining("ORACLE_TYPE_CONFIRMATION")] });
+    expect((await confirm({ ...example, oracleConfirmation: { actual: '\"0\"', expected: "1", contract: "The public result must be a number, not text." } })).data?.confirmBugBriefV2).toMatchObject({ errors: [], briefHash: expect.any(String) });
+  });
+
+  it("redacts invalid probe diagnostics on partial success before returning them", async () => {
+    visionKeys(false);
+    reply({ calls: [call, { ...call, expected: 30, note: "ops@example.com" }] });
+    const result = await data(await analyze(admin()));
+    expect(result.calls).toEqual([call]);
+    expect(result.failures).toHaveLength(1);
+    expect(JSON.stringify(result.failures)).not.toContain("ops@example.com");
+    expect(result.failures[0].error).toContain("expected: Expected string");
+  });
+
+  it("rejects a no-op hook through analysis, enqueue and direct confirmation", async () => {
+    visionKeys(false);
+    const noop = { title: "Render hook after timeout", imports: [{ file: "src/fee.ts", names: ["fee"] }], body: "return typeof fee;" };
+    reply({ calls: [call, noop] });
+    const result = await data(await analyze(admin()));
+    expect(result.calls).toEqual([call]);
+    expect(result.failures[0].error).toContain("NO_BEHAVIOR_OBSERVED");
+    const enqueue = await execute("mutation($i:String!,$c:String!){enqueueBugProbes(issueId:$i,calls:$c){id}}", { user: admin(), db: prisma }, { i: issueId, c: JSON.stringify([noop]) });
+    expect(enqueue.errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+    const confirm = await execute(CONFIRM, { user: admin(), db: prisma }, { i: issueId, e: JSON.stringify([{ id: "EX-1", kind: "bug", call: noop, probeId: "old-probe", expected: "1" }]) });
+    expect(confirm.errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+  });
+
+  it("returns an actionable missing capability instead of a substitute call", async () => {
+    visionKeys(false);
+    reply({ calls: [call], setup: { capability: "browser_storage", action: "Provide an isolated browser storage fixture and local session." } });
+    const result = await data(await analyze(admin()));
+    expect(result.calls).toEqual([]);
+    expect(result.reason).toBe("NEEDS_SETUP");
+    expect(result.setup).toEqual({ capability: "browser_storage", action: "Provide an isolated browser storage fixture and local session." });
+  });
+
+  it("routes a repeatedly rejected hook observation to a component and clock fixture", async () => {
+    visionKeys(false);
+    const snapshot = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { issueId } });
+    const hook = { title: "Wait for timeout", imports: [{ file: "src/hooks/use-progress.ts", names: ["useProgress"] }], body: "return typeof useProgress;" };
+    await prisma.sourceSnapshot.update({ where: { issueId }, data: { fileTree: [{ path: "src/hooks/use-progress.ts" }], symbols: { useProgress: ["src/hooks/use-progress.ts"] } } });
+    try {
+      reply({ calls: [hook] });
+      reply({ calls: [hook] });
+      expect(await data(await analyze(admin(), "useProgress() should keep waiting until the next poll"))).toMatchObject({ calls: [], reason: "NEEDS_SETUP", setup: { capability: "component_clock", action: expect.stringContaining("deterministic clock") } });
+    } finally { await prisma.sourceSnapshot.update({ where: { issueId }, data: { fileTree: snapshot.fileTree!, symbols: snapshot.symbols! } }); }
   });
 
   it("rate limits analysis", async () => {

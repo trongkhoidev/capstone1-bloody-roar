@@ -7,6 +7,8 @@ import { BugBrief, briefHash } from "@bloody-roar/shared/testgen";
 import { command } from "../src/runner/command";
 import type { JobContext } from "../src/runtime/scheduler";
 
+const security = { securityStatus: "PASSED" as const, contentHash: "b".repeat(64), securityReport: { version: "a".repeat(64), contentHash: "b".repeat(64), complete: true, findings: [], engines: { gitleaks: "fixture", clamav: "fixture" }, issues: [], scanMs: 1 } };
+
 export async function testgenFixture(actual = "2", expected = "2.5", extra: Array<{ id: string; input: string; actual: string; expected: string }> = [], source = "export const fee = (a: number) => a * 0.02;\n", packageJson = '{"type":"module","devDependencies":{"vitest":"2.1.9"}}', input = "fee(100)") {
   const root = await mkdtemp(path.join(tmpdir(), "br-testgen-"));
   const wallet = randomUUID();
@@ -35,7 +37,7 @@ export async function testgenFixture(actual = "2", expected = "2.5", extra: Arra
     const user = await prisma.user.create({ data: { walletAddress: wallet } });
     const token = await prisma.token.create({ data: { name: "Testgen", symbol: "TG", address: wallet, chainId: 31337, decimals: 6 } });
     const issue = await prisma.issue.create({ data: { category: "BUG_FIX", title: "Fee regression", description: "The current fee is too low.", clientId: user.id, tokenId: token.id, bountyAmount: 10, brief, briefHash: hash } });
-    await prisma.sourceSnapshot.create({ data: { issueId: issue.id, status: "READY", framework: "VITEST", storagePath, sha256, fileTree: [{ path: "src/fee.ts", size: source.length }], skeleton: {} } });
+    await prisma.sourceSnapshot.create({ data: { ...security, issueId: issue.id, status: "READY", framework: "VITEST", storagePath, sha256, fileTree: [{ path: "src/fee.ts", size: source.length }], skeleton: {} } });
     const run = await prisma.testGenRun.create({ data: { issueId: issue.id, createdById: user.id, briefHash: hash, sourceSha256: sha256 } });
     const ctx = {
       db: prisma, config: { testRunnerEnabled: true, snapshotDir: path.join(root, "snapshots") },
@@ -55,4 +57,78 @@ export function fixtureCompletion(actualLiteral = "2", importPath = "../src/fee"
     testCode: `import { test, expect } from "vitest"; import { fee } from "${importPath}"; test("[TC:{{ID}}] fee(100)", () => expect(fee(100)).toEqual(__BR_EXPECT__));`,
     actualLiteral, expectedLiteral,
   }], skipped: [] });
+}
+
+type Seed = { id: string; kind: "bug" | "guard"; call: { file: string; export: string; args: string[] }; expected: string };
+
+export async function coverageFixture({ files, description, seeds, packageJson = '{"type":"module","devDependencies":{"vitest":"2.1.9"}}' }: { files: Record<string, string>; description: string; seeds: Seed[]; packageJson?: string }) {
+  const { probeCallHash, probeVersion } = await import("@bloody-roar/database");
+  const { BugBriefV2 } = await import("@bloody-roar/shared/testgen");
+  const { measureCall } = await import("../src/jobs/bug-probes");
+  const root = await mkdtemp(path.join(tmpdir(), "br-coverage-"));
+  const wallet = randomUUID();
+  const cleanup = async () => {
+    await prisma.issue.deleteMany({ where: { client: { walletAddress: wallet } } });
+    await prisma.user.deleteMany({ where: { walletAddress: wallet } });
+    await prisma.token.deleteMany({ where: { address: wallet } });
+    await rm(root, { recursive: true, force: true });
+  };
+  const archive = async (name: string, tree: Record<string, string>) => {
+    const directory = path.join(root, name);
+    for (const [file, content] of Object.entries(tree)) {
+      await mkdir(path.dirname(path.join(directory, file)), { recursive: true });
+      await writeFile(path.join(directory, file), content);
+    }
+    await writeFile(path.join(directory, "package.json"), packageJson);
+    const storagePath = path.join(root, `${name}.tar.gz`);
+    const tar = await command(["tar", "czf", storagePath, "-C", directory, "."], root);
+    if (tar.code) throw new Error(tar.log);
+    return { storagePath, sha256: createHash("sha256").update(await readFile(storagePath)).digest("hex") };
+  };
+  try {
+    const fileTree = Object.entries(files).map(([file, content]) => ({ path: file, size: content.length }));
+    const { storagePath, sha256 } = await archive("source", files);
+    const user = await prisma.user.create({ data: { walletAddress: wallet } });
+    const token = await prisma.token.create({ data: { name: "Coverage", symbol: "CV", address: wallet, chainId: 31337, decimals: 6 } });
+    const issue = await prisma.issue.create({ data: { category: "BUG_FIX", title: "Coverage fixture", description, clientId: user.id, tokenId: token.id, bountyAmount: 10 } });
+    const source = await prisma.sourceSnapshot.create({ data: { ...security, issueId: issue.id, status: "READY", framework: "VITEST", storagePath, sha256, fileTree, skeleton: {} } });
+    const examples = [];
+    for (const seed of seeds) {
+      const measured = await measureCall({ snapshotPath: storagePath, framework: "VITEST", fileTree, call: seed.call });
+      if (!("actual" in measured)) throw new Error(`seed probe failed: ${JSON.stringify(measured)}`);
+      const probe = await prisma.bugProbe.create({ data: { issueId: issue.id, ownerId: user.id, snapshotId: source.id, sourceAttempt: source.attempt, framework: "VITEST", sourceSha256: sha256, version: probeVersion, call: seed.call, callHash: probeCallHash(seed.call), status: "DONE", actual: measured.actual, sandboxRuns: 1 } });
+      examples.push({ id: seed.id, kind: seed.kind, call: seed.call, expected: seed.expected, actual: measured.actual, actualSource: "probe", probeId: probe.id });
+    }
+    const brief = BugBriefV2.parse({ version: 2, kind: "BUG", description, examples });
+    const hash = briefHash(brief);
+    await prisma.issue.update({ where: { id: issue.id }, data: { brief, briefHash: hash } });
+    const queue = () => prisma.testGenRun.create({ data: { issueId: issue.id, createdById: user.id, briefHash: hash, sourceSha256: sha256, coverage: true } });
+    const ctx = { db: prisma, config: { testRunnerEnabled: true, snapshotDir: path.join(root, "snapshots") }, now: () => new Date(), log: { warn() {} } } as unknown as JobContext;
+    return { ctx, issue, user, brief, hash, source, storagePath, sha256, queue, archive, cleanup, root };
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+}
+
+export function plannerAI(plans: unknown | (() => unknown)) {
+  const requests: Array<{ system: string; prompt: string }> = [];
+  const complete = async (input: Parameters<typeof import("@bloody-roar/shared/ai/model-router").completeAI>[0], deps?: Parameters<typeof import("@bloody-roar/shared/ai/model-router").completeAI>[1]) => {
+    const { completeAI } = await import("@bloody-roar/shared/ai/model-router");
+    const key = process.env.DEEPSEEK_API_KEY, custom = process.env.AI_BASE_URL;
+    process.env.DEEPSEEK_API_KEY = "test-provider-key";
+    delete process.env.AI_BASE_URL;
+    try {
+      return await completeAI(input, { ...deps, fetcher: async (_url, init) => {
+        const messages = JSON.parse(String(init?.body)).messages as Array<{ role: string; content: string }>;
+        requests.push({ system: messages[0]!.content, prompt: messages.slice(1).map((message) => message.content).join("\n") });
+        const body = typeof plans === "function" ? (plans as () => unknown)() : plans;
+        return Response.json({ choices: [{ message: { content: typeof body === "string" ? body : JSON.stringify(body) } }], usage: { prompt_tokens: 3000, completion_tokens: 900 } });
+      } });
+    } finally {
+      if (key === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = key;
+      if (custom !== undefined) process.env.AI_BASE_URL = custom;
+    }
+  };
+  return { complete, requests };
 }

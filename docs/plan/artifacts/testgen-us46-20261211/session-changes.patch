@@ -1,0 +1,1379 @@
+--- a/apps/web/src/components/issues/coverage-plan.tsx
++++ b/apps/web/src/components/issues/coverage-plan.tsx
+@@ -29,6 +29,7 @@
+   CONFLICTING_EXPECTED: "Two sources disagree about the expected value", CONTRADICTS_SEED: "Contradicts one of your confirmed examples", IMPORT_PATH: "The file or export is not in the source",
+ };
+ const whyWaiting: Record<string, string> = {
++  DERIVATION_REQUIRES_REVIEW: "This AI formula agrees with the examples, but that does not establish the rule. Confirm this exact input and value against your requirements.",
+   NO_DERIVATION: "The rule applies, but the system cannot compute the value itself.", DERIVATION_UNBOUND: "The calculation uses a number your brief does not state.", DERIVATION_UNCHECKED: "The calculation could not be checked.",
+ };
+ 
+@@ -76,7 +77,7 @@
+ }
+ 
+ type CaseValidation = {
+-  plan?: { obligation: string; partition: string; hypothesis: string; reason: string; basis?: string; derivation?: string; quote?: string; where?: string; seed?: string };
++  plan?: { obligation: string; partition: string; hypothesis: string; reason: string; provenance?: string; basis?: string; derivation?: string; quote?: string; where?: string; seed?: string };
+   example?: { call: Parameters<typeof targetLabel>[0]; expected: string; actual: string }; observed?: string; evidence?: string; rerun?: string;
+ };
+ 
+@@ -85,7 +86,7 @@
+   try { parsed = validation ? JSON.parse(validation) : null; } catch { return null; }
+   if (!parsed?.plan || !parsed.example) return null;
+   const { plan, example } = parsed;
+-  const basis = plan.basis === "derived" ? `Calculated by the system as ${plan.derivation}, from your rule “${plan.quote}”.`
++  const basis = plan.provenance === "reviewed_rule" ? `Computed from the executable rule you specified for this target: ${plan.derivation}.` : plan.basis === "derived" ? `AI-inferred calculation ${plan.derivation}, proposed from “${plan.quote}”.`
+     : plan.basis === "client" ? "You confirmed this value." : "Taken from your confirmed example.";
+   return <dl className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
+     <div><dt className="inline font-medium">Input: </dt><dd className="mono inline break-words">{targetLabel(example.call)}</dd></div>
+--- a/apps/web/src/graphql/modules/ai/ai.module.ts
++++ b/apps/web/src/graphql/modules/ai/ai.module.ts
+@@ -413,10 +413,10 @@
+ A text argument needs source-code quotes INSIDE its JSON string. Exact JSON example: ${JSON.stringify({ file: `src/example.${framework === "PYTEST" ? "py" : "ts"}`, export: "format_text", args: [JSON.stringify("Hello World")] })}. args:["Hello World"] is invalid because Hello World is not a source literal. Preserve the argument type; never coerce every argument to text.
+ Every file must be an exact path from the snapshot.
+ Return the smallest observation whose entire expected value follows from the client's words. For a stated comparison such as "greater than 1", return the boolean comparison alone. Do not bundle unspecified intermediate values or diagnostic strings into the returned value.
+-A probe may include expected, the correct return value as a source literal, when the client's words (description, expectedResult or answers) state it or make it follow, for example the client says off-topic input must be rejected, so a probe on an off-topic input expects false. Always include quote, the words copied character for character from description, expectedResult or answers that it comes from. expected must be a JSON string containing a source literal: "30" means numeric 30, while "\\\"30\\\"" means text. Never send expected:30. Preserve dtype, unit and precision when required by acceptance criteria; return dtype.kind alongside values rather than coercing to int. Never stringify a numeric or boolean observation to simplify the oracle. A real type-changing bug needs the client to confirm the return contract. Write expected in the same shape the contract requires. Parts of the value the words do not decide, such as a score, take what the code in context computes for that input. If you cannot name a quote, leave expected out.
++A probe may include expected, the correct return value as a source literal, when the client's words (description, expectedResult or answers) state it or make it follow, for example the client says off-topic input must be rejected, so a probe on an off-topic input expects false. Always include quote, the words copied character for character from description, expectedResult or answers that it comes from. expected must be a JSON string containing a source literal: "30" means numeric 30, while "\\\"30\\\"" means text. Never send expected:30. Preserve dtype, unit and precision when required by acceptance criteria; return dtype.kind alongside values rather than coercing to int. Never stringify a numeric or boolean observation to simplify the oracle. A real type-changing bug needs the client to confirm the return contract. Write expected in the same shape the contract requires. Parts of the value the words do not decide must remain pending confirmation; source or baseline output is never authority for expected values. If you cannot name a quote, leave expected out.
+ A probe may include criterion, the number of the acceptance criterion in criteria that it checks. When focusCriterion is set, every probe must check that criterion.
+ If attempts lists probes that failed to run, fix them or propose different ones.
+-The runner supports literal calls and bounded in-memory scenarios only. Component clocks, live HTTP/provider sessions, PostgreSQL concurrency and browser storage need separate reviewed fixtures that are not available here. If those capabilities are essential, return calls:[], reason:"NEEDS_SETUP", setup:{capability:"component_clock"|"http_provider"|"postgres_concurrency"|"browser_storage",action:"the missing local fixture and what it must control"}. An injected offline provider function may be used when it is already a public seam. Never replace missing behavior with typeof or an independent calculation. Never request secrets or production OAuth/payment access.
++The runner supports literal calls, bounded in-memory scenarios, and one fixed reviewed lifecycle profile. For the saved internal UCYield useCommitProgress lifecycle only, use {profile:"ucyield-internal-v1",title:"Internal saved record verification lifecycle",imports:[{file:"apps/issuer-dashboard/src/hooks/use-commit-progress.ts",names:["useCommitProgress"]}],body:"return await lifecycle();"}. It returns before, atDeadline (phase,notice,polling), completed, failed, retried, afterUnmountRequests and transactions using renderer, fake clock and offline seams. Do not infer unspecified expected fields; ask for confirmation. Other component clocks, live HTTP/provider sessions, PostgreSQL concurrency and browser storage need separate reviewed fixtures that are not available here. If those capabilities are essential, return calls:[], reason:"NEEDS_SETUP", setup:{capability:"component_clock"|"http_provider"|"postgres_concurrency"|"browser_storage",action:"the missing local fixture and what it must control"}. An injected offline provider function may be used when it is already a public seam. Never replace missing behavior with typeof or an independent calculation. Never request secrets or production OAuth/payment access.
+ If the screenshot notes conflict with the text or may show a different bug, add imageQuestion: one short yes/no question about the screenshot.
+ Return JSON {calls:[...probes], questions?:[...], imageQuestion?, reason?}. Each probe is one flat object, for example {"file":"src/a.mjs","export":"fee","args":["100"],"criterion":1} or {"title":"...","imports":[{"file":"src/a.mjs","names":["fee"]}],"body":"return fee(100);"}, never wrapped in a "call" or "scenario" key.`;
+ const ASK_RULE = "If you cannot propose a probe because information is missing, return calls:[] and questions: up to 3 short questions for the client, each {text, options?} with up to 4 short options when the answer is a choice. Ask only for what you need to write a probe: actual and expected symptoms, reproduction actions, frequency, environment, or missing local fixtures. Clients do not need to know file or symbol names; use source/context to locate them. Keep unavailable answers unknown. Never ask for something the description, expectedResult or answers already state.";
+--- a/apps/web/src/test/coverage-plan.db.test.ts
++++ b/apps/web/src/test/coverage-plan.db.test.ts
+@@ -59,25 +59,26 @@
+     expect(result.errors).toBeUndefined();
+     const { review } = (result.data!.testPlan as { review: string });
+     const parsed = JSON.parse(review);
+-    expect(parsed.selected).toEqual(["SC-1"]);
++    expect(parsed.selected).toEqual([]);
+     expect(parsed.range).toEqual([5, 8]);
+     const report = JSON.parse((result.data!.testPlan as { report: string }).report);
+-    expect(report).toMatchObject({ planned: 2, verified: 0, needsInfo: 2, notRun: 2, severity: "low" });
++    expect(report).toMatchObject({ planned: 1, verified: 0, needsInfo: 3, notRun: 1, severity: "low" });
+     expect(report.uncovered.map((item: { id: string }) => item.id)).toEqual(["O-1"]);
+     expect(parsed.decisions.map((item: { id: string; status: string; reason?: string }) => [item.id, item.status, item.reason])).toEqual([
+-      ["SC-1", "eligible", undefined], ["SC-2", "needs_confirmation", "NO_DERIVATION"], ["SC-3", "needs_info", undefined],
++      ["SC-1", "needs_confirmation", "DERIVATION_REQUIRES_REVIEW"], ["SC-2", "needs_confirmation", "NO_DERIVATION"], ["SC-3", "needs_info", undefined],
+     ]);
+   });
+ 
+   it("stores a client's concrete expected value and refuses cases that wait for nothing", async () => {
+     const run = async (candidateId: string, expected: string, user = owner) => execute(CONFIRM, as(user), { i: issueId, p: (await prisma.testPlan.findUniqueOrThrow({ where: { issueId } })).id, c: candidateId, e: expected });
+     expect((await run("SC-2", "50", other)).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
++    expect((await run("SC-1", "0")).errors).toBeUndefined();
+     expect((await run("SC-1", "0")).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+     expect((await run("SC-2", "fee(100) + 1")).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+     const confirmed = await run("SC-2", "50");
+     expect(confirmed.errors).toBeUndefined();
+     const data = confirmed.data!.confirmPlanExpected as { review: string; confirmations: string };
+-    expect(JSON.parse(data.confirmations)).toEqual({ "SC-2": "50" });
++    expect(JSON.parse(data.confirmations)).toEqual({ "SC-1": "0", "SC-2": "50" });
+     expect(JSON.parse(data.review).decisions[1]).toMatchObject({ id: "SC-2", status: "eligible", basis: "client", expected: "50" });
+     expect(JSON.parse(data.review).selected).toEqual(["SC-1", "SC-2"]);
+     const withAnswer = await run("SC-3", "0");
+@@ -106,7 +107,7 @@
+     expect((await prisma.testPlan.findUniqueOrThrow({ where: { id: newPlan.id } })).confirmations).toEqual({});
+     expect((await answer(newPlan.id)).errors).toBeUndefined();
+ 
+-    const base = { issueId, source: "AI" as const, title: "SC-1 case", description: "a derived case", given: "a VIP amount", when: "the fee is computed", then: "the fee is zero", criterionRef: "SC-1" };
++    const base = { issueId, source: "AI" as const, title: "SC-2 case", description: "a derived case", given: "a VIP amount", when: "the fee is computed", then: "the fee is zero", criterionRef: "SC-2" };
+     const stale = await prisma.testCase.create({ data: { ...base, validation: { planId: oldPlan.id, rerun: "stable", briefHash: hashes, sourceSha256: "b".repeat(64) } } });
+     const read = async () => JSON.parse(((await execute(PLAN, as(owner), { i: issueId })).data!.testPlan as { report: string }).report);
+     expect(await read()).toMatchObject({ verified: 0, unconfirmed: 0 });
+--- a/apps/web/src/test/coverage-plan.test.tsx
++++ b/apps/web/src/test/coverage-plan.test.tsx
+@@ -75,7 +75,7 @@
+     });
+     render(<PlanDetails validation={validation} expectBaseFail />);
+     expect(screen.getByText('computeFee(49, "VIP")')).toBeInTheDocument();
+-    expect(screen.getByText(/Calculated by the system as floor\(\$1 \* 100 \/ 10000\), from your rule “VIP pays 100 basis points”/)).toBeInTheDocument();
++    expect(screen.getByText(/AI-inferred calculation floor\(\$1 \* 100 \/ 10000\), proposed from “VIP pays 100 basis points”/)).toBeInTheDocument();
+     expect(screen.getByText(/applies the minimum fee to VIP/)).toBeInTheDocument();
+     expect(screen.getByText(/The current code returned 50. The expected value fails on it, confirmed in a second independent run/)).toBeInTheDocument();
+     expect(obligationOf(validation)).toBe("O-1");
+--- a/apps/worker/scripts/evaluate-testgen.ts
++++ b/apps/worker/scripts/evaluate-testgen.ts
+@@ -6,8 +6,13 @@
+ import { probeFailure } from "../src/jobs/bug-probes";
+ import { dependencyCacheDir, runInSandbox } from "../src/runner/sandbox";
+ 
++export function oracleVerdict(suggested: unknown, gold: string | undefined, framework: TestgenFramework) {
++  if (gold === undefined) return "unreviewed" as const;
++  return typeof suggested === "string" && !literalTypesDiffer(suggested, gold, framework) && sameValue(suggested, gold, framework) ? "correct" as const : "incorrect" as const;
++}
++
+ const variants = ["base", "correct", "wrong"] as const;
+-type Verdict = { status: string; stage?: string; detail?: string; archiveSha256?: string };
++type Verdict = { cache?: string; timings?: Awaited<ReturnType<typeof runInSandbox>>["timings"]; status: string; stage?: string; detail?: string; archiveSha256?: string };
+ export function finalVerdict(results: Record<(typeof variants)[number], Verdict>) {
+   return { correctAccepted: results.correct.status === "passed", discriminates: results.base.status === "assertion_failed" && results.correct.status === "passed" && results.wrong.status === "assertion_failed" };
+ }
+@@ -21,7 +26,7 @@
+ type Measurement = { id: string; probe: number; base?: string; correct?: string; wrong?: string };
+ const hash = (content: string | Uint8Array) => createHash("sha256").update(content).digest("hex");
+ 
+-export async function evaluateArtifacts(input: { analysisPath: string; measurementsPath: string; archiveDir: string }) {
++export async function evaluateArtifacts(input: { analysisPath: string; measurementsPath: string; archiveDir: string; goldPath?: string }) {
+   input = { ...input, archiveDir: path.resolve(input.archiveDir) };
+   const analysisBytes = new Uint8Array(await Bun.file(input.analysisPath).arrayBuffer());
+   const measurementBytes = new Uint8Array(await Bun.file(input.measurementsPath).arrayBuffer());
+@@ -29,6 +34,9 @@
+   assert(Array.isArray(analyses) && analyses.every((item) => /^[\w-]+$/.test(item.id) && ["VITEST", "PYTEST"].includes(item.framework)), "Invalid analysis artifact");
+   const measured = JSON.parse(new TextDecoder().decode(measurementBytes)) as Measurement[];
+   assert(Array.isArray(measured), "Invalid measurements artifact");
++  const gold = input.goldPath ? await Bun.file(input.goldPath).json() as { version: number; cases: { id: string; sourceSha256: string; expectations: { target: unknown; expected: string; provenance: string }[] }[] } : null;
++  assert(!gold || gold.version === 1 && Array.isArray(gold.cases), "Invalid evaluation gold");
++  const started = performance.now();
+   const cases = [];
+   for (const item of analyses) {
+     const calls = item.rounds?.at(-1)?.calls ?? [];
+@@ -36,7 +44,13 @@
+     const files = [];
+     for (const [i, raw] of calls.entries()) {
+       const record = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+-      const { expected, quote: _quote, criterion: _criterion, ...target } = record;
++      const { expected: suggested, quote: _quote, criterion: _criterion, ...target } = record;
++      const goldCase = gold?.cases.find(row => row.id === item.id);
++      const goldExpectation = goldCase?.expectations.find(row => JSON.stringify(ProbeTarget.parse(row.target)) === JSON.stringify(ProbeTarget.safeParse(target).data));
++      if (goldCase) assert(goldCase.sourceSha256 === hash(new Uint8Array(await Bun.file(path.join(input.archiveDir, `${item.id}.tar.gz`)).arrayBuffer())), "Gold source hash mismatch");
++      if (goldExpectation) assert(["client_contract", "reviewed_rule"].includes(goldExpectation.provenance) && typeof goldExpectation.expected === "string", "Gold provenance unavailable");
++      const expected = gold ? goldExpectation?.expected : suggested;
++      const oracle = oracleVerdict(suggested, goldExpectation?.expected, item.framework);
+       const measurement = measured.find((row) => row.id === item.id && row.probe === i + 1);
+       const values = Object.fromEntries(variants.map((variant) => [variant, measurement?.[variant]]));
+       const good = (value: unknown): value is string => typeof value === "string" && !value.startsWith("ERR ");
+@@ -59,7 +73,7 @@
+       else for (const variant of variants) results[variant] = { status: "not_run", stage: "oracle", detail: unavailable ?? "TEMPLATE_INVALID" };
+       const correct = values.correct;
+       const representationMismatch = typeof expected === "string" && good(correct) ? literalTypesDiffer(correct, expected, item.framework) : null;
+-      probes.push({ probe: i + 1, expected: expected ?? null, actualType: good(values.base) ? literalType(values.base, item.framework) : null, expectedType: typeof expected === "string" ? literalType(expected, item.framework) : null, representationMismatch, probeValueDifference: good(values.base) && good(correct) ? !sameValue(values.base, correct, item.framework) : null, results, testSha256: file ? hash(file.code) : null, fileId: file?.id, correctAccepted: false, discriminates: false });
++      probes.push({ oracle, oracleProvenance: goldExpectation?.provenance ?? "ai_inference", probe: i + 1, expected: expected ?? null, actualType: good(values.base) ? literalType(values.base, item.framework) : null, expectedType: typeof expected === "string" ? literalType(expected, item.framework) : null, representationMismatch, probeValueDifference: good(values.base) && good(correct) ? !sameValue(values.base, correct, item.framework) : null, results, testSha256: file ? hash(file.code) : null, fileId: file?.id, correctAccepted: false, discriminates: false });
+     }
+     for (const variant of variants) {
+       if (!files.length) continue;
+@@ -74,7 +88,7 @@
+         const result = run.results.find((row) => row.testCaseId === probe.fileId);
+         const failure = !result ? probeFailure(run).error.split(": ") : null;
+         const status = run.status === "timeout" ? "TIMEOUT" : result?.status === "passed" ? "passed" : result?.assertion ? "assertion_failed" : failure?.[0] ?? classifyFailure(result?.message);
+-        probe.results[variant] = { status, stage: failure?.[1] ?? (result?.message?.startsWith("Collection failure:") ? "collection" : "final_assertion"), detail: (result?.message ?? run.log).slice(-1000), archiveSha256 };
++        probe.results[variant] = { status, stage: failure?.[1] ?? (result?.message?.startsWith("Collection failure:") ? "collection" : "final_assertion"), detail: (result?.message ?? run.log).slice(-1000), archiveSha256, cache: run.cache, timings: run.timings };
+       }
+     }
+     for (const probe of probes) Object.assign(probe, finalVerdict(probe.results));
+@@ -82,13 +96,13 @@
+   }
+   const finalTests = cases.flatMap((item) => item.probes).filter((probe) => probe.testSha256 !== null);
+   const execution = { finalTestProbes: finalTests.length, notRunProbes: cases.flatMap((item) => item.probes).length - finalTests.length, sandboxInvocations: cases.reduce((total, item) => total + variants.filter((variant) => item.probes.some((probe) => probe.results[variant].archiveSha256)).length, 0), finalVerdicts: finalTests.flatMap((probe) => Object.values(probe.results)).length };
+-  return { version: 1, execution, behaviorEvidence: "pending_independent_review", oracleEvidence: "original_model_suggestion_not_client_gold", analysisSha256: hash(analysisBytes), measurementsSha256: hash(measurementBytes), summary: evaluationSummary(cases), cases };
++  return { version: 2, elapsedMs: performance.now() - started, goldSha256: input.goldPath ? hash(new Uint8Array(await Bun.file(input.goldPath).arrayBuffer())) : null, oracleSummary: { correct: cases.flatMap(item => item.probes).filter(probe => probe.oracle === "correct").length, incorrect: cases.flatMap(item => item.probes).filter(probe => probe.oracle === "incorrect").length, unreviewed: cases.flatMap(item => item.probes).filter(probe => probe.oracle === "unreviewed").length }, execution, behaviorEvidence: "pending_independent_review", oracleEvidence: gold ? "evaluation_only_gold" : "original_model_suggestion_not_client_gold", analysisSha256: hash(analysisBytes), measurementsSha256: hash(measurementBytes), summary: evaluationSummary(cases), cases };
+ }
+ 
+ if (import.meta.main) {
+-  const [analysisPath, measurementsPath, archiveDir, output] = process.argv.slice(2);
++  const [analysisPath, measurementsPath, archiveDir, output, goldPath] = process.argv.slice(2);
+   if (!analysisPath || !measurementsPath || !archiveDir || !output || await Bun.file(output).exists()) throw new Error("Supply analysis, measurements, archive directory and a NEW output path");
+-  const result = await evaluateArtifacts({ analysisPath, measurementsPath, archiveDir });
++  const result = await evaluateArtifacts({ analysisPath, measurementsPath, archiveDir, goldPath });
+   await Bun.write(output, JSON.stringify(result, null, 2));
+   console.log(JSON.stringify(result.summary));
+ }
+--- a/apps/worker/src/jobs/bug-probes.ts
++++ b/apps/worker/src/jobs/bug-probes.ts
+@@ -8,9 +8,9 @@
+ import type { Job } from "../runtime/scheduler";
+ 
+ export function probeFailure(run: { status: string; log: string; results: { message?: string }[] }) {
+-  if (run.status === "timeout") return { error: "TIMEOUT: execution" };
+   const text = run.results[0]?.message || run.log;
+   const stage = /Dependency install failed/.test(run.log) ? "setup" : /^Collection failure:/.test(text) ? "collection" : "execution";
++  if (run.status === "timeout") return { error: `TIMEOUT: ${stage}` };
+   const kind = stage === "setup" ? "DEPENDENCIES" : classifyFailure(text);
+   const detail = scanAndMask(text).content.replace(/\/work\/[^\s:]+(?::\d+)*:?\s*/g, "").split("\n").map((line) => line.trim()).find((line) => /Error|Exception|ERROR|Dependency install failed/.test(line)) ?? text;
+   return { error: `${kind}: ${stage}: ${scanAndMask(detail).content.slice(0, 200)}` };
+--- a/apps/worker/src/jobs/testgen.ts
++++ b/apps/worker/src/jobs/testgen.ts
+@@ -8,7 +8,7 @@
+ import {
+   StoredBugBrief, generateCallTest, checkCallBrief, type BugBriefV2, parseGeneratedTests, GENERATE_MESSAGE, LITERAL_ERROR, REPAIR_MESSAGE, briefHash, buildMessages, buildRepoContext,
+   instantiate, isLiteral, literalMatches, receivedFromMessage, savedTemplate, rebuildBudgetTest, staticCheck, testContentHash, type EvidenceRound, type GeneratedTest,
+-  CoveragePlan, DerivedExample, PLAN_BATCH, PLAN_MESSAGE, buildPlanMessages, canonicalLiteral, canonicalTarget, hasStableEvidence, parseCoveragePlan, planCallTest, planReadList, planTexts, planContentHash, reviewPlan, literalTypesDiffer, sameValue, type Decision, type PlanCandidate,
++  importedFiles, sourceFilePaths, CoveragePlan, DerivedExample, PLAN_BATCH, PLAN_MESSAGE, buildPlanMessages, canonicalLiteral, canonicalTarget, testApprovalEligible, parseCoveragePlan, planCallTest, planReadList, planTexts, planContentHash, reviewPlan, literalTypesDiffer, sameValue, type Decision, type PlanCandidate,
+ } from "@bloody-roar/shared/testgen";
+ import { measureCall } from "./bug-probes";
+ import { notifyNotificationCreated } from "../indexer/notify";
+@@ -119,7 +119,7 @@
+             plan: {
+               obligation: meta.candidate.obligation, partition: meta.candidate.partition, technique: meta.candidate.technique, condition: meta.candidate.condition,
+               observable: meta.candidate.observable, hypothesis: meta.candidate.hypothesis, reason: meta.candidate.reason, seed: meta.candidate.seed, criterion: meta.candidate.criterion,
+-              basis: meta.decision.basis, where: meta.decision.where, derivation: meta.decision.basis === "derived" ? meta.decision.detail : undefined,
++              boundary: meta.candidate.boundary, provenance: meta.decision.provenance, basis: meta.decision.basis, where: meta.decision.where, derivation: meta.decision.basis === "derived" ? meta.decision.detail : undefined,
+               expectedSource: source!.source.type, quote: source!.source.type === "rule" ? source!.source.quote : undefined,
+             },
+           } : example ? { templateVersion: "call-v2", kind: example.kind, call: example.call, probeId: example.probeId } : { templateVersion: "legacy-generated-v1", kind: "bug", template: test }),
+@@ -162,6 +162,14 @@
+     }
+     if (target && rebuilt && !brief.examples.some((item) => item.id === target.criterionRef)) {
+       const stored = DerivedExample.parse((target.validation as { example: unknown }).example);
++      const plan = CoveragePlan.parse(issue.testPlan!.plan);
++      const review = reviewPlan({ plan, brief: confirmed!, framework, fileTree: source.fileTree, texts: planTexts(confirmed!, issue.description), confirmations: issue.testPlan!.confirmations as Record<string, string> });
++      const candidate = plan.candidates.find(item => item.id === stored.id);
++      const decision = review.decisions.find(item => item.id === stored.id);
++      if (!candidate || decision?.status !== "eligible" || decision.expected !== stored.expected) throw new NotReverifiable();
++      planId = issue.testPlan!.id;
++      planSha256 = planContentHash(plan);
++      metas.set(stored.id, { candidate, decision });
+       derived.set(stored.id, stored);
+       examples.set(stored.id, { id: stored.id, status: "checking" });
+       caseIds.set(stored.id, target.id);
+@@ -233,7 +241,7 @@
+       const guard = kindOf(test.exampleId) === "guard";
+       const round: EvidenceRound | undefined = obs?.status === "passed" &&
+         (guard ? fin?.status === "passed" : fin?.status === "failed" && finKind === "ASSERTION" && !mismatch)
+-        ? { nonce: result.nonce, obs: "passed", fin: guard ? "passed" : "assertion_failed" } : undefined;
++        ? { nonce: result.nonce, obs: "passed", fin: guard ? "passed" : "assertion_failed", cache: result.cache, timings: result.timings } : undefined;
+       return { obs, fin, obsKind: kind(obs), finKind, mismatch, round };
+     };
+ 
+@@ -346,6 +354,11 @@
+         const content = await readArchiveFile(storagePath, file, 1_048_576).catch(() => "");
+         return { path: file, content: content.includes("\0") ? "" : content };
+       }));
++      const dependencies = [...new Set(focus.flatMap(file => importedFiles(file.path, file.content, sourceFilePaths(source.fileTree))))].filter(file => !focus.some(item => item.path === file));
++      for (const file of dependencies.slice(0, 2)) {
++        const content = await readArchiveFile(storagePath, file, 1_048_576).catch(() => "");
++        if (content && !content.includes("\0")) focus.push({ path: file, content });
++      }
+       prefix = buildPlanMessages({ context: buildRepoContext({ fileTree: source.fileTree, skeleton: source.skeleton, focus, hints: [issue.description, confirmed!.description, ...confirmed!.examples.map(item => JSON.stringify(item.call))] }), brief: confirmed!, issue: { title: issue.title, description: issue.description }, framework });
+       history.splice(0, history.length, { role: "user", content: mask(PLAN_MESSAGE) });
+       let response = await ask(16_000);
+@@ -354,19 +367,25 @@
+         const kept = parsed.plan;
+         log.warn({ runId: run.id, finishReason, errors: parsed.errors.map(mask), excerpt: mask(response).slice(-1000) }, "Coverage candidates failed protocol validation");
+         history.push({ role: "assistant", content: mask(response) }, { role: "user", content: mask(`Repair these exact validation errors: ${parsed.errors.join("\n").slice(0, 4000)}. expected must be a STRING containing a source literal, never a JSON number or boolean. Return the full plan JSON again; preserve valid candidates and their obligations.`) });
+-        response = await ask(8_000);
+-        parsed = parseCoveragePlan(response, finishReason);
++        try {
++          response = await ask(8_000);
++          parsed = parseCoveragePlan(response, finishReason);
++        } catch (error) {
++          if (!kept || error instanceof Cancelled) throw error;
++          parsed = { plan: null, errors: [error instanceof BudgetExceeded ? "REPAIR_BUDGET: original candidates retained" : "REPAIR_UNAVAILABLE: repair request failed; original candidates retained"] };
++        }
+         if (kept) {
+           const obligations = [...kept.obligations, ...(parsed.plan?.obligations ?? []).filter(item => !kept.obligations.some(original => original.id === item.id))];
+           const faults = [...kept.faults, ...(parsed.plan?.faults ?? []).filter(item => !kept.faults.some(original => original.id === item.id))];
+-          const added = (parsed.plan?.candidates ?? []).filter(candidate => !kept.candidates.some(item => item.id === candidate.id) && obligations.some(item => item.id === candidate.obligation) && (!candidate.fault || faults.some(item => item.id === candidate.fault)));
+-          const merged = CoveragePlan.safeParse({ ...kept, obligations, faults, candidates: [...kept.candidates, ...added].slice(0, 60), gaps: [...kept.gaps.filter(gap => !gap.text.startsWith("candidates.")), ...(parsed.plan?.gaps ?? kept.gaps)].slice(0, 20) });
++          const added = (parsed.plan?.candidates ?? []).filter(candidate => !kept.candidates.some(item => item.id === candidate.id) && !(kept.rejectedCandidates ?? []).some(item => item.id === candidate.id && item.target && JSON.stringify(item.target) !== JSON.stringify(candidate.target)) && obligations.some(item => item.id === candidate.obligation) && (!candidate.fault || faults.some(item => item.id === candidate.fault)));
++          const rejectedCandidates = [...(kept.rejectedCandidates ?? []).filter(item => !item.id || !added.some(candidate => candidate.id === item.id)), ...(parsed.plan?.rejectedCandidates ?? [])].filter((item, i, all) => all.findIndex(other => other.id === item.id && other.reason === item.reason) === i);
++          const merged = CoveragePlan.safeParse({ ...kept, obligations, faults, rejectedCandidates, repairDiagnostics: [...(kept.repairDiagnostics ?? []), ...(parsed.errors.length ? [`Repair: ${parsed.errors.length} validation failures. ${parsed.errors.join("; ")}`.slice(0, 1500)] : [])].slice(0, 3), candidates: [...kept.candidates, ...added].slice(0, 60), gaps: [...rejectedCandidates.map(item => ({ text: `${item.id ?? "Unidentified candidate"}: ${item.reason}`.slice(0, 300) })), ...kept.gaps.filter(gap => !gap.text.startsWith("candidates.")), ...(parsed.plan?.gaps ?? []).filter(gap => !gap.text.startsWith("candidates."))].slice(0, 20) });
+           parsed.plan = merged.success ? merged.data : { ...kept, gaps: [{ text: "Repair exceeded plan limits. Original valid candidates were retained; reduce the repaired obligations and faults." }, ...kept.gaps].slice(0, 20) };
+         }
+       }
+       if (!parsed.plan) throw new Error(parsed.errors.join("; ").slice(0, 1500));
+       let plan = parsed.plan;
+-      plan = CoveragePlan.parse(JSON.parse(mask(JSON.stringify({ ...plan, notRead: [...new Set([...read.notRead, ...plan.notRead])].slice(0, 20) }))));
++      plan = CoveragePlan.parse(JSON.parse(mask(JSON.stringify({ ...plan, read: focus.filter(file => file.content).map(file => file.path), notRead: [...new Set([...read.notRead, ...dependencies.slice(2), ...plan.notRead])].filter(file => !focus.some(item => item.path === file && item.content)).slice(0, 20) }))));
+       return db.$transaction(async (tx) => {
+         await tx.$queryRaw`SELECT id FROM issues WHERE id = ${run.issueId} FOR UPDATE`;
+         await ensureCurrent(tx);
+@@ -392,7 +411,7 @@
+       let probe = await db.bugProbe.findFirst({ where: { ...scope, callHash, OR: [{ status: "DONE" }, { status: "FAILED", error: { in: stableProbeErrors } }] }, orderBy: { createdAt: "desc" } });
+       if (!probe) {
+         await ensureCurrent();
+-        if (exhausted() || budget.sandboxRuns >= sandboxCap) throw new BudgetExceeded();
++        if (exhausted() || deadline - now().getTime() < 270_000 || budget.sandboxRuns >= sandboxCap) throw new BudgetExceeded();
+         budget.sandboxRuns++;
+         await save();
+         const measured = await measureCall({ snapshotPath: storagePath, framework, fileTree: source.fileTree, call, cacheDir: dependencyCacheDir(config.snapshotDir, run.sourceSha256, framework) });
+@@ -433,7 +452,7 @@
+       const existing = await db.testCase.findMany({ where: { issueId: run.issueId, source: "AI", criterionRef: { in: review.selected } } });
+       const todo: string[] = [];
+       for (const id of review.selected) {
+-        const row = existing.find((item) => item.criterionRef === id && hasStableEvidence(item, run.briefHash, run.sourceSha256) && (item.validation as { planId?: string; planSha256?: string }).planId === prepared.id && (item.validation as { planSha256?: string }).planSha256 === planSha256);
++        const row = existing.find((item) => item.criterionRef === id && testApprovalEligible(item, { ...issue, testPlan: { id: prepared.id, plan: prepared.plan } }) && (item.validation as { planId?: string; planSha256?: string }).planId === prepared.id && (item.validation as { planSha256?: string }).planSha256 === planSha256);
+         if (row) {
+           examples.set(id, { id, status: "verified" });
+           published.add(id);
+--- a/apps/worker/src/runner/reporters/br_report.py
++++ b/apps/worker/src/runner/reporters/br_report.py
+@@ -3,8 +3,15 @@
+ from pathlib import Path
+ import re
+ import pytest
++import time
+ 
+ results = []
++started = time.perf_counter()
++collected = None
++
++def pytest_collection_finish(session):
++    global collected
++    collected = time.perf_counter()
+ 
+ @pytest.hookimpl(hookwrapper=True)
+ def pytest_runtest_makereport(item, call):
+@@ -26,4 +33,4 @@
+ def pytest_sessionfinish(session, exitstatus):
+     nonce = os.environ["BR_RUN_NONCE"]
+     with open(f"/work/.br-results-{nonce}.json", "x") as output:
+-        json.dump(dict(version=1, nonce=nonce, results=results), output)
++        json.dump(dict(version=1, nonce=nonce, results=results, timings=dict(collectionMs=(collected-started)*1000 if collected else None, testExecutionMs=(time.perf_counter()-collected)*1000 if collected else None)), output)
+--- a/apps/worker/src/runner/reporters/vitest.mjs
++++ b/apps/worker/src/runner/reporters/vitest.mjs
+@@ -28,6 +28,6 @@
+       }
+     }
+     const nonce = process.env.BR_RUN_NONCE;
+-    writeFileSync(`/work/.br-results-${nonce}.json`, JSON.stringify({ version: 1, nonce, results }), { flag: "wx" });
++    writeFileSync(`/work/.br-results-${nonce}.json`, JSON.stringify({ version: 1, nonce, results, timings: { collectionMs: files.reduce((sum, file) => sum + (file.collectDuration ?? 0), 0), testExecutionMs: files.reduce((sum, file) => sum + (file.result?.duration ?? 0), 0) } }), { flag: "wx" });
+   }
+ }
+--- a/apps/worker/src/runner/sandbox.ts
++++ b/apps/worker/src/runner/sandbox.ts
+@@ -74,15 +74,23 @@
+   return path.join(snapshotDir, "..", "deps-cache", `${sha256}-${framework}-runner3`);
+ }
+ 
++let activeContainers = 0;
++const containerWaiters: (() => void)[] = [];
++
+ async function docker(work: string, framework: SandboxSource["framework"], script: string, network: "none" | "bridge", timeout: number, nonce?: string) {
++  const queuedAt = performance.now();
++  if (activeContainers >= 2) await new Promise<void>(resolve => containerWaiters.push(resolve));
++  else activeContainers++;
+   const name = `br-${randomUUID()}`;
+   const image = framework === "VITEST" ? runnerImage : "python:3.12-slim";
+   const uid = process.getuid?.(), user = uid ? `${uid}:${process.getgid?.() || 1000}` : "1000:1000";
+   const args = ["docker", "run", "--rm", "--name", name, "--network", network, "--memory", "2g", "--cpus", "2", "--pids-limit", "256", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,size=256m", "--user", user, "-e", "HOME=/tmp", ...(nonce ? ["-v", fileURLToPath(new URL("./reporters", import.meta.url)) + ":/br-reporters:ro", "-e", "BR_RUN_NONCE=" + nonce] : []), "-e", "PYTHONPATH=/br-reporters:/work/.br-deps:/work/src:/work", "-e", "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1", "-v", `${work}:/work`, "-w", "/work", image, "sh", "-c", script];
+   try {
+-    return await command(args, work, timeout);
++    return await command(args, work, Math.max(1, timeout - (performance.now() - queuedAt)));
+   } finally {
+     await command(["docker", "rm", "-f", name], work, 10_000).catch(() => undefined);
++    const next = containerWaiters.shift();
++    if (next) next(); else activeContainers--;
+   }
+ }
+ 
+@@ -166,13 +174,16 @@
+ }
+ 
+ export async function runInSandbox(input: SandboxSource & { probe?: boolean; patchPath?: string; files: { id: string; path: string; code: string }[]; installCommand: string; timeoutMs?: number; deadlineMs?: number }) {
++  const started = performance.now();
++  const timings = { extractionMs: 0, dependenciesMs: 0, importCollectionExecutionMs: 0, collectionMs: null as number | null, testExecutionMs: null as number | null, totalMs: 0 };
++  let cache: "cold" | "warm" = "cold";
+   const nonce = randomUUID();
+   const root = await mkdtemp(path.join(tmpdir(), "br-run-")), work = path.join(root, "work");
+   const cacheDir = input.patchPath ? undefined : input.cacheDir;
+   const remaining = (limit: number) => Math.min(limit, Math.max(1, (input.deadlineMs ?? Infinity) - Date.now()));
+   let log = "";
+   let measurement: { actual: string } | { error: string } | undefined;
+-  const finish = (status: "passed" | "failed" | "error" | "timeout", results: CaseResult[] = []) => ({ nonce, status, results, measurement, log: log.slice(-20_000) });
++  const finish = (status: "passed" | "failed" | "error" | "timeout", results: CaseResult[] = []) => ({ nonce, status, results, measurement, cache, timings: { ...timings, totalMs: performance.now() - started }, log: log.slice(-20_000) });
+   try {
+     if (!input.files.length || input.files.some((f) => !validTestPath(f.path)) || new Set(input.files.map((f) => f.path)).size !== input.files.length) throw new Error("Invalid test file paths");
+     await mkdir(work);
+@@ -184,12 +195,15 @@
+         await copyDirectory(cacheDir, work, remaining(300_000));
+         await touchCache(cacheDir);
+         cached = true;
++        cache = "warm";
+       } catch {
+         await rm(work, { recursive: true, force: true });
+         await mkdir(work);
+       }
+     }
++    const extractionStart = performance.now();
+     if (!cached) await extractArchive(input.snapshotPath, work, remaining(120_000));
++    timings.extractionMs = performance.now() - extractionStart;
+     let pytestConfig = "[pytest]\n";
+     if (input.framework === "PYTEST") {
+       for (const name of ["pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"]) {
+@@ -241,7 +255,9 @@
+     }
+     await rm(path.join(work, "__bloodyroar__"), { recursive: true, force: true });
+     if (!cached) {
++      const dependencyStart = performance.now();
+       const installed = await installDependencies(work, input.framework, remaining(300_000));
++      timings.dependenciesMs = performance.now() - dependencyStart;
+       log = (log + installed.log).slice(-20_000);
+       if (installed.code) {
+         log = (log + "\nDependency install failed: " + (installed.timedOut ? "timed out" : installed.log.split("\n").map((line) => line.trim()).filter(Boolean).at(-1) ?? "no output").slice(0, 200)).slice(-20_000);
+@@ -276,7 +292,9 @@
+       await writeFile(path.join(work, testConfig), pytestConfig);
+     }
+     const testPaths = input.files.map((file) => `'${file.path.replaceAll("'", "'\\''")}'`).join(" ");
++    const executionStart = performance.now();
+     const result = await docker(work, input.framework, input.framework === "VITEST" ? `node /opt/br-runner/node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths} --reporter=/br-reporters/vitest.mjs` : `python -P -S -m pytest -p br_report -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} -q`, "none", remaining(input.timeoutMs ?? 600_000), nonce);
++    timings.importCollectionExecutionMs = performance.now() - executionStart;
+     log = (log + result.log).slice(-20_000);
+     if (result.timedOut) return finish("timeout");
+     const report = path.join(work, `.br-results-${nonce}.json`);
+@@ -285,6 +303,8 @@
+     if (!stat.isFile() || stat.size > 2_000_000) throw new Error("Invalid or oversized test report");
+     const text = await readFile(report, "utf8");
+     const results = readRunReport(text, nonce, input.files, result.code);
++    const stages = JSON.parse(text).timings;
++    for (const key of ["collectionMs", "testExecutionMs"] as const) if (typeof stages?.[key] === "number" && Number.isFinite(stages[key]) && stages[key] >= 0) timings[key] = stages[key];
+     if (input.probe && result.code === 0 && results.length === 1 && results[0]?.status === "passed") {
+       const output = path.join(work, `.br-probe-${nonce}.json`);
+       const stat = await lstat(output);
+--- a/apps/worker/test/bug-probe.test.ts
++++ b/apps/worker/test/bug-probe.test.ts
+@@ -25,6 +25,7 @@
+   const { probeFailure } = await import("../src/jobs/bug-probes");
+   expect(probeFailure({ status: "failed", log: "", results: [{ message: "Collection failure: Cannot find module consola" }] })).toEqual({ error: "IMPORT_ERROR: collection: Collection failure: Cannot find module consola" });
+   expect(probeFailure({ status: "error", log: "Dependency install failed", results: [] })).toEqual({ error: "DEPENDENCIES: setup: Dependency install failed" });
++  expect(probeFailure({ status: "timeout", log: "Dependency install failed: timed out", results: [] })).toEqual({ error: "TIMEOUT: setup" });
+   expect(probeFailure({ status: "timeout", log: "", results: [] })).toEqual({ error: "TIMEOUT: execution" });
+   expect(probeFailure({ status: "failed", log: "", results: [{ message: "Collection failure: SyntaxError: bad token" }] })).toEqual({ error: "SYNTAX_ERROR: collection: Collection failure: SyntaxError: bad token" });
+ });
+--- a/apps/worker/test/testgen-capacity.db.test.ts
++++ b/apps/worker/test/testgen-capacity.db.test.ts
+@@ -9,7 +9,7 @@
+ 
+ for (const total of [5, 20, 50]) {
+   test.skipIf(!enabled)(`runner capacity: ${total} distinct cases through batches, probes and the confirmation run (capacity only, not planner quality)`, async () => {
+-    const fixture = await coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription, seeds: [bandSeed] });
++    const fixture = await coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription + "\nReviewed oracle src/band.ts#band: floor($1 / 7) * 7", seeds: [bandSeed] });
+     try {
+       const run = await fixture.queue();
+       const started = Date.now();
+--- a/apps/worker/test/testgen-coverage-faults.db.test.ts
++++ b/apps/worker/test/testgen-coverage-faults.db.test.ts
+@@ -18,7 +18,7 @@
+ afterEach(() => { fault = null; calls = 0; });
+ 
+ const enabled = Boolean(process.env.TEST_DATABASE_URL && process.env.DOCKER_TESTS);
+-const bandFixture = () => coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription, seeds: [bandSeed] });
++const bandFixture = () => coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription + "\nReviewed oracle src/band.ts#band: floor($1 / 7) * 7", seeds: [bandSeed] });
+ const drafts = async (issueId: string) => (await prisma.testCase.findMany({ where: { issueId }, orderBy: { criterionRef: "asc" } }));
+ const isProbe = (input: Parameters<Sandbox>[0]) => Boolean(input.probe);
+ 
+--- a/apps/worker/test/testgen-coverage.db.test.ts
++++ b/apps/worker/test/testgen-coverage.db.test.ts
+@@ -10,17 +10,17 @@
+ type Fixture = Awaited<ReturnType<typeof coverageFixture>>;
+ 
+ const searchFixture = () => coverageFixture({
+-  files: { [searchFile]: searchSources.baseline }, description: searchDescription,
++  files: { [searchFile]: searchSources.baseline }, description: searchDescription + "\nReviewed oracle src/search.ts#firstIndex: indexOf($1, $2)",
+   seeds: [
+     { id: "EX-1", kind: "bug", call: { file: searchFile, export: "firstIndex", args: ["[1,2,2,2,3,4]", "2"] }, expected: "1" },
+     { id: "EX-2", kind: "guard", call: { file: searchFile, export: "firstIndex", args: ["[1,3,5]", "3"] }, expected: "1" },
+   ],
+ });
+ const feeFixture = () => coverageFixture({
+-  files: { [feeFile]: feeSources.baseline }, description: feeDescription,
++  files: { [feeFile]: feeSources.baseline }, description: feeDescription + '\nReviewed oracle src/fees.ts#computeFee: if(eq($2, "VIP"), floor($1 * 100 / 10000), max(floor($1 * 250 / 10000), 50))',
+   seeds: [{ id: "EX-1", kind: "bug", call: { file: feeFile, export: "computeFee", args: ["1000", '"VIP"'] }, expected: "10" }],
+ });
+-const bandFixture = () => coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription, seeds: [bandSeed] });
++const bandFixture = () => coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription + "\nReviewed oracle src/band.ts#band: floor($1 / 7) * 7", seeds: [bandSeed] });
+ 
+ const casesOf = (fixture: Fixture) => prisma.testCase.findMany({ where: { issueId: fixture.issue.id }, orderBy: [{ criterionRef: "asc" }, { id: "asc" }] });
+ const refs = async (fixture: Fixture) => (await casesOf(fixture)).map((row) => row.criterionRef).sort();
+@@ -157,7 +157,7 @@
+     const oldPlan = await prisma.testPlan.findUniqueOrThrow({ where: { issueId: fixture.issue.id } });
+     const approved = await prisma.testCase.findFirstOrThrow({ where: { issueId: fixture.issue.id, criterionRef: "SC-1" } });
+     await prisma.testCase.update({ where: { id: approved.id }, data: { isApproved: true } });
+-    const brief = { ...(fixture.brief as object), description: bandDescription + " Reported again." };
++    const brief = { ...(fixture.brief as object), description: bandDescription + "\nReviewed oracle src/band.ts#band: floor($1 / 7) * 7" + "\nReported again." };
+     const { briefHash } = await import("@bloody-roar/shared/testgen");
+     const hash = briefHash(brief as never);
+     await prisma.issue.update({ where: { id: fixture.issue.id }, data: { brief, briefHash: hash } });
+@@ -214,3 +214,21 @@
+     expect(await refs(fixture)).not.toContain("SC-1");
+   } finally { await fixture.cleanup(); }
+ }, 240_000);
++
++test.skipIf(!enabled)("regeneration replaces stable pre-upgrade plan evidence whose oracle provenance is missing", async () => {
++  const fixture = await bandFixture();
++  try {
++    await fixture.queue();
++    await runTestGeneration(fixture.ctx, plannerAI(capacityPlan(1, "low")).complete);
++    const old = await prisma.testCase.findFirstOrThrow({ where: { issueId: fixture.issue.id, criterionRef: "SC-1" } });
++    const validation = old.validation as Record<string, unknown> & { plan: Record<string, unknown> };
++    const { provenance: _provenance, ...legacy } = validation.plan;
++    await prisma.testCase.update({ where: { id: old.id }, data: { validation: JSON.parse(JSON.stringify({ ...validation, plan: legacy })) } });
++    await fixture.queue();
++    await runTestGeneration(fixture.ctx, plannerAI("unused").complete);
++    const current = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id, criterionRef: "SC-1" } });
++    expect(current).toHaveLength(1);
++    expect(current[0]!.id).not.toBe(old.id);
++    expect(current[0]!.validation).toMatchObject({ plan: { provenance: "reviewed_rule" } });
++  } finally { await fixture.cleanup(); }
++}, 300_000);
+--- a/apps/worker/test/testgen-evaluation.test.ts
++++ b/apps/worker/test/testgen-evaluation.test.ts
+@@ -116,3 +116,13 @@
+     expect(run.results, run.log).toMatchObject([{ status: variant === "correct" ? "passed" : "failed", ...(variant !== "correct" ? { assertion: true } : {}) }]);
+   }
+ }, 180_000);
++
++test("evaluation-only gold detects plausible wrong model oracles and retains representation", async () => {
++  const { oracleVerdict } = await import("../scripts/evaluate-testgen");
++  expect(oracleVerdict("not_a_literal", "not_a_literal", "VITEST")).toBe("incorrect");
++  expect(oracleVerdict("1", "0", "VITEST")).toBe("incorrect");
++  expect(oracleVerdict("1", undefined, "VITEST")).toBe("unreviewed");
++  expect(oracleVerdict('"1"', "1", "VITEST")).toBe("incorrect");
++  expect(oracleVerdict("1.0", "1", "PYTEST")).toBe("incorrect");
++  expect(oracleVerdict("True", "True", "PYTEST")).toBe("correct");
++});
+--- a/apps/worker/test/testgen-evidence.test.ts
++++ b/apps/worker/test/testgen-evidence.test.ts
+@@ -10,9 +10,10 @@
+   const template = generateCallTest(example, "VITEST", source.fileTree);
+   const file = instantiate(template, "fin", "case");
+   const testCase = { id: "case", testCode: file.code, testFilePath: file.path, expectBaseFail: true, generationRunId: "run", criterionRef: "SC-1", baseStatus: "failed", baseFailureKind: "ASSERTION", validation: {
+-    version: 1, caseId: "case", runId: "run", exampleId: "SC-1", templateVersion: "plan-v1", sourceSha256: source.sha256, briefHash: briefHash(brief), testFilePath: file.path, testSha256: testContentHash(file.code), probeId: "p", kind: "bug", first: { nonce: randomUUID(), obs: "passed", fin: "assertion_failed" }, confirmation: { nonce: randomUUID(), obs: "passed", fin: "assertion_failed" }, rerun: "stable", planId: plan.id, planSha256: planContentHash(plan.plan), example: { ...example, id: "SC-1" },
++    version: 1, caseId: "case", runId: "run", exampleId: "SC-1", templateVersion: "plan-v1", plan: { basis: "client", provenance: "confirmed_input" }, sourceSha256: source.sha256, briefHash: briefHash(brief), testFilePath: file.path, testSha256: testContentHash(file.code), probeId: "p", kind: "bug", first: { nonce: randomUUID(), obs: "passed", fin: "assertion_failed" }, confirmation: { nonce: randomUUID(), obs: "passed", fin: "assertion_failed" }, rerun: "stable", planId: plan.id, planSha256: planContentHash(plan.plan), example: { ...example, id: "SC-1" },
+   } };
+   const issue = { brief, briefHash: briefHash(brief), sourceSnapshot: source, testPlan: plan };
++  expect(testApprovalEligible({ ...testCase, validation: { ...testCase.validation, plan: { basis: "derived", provenance: "ai_inference" } } }, issue)).toBe(false);
+   expect(testApprovalEligible(testCase, issue)).toBe(true);
+   expect(testApprovalEligible(testCase, { ...issue, briefHash: "changed" })).toBe(false);
+   expect(testApprovalEligible(testCase, { ...issue, sourceSnapshot: { ...source, sha256: "b".repeat(64) } })).toBe(false);
+--- a/apps/worker/test/testgen-plan.test.ts
++++ b/apps/worker/test/testgen-plan.test.ts
+@@ -7,6 +7,8 @@
+ const searchBrief = () => BugBriefV2.parse({ version: 2, kind: "BUG", description: searchDescription, examples: [searchSeed("EX-1", "p1", "2"), searchSeed("EX-2", "p2", "1")] });
+ const feeBrief = () => BugBriefV2.parse({ version: 2, kind: "BUG", description: feeDescription, examples: [feeSeed("p1", "50")] });
+ const review = (plan: CoveragePlan, brief: BugBriefV2, fileTree: unknown, confirmations: Record<string, string> = {}) => reviewPlan({ plan, brief, framework: "VITEST", fileTree, texts: [{ where: "brief.description", text: brief.description }], confirmations });
++const searchConfirmations = { "SC-1": "1", "SC-2": "0", "SC-3": "2", "SC-4": "0", "SC-5": "-1", "SC-6": "-1", "SC-7": "-1", "SC-8": "-1", "SC-9": "1", "SC-10": "0", "SC-13": "0" };
++const reviewConfirmed = (plan: CoveragePlan, brief: BugBriefV2, fileTree: unknown) => review(plan, brief, fileTree, searchConfirmations);
+ const status = (result: PlanReview, id: string) => result.decisions.find((item) => item.id === id)!;
+ 
+ test("keeps valid coverage candidates and reports an exact schema path instead of discarding the plan", () => {
+@@ -50,7 +52,7 @@
+ });
+ 
+ test("keeps each valid case, filters the duplicate partition and the unsupported technique, and asks about the open question", () => {
+-  const result = review(searchPlan(), searchBrief(), searchTree);
++  const result = reviewConfirmed(searchPlan(), searchBrief(), searchTree);
+   expect(status(result, "SC-9")).toMatchObject({ status: "duplicate", reason: "SAME_PARTITION", duplicateOf: "SC-1" });
+   expect(status(result, "SC-11")).toMatchObject({ status: "unsupported", reason: "UNSUPPORTED_TECHNIQUE" });
+   expect(status(result, "SC-12")).toMatchObject({ status: "needs_info", question: "What should firstIndex return when the array is not sorted?" });
+@@ -58,7 +60,7 @@
+   expect(kept).toEqual(["SC-1", "SC-2", "SC-3", "SC-4", "SC-5", "SC-6", "SC-7", "SC-8", "SC-10"]);
+   expect(result.selected).toEqual(expect.arrayContaining(kept));
+   expect(result.selected).toHaveLength(kept.length);
+-  expect(status(result, "SC-1")).toMatchObject({ basis: "derived" });
++  expect(status(result, "SC-1")).toMatchObject({ basis: "client" });
+   expect(result.gaps.map((gap) => gap.kind)).toContain("UNSUPPORTED_TECHNIQUE");
+   expect(result.severity).toBe("medium");
+   expect(result.range).toEqual(PLAN_TARGETS.medium);
+@@ -67,7 +69,7 @@
+ test("a candidate that only changes the numbers inside one partition is dropped, one that guards another wrong handling is kept", () => {
+   const plan = searchPlan();
+   plan.candidates.push(searchCandidate({ id: "SC-13", target: { file: searchFile, export: "firstIndex", args: ["[9,9,9,10]", "9"] }, partition: "duplicates in the middle", hypothesis: "returns the last duplicate", expected: "0", expectedSource: { type: "rule", quote: "returns the index of the first occurrence of the value", appliesWhen: "ascending array", derivation: "indexOf($1, $2)" } }));
+-  const result = review(plan, searchBrief(), searchTree);
++  const result = reviewConfirmed(plan, searchBrief(), searchTree);
+   expect(status(result, "SC-13")).toMatchObject({ status: "eligible" });
+ });
+ 
+@@ -116,7 +118,7 @@
+   expect(status(result, "SC-8")).toMatchObject({ status: "needs_confirmation", reason: "NO_DERIVATION", proposed: "50" });
+   expect(result.selected).not.toContain("SC-7");
+   expect(result.selected).not.toContain("SC-8");
+-  expect(["SC-1", "SC-2", "SC-3", "SC-4", "SC-5", "SC-6"].every((id) => status(result, id).status === "eligible")).toBe(true);
++  expect(["SC-1", "SC-2", "SC-3", "SC-4", "SC-5", "SC-6"].every((id) => status(result, id).reason === "DERIVATION_REQUIRES_REVIEW")).toBe(true);
+   result = review(plan, feeBrief(), feeTree, { "SC-8": "50", "SC-7": "0" });
+   expect(status(result, "SC-8")).toMatchObject({ status: "eligible", basis: "client" });
+   expect(status(result, "SC-7")).toMatchObject({ status: "eligible", basis: "client", expected: "0" });
+@@ -129,14 +131,14 @@
+   narrow.candidates = narrow.candidates.filter((item) => item.id !== "SC-1");
+   narrow.impact.level = "low";
+   const single = BugBriefV2.parse({ ...searchBrief(), examples: [searchSeed("EX-1", "p1", "2")] });
+-  const result = review(narrow, single, searchTree);
++  const result = reviewConfirmed(narrow, single, searchTree);
+   expect(result.selected).toEqual(["SC-3", "SC-5"]);
+   expect(result.shortfall).toMatchObject({ min: 5, found: 3, reasons: ["Only three behaviours are grounded in the brief"] });
+   expect(result.gaps.some((gap) => gap.kind === "UNCOVERED_OBLIGATION")).toBe(true);
+ 
+   const wide = searchPlan();
+   wide.impact.level = "low";
+-  const capped = review(wide, searchBrief(), searchTree);
++  const capped = reviewConfirmed(wide, searchBrief(), searchTree);
+   expect(capped.range).toEqual([5, 8]);
+   expect(capped.selected.length + 2).toBeLessThanOrEqual(8);
+   expect(capped.decisions.filter((item) => item.reason === "OVER_TARGET").length).toBeGreaterThan(0);
+@@ -146,14 +148,14 @@
+ test("selection covers every high-priority obligation before filling a second case in the same one", () => {
+   const plan = searchPlan();
+   plan.impact.level = "low";
+-  const result = review(plan, searchBrief(), searchTree);
++  const result = reviewConfirmed(plan, searchBrief(), searchTree);
+   const covered = new Set(plan.candidates.filter((item) => result.selected.includes(item.id)).map((item) => item.obligation));
+   expect(["O-1", "O-2", "O-3"].every((id) => covered.has(id))).toBe(true);
+ });
+ 
+ test("reports obligations with no verified case and keeps candidates, runs and verified cases apart", () => {
+   const plan = searchPlan();
+-  const result = review(plan, searchBrief(), searchTree);
++  const result = reviewConfirmed(plan, searchBrief(), searchTree);
+   const report = coverageReport(plan, result, { "EX-1": "verified", "EX-2": "verified", "SC-1": "verified", "SC-2": "unconfirmed", "SC-3": "dropped", "SC-4": "not_run" });
+   expect(report).toMatchObject({ verified: 3, unconfirmed: 1, notRun: expect.any(Number), planned: result.selected.length + 2 });
+   expect(report.needsInfo).toBeGreaterThanOrEqual(1);
+@@ -196,9 +198,9 @@
+   first.fault = "F-1";
+   twin.fault = "F-1";
+   twin.hypothesis = "picks a middle match instead of the first";
+-  expect(status(review(plan, searchBrief(), searchTree), "SC-9")).toMatchObject({ status: "duplicate", reason: "SAME_PARTITION", duplicateOf: "SC-1" });
++  expect(status(reviewConfirmed(plan, searchBrief(), searchTree), "SC-9")).toMatchObject({ status: "duplicate", reason: "SAME_PARTITION", duplicateOf: "SC-1" });
+   twin.fault = "F-2";
+-  expect(status(review(plan, searchBrief(), searchTree), "SC-9")).toMatchObject({ status: "eligible" });
++  expect(status(reviewConfirmed(plan, searchBrief(), searchTree), "SC-9")).toMatchObject({ status: "eligible" });
+   twin.fault = "F-9";
+   expect(CoveragePlan.safeParse(plan).success).toBe(false);
+ });
+@@ -242,7 +244,7 @@
+ 
+ test("measured blockers count as needs-info even when the planner called the case eligible", () => {
+   const plan = searchPlan();
+-  const reviewed = review(plan, searchBrief(), searchTree);
++  const reviewed = reviewConfirmed(plan, searchBrief(), searchTree);
+   const before = coverageReport(plan, reviewed, {});
+   const after = coverageReport(plan, reviewed, { "SC-1": "needs_info" });
+   expect(after.needsInfo).toBe(before.needsInfo + 1);
+@@ -267,3 +269,46 @@
+     expect(report.criteria[0]!.status).toBe("pending_behavior_review");
+   }
+ });
++
++test("seed agreement does not validate a model formula on unseen input", () => {
++  const plan = searchPlan();
++  plan.candidates = [searchCandidate({ id: "SC-1", target: { file: searchFile, export: "firstIndex", args: ["[0,0,0]", "0"] }, expected: "1", expectedSource: { type: "rule", quote: "returns the index of the first occurrence of the value, or -1 when it is absent", appliesWhen: "ascending arrays", derivation: "1" } })];
++  const brief = searchBrief();
++  brief.examples = [searchSeed("EX-2", "p2", "1")];
++  const result = reviewPlan({ plan, brief, framework: "VITEST", fileTree: searchTree, texts: [{ where: "brief.description", text: brief.description }] });
++  expect(status(result, "SC-1")).toMatchObject({ status: "needs_confirmation", reason: "DERIVATION_REQUIRES_REVIEW", proposed: "1" });
++  expect(result.selected).toEqual([]);
++});
++
++test("boundary audit rejects ungrounded units, conflicting comparison and missing clock", () => {
++  const plan = searchPlan();
++  const item = plan.candidates[0]!;
++  item.technique = "boundary";
++  item.boundary = { quote: "threshold 60 seconds inclusive", threshold: "60", units: "seconds", domain: "pending records", comparison: "gte", values: ["59", "60", "61"], representation: "integer seconds", expectedBehavior: "inclusive at 60 seconds", oracleBasis: "client contract", wrongBehavior: "stop polling at threshold", clock: "ucyield-internal-v1" };
++  const input = { plan, brief: searchBrief(), framework: "VITEST" as const, fileTree: searchTree, texts: [{ where: "brief.expectedResult", text: item.boundary.quote }] };
++  expect(status(reviewPlan(input), item.id).reason).toBe("BOUNDARY_CLOCK_REQUIRED");
++  item.boundary.clock = "not_applicable";
++  item.boundary.comparison = "gt";
++  expect(status(reviewPlan(input), item.id).reason).toBe("BOUNDARY_CONTRADICTION");
++  item.boundary.units = "milliseconds";
++  expect(status(reviewPlan(input), item.id).reason).toBe("BOUNDARY_UNITS_UNBOUND");
++  expect(CoveragePlan.safeParse({ ...plan, candidates: [{ ...item, boundary: { ...item.boundary, units: "" } }] }).success).toBe(false);
++});
++
++test("all sixty rejections remain visible when the prose gap budget is full", () => {
++  const valid = searchPlan();
++  const parsed = parseCoveragePlan(JSON.stringify({ ...valid, gaps: Array.from({ length: 20 }, () => ({ text: "Existing planner gap" })), candidates: Array.from({ length: 60 }, (_, i) => ({ ...valid.candidates[0], id: `SC-${i + 1}`, expected: 30 })) }));
++  expect(parsed.plan?.rejectedCandidates).toHaveLength(60);
++  expect(parsed.plan?.rejectedCandidates?.at(-1)).toMatchObject({ id: "SC-60", reason: expect.stringContaining("expected") });
++  const result = review(parsed.plan!, searchBrief(), searchTree);
++  expect(result.gaps.some(item => item.text.includes("SC-60"))).toBe(true);
++});
++
++test("only an explicit client executable contract bound to the target validates a rule beyond its seeds", () => {
++  const plan = searchPlan();
++  const brief = searchBrief();
++  brief.description += "\nReviewed oracle src/search.ts#firstIndex: indexOf($1, $2)";
++  expect(status(review(plan, brief, searchTree), "SC-1")).toMatchObject({ status: "eligible", provenance: "reviewed_rule", basis: "derived" });
++  brief.description = brief.description.replace("#firstIndex:", "#anotherFunction:");
++  expect(status(review(plan, brief, searchTree), "SC-1").reason).toBe("DERIVATION_REQUIRES_REVIEW");
++});
+--- a/apps/worker/test/testgen-protocol.db.test.ts
++++ b/apps/worker/test/testgen-protocol.db.test.ts
+@@ -4,6 +4,12 @@
+ import { runTestGeneration } from "../src/jobs/testgen";
+ import { coverageFixture, fixtureCompletion, plannerAI, testgenFixture } from "./testgen-fixture";
+ import { bandDescription, bandFile, bandSeed, bandSources, capacityPlan } from "./testgen-plan-fixtures";
++
++async function confirmBandPlan(fixture: Awaited<ReturnType<typeof coverageFixture>>) {
++  await prisma.testPlan.update({ where: { issueId: fixture.issue.id }, data: { confirmations: { "SC-1": "7", "SC-2": "7" } } });
++  await fixture.queue();
++  await runTestGeneration(fixture.ctx, plannerAI("unused").complete);
++}
+ 
+ test.skipIf(!process.env.TEST_DATABASE_URL)("never runs or publishes interrupted provider output after the bounded repair", async () => {
+   const fixture = await testgenFixture();
+@@ -65,6 +71,7 @@
+     await runTestGeneration(fixture.ctx, provider.complete);
+     const run = await prisma.testGenRun.findUniqueOrThrow({ where: { id: queued.id } });
+     expect(run).toMatchObject({ status: "DONE", calls: 2 });
++    await confirmBandPlan(fixture);
+     const tests = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id } });
+     expect(tests.map(row => row.criterionRef).sort()).toEqual(["EX-1", "SC-2"]);
+     const stored = await prisma.testPlan.findUniqueOrThrow({ where: { issueId: fixture.issue.id } });
+@@ -87,6 +94,7 @@
+       await runTestGeneration(fixture.ctx, provider.complete);
+       const run = await prisma.testGenRun.findUniqueOrThrow({ where: { id: queued.id } });
+       expect(run).toMatchObject({ status: "DONE", calls: 2 });
++      await confirmBandPlan(fixture);
+       const tests = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id } });
+       expect(tests.map(row => row.criterionRef).sort()).toEqual(["EX-1", "SC-1", "SC-2"]);
+       const stored = await prisma.testPlan.findUniqueOrThrow({ where: { issueId: fixture.issue.id } });
+@@ -109,9 +117,74 @@
+     await runTestGeneration(fixture.ctx, provider.complete);
+     const run = await prisma.testGenRun.findUniqueOrThrow({ where: { id: queued.id } });
+     expect(run).toMatchObject({ status: "DONE", calls: 2 });
++    await confirmBandPlan(fixture);
+     const tests = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id } });
+     expect(tests.map(row => row.criterionRef).sort()).toEqual(["EX-1", "SC-2"]);
+     const stored = await prisma.testPlan.findUniqueOrThrow({ where: { issueId: fixture.issue.id } });
+     expect(stored.plan).toMatchObject({ obligations: valid.obligations, gaps: expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining("Repair exceeded plan limits") })]) });
+   } finally { await fixture.cleanup(); }
+ }, 300_000);
++
++test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("retains the identity and rejection when repair omits an invalid candidate entirely", async () => {
++  const fixture = await coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription, seeds: [bandSeed] });
++  const valid = capacityPlan(2, "low");
++  const initial = { ...valid, candidates: valid.candidates.map((candidate, i) => i === 0 ? { ...candidate, expected: 30 } : candidate) };
++  let round = 0;
++  const provider = plannerAI(() => ++round === 1 ? initial : { ...valid, candidates: [valid.candidates[1]] });
++  try {
++    const queued = await fixture.queue();
++    await runTestGeneration(fixture.ctx, provider.complete);
++    const run = await prisma.testGenRun.findUniqueOrThrow({ where: { id: queued.id } });
++    expect(run.calls).toBe(2);
++    const stored = await prisma.testPlan.findUniqueOrThrow({ where: { issueId: fixture.issue.id } });
++    expect(stored.plan).toMatchObject({ candidates: [valid.candidates[1]], rejectedCandidates: [expect.objectContaining({ id: "SC-1", reason: expect.stringContaining("expected") })] });
++  } finally { await fixture.cleanup(); }
++}, 300_000);
++
++test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("a repair cannot clear a rejection by reusing its ID for another target", async () => {
++  const fixture = await coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription, seeds: [bandSeed] });
++  const valid = capacityPlan(2, "low");
++  let round = 0;
++  const provider = plannerAI(() => ++round === 1 ? { ...valid, candidates: [{ ...valid.candidates[0], expected: 30 }, valid.candidates[1]] } : { ...valid, candidates: [{ ...valid.candidates[1]!, id: "SC-1" }] });
++  try {
++    await fixture.queue();
++    await runTestGeneration(fixture.ctx, provider.complete);
++    const stored = await prisma.testPlan.findUniqueOrThrow({ where: { issueId: fixture.issue.id } });
++    expect(stored.plan).toMatchObject({ candidates: [valid.candidates[1]], rejectedCandidates: [expect.objectContaining({ id: "SC-1", target: valid.candidates[0]!.target })] });
++  } finally { await fixture.cleanup(); }
++}, 300_000);
++
++test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("an interrupted repair preserves the original sibling, rejection and provider diagnostic", async () => {
++  const fixture = await coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription, seeds: [bandSeed] });
++  const valid = capacityPlan(2, "low");
++  let calls = 0;
++  const endpoint = process.env.AI_BASE_URL;
++  process.env.AI_BASE_URL = "http://localhost:4019/v1";
++  try {
++    await fixture.queue();
++    await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async () => Response.json({ choices: [{ finish_reason: ++calls === 1 ? "stop" : "length", message: { content: JSON.stringify({ ...valid, candidates: [{ ...valid.candidates[0], expected: 30 }, valid.candidates[1]] }) } }], usage: { prompt_tokens: 10, completion_tokens: 30 } }) }));
++    expect(calls).toBe(2);
++    const stored = await prisma.testPlan.findUniqueOrThrow({ where: { issueId: fixture.issue.id } });
++    expect(stored.plan).toMatchObject({ candidates: [valid.candidates[1]], rejectedCandidates: [expect.objectContaining({ id: "SC-1" })], repairDiagnostics: [expect.stringContaining("OUTPUT_TRUNCATED")] });
++  } finally {
++    if (endpoint === undefined) delete process.env.AI_BASE_URL; else process.env.AI_BASE_URL = endpoint;
++    await fixture.cleanup();
++  }
++}, 300_000);
++
++test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("a failed repair request retains the original valid plan and unresolved rejection", async () => {
++  const fixture = await coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription, seeds: [bandSeed] });
++  const valid = capacityPlan(2, "low");
++  let calls = 0;
++  const provider = plannerAI(() => {
++    if (++calls > 1) throw new Error("Evaluation provider connection interrupted");
++    return { ...valid, candidates: [{ ...valid.candidates[0], expected: 30 }, valid.candidates[1]] };
++  });
++  try {
++    await fixture.queue();
++    await runTestGeneration(fixture.ctx, provider.complete);
++    const stored = await prisma.testPlan.findUniqueOrThrow({ where: { issueId: fixture.issue.id } });
++    expect(calls).toBe(2);
++    expect(stored.plan).toMatchObject({ candidates: [valid.candidates[1]], rejectedCandidates: [expect.objectContaining({ id: "SC-1" })], repairDiagnostics: [expect.stringContaining("REPAIR_UNAVAILABLE")] });
++  } finally { await fixture.cleanup(); }
++}, 300_000);
+--- a/packages/shared/src/testgen/brief.ts
++++ b/packages/shared/src/testgen/brief.ts
+@@ -30,6 +30,7 @@
+ 
+ const identifier = z.string().regex(/^[A-Za-z_][A-Za-z_0-9]*$/);
+ export const ScenarioTarget = z.object({
++  profile: z.literal("ucyield-internal-v1").optional(),
+   title: z.string().trim().min(3).max(120),
+   imports: z.array(z.object({ file: z.string().min(1).max(500), names: z.array(identifier).min(1).max(8) }).strict()).min(1).max(4),
+   body: z.string().min(1).max(2000),
+--- a/packages/shared/src/testgen/call.ts
++++ b/packages/shared/src/testgen/call.ts
+@@ -1,3 +1,4 @@
++import { ucyieldHarness, ucyieldProfile } from "./lifecycle";
+ import { scenarioObservation } from "./observation";
+ import { literalType, literalTypesDiffer } from "./literal";
+ import { CallTarget, ScenarioTarget, isScenario, sourceFilePaths, type BugBriefV2, type ProbeTarget } from "./brief";
+@@ -48,6 +49,10 @@
+ 
+ export function canonicalScenario(input: ScenarioTarget, framework: TestgenFramework, fileTree: unknown): ScenarioTarget {
+   const parsed = ScenarioTarget.parse(input);
++  if (parsed.profile) {
++    if (framework !== "VITEST" || parsed.body !== ucyieldProfile.body || JSON.stringify(parsed.imports) !== JSON.stringify(ucyieldProfile.imports) || !ucyieldProfile.requiredFiles.every(file => sourceFilePaths(fileTree).includes(file))) throw new Error("NEEDS_SETUP");
++    return parsed;
++  }
+   const lifted: ScenarioTarget["imports"] = [];
+   let body = parsed.body.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").replace(/\s+$/, "");
+   if (framework === "PYTEST") body = body.replace(/^(?:import (\w+)|from ([\w.]+) import ([\w, ]+?))[ ]*$\n?/gm, (line, bare: string | undefined, from: string | undefined, names: string | undefined) => {
+@@ -105,6 +110,7 @@
+ 
+ function scenarioHarness(input: ScenarioTarget, framework: TestgenFramework, fileTree: unknown) {
+   const scenario = canonicalScenario(input, framework, fileTree);
++  if (scenario.profile) return ucyieldHarness();
+   const indent = (text: string) => text.split("\n").map(line => `    ${line}`).join("\n");
+   if (framework === "VITEST") return {
+     imports: `${scenario.imports.map(item => `import { ${item.names.join(", ")} } from ${quote("../" + item.file)};`).join("\n")}
+--- a/packages/shared/src/testgen/evidence.ts
++++ b/packages/shared/src/testgen/evidence.ts
+@@ -13,6 +13,8 @@
+   nonce: z.string().uuid(),
+   obs: z.literal("passed"),
+   fin: z.enum(["passed", "assertion_failed"]),
++  cache: z.enum(["cold", "warm"]).optional(),
++  timings: z.record(z.number().nonnegative().nullable()).optional(),
+ });
+ 
+ export type EvidenceRound = z.infer<typeof evidenceRound>;
+@@ -76,7 +78,9 @@
+     const stored = e.templateVersion === "plan-v1" ? DerivedExample.safeParse((test.validation as { example?: unknown }).example) : null;
+     const example = stored ? (stored.success ? stored.data : undefined) : brief.data.examples.find(item => item.id === e.exampleId);
+     if (e.templateVersion === "legacy-generated-v1" || (stored && example?.id !== e.exampleId) || !example || example.probeId !== e.probeId || example.kind !== e.kind) return null;
+-    const planId = (test.validation as { planId?: unknown }).planId;
++    const saved = test.validation as { planId?: unknown; plan?: { basis?: string; provenance?: string } };
++    if (stored && (!(saved.plan?.provenance === "confirmed_input" && ["client", "example"].includes(saved.plan?.basis ?? "") || saved.plan?.provenance === "reviewed_rule" && saved.plan?.basis === "derived"))) return null;
++    const planId = saved.planId;
+     if (stored && (!issue.testPlan || issue.testPlan.id !== planId || (test.validation as { planSha256?: string }).planSha256 !== planContentHash(issue.testPlan.plan))) return null;
+     try { template = stored ? planCallTest(example as DerivedExample, String(planId), source.framework, source.fileTree) : generateCallTest(example, source.framework, source.fileTree); } catch { return null; }
+   } else {
+@@ -97,8 +101,9 @@
+   if (!brief.success) return false;
+   const source = { ...issue.sourceSnapshot, framework: issue.sourceSnapshot.framework };
+   if ("version" in brief.data && checkCallBrief(brief.data, source).errors.length) return false;
+-  const validation = test.validation as { templateVersion: string; example?: unknown; planId?: string; planSha256?: string };
++  const validation = test.validation as { templateVersion: string; example?: unknown; planId?: string; planSha256?: string; plan?: { basis?: string; provenance?: string } };
+   if (validation.templateVersion === "plan-v1") {
++    if (!(validation.plan?.provenance === "confirmed_input" && ["client", "example"].includes(validation.plan?.basis ?? "") || validation.plan?.provenance === "reviewed_rule" && validation.plan?.basis === "derived")) return false;
+     if (!issue.testPlan || validation.planId !== issue.testPlan.id || validation.planSha256 !== planContentHash(issue.testPlan.plan)) return false;
+     const example = DerivedExample.safeParse(validation.example);
+     if (!example.success || literalTypesDiffer(example.data.actual, example.data.expected, source.framework)) return false;
+--- a/packages/shared/src/testgen/index.ts
++++ b/packages/shared/src/testgen/index.ts
+@@ -9,3 +9,5 @@
+ export * from "./plan";
+ 
+ export { literalShape, literalTypesDiffer, literalType } from "./literal";
++
++export * from "./lifecycle";
+--- a/packages/shared/src/testgen/plan.ts
++++ b/packages/shared/src/testgen/plan.ts
+@@ -34,7 +34,15 @@
+   z.object({ type: z.literal("open"), question: text(300), readings: z.array(z.object({ expected: z.string().trim().min(1).max(500), because: text(300) }).strict()).min(2).max(3) }).strict(),
+ ]);
+ 
++const BoundaryContract = z.object({
++  quote: text(400), threshold: z.string().min(1).max(100), units: z.string().trim().min(1).max(80), domain: text(300),
++  comparison: z.enum(["lt", "lte", "gt", "gte", "eq"]), values: z.array(z.string().min(1).max(100)).min(1).max(3),
++  representation: text(120), expectedBehavior: text(300), oracleBasis: text(300), wrongBehavior: text(300),
++  clock: z.enum(["not_applicable", "ucyield-internal-v1"]),
++}).strict();
++
+ export const PlanCandidate = z.object({
++  boundary: BoundaryContract.optional(),
+   id: z.string().regex(/^SC-[1-9]\d?$/),
+   seed: z.string().regex(/^EX-[1-5]$/).optional(),
+   criterion: z.number().int().min(1).max(20).optional(),
+@@ -61,6 +69,9 @@
+   candidates: z.array(PlanCandidate).max(60),
+   gaps: z.array(z.object({ obligation: obligationId.optional(), text: text(300) }).strict()).max(20),
+   notRead: z.array(z.string().max(300)).max(20).default([]),
++  read: z.array(z.string().max(500)).max(8).optional(),
++  repairDiagnostics: z.array(z.string().max(1500)).max(3).optional(),
++  rejectedCandidates: z.array(z.object({ id: z.string().regex(/^SC-[1-9]\d?$/).optional(), target: ProbeTarget.optional(), reason: z.string().max(1500) }).strict()).max(60).optional(),
+ }).strict().superRefine((plan, ctx) => {
+   const ids = plan.candidates.map((item) => item.id);
+   const known = new Set(plan.obligations.map((item) => item.id));
+@@ -82,30 +93,35 @@
+   const explain = (error: z.ZodError, prefix = "") => error.issues.map(issue => `${prefix}${issue.path.join(".")}: ${issue.message}`).join("; ").slice(0, 1500);
+   if (!parsed.success) return { plan: null, errors: [explain(parsed.error)] };
+   const errors: string[] = [];
++  const rejectedCandidates = [...(parsed.data.rejectedCandidates ?? [])];
+   const candidates = parsed.data.candidates.flatMap((candidate, i) => {
++    const reject = (reason: string) => {
++      const id = candidate && typeof candidate === "object" && "id" in candidate ? PlanCandidate.shape.id.safeParse(candidate.id).data : undefined;
++      errors.push(reason);
++      const target = candidate && typeof candidate === "object" && "target" in candidate ? ProbeTarget.safeParse(candidate.target).data : undefined;
++      rejectedCandidates.push({ ...(id && { id }), ...(target && { target }), reason });
++      return [];
++    };
+     const item = PlanCandidate.safeParse(candidate);
+-    if (!item.success) { errors.push(explain(item.error, `candidates.${i}.`)); return []; }
++    if (!item.success) return reject(explain(item.error, `candidates.${i}.`));
+     if (!parsed.data.obligations.some(obligation => obligation.id === item.data.obligation)) {
+-      errors.push(`candidates.${i}.obligation: Unknown obligation ${item.data.obligation}; declare it in obligations`);
+-      return [];
++      return reject(`candidates.${i}.obligation: Unknown obligation ${item.data.obligation}; declare it in obligations`);
+     }
+     if (item.data.fault && !parsed.data.faults.some(fault => fault.id === item.data.fault)) {
+-      errors.push(`candidates.${i}.fault: Unknown fault ${item.data.fault}; declare it in faults or omit the reference`);
+-      return [];
++      return reject(`candidates.${i}.fault: Unknown fault ${item.data.fault}; declare it in faults or omit the reference`);
+     }
+     if (parsed.data.candidates.filter(other => other && typeof other === "object" && "id" in other && other.id === item.data.id).length > 1) {
+-      errors.push(`candidates.${i}.id: Duplicate candidate ID ${item.data.id}`);
+-      return [];
++      return reject(`candidates.${i}.id: Duplicate candidate ID ${item.data.id}`);
+     }
+     return [item.data];
+   });
+-  const plan = CoveragePlan.safeParse({ ...parsed.data, candidates, gaps: [...parsed.data.gaps, ...errors.map(error => ({ text: error.slice(0, 300) }))].slice(0, 20) });
++  const plan = CoveragePlan.safeParse({ ...parsed.data, candidates, rejectedCandidates, gaps: [...parsed.data.gaps, ...errors.map(error => ({ text: error.slice(0, 300) }))].slice(0, 20) });
+   return plan.success ? { plan: plan.data, errors } : { plan: null, errors: [...errors, explain(plan.error)] };
+ }
+ 
+ export type DecisionStatus = "eligible" | "needs_confirmation" | "needs_info" | "rejected" | "duplicate" | "conflict" | "deferred" | "unsupported";
+ export type Decision = {
+-  id: string; status: DecisionStatus; reason?: string; basis?: "example" | "derived" | "client"; expected?: string; where?: string;
++  id: string; status: DecisionStatus; provenance?: "confirmed_input" | "reviewed_rule" | "ai_inference"; reason?: string; basis?: "example" | "derived" | "client"; expected?: string; where?: string;
+   question?: string; readings?: { expected: string; because: string }[]; proposed?: string; duplicateOf?: string; detail?: string;
+ };
+ export type PlanGap = { kind: "UNSUPPORTED_TECHNIQUE" | "UNCOVERED_OBLIGATION" | "OVER_TARGET" | "PLANNER"; text: string; obligation?: string };
+@@ -132,16 +148,23 @@
+   const decisions = new Map<string, Decision>();
+ 
+   const decide = (item: PlanCandidate): Decision => {
+-    const out = (status: DecisionStatus, extra: Partial<Decision> = {}): Decision => ({ id: item.id, status, ...extra });
++    const out = (status: DecisionStatus, extra: Partial<Decision> = {}): Decision => ({ id: item.id, status, provenance: "ai_inference", ...extra });
+     if (unsupported.includes(item.technique)) return out("unsupported", { reason: "UNSUPPORTED_TECHNIQUE", detail: item.technique });
+     let target: ProbeTarget;
+     try { target = canonicalTarget(item.target, framework, fileTree); } catch (error) { return out("rejected", { reason: error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : "TARGET_INVALID" }); }
+     if (scanAndMask(JSON.stringify([target, item.expected, item.expectedSource])).wasModified) return out("rejected", { reason: "SENSITIVE_VALUE" });
++    if (item.boundary) {
++      const boundary = item.boundary;
++      if (!searchable.some(entry => entry.text.includes(norm(boundary.quote)))) return out("needs_info", { reason: "BOUNDARY_SOURCE_UNVERIFIED" });
++      if (!norm(boundary.quote).includes(norm(boundary.threshold)) || !norm(boundary.quote).includes(norm(boundary.units))) return out("needs_info", { reason: "BOUNDARY_UNITS_UNBOUND" });
++      if (boundary.clock !== "not_applicable" && (!("profile" in target) || target.profile !== boundary.clock)) return out("needs_info", { reason: "BOUNDARY_CLOCK_REQUIRED" });
++      if (["lt", "gt"].includes(boundary.comparison) && /inclusive/i.test(boundary.expectedBehavior) || ["lte", "gte"].includes(boundary.comparison) && /exclusive/i.test(boundary.expectedBehavior)) return out("needs_info", { reason: "BOUNDARY_CONTRADICTION" });
++    }
+     const source = item.expectedSource;
+     const canonical = (value: string) => { try { return canonicalLiteral(value, framework); } catch { return null; } };
+     const confirmed = confirmations[item.id] === undefined ? undefined : canonical(confirmations[item.id]!);
+     if (confirmed === null) return out("rejected", { reason: "EXPECTED_INVALID" });
+-    const client = (extra: Partial<Decision> = {}) => out("eligible", { basis: "client", expected: confirmed!, ...extra });
++    const client = (extra: Partial<Decision> = {}) => out("eligible", { basis: "client", provenance: "confirmed_input", expected: confirmed!, ...extra });
+     if (source.type === "open") return confirmed ? client() : out("needs_info", { question: source.question, readings: source.readings });
+     const proposed = item.expected === undefined ? null : canonical(item.expected);
+     if (proposed === null) return confirmed ? client() : out("rejected", { reason: item.expected === undefined ? "NO_EXPECTED" : "EXPECTED_INVALID" });
+@@ -149,7 +172,7 @@
+       const seed = brief.examples.find((example) => example.id === source.example);
+       if (!seed) return out("rejected", { reason: "NO_BASIS" });
+       if (seedKey(seed.call) !== JSON.stringify(target)) return out("rejected", { reason: "ORACLE_MISAPPLIED" });
+-      return same(canonicalLiteral(seed.expected, framework), proposed) ? out("eligible", { basis: "example", expected: proposed, where: source.example })
++      return same(canonicalLiteral(seed.expected, framework), proposed) ? out("eligible", { basis: "example", provenance: "confirmed_input", expected: proposed, where: source.example })
+         : out("conflict", { reason: "CONTRADICTS_SEED", duplicateOf: seed.id });
+     }
+     const quote = norm(source.quote);
+@@ -170,7 +193,9 @@
+       try { return same(derivedLiteral(evaluateDerivation(source.derivation!, "args" in seed.call ? seed.call.args : []), python), canonicalLiteral(seed.expected, framework)); } catch { return false; }
+     };
+     if (!anchors.every(agrees)) return pending("DERIVATION_CONTRADICTS_SEED");
+-    return out("eligible", { basis: "derived", expected: proposed, where: found.where, detail: source.derivation });
++    const reviewed = "args" in target && [brief.description, brief.expectedResult ?? ""].some(text => text.split(/\r?\n/).some(line => line.trim() === `Reviewed oracle ${target.file}#${target.export}: ${source.derivation}`));
++    if (reviewed) return confirmed ? client({ where: found.where }) : out("eligible", { basis: "derived", provenance: "reviewed_rule", expected: proposed, where: found.where, detail: source.derivation });
++    return pending("DERIVATION_REQUIRES_REVIEW");
+   };
+   for (const item of plan.candidates) decisions.set(item.id, decide(item));
+ 
+@@ -213,6 +238,9 @@
+ 
+   const gaps: PlanGap[] = [
+     ...plan.candidates.filter((item) => decisions.get(item.id)!.status === "unsupported").map((item) => ({ kind: "UNSUPPORTED_TECHNIQUE" as const, text: `${item.id}: ${item.technique} testing needs a runner that can express it`, obligation: item.obligation })),
++    ...(plan.repairDiagnostics ?? []).map(text => ({ kind: "PLANNER" as const, text })),
++    ...plan.candidates.filter(item => item.technique === "boundary" && !item.boundary).map(item => ({ kind: "PLANNER" as const, text: `${item.id}: boundary threshold, units, domain and comparison were not supplied; intended boundary coverage is unreviewed` })),
++    ...(plan.rejectedCandidates ?? []).map((item) => ({ kind: "PLANNER" as const, text: `${item.id ?? "Unidentified candidate"}: ${item.reason}` })),
+     ...plan.gaps.map((gap) => ({ kind: "PLANNER" as const, text: gap.text, ...(gap.obligation && { obligation: gap.obligation }) })),
+   ];
+   const pending = new Set(plan.candidates.filter((item) => ["needs_info", "needs_confirmation", "conflict"].includes(decisions.get(item.id)!.status)).map((item) => item.obligation));
+@@ -256,7 +284,7 @@
+     needsInfo: new Set([...review.decisions.filter((item) => ["needs_info", "needs_confirmation", "conflict"].includes(item.status)).map((item) => item.id), ...ids.filter((id) => outcomes[id] === "needs_info")]).size,
+     measuredBlockers: ids.filter((id) => outcomes[id] === "needs_info"),
+     uncovered: plan.obligations.filter((item) => !coveredObligations.has(item.id)).sort((a, b) => rank[a.priority] - rank[b.priority]),
+-    gaps: review.gaps, shortfall: review.shortfall, notRead: plan.notRead,
++    gaps: review.gaps, shortfall: review.shortfall, read: plan.read ?? [], notRead: plan.notRead,
+   };
+ }
+ 
+@@ -288,11 +316,13 @@
+ 5. candidates: propose cases, then keep a small set that covers the high-priority obligations first. Keep both cases that reproduce the bug (kind "bug", the current code returns a wrong value) and guards that protect behaviour a fix could break (kind "guard", the current code is already right). Add a second input from the same partition only if it protects another boundary, interaction, observable or a specific wrong handling; say which in "hypothesis".
+ Target counts: low 5-8, medium 8-15, high 15-30, critical 20-50 cases in total including the brief examples; never more than 50. Try to find at least 5 valuable cases. If you can ground only 3, return 3 and explain the gaps in "gaps". Never repeat an input only to reach a count.
+ 
++For technique boundary, include boundary:{quote,threshold,units,domain,comparison:"lt"|"lte"|"gt"|"gte"|"eq",values:[chosen source literals],representation,expectedBehavior,oracleBasis,wrongBehavior,clock:"not_applicable"|"ucyield-internal-v1"}. Quote the authoritative threshold and units. Never infer precision, tolerance, invalid-input handling or inclusive semantics. Missing contract details require client review. This metadata is a planning audit, not measured coverage.
++
+ Each candidate: id SC-1, SC-2... (unique), obligation (O-n), partition (the equivalence class), kind, target, condition, observable, expected (a single literal), expectedSource, hypothesis (the specific wrong behaviour this case tells apart), fault (an F-n id from the plan's "faults" list: list each distinct wrong behaviour once as {"id":"F-1","text":"..."} and give two cases the same id only when they catch that same wrong behaviour), reason (why it belongs in the suite), technique. "seed" names a brief example EX-n it extends and "criterion" its acceptance criterion number, when there is one.
+ target is either {"file":"src/x.ts","export":"fn","args":["[1,2]","2"]} (each arg one source literal in the project language) or a scenario {"title":"...","imports":[{"file":"src/x.ts","names":["fn"]}],"body":"... return value"} when state must be built first. Use only files and exports from <repository_content>.
+ expected must be a JSON string containing a source literal, for example "True" for a Python boolean or "30" for a number. Scenario title is at most 120 characters; use at most 4 imports with at most 8 names each. Body is at most 2000 characters and 40 lines, returns the relevant value, and contains no import, require, file, network, process or environment access. Declare snapshot imports in imports using exact file paths. If a renderer, clock or external fixture is missing, report a gap instead of an import-only test.
+ expectedSource, in this order of preference:
+-- {"type":"rule","quote":"<text copied verbatim from the brief description or expected result>","appliesWhen":"<why the quote applies to this input>","derivation":"<expression>"}. The derivation is checked by the server. It may use numbers, strings, [lists], + - * / %, parentheses, $1 $2 for the target's own arguments, and floor ceil trunc abs min max sum len indexOf lastIndexOf count includes eq lt lte gt gte if(condition, then, else). Write the formula for the whole function so it also reproduces every confirmed example of that function: a formula that disagrees with a confirmed example is sent to the client instead of being trusted. Every other number in it must appear in the quote. Omit derivation when the result cannot be computed that way; the client then confirms the value.
++- {"type":"rule","quote":"<text copied verbatim from the brief description or expected result>","appliesWhen":"<why the quote applies to this input>","derivation":"<expression>"}. The derivation is checked arithmetically by the server, but remains an AI inference requiring client review even if every seed agrees. It may use numbers, strings, [lists], + - * / %, parentheses, $1 $2 for the target's own arguments, and floor ceil trunc abs min max sum len indexOf lastIndexOf count includes eq lt lte gt gte if(condition, then, else). Write the formula for the whole function so it also reproduces every confirmed example of that function: a formula that disagrees with a confirmed example is sent to the client instead of being trusted. Every other number in it must appear in the quote. Omit derivation when the result cannot be computed that way; the client then confirms the value.
+ - {"type":"example","example":"EX-n"} only for the exact input of that example.
+ - {"type":"open","question":"...","readings":[{"expected":"...","because":"..."},{"expected":"...","because":"..."}]} when two readings of the brief give different expected values. Omit expected.
+ The current output of the code is never a source for expected. Do not use property-based, metamorphic or differential techniques unless you must; the runner cannot run them and they are reported as gaps.
+--- /dev/null
++++ b/packages/shared/src/testgen/lifecycle.ts
+@@ -0,0 +1,106 @@
++export const ucyieldProfile = {
++  version: "ucyield-internal-v1" as const,
++  dependencies: ["react", "react-test-renderer", "@tanstack/react-query", "vitest"],
++  clock: "vitest fake timers",
++  renderer: "react-test-renderer",
++  seams: ["shadow ledger API", "anchor flow start", "authentication", "verification retry"],
++  title: "Internal saved record verification lifecycle",
++  body: "return await lifecycle();",
++  imports: [{ file: "apps/issuer-dashboard/src/hooks/use-commit-progress.ts", names: ["useCommitProgress"] }],
++  requiredFiles: ["apps/issuer-dashboard/src/hooks/use-commit-progress.ts", "apps/issuer-dashboard/src/helpers/commit/default-commit-mode.ts", "apps/issuer-dashboard/src/helpers/records/verification-failure.ts"],
++};
++
++export function ucyieldHarness() {
++  return {
++    expression: "await brScenario()",
++    imports: `import { createElement } from "react";
++import { act, create, type ReactTestRenderer } from "react-test-renderer";
++import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
++import { vi } from "vitest";
++import { useCommitProgress } from "@/hooks/use-commit-progress";
++
++const state = vi.hoisted(() => { vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} }); return ({ load: vi.fn(), start: vi.fn(), query: vi.fn(), retry: vi.fn() }); });
++vi.mock("@ucyield/contracts", () => ({ AnchorPlanQuerySchema: { parse: (input: unknown) => input } }));
++vi.mock("@/api/anchor", () => ({ anchorKeys: {}, getAnchorPlan: vi.fn() }));
++vi.mock("@/api/shadow-ledger", () => ({
++  getShadowLedgerCommitment: state.load,
++  shadowLedgerKeys: { commitments: () => ["commitments"] },
++}));
++vi.mock("@/hooks/mutations/use-commit-offchain", () => ({ useCommitOffchain: () => ({}) }));
++vi.mock("@/hooks/queries/use-anchor", () => ({ useAnchorPlan: () => ({}), useAnchorBatch: () => ({}) }));
++vi.mock("@/hooks/queries/use-org-plan", () => ({ useOrgPlan: () => ({}) }));
++vi.mock("@/hooks/queries/use-query", async () => {
++  const { useQuery } = await import("@tanstack/react-query");
++  return { useQuery: (options: Parameters<typeof useQuery>[0]) => {
++    state.query(options);
++    return useQuery(options);
++  } };
++});
++vi.mock("@/hooks/queries/use-query-client", async () => ({
++  useQueryClient: (await import("@tanstack/react-query")).useQueryClient,
++}));
++vi.mock("@/hooks/shadow-ledger/use-retry-verification", () => ({ useRetryVerification: () => ({ mutateAsync: state.retry }) }));
++vi.mock("@/hooks/use-anchor-flow", () => ({ useAnchorFlow: () => ({ start: state.start }) }));
++vi.mock("@/hooks/use-api-error-message", () => ({ useApiErrorMessage: () => String }));
++vi.mock("@/stores/auth-store", () => ({
++  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { id: "user", role: "IssuerAdmin" } }),
++}));
++
++async function brScenario() {
++  state.load.mockReset(); state.start.mockReset(); state.query.mockReset(); state.retry.mockReset();
++  vi.useFakeTimers();
++  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
++  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
++  const target = { recordId: "record", plantId: "plant", plantName: "Plant", recordType: "operations",
++    periods: ["2026-09"], recordRoot: "0x01", timezone: "UTC", saved: true } as const;
++  const pending = { timeline: { offchainVerified: { state: "pending" }, onchainVerified: { state: "not_started" },
++    anchored: { state: "not_started" } } };
++  state.load.mockResolvedValue(pending);
++  let renderer: ReactTestRenderer | undefined;
++  let progress!: ReturnType<typeof useCommitProgress>;
++  function Screen() {
++    progress = useCommitProgress(target, "internal");
++    return null;
++  }
++  try {
++    await act(async () => {
++      renderer = create(createElement(QueryClientProvider, { client }, createElement(Screen)));
++    });
++    await act(() => progress.begin());
++    await act(async () => vi.advanceTimersByTimeAsync(59_999));
++    const before = { phase: progress.phase, notice: progress.notice };
++    await act(async () => vi.advanceTimersByTimeAsync(1));
++    const query = state.query.mock.lastCall?.[0];
++    const atDeadline = { phase: progress.phase, notice: progress.notice, polling: query?.enabled && query?.refetchInterval === 2000 };
++    state.load.mockResolvedValue({ timeline: { ...pending.timeline, offchainVerified: { state: "done" } } });
++    await act(async () => {
++      await vi.advanceTimersByTimeAsync(2_000);
++      await vi.advanceTimersByTimeAsync(1);
++    });
++    const completed = { phase: progress.phase, notice: progress.notice };
++    await act(async () => renderer?.unmount());
++    client.clear();
++    state.load.mockResolvedValue({ ...pending, timelineAttention: "failed" });
++    await act(async () => { renderer = create(createElement(QueryClientProvider, { client }, createElement(Screen))); });
++    await act(() => progress.begin());
++    await act(async () => vi.advanceTimersByTimeAsync(1));
++    const failed = { phase: progress.phase, notice: progress.notice };
++    state.load.mockResolvedValue(pending);
++    await act(() => progress.begin());
++    await act(async () => vi.advanceTimersByTimeAsync(1));
++    const retried = { phase: progress.phase, notice: progress.notice, retries: state.retry.mock.calls.length };
++    await act(async () => renderer?.unmount());
++    client.clear();
++    const requests = state.load.mock.calls.length;
++    await act(async () => vi.advanceTimersByTimeAsync(62_000));
++    return { before, atDeadline, completed, failed, retried, afterUnmountRequests: state.load.mock.calls.length - requests, transactions: state.start.mock.calls.length };
++  } finally {
++    await act(async () => renderer?.unmount());
++    client.clear();
++    vi.useRealTimers();
++    vi.unstubAllGlobals();
++  }
++}
++`,
++  };
++}
+--- /dev/null
++++ b/apps/worker/test/testgen-lifecycle.test.ts
+@@ -0,0 +1,23 @@
++import { expect, test } from "bun:test";
++import { canonicalScenario, generateCallTest, instantiate, ucyieldProfile } from "@bloody-roar/shared/testgen";
++import { runInSandbox } from "../src/runner/sandbox";
++
++const call = { profile: ucyieldProfile.version, title: ucyieldProfile.title, imports: ucyieldProfile.imports, body: ucyieldProfile.body };
++const tree = ucyieldProfile.requiredFiles.map(path => ({ path }));
++const expected = JSON.stringify({ before: { phase: "verifying", notice: null }, atDeadline: { phase: "verifying", notice: "verifySlow", polling: true }, completed: { phase: "done", notice: null }, failed: { phase: "stopped", notice: "verifyFailed" }, retried: { phase: "verifying", notice: null, retries: 1 }, afterUnmountRequests: 0, transactions: 0 });
++
++test("the reviewed lifecycle profile accepts only its fixed target and fixture program", () => {
++  expect(canonicalScenario(call, "VITEST", tree)).toEqual(call);
++  for (const changed of [{ ...call, body: "return process.env" }, { ...call, imports: [{ file: "src/other.ts", names: ["useCommitProgress"] }] }]) expect(() => canonicalScenario(changed, "VITEST", tree)).toThrow("NEEDS_SETUP");
++  expect(() => canonicalScenario(call, "PYTEST", tree)).toThrow("NEEDS_SETUP");
++  expect(() => canonicalScenario(call, "VITEST", tree.slice(0, 1))).toThrow("NEEDS_SETUP");
++});
++
++test.skipIf(!process.env.DOCKER_TESTS)("executes the real UCYield hook with clock, renderer, retry and unmount cleanup", async () => {
++  const template = generateCallTest({ id: "EX-1", call, actual: expected, expected }, "VITEST", tree);
++  for (const variant of ["base", "correct", "wrong"] as const) {
++    const snapshotPath = new URL(`../../../.data/snapshots/eval/28-ucyield-verification-timeout${variant === "base" ? "" : `-${variant}`}.tar.gz`, import.meta.url).pathname;
++    const run = await runInSandbox({ snapshotPath, framework: "VITEST", files: [instantiate(template, "fin")], installCommand: "" });
++    expect(run.results, run.log).toMatchObject([{ status: variant === "correct" ? "passed" : "failed", ...(variant === "correct" ? {} : { assertion: true }) }]);
++  }
++}, 300_000);
+--- /dev/null
++++ b/tests/e2e/testgen-live.mjs
+@@ -0,0 +1,137 @@
++import assert from "node:assert/strict";
++import { createHash, randomUUID } from "node:crypto";
++import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
++import path from "node:path";
++import { tmpdir } from "node:os";
++import { assertTestDatabase } from "../../packages/database/src/test-guard.ts";
++assertTestDatabase(process.env.TEST_DATABASE_URL);
++process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
++process.env.DIRECT_URL = process.env.TEST_DATABASE_URL;
++for (const key of ["AWS_S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]) delete process.env[key];
++const { prisma } = await import("../../packages/database/src/index.ts");
++const { sourceSnapshotJob } = await import("../../apps/worker/src/jobs/source-snapshot.ts");
++const { bugProbeJob } = await import("../../apps/worker/src/jobs/bug-probes.ts");
++const { runTestGeneration } = await import("../../apps/worker/src/jobs/testgen.ts");
++const { command } = await import("../../apps/worker/src/runner/command.ts");
++const { execute, loadSchema } = await import("../../apps/web/src/test/graphql-execute.ts");
++const { ucyieldProfile, sameValue } = await import("../../packages/shared/src/testgen/index.ts");
++const { scanAndMask } = await import("../../packages/shared/src/ai/scanner.ts");
++const output = process.argv[2];
++assert(output && !await Bun.file(output).exists(), "Supply a NEW JSON result path");
++assert.equal(await prisma.sourceSnapshot.count({ where: { status: { in: ["PENDING", "PROCESSING"] } } }), 0, "Other source jobs exist in this database");
++assert.equal(await prisma.testGenRun.count({ where: { status: { in: ["QUEUED", "RUNNING"] } } }), 0, "Other generation jobs exist in this database");
++assert.equal(await prisma.bugProbe.count({ where: { status: { in: ["QUEUED", "RUNNING"] } } }), 0, "Other probe jobs exist in this database");
++await loadSchema();
++const root = await mkdtemp(path.join(tmpdir(), "br-live-v2-"));
++process.env.SNAPSHOT_DIR = root;
++const query = async (q, user, variables) => {
++  const result = await execute(q, { user, db: prisma }, variables);
++  assert(!result.errors?.length, result.errors?.map(e => e.message).join("; "));
++  return result.data;
++};
++const hookExpected = JSON.stringify({ before: { phase: "verifying", notice: null }, atDeadline: { phase: "verifying", notice: "verifySlow", polling: true }, completed: { phase: "done", notice: null }, failed: { phase: "stopped", notice: "verifyFailed" }, retried: { phase: "verifying", notice: null, retries: 1 }, afterUnmountRequests: 0, transactions: 0 });
++const specs = [
++  { id: "sympy-original-zip", zip: "/tmp/capstone-qa-sympy-1.15.0rc1.zip" },
++  { id: "sympy-github", repoUrl: "https://github.com/sympy/sympy", ref: "sympy-1.15.0rc1" },
++  { id: "ucyield-zip", zip: "sample/client/28-ucyield-verification-timeout/source.zip" },
++  { id: "larger-5001", synthetic: true },
++];
++const results = [];
++try {
++  for (const spec of specs.filter(spec => !process.argv[3] || process.argv[3].split(",").includes(spec.id))) {
++    const start = performance.now(), row = { id: spec.id, finish: "not_started", approved: 0, costs: null, sample: 1 };
++    const id = randomUUID();
++    let user, token, issue;
++    const uploadDir = path.resolve("apps/web/.uploads", id);
++    try {
++      user = await prisma.user.create({ data: { walletAddress: randomUUID(), role: "ADMIN" } });
++      token = await prisma.token.create({ data: { name: "Testgen evaluation", symbol: "EVAL", address: randomUUID(), chainId: 31337, decimals: 6 } });
++      const expected = spec.id.startsWith("sympy") ? 'With x=Symbol("x"), y=Symbol("y"), bool(Mod(3*x,6.0*y).subs({x:Rational(21,10),y:Float("0.21")}) > 1) must be True. Return only this boolean. Do not test the separate Mod(5.0*k,2) condition as a failing example.' : spec.synthetic ? "late_fee(100) must return 2.5. Test src/billing/fee.ts." : `Use the reviewed ucyield-internal-v1 lifecycle profile for a saved internal record. At 59999ms verifying/null; at exactly 60000ms verifying/verifySlow and polling true; subsequent done response done/null; failure stopped/verifyFailed; retry verifying/null with exactly one retry; unmount causes zero extra requests; internal transactions exactly zero. Its exact expected return is ${hookExpected}`;
++      issue = await prisma.issue.create({ data: { clientId: user.id, tokenId: token.id, title: `Fresh testgen ${spec.id}`, category: "BUG_FIX", description: expected, bountyAmount: 1 } });
++      let attachmentId;
++      if (!spec.repoUrl) {
++        await mkdir(uploadDir, { recursive: true });
++        const upload = path.join(uploadDir, "source.zip");
++        if (spec.synthetic) {
++          const made = await command(["python3", "-c", 'import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1],"w",compression=zipfile.ZIP_DEFLATED) as z:\n z.writestr("package.json",\'{"type":"module","devDependencies":{"vitest":"2.1.9"}}\')\n for i in range(4999): z.writestr(f"src/m{i}.ts", f"export const marker_{i} = {i};\\n")\n z.writestr("src/billing/fee.ts", "\\n"*125000+"export const late_fee = (amount: number) => amount * 0.02;\\n")', upload], root);
++          assert.equal(made.code, 0);
++        } else await cp(spec.zip, upload);
++        const bytes = new Uint8Array(await Bun.file(upload).arrayBuffer());
++        row.archiveBytes = bytes.length;
++        attachmentId = (await prisma.attachment.create({ data: { issueId: issue.id, uploaderId: user.id, fileName: "source.zip", fileMime: "application/zip", fileSize: bytes.length, fileUrl: `/api/uploads?key=${id}/source.zip`, purpose: "SOURCE", status: "ATTACHED", sha256: createHash("sha256").update(bytes).digest("hex") } })).id;
++      }
++      await prisma.sourceSnapshot.create({ data: { issueId: issue.id, ...(spec.repoUrl ? { repoUrl: spec.repoUrl, ref: spec.ref } : { attachmentId }) } });
++      const ctx = { db: prisma, config: { testRunnerEnabled: true, snapshotDir: root }, now: () => new Date(), log: { warn() {}, info() {} } };
++      await sourceSnapshotJob.run(ctx);
++      const source = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { issueId: issue.id } });
++      row.ingestion = { status: source.status, errorCode: source.errorCode, sourceSha256: source.sha256, commitSha: source.commitSha, files: source.fileTree?.length, preparationMs: performance.now() - start, rssMiB: process.memoryUsage().rss / 1048576 };
++      assert.equal(source.status, "READY", source.errorCode ?? "Ingestion failed");
++      const analysisStart = performance.now();
++      const previous = process.argv[4] ? (await Bun.file(process.argv[4]).json()).results.find(row => row.id === spec.id) : null;
++      if (previous) assert.equal(previous.ingestion.commitSha, source.commitSha, "Reviewed replay source revision changed");
++      const analysis = previous ? previous.analysis : JSON.parse((await query("mutation($i:String!,$e:String!){analyzeBugForTests(issueId:$i,expectedResult:$e,ignoreImages:true)}", user, { i: issue.id, e: expected })).analyzeBugForTests);
++      row.analysisOrigin = previous ? "stored model scenario, manually reviewed, no new model call" : "fresh model call";
++      row.analysis = analysis;
++      row.analysisMs = performance.now() - analysisStart;
++      if (!analysis.calls.length) { row.finish = analysis.reason ?? "no_probes"; continue; }
++      const targets = analysis.calls.map(({ expected, quote, criterion, ...target }) => target);
++      await query("mutation($i:String!,$c:String!){enqueueBugProbes(issueId:$i,calls:$c,fresh:true){id}}", user, { i: issue.id, c: JSON.stringify(targets) });
++      const measurementStart = performance.now();
++      for (const target of targets) await bugProbeJob.run(ctx);
++      row.measurementMs = performance.now() - measurementStart;
++      const probes = await prisma.bugProbe.findMany({ where: { issueId: issue.id }, orderBy: { createdAt: "asc" } });
++      row.measurements = probes.map(p => ({ call: p.call, status: p.status, actual: p.actual, error: p.error }));
++      const examples = probes.flatMap((probe, i) => {
++        if (probe.status !== "DONE") return [];
++        const call = probe.call;
++        const isProfile = call.profile === ucyieldProfile.version;
++        const isSynthetic = spec.synthetic && call.file === "src/billing/fee.ts" && call.export === "late_fee" && JSON.stringify(call.args) === '["100"]';
++        const compact = text => text.replaceAll("'", '\"').replace(/[\s;]/g, "");
++        const anchors = [
++          'x=Symbol("x")\ny=Symbol("y")\nexpr=Mod(3*x,6.0*y).subs({x:Rational(21,10),y:Float("0.21")})\nreturn bool(expr>1)',
++          'x=Symbol("x")\ny=Symbol("y")\nreturn bool(Mod(3*x,6.0*y).subs({x:Rational(21,10),y:Float("0.21")})>1)',
++        ];
++        anchors.push('x=Symbol("x")\ny=Symbol("y")\nexpr=Mod(3*x,6.0*y)\nsubbed=expr.subs({x:Rational(21,10),y:Float("0.21")})\nreturn bool(subbed>1)');
++        anchors.push(anchors[0].replace("return bool(expr>1)", 'try:\n    return bool(expr > 1)\nexcept Exception as e:\n    return type(e).__name__'));
++        const isAnchor = spec.id.startsWith("sympy") && typeof call.body === "string" && anchors.some(body => compact(body) === compact(call.body)) && call.imports?.every(item => ["sympy/__init__.py", "sympy/core/__init__.py", "sympy/core/mod.py", "sympy/core/numbers.py", "sympy/core/symbol.py"].includes(item.file));
++        const value = isProfile ? hookExpected : isSynthetic ? "2.5" : isAnchor ? "True" : null;
++        if (!value) return [];
++        return [{ id: `EX-${i + 1}`, kind: sameValue(probe.actual, value, source.framework) ? "guard" : "bug", probeId: probe.id, expected: value, call, ...(isProfile ? { oracleConfirmation: { actual: probe.actual, expected: value, contract: "The internal saved record lifecycle has nullable notice: slow pending sets verifySlow, completion clears it to null; thresholds, retry and zero transactions follow the stated contract." } } : {}) }];
++      });
++      if (!examples.some(e => e.kind === "bug")) { row.finish = "oracle_review_required"; continue; }
++      row.confirmation = await query("mutation($i:String!,$d:String!,$e:String!,$r:String!){confirmBugBriefV2(issueId:$i,description:$d,examples:$e,expectedResult:$r){errors briefHash}}", user, { i: issue.id, d: expected, r: expected, e: JSON.stringify(examples) });
++      const started = await query("mutation($i:String!){startTestGeneration(issueId:$i,coverage:false){id}}", user, { i: issue.id });
++      const generationStart = performance.now();
++      await runTestGeneration(ctx);
++      row.generationAndRerunMs = performance.now() - generationStart;
++      const run = await prisma.testGenRun.findUniqueOrThrow({ where: { id: started.startTestGeneration.id } });
++      row.run = { status: run.status, calls: run.calls, sandboxRuns: run.sandboxRuns, examples: run.examples, error: run.error };
++      const tests = await prisma.testCase.findMany({ where: { issueId: issue.id } });
++      row.verified = tests.length;
++      row.evidence = tests.map(t => ({ testCode: t.testCode, validation: t.validation }));
++      row.approval = (await query("query($i:String!){testCases(issueId:$i){id approvalEligible isApproved}}", user, { i: issue.id })).testCases;
++      for (const check of row.approval.filter(check => check.approvalEligible)) {
++        await query("mutation($id:ID!){updateTestCase(input:{id:$id,isApproved:true}){id isApproved}}", user, { id: check.id });
++        row.approved++;
++      }
++      row.finish = run.status;
++    } catch (error) { row.finish = "failed"; row.error = String(error); }
++    finally {
++      if (issue) row.audit = await prisma.aILog.findMany({ where: { issueId: issue.id }, select: { model: true, provider: true, promptTokens: true, cacheHitTokens: true, completionTokens: true, latencyMs: true, status: true, errorMessage: true } });
++      row.elapsedMs = performance.now() - start;
++      row.promptVersion = "testgen-v2-20261211";
++      row.configuration = { analysisMaxTokens: 2500, initialAnalysisTimeoutMs: 45000, repairAnalysisTimeoutMs: 30000, jsonMode: true };
++      row.promptSourceSha256 = createHash("sha256").update(new Uint8Array(await Bun.file("apps/web/src/graphql/modules/ai/ai.module.ts").arrayBuffer())).digest("hex");
++      row.modelRouterSha256 = createHash("sha256").update(new Uint8Array(await Bun.file("packages/shared/src/ai/model-router.ts").arrayBuffer())).digest("hex");
++      results.push(row);
++      await Bun.write(output, JSON.stringify({ version: 2, samplePerSource: 1, results }, (_key, value) => typeof value === "string" ? scanAndMask(value).content : value, 2));
++      console.log(JSON.stringify({ id: row.id, finish: row.finish, verified: row.verified ?? 0, files: row.ingestion?.files }));
++      if (issue) await prisma.issue.delete({ where: { id: issue.id } });
++      if (token) await prisma.token.delete({ where: { id: token.id } });
++      if (user) { await prisma.attachment.deleteMany({ where: { uploaderId: user.id } }); await prisma.user.delete({ where: { id: user.id } }); }
++      await rm(uploadDir, { recursive: true, force: true });
++    }
++  }
++} finally { await prisma.$disconnect(); }
++
++process.exit(0);
+--- /dev/null
++++ b/tests/e2e/testgen-benchmark.mjs
+@@ -0,0 +1,76 @@
++import assert from "node:assert/strict";
++import { createHash } from "node:crypto";
++import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
++import path from "node:path";
++import { tmpdir } from "node:os";
++import { extractArchive } from "../../apps/worker/src/runner/sandbox.ts";
++import { command } from "../../apps/worker/src/runner/command.ts";
++import { measureCall } from "../../apps/worker/src/jobs/bug-probes.ts";
++import { evaluateArtifacts } from "../../apps/worker/scripts/evaluate-testgen.ts";
++import { ucyieldProfile, ucyieldHarness } from "../../packages/shared/src/testgen/index.ts";
++
++const output = process.argv[2];
++assert(output && !await Bun.file(output).exists(), "Supply a NEW JSON result path");
++const root = await mkdtemp(path.join(tmpdir(), "br-benchmark-v2-"));
++const sourceDir = path.resolve(".data/snapshots/eval");
++const hook = "apps/issuer-dashboard/src/hooks/use-commit-progress.ts";
++const goldHook = JSON.stringify({ before: { phase: "verifying", notice: null }, atDeadline: { phase: "verifying", notice: "verifySlow", polling: true }, completed: { phase: "done", notice: null }, failed: { phase: "stopped", notice: "verifyFailed" }, retried: { phase: "verifying", notice: null, retries: 1 }, afterUnmountRequests: 0, transactions: 0 });
++const lifecycle = { profile: ucyieldProfile.version, title: ucyieldProfile.title, imports: ucyieldProfile.imports, body: ucyieldProfile.body };
++const numeric = { title: "Floating remainder after substitution exceeds one", imports: [{ file: "sympy/core/mod.py", names: ["Mod"] }, { file: "sympy/core/symbol.py", names: ["Symbol"] }, { file: "sympy/core/numbers.py", names: ["Rational", "Float"] }], body: 'x = Symbol("x")\ny = Symbol("y")\nexpr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float("0.21")})\nreturn bool(expr > 1)' };
++const specs = [
++  { id: "ucyield-existing-wrong", source: "28-ucyield-verification-timeout", target: lifecycle, expected: goldHook, actual: null, wrong: "existing" },
++  { id: "ucyield-off-by-one", source: "28-ucyield-verification-timeout", target: lifecycle, expected: goldHook, actual: null, wrong: "threshold" },
++  { id: "ucyield-missing-reset", source: "28-ucyield-verification-timeout", target: lifecycle, expected: goldHook, actual: null, wrong: "reset" },
++  { id: "ucyield-duplicate-transaction", source: "28-ucyield-verification-timeout", target: lifecycle, expected: goldHook, actual: null, wrong: "transaction" },
++  { id: "sympy-existing-wrong", source: "33-sympy-regression", target: numeric, expected: "True", actual: "False", wrong: "existing" },
++  { id: "sympy-rounding-loss", source: "33-sympy-regression", target: numeric, expected: "True", actual: "False", wrong: "rounding" },
++];
++const analyses = [], measurements = [], cases = [];
++const actuals = new Map();
++try {
++  for (const spec of specs) {
++    for (const variant of ["base", "correct", "wrong"]) {
++      const suffix = variant === "base" ? "" : `-${variant}`;
++      const archive = path.join(root, `${spec.id}${suffix}.tar.gz`);
++      const original = path.join(sourceDir, `${spec.source}${suffix}.tar.gz`);
++      if (variant !== "wrong" || spec.wrong === "existing") await cp(original, archive);
++      else {
++        const work = path.join(root, spec.id);
++        await mkdir(work);
++        await extractArchive(path.join(sourceDir, `${spec.source}-correct.tar.gz`), work);
++        const file = path.join(work, spec.id.startsWith("ucyield") ? hook : "sympy/core/mod.py");
++        let code = await Bun.file(file).text();
++        const before = code;
++        if (spec.wrong === "threshold") code = code.replaceAll("60000", "60001");
++        if (spec.wrong === "reset") code = code.replace('    setNotice(null);\n    if (runningMode.current', '    if (runningMode.current');
++        if (spec.wrong === "transaction") code = code.replace('    if (runningMode.current === "internal") {', '    if (runningMode.current === "internal") {\n      void flow.start(); void flow.start();');
++        if (spec.wrong === "rounding") code = code.replace('    def eval(cls, p, q):', '    def eval(cls, p, q):\n        if p.has(Float) or q.has(Float):\n            return S.Zero');
++        assert.notEqual(code, before, `Variant ${spec.wrong} did not change source`);
++        await Bun.write(file, code);
++        assert.equal((await command(["tar", "czf", archive, "-C", work, "."], root)).code, 0);
++      }
++    }
++    const archive = path.join(root, `${spec.id}.tar.gz`);
++    const sourceSha256 = createHash("sha256").update(new Uint8Array(await Bun.file(archive).arrayBuffer())).digest("hex");
++    analyses.push({ id: spec.id, framework: spec.id.startsWith("ucyield") ? "VITEST" : "PYTEST", rounds: [{ calls: [{ ...spec.target, expected: spec.expected }] }] });
++    if (!actuals.has(spec.source)) {
++      const listing = Bun.spawnSync(["tar", "-tzf", archive]);
++      assert.equal(listing.exitCode, 0);
++      const fileTree = listing.stdout.toString().split("\n").map(file => ({ path: file.replace(/^\.\//, "") }));
++      const measured = await measureCall({ snapshotPath: archive, framework: analyses.at(-1).framework, fileTree, call: spec.target, cacheDir: path.join(root, `deps-${spec.source}`) });
++      assert("actual" in measured, JSON.stringify(measured));
++      actuals.set(spec.source, measured.actual);
++    }
++    measurements.push({ id: spec.id, probe: 1, base: actuals.get(spec.source) });
++    cases.push({ id: spec.id, sourceSha256, expectations: [{ target: spec.target, expected: spec.expected, provenance: "client_contract" }] });
++  }
++  const analysisPath = path.join(root, "generation-input.json"), measurementsPath = path.join(root, "measurements.json"), goldPath = path.join(root, "evaluation-only-gold.json");
++  await Bun.write(analysisPath, JSON.stringify(analyses));
++  await Bun.write(measurementsPath, JSON.stringify(measurements));
++  await Bun.write(goldPath, JSON.stringify({ version: 1, cases }));
++  const report = await evaluateArtifacts({ analysisPath, measurementsPath, archiveDir: root, goldPath });
++  await Bun.write(output, JSON.stringify({ ...report, benchmark: "testgen-v2", generation: "reviewed deterministic targets; no live model", sourceFamilies: 2, faultVariants: specs.length, harnessVersion: ucyieldProfile.version, harnessSha256: createHash("sha256").update(ucyieldHarness().imports).digest("hex"), cost: null }, null, 2));
++  await Bun.write(output.replace(/\.json$/, "-gold.json"), JSON.stringify({ version: 1, cases }, null, 2));
++  await Bun.write(output.replace(/\.json$/, "-inputs.json"), JSON.stringify(analyses.map(item => ({ ...item, rounds: [{ calls: item.rounds[0].calls.map(({ expected, ...target }) => target) }] })), null, 2));
++  console.log(JSON.stringify(report.summary));
++} finally { await rm(root, { recursive: true, force: true }); }

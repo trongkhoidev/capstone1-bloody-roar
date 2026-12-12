@@ -1,7 +1,9 @@
+import { ConfirmTestsDialog } from "../components/issues/automated-checks";
 import React from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TestCasePanel } from "../components/issues/test-case-panel";
+import { Toaster } from "../components/ui/toaster";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../lib/graphql-client", async (importOriginal) => ({ ...(await importOriginal<object>()), graphqlRequest: request }));
@@ -14,23 +16,33 @@ const brief = { version: 2, kind: "BUG", description: issue.description, expecte
 const testCase = { id: "tc1", title: "EX-1 fee return value", description: "", given: "Confirmed arguments: 100", when: "Call fee in src/fee.ts", bddThen: "Returns 2.5", isEdgeCase: false, priority: "NORMAL", source: "AI", isApproved: false, testCode: "it()", testFilePath: "__bloodyroar__/ex_1.test.ts", expectBaseFail: true, baseStatus: "failed", baseFailureKind: "ASSERTION", criterionRef: "EX-1", validation: JSON.stringify({ evidence: "2", rerun: "stable" }), approvalEligible: true };
 const primaries = () => screen.queryAllByRole("button").filter((button) => (button.getAttribute("class") ?? "").includes("bg-[hsl(var(--primary))]"));
 
-function mock({ analysis = { calls: [{ ...call, expected: "2.5", quote: "should return 2.5" }, zero], images: { count: 1, status: "READ" } }, run = null as null | Record<string, unknown>, cases = [] as unknown[], stored = null as unknown } = {}) {
+function mock({ analysis = { calls: [{ ...call, expected: "2.5", quote: "should return 2.5" }, zero], images: { count: 1, status: "READ" } } as Record<string, unknown>, run = null as null | Record<string, unknown>, cases = [] as unknown[], stored = null as unknown, override = {} as Record<string, (vars: Record<string, unknown>) => unknown> } = {}) {
   request.mockImplementation(async (query: string, vars: Record<string, unknown>) => {
+    const custom = Object.keys(override).find((name) => query.includes(name));
+    if (custom) return override[custom]!(vars);
     if (query.includes("TaskTestCases")) return { testCases: cases };
     if (query.includes("IssueBrief")) return { issueBrief: stored ? JSON.stringify(stored) : null };
     if (query.includes("LatestTestGeneration")) return { testGenRun: run };
     if (query.includes("AnalyzeBugForTests")) return { analyzeBugForTests: JSON.stringify(analysis) };
-    if (query.includes("EnqueueBugProbes")) return { enqueueBugProbes: (JSON.parse(String(vars.calls)) as typeof call[]).map((c) => ({ id: c.args[0] === "0" ? "p2" : "p1", call: JSON.stringify(c), status: "DONE", actual: c.args[0] === "0" ? "0" : "2", error: null })) };
+    if (query.includes("EnqueueBugProbes")) return { enqueueBugProbes: (JSON.parse(String(vars.calls)) as typeof call[]).map((c) => ({ id: c.args[0] === "0" ? "p2" : "p1", call: JSON.stringify({ ...c, args: c.args.map((a) => String(Number(a))) }), status: "DONE", actual: c.args[0] === "0" ? "0" : "2", error: null })) };
     if (query.includes("NormalizeExpected")) return { normalizeExpected: "2.5" };
+    if (query.includes("ConfirmBugBriefV2")) stored = brief;
     if (query.includes("ConfirmBugBriefV2")) return { confirmBugBriefV2: { errors: [], warnings: [], briefHash: "h" } };
     if (query.includes("StartTestGeneration")) return { startTestGeneration: { id: "r", status: "QUEUED", stage: null, repairAttempt: null, error: null, examples: "[]", needsInfo: "[]" } };
     if (query.includes("UpdateTestCase")) return { updateTestCase: { ...testCase, isApproved: true } };
     throw new Error(`Unexpected query: ${query}`);
   });
-  render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={issue} />);
+  render(<><Toaster /><TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={issue} /></>);
 }
+const cleanupPanel = () => cleanup();
+const generate = async (text = "fee(100) should return 2.5") => {
+  fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  return screen.findByRole("dialog");
+};
 
-beforeEach(() => { request.mockReset(); });
+beforeEach(() => { request.mockReset(); window.localStorage.clear(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 it("asks only for the expected result, lists what AI reads and has one primary action", async () => {
   mock();
@@ -51,7 +63,7 @@ it("confirms answers in a modal dialog and sends exactly what the owner chose", 
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveAttribute("aria-modal", "true");
   expect(within(dialog).getByText("fee(100) → now returns 2")).toBeVisible();
-  expect(within(dialog).getByRole("radio", { name: /2\.5.*from your expected result/ })).toBeChecked();
+  expect(within(dialog).getByRole("radio", { name: /2\.5.*should return 2\.5/ })).toBeChecked();
   expect(within(dialog).getAllByRole("radio", { name: "Other, type your own answer" })).toHaveLength(2);
   const write = within(dialog).getByRole("button", { name: "Write tests" });
   expect(primaries()).toEqual([write]);
@@ -94,13 +106,21 @@ it("closes the dialog with Escape and blocks writing without a bug answer", asyn
   expect(request).not.toHaveBeenCalledWith(expect.stringContaining("ConfirmBugBriefV2"), expect.anything());
 });
 
-it("offers a manual test when the code cannot be run directly", async () => {
-  mock({ analysis: { calls: [], reason: "NEEDS_SETUP", images: { count: 1, status: "UNAVAILABLE" } } as never });
+it("explains why the code could not run, names the files AI read and offers one next action", async () => {
+  mock({ analysis: { calls: [], reason: "NEEDS_SETUP", files: ["src/fee.ts"], images: { count: 1, status: "UNAVAILABLE" } } as never });
   fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee(100) should return 2.5" } });
   fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
-  expect(await screen.findByText("We could not run this code directly.")).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "AI could not run your code directly" })).toBeVisible();
+  expect(screen.getByText(/needs objects or several steps set up first/)).toBeVisible();
   expect(screen.getByText("Could not read the screenshot")).toBeVisible();
+  expect(screen.getByText("src/fee.ts")).toBeVisible();
+  const write = screen.getByRole("button", { name: "Let AI write the tests" });
+  expect(primaries()).toEqual([write]);
   expect(screen.getByRole("button", { name: "Add a test manually" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Generate tests" })).toBeDisabled();
+  expect(screen.getByText("Add details to the expected result to try again.")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("What should happen instead?"), { target: { value: "fee(100) should return 2.5 for a 100 USDC order" } });
+  expect(screen.getByRole("button", { name: "Generate tests" })).toBeEnabled();
 });
 
 it("reviews generated tests with one approve action, then shows the done state", async () => {
@@ -125,4 +145,381 @@ it("reopens the dialog for the example a finished run could not verify", async (
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("fee(100) → now returns 2")).toBeVisible();
   expect(request).toHaveBeenCalledWith(expect.stringContaining("EnqueueBugProbes"), expect.objectContaining({ fresh: true }), expect.anything());
+});
+
+it("keeps the suggestion for a call the server normalised and explains a failed start", async () => {
+  mock({ analysis: { calls: [{ ...call, args: ["100.0"], expected: "2.5", quote: "should return 2.5" }], images: { count: 0, status: "NONE" } }, override: { StartTestGeneration: () => { throw new Error("Daily limit reached (5 per issue)"); } } });
+  const dialog = await generate();
+  expect(within(dialog).getByRole("radio", { name: /2\.5.*should return 2\.5/ })).toBeChecked();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Write tests" }));
+  expect(await screen.findByText("Daily limit reached (5 per issue)")).toBeVisible();
+  const confirm = request.mock.calls.find(([query]) => String(query).includes("ConfirmBugBriefV2"))![1];
+  expect(JSON.parse(confirm.examples)).toEqual([{ id: "EX-1", kind: "bug", call, probeId: "p1", expected: "2.5" }]);
+});
+
+it("stops waiting when the test runner never picks up the call", async () => {
+  const queued = (vars: Record<string, unknown>) => (JSON.parse(String(vars.calls ?? "[]")) as typeof call[]).map(() => ({ id: "p1", call: JSON.stringify(call), status: "QUEUED", actual: null, error: null }));
+  mock({ override: { EnqueueBugProbes: (vars) => ({ enqueueBugProbes: queued(vars) }), BugProbes: () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 301_000);
+    return { bugProbes: [{ id: "p1", call: JSON.stringify(call), status: "QUEUED", actual: null, error: null }] };
+  } } });
+  fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee(100) should return 2.5" } });
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  expect(await screen.findByText("The test runner did not answer. Try again in a few minutes.", {}, { timeout: 4000 })).toBeVisible();
+});
+
+it("re-reads the bounty without the screenshot when the owner explains it, without answering the other questions", async () => {
+  mock({ analysis: { calls: [call], images: { count: 1, status: "READ" }, imageQuestion: "Your screenshot shows a fee of 2. Same bug?" } });
+  const dialog = await generate("x".repeat(2000));
+  const image = within(dialog).getAllByRole("group")[1]!;
+  fireEvent.click(within(image).getByRole("radio", { name: "Other, type your own answer" }));
+  fireEvent.change(within(image).getByLabelText("Your answer about the screenshot"), { target: { value: "It shows another ticket" } });
+  const write = within(dialog).getByRole("button", { name: "Write tests" });
+  expect(write).toBeEnabled();
+  fireEvent.click(write);
+  await waitFor(() => expect(request.mock.calls.filter(([query]) => String(query).includes("AnalyzeBugForTests"))).toHaveLength(2));
+  const vars = request.mock.calls.filter(([query]) => String(query).includes("AnalyzeBugForTests"))[1]![1];
+  expect(vars.ignoreImages).toBe(true);
+  expect(vars.expectedResult).toBe("x".repeat(2000));
+  expect(JSON.parse(vars.answers)).toContainEqual({ question: "What does the screenshot show?", answer: "It shows another ticket" });
+});
+
+it("ignores a checked value once the owner has changed the answer", async () => {
+  let resolve = (_value: unknown) => undefined as unknown;
+  mock({ analysis: { calls: [call], images: { count: 0, status: "NONE" } }, override: { NormalizeExpected: () => new Promise((done) => { resolve = done; }) } });
+  const dialog = await generate();
+  fireEvent.change(within(dialog).getByLabelText("Your answer to question 1"), { target: { value: "two" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Check this value" }));
+  fireEvent.change(within(dialog).getByLabelText("Your answer to question 1"), { target: { value: "three" } });
+  await act(async () => { resolve({ normalizeExpected: "2" }); });
+  expect(within(dialog).queryByText("We will check: 2")).toBeNull();
+});
+
+it("rebuilds the brief from the kept examples and the re-measured one in recovery", async () => {
+  const guard = { id: "EX-1", kind: "guard", call: zero, probeId: "p2", actualSource: "probe", actual: "0", expected: "0" };
+  const recovering = { ...brief, examples: [guard, { ...brief.examples[0]!, id: "EX-2" }] };
+  mock({ run: { id: "r", status: "NEEDS_INFO", stage: null, repairAttempt: null, error: null, examples: "[]", needsInfo: JSON.stringify([{ exampleId: "EX-2", received: "3", clientActual: "2" }]) }, stored: recovering });
+  fireEvent.click(await screen.findByRole("button", { name: "Answer 1 question" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("radio", { name: /2\.5.*your earlier answer/ })).toBeChecked();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Write tests" }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("ConfirmBugBriefV2"), expect.anything(), expect.anything()));
+  const confirm = request.mock.calls.find(([query]) => String(query).includes("ConfirmBugBriefV2"))![1];
+  expect(JSON.parse(confirm.examples)).toEqual([
+    { id: "EX-1", kind: "guard", call: zero, probeId: "p2", expected: "0" },
+    { id: "EX-2", kind: "bug", call, probeId: "p1", expected: "2.5" },
+  ]);
+  expect(confirm.expectedResult).toBe(brief.expectedResult);
+});
+
+it("keeps the dialog and the answers when the server refuses them", async () => {
+  mock({ override: { ConfirmBugBriefV2: () => ({ confirmBugBriefV2: { errors: ["EX-1 needs a different value"], warnings: [], briefHash: null } }) } });
+  const dialog = await generate();
+  fireEvent.click(within(dialog).getAllByRole("radio", { name: /^Keep current result/ })[1]!);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Write tests" }));
+  expect(await within(dialog).findByText("EX-1 needs a different value")).toBeVisible();
+  expect(within(dialog).getAllByRole("radio", { name: /^Keep current result/ })[1]).toBeChecked();
+  expect(request).not.toHaveBeenCalledWith(expect.stringContaining("StartTestGeneration"), expect.anything());
+});
+
+it("returns to the form on Cancel and when no call could be measured", async () => {
+  mock({ override: { AnalyzeBugForTests: () => new Promise(() => undefined) } });
+  fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee(100) should return 2.5" } });
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(await screen.findByRole("button", { name: "Generate tests" })).toBeEnabled();
+  expect(screen.getByLabelText("What should happen instead?")).toHaveValue("fee(100) should return 2.5");
+});
+
+it("lists each check that could not run when every probe fails", async () => {
+  mock({ override: { EnqueueBugProbes: () => ({ enqueueBugProbes: [{ id: "p1", call: JSON.stringify(call), status: "ERROR", actual: null, error: "TypeError" }, { id: "p2", call: JSON.stringify(zero), status: "ERROR", actual: null, error: "TypeError" }] }) } });
+  fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee(100) should return 2.5" } });
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  expect(await screen.findByRole("heading", { name: "AI's checks could not run on your code" })).toBeVisible();
+  expect(screen.getByText("fee(100)")).toBeVisible();
+  expect(screen.getByText("fee(0)")).toBeVisible();
+  expect(screen.getAllByText(/could not run/)).not.toHaveLength(0);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(request.mock.calls.filter(([query]) => String(query).includes("AnalyzeBugForTests"))).toHaveLength(1);
+});
+
+it("re-reads without screenshots when the owner says to ignore them and asks once per measured call", async () => {
+  mock({ analysis: { calls: [call, { ...call, args: ["100.0"] }], images: { count: 1, status: "READ" }, imageQuestion: "Same bug?" } });
+  const dialog = await generate();
+  expect(within(dialog).getAllByRole("group")).toHaveLength(2);
+  fireEvent.click(within(dialog).getByRole("radio", { name: "No, ignore the screenshot" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Write tests" }));
+  await waitFor(() => expect(request.mock.calls.filter(([query]) => String(query).includes("AnalyzeBugForTests"))).toHaveLength(2));
+  expect(request.mock.calls.filter(([query]) => String(query).includes("AnalyzeBugForTests"))[1]![1]).toMatchObject({ expectedResult: "fee(100) should return 2.5", ignoreImages: true });
+});
+
+it("keeps waiting past three minutes while the runner works through the calls one by one", async () => {
+  const start = Date.now();
+  let reads = 0;
+  const probes = (done: number) => [call, zero].map((c, i) => ({ id: `p${i + 1}`, call: JSON.stringify(c), status: i < done ? "DONE" : "RUNNING", actual: i < done ? "2" : null, error: null }));
+  mock({ override: { EnqueueBugProbes: () => ({ enqueueBugProbes: probes(0) }), BugProbes: () => {
+    reads += 1;
+    vi.spyOn(Date, "now").mockReturnValue(start + reads * 200_000);
+    return { bugProbes: probes(reads) };
+  } } });
+  fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee(100) should return 2.5" } });
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  expect(await screen.findByRole("dialog", {}, { timeout: 6000 })).toBeVisible();
+}, 10_000);
+
+const analyses = () => request.mock.calls.filter(([query]) => String(query).includes("AnalyzeBugForTests")).map(([, vars]) => vars as Record<string, unknown>);
+const scenario = { title: "Rebuild after a duplicate event", imports: [{ file: "src/fee.ts", names: ["fee"] }], body: "return fee(100);" };
+
+it("asks the owner what AI is missing, then analyzes again with the answers in the same session", async () => {
+  const replies = [
+    { session: "s1", round: 0, calls: [], reason: "NEEDS_INFO", questions: [{ id: "Q1", text: "Which function holds the bug?", options: ["fee in src/fee.ts", "total in src/cart.ts"] }, { id: "Q2", text: "What amount shows the bug?" }], files: ["src/fee.ts"], images: { count: 0, status: "NONE" } },
+    { session: "s1", round: 1, calls: [{ ...call, expected: "2.5", quote: "2.5" }], files: ["src/fee.ts"], images: { count: 0, status: "NONE" } },
+  ];
+  mock({ override: { AnalyzeBugForTests: () => ({ analyzeBugForTests: JSON.stringify(replies.shift()) }) } });
+  const dialog = await generate("The fee should be right");
+  expect(within(dialog).getByRole("heading", { name: "AI needs 2 more details" })).toBeVisible();
+  const next = within(dialog).getByRole("button", { name: "Continue" });
+  expect(next).toBeDisabled();
+  expect(within(dialog).getByText("Answer question 1.")).toBeVisible();
+  fireEvent.click(within(dialog).getByRole("radio", { name: "fee in src/fee.ts" }));
+  fireEvent.change(within(dialog).getByLabelText("Your answer to question 2"), { target: { value: "An order of 100 USDC" } });
+  fireEvent.click(next);
+  const confirm = await screen.findByRole("dialog", { name: /quick question/ });
+  expect(within(confirm).getByText("fee(100) → now returns 2")).toBeVisible();
+  const [first, second] = analyses();
+  expect(first).toMatchObject({ session: null, answers: null });
+  expect(second).toMatchObject({ session: "s1", expectedResult: "The fee should be right" });
+  expect(JSON.parse(String(second!.answers))).toEqual([
+    { question: "Which function holds the bug?", answer: "fee in src/fee.ts" },
+    { question: "What amount shows the bug?", answer: "An order of 100 USDC" },
+  ]);
+});
+
+it("runs a scenario, lets AI fix it once when it fails, and shows the scenario in the questions", async () => {
+  const fixed = { ...scenario, body: "return fee(100) ;" };
+  const replies = [
+    { session: "s1", calls: [scenario], files: ["src/fee.ts"], images: { count: 0, status: "NONE" } },
+    { session: "s1", calls: [{ ...fixed, expected: "2.5", quote: "2.5", criterion: 2 }], files: ["src/fee.ts"], images: { count: 0, status: "NONE" } },
+  ];
+  mock({ override: {
+    AnalyzeBugForTests: () => ({ analyzeBugForTests: JSON.stringify(replies.shift()) }),
+    EnqueueBugProbes: (vars) => {
+      const [target] = JSON.parse(String(vars.calls)) as typeof scenario[];
+      return { enqueueBugProbes: [target!.body === scenario.body
+        ? { id: "s-bad", call: JSON.stringify(target), status: "FAILED", actual: null, error: "SCENARIO_FAILED: ReferenceError: store is not defined" }
+        : { id: "s-ok", call: JSON.stringify(target), status: "DONE", actual: "2", error: null }] };
+    },
+  } });
+  const dialog = await generate("fee should be 2.5");
+  expect(within(dialog).getByText("We ran this scenario on your code.", { exact: false })).toBeVisible();
+  expect(within(dialog).getByText("Rebuild after a duplicate event → now returns 2")).toBeVisible();
+  const second = analyses()[1]!;
+  expect(second.session).toBe("s1");
+  expect(JSON.parse(String(second.attempts))).toEqual([{ label: "Rebuild after a duplicate event", error: "failed to run (ReferenceError: store is not defined)" }]);
+  expect(request.mock.calls.filter(([query]) => String(query).includes("EnqueueBugProbes")).map(([, vars]) => vars.session)).toEqual(["s1", "s1"]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Write tests" }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("ConfirmBugBriefV2"), expect.anything(), expect.anything()));
+  const confirm = request.mock.calls.find(([query]) => String(query).includes("ConfirmBugBriefV2"))![1];
+  expect(JSON.parse(confirm.examples)).toEqual([{ id: "EX-1", kind: "bug", call: fixed, probeId: "s-ok", expected: "2.5", criterion: 2 }]);
+});
+
+it("stops after one automatic fix and lists why each scenario failed", async () => {
+  mock({ override: {
+    AnalyzeBugForTests: () => ({ analyzeBugForTests: JSON.stringify({ session: "s1", calls: [scenario], files: ["src/fee.ts"], images: { count: 0, status: "NONE" } }) }),
+    EnqueueBugProbes: (vars) => ({ enqueueBugProbes: [{ id: "s-bad", call: String(vars.calls).slice(1, -1), status: "FAILED", actual: null, error: "EXCEPTION" }] }),
+  } });
+  fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee should be 2.5" } });
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  expect(await screen.findByRole("heading", { name: "AI's checks could not run on your code" })).toBeVisible();
+  expect(screen.getByText("threw an error")).toBeVisible();
+  expect(analyses()).toHaveLength(2);
+});
+
+it("keeps the result after a reload and tells the side panel what to do next", async () => {
+  const hints: Array<string | null> = [];
+  mock({ analysis: { session: "s1", calls: [], reason: "NEEDS_INFO", files: ["src/fee.ts"], images: { count: 0, status: "NONE" } } });
+  cleanupPanel();
+  const view = render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={issue} onNextStep={(text) => hints.push(text)} />);
+  fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee should be right" } });
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  expect(await screen.findByRole("heading", { name: "More reproduction details are needed" })).toBeVisible();
+  expect(hints).toContain("AI is reading your bounty and code. You can leave this page.");
+  expect(hints.at(-1)).toBe("AI could not run your code directly. Let AI write the tests, or add one manually.");
+  view.unmount();
+  render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={issue} />);
+  expect(await screen.findByRole("heading", { name: "More reproduction details are needed" })).toBeVisible();
+  expect(screen.getByLabelText("What should happen instead?")).toHaveValue("fee should be right");
+  expect(screen.getByRole("button", { name: "Generate tests" })).toBeDisabled();
+});
+
+it("keeps the session after a reload so the next step is not charged to the AI quota", async () => {
+  const draft = { actual: "The fee is rounded down to a whole number.", expected: "The fee keeps its decimals, 2.5 for 100.", steps: ["Call fee with 100"], examples: [], focusFiles: ["src/fee.ts"], files: ["src/fee.ts"] };
+  mock({ analysis: { session: "s1", calls: [], reason: "NEEDS_SETUP", files: ["src/fee.ts"], images: { count: 0, status: "NONE" } }, override: { DraftBugBrief: () => ({ draftBugBrief: JSON.stringify(draft) }) } });
+  fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee should be right" } });
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  expect(await screen.findByRole("heading", { name: "AI could not run your code directly" })).toBeVisible();
+  cleanupPanel();
+  render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={issue} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Let AI write the tests" }));
+  await screen.findByRole("dialog", { name: "Check the brief before AI writes tests" });
+  expect(request).toHaveBeenCalledWith(expect.stringContaining("DraftBugBrief"), expect.objectContaining({ session: "s1" }), expect.anything());
+});
+
+it("lists why the server rejected every check, in its own words", async () => {
+  const error = 'an argument is not a source literal; quote strings as "..."';
+  mock({ analysis: { session: "s1", calls: [], reason: "PROBES_REJECTED", failures: [{ label: "fee(2027-02-01)", error }], files: ["src/fee.ts"], images: { count: 0, status: "NONE" } } });
+  fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee should be right" } });
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  expect(await screen.findByRole("heading", { name: "AI's checks did not follow the rules for your code" })).toBeVisible();
+  expect(screen.getByText("fee(2027-02-01)")).toBeVisible();
+  expect(screen.getByText(error)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Let AI write the tests" })).toBeVisible();
+});
+
+it("shows the type of every argument next to the call in the confirmation", async () => {
+  const typed = { file: "src/fee.ts", export: "fee", args: ["1.5", "\"abc\"", "true", "null", "10n", "[1]", "{\"a\":1}"] };
+  mock({ analysis: { session: "s1", calls: [typed], images: { count: 0, status: "NONE" } }, override: { EnqueueBugProbes: () => ({ enqueueBugProbes: [{ id: "p9", call: JSON.stringify(typed), status: "DONE", actual: "2", error: null }] }) } });
+  const dialog = await generate("fee should be right");
+  expect(within(dialog).getByText('Arguments: 1.5 (number), "abc" (string), true (boolean), null (null), 10n (bigint), [1] (array), {"a":1} (object)')).toBeVisible();
+});
+
+it("lets AI write the tests from a drafted brief once the owner adds the current results", async () => {
+  const draft = { actual: "The fee is rounded down to a whole number.", expected: "The fee keeps its decimals, 2.5 for 100.", steps: ["Call fee with 100"], examples: [{ id: "EX-1", input: "fee(100)", expected: "2.5", actual: "", criterion: 1 }], focusFiles: ["src/fee.ts"], files: ["src/fee.ts"] };
+  mock({ analysis: { session: "s1", calls: [], reason: "NEEDS_SETUP", files: ["src/fee.ts"], images: { count: 0, status: "NONE" } }, override: {
+    DraftBugBrief: () => ({ draftBugBrief: JSON.stringify(draft) }),
+    SaveIssueBrief: () => ({ saveIssueBrief: { errors: [], warnings: [], briefHash: "h1" } }),
+  } });
+  fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee(100) should return 2.5" } });
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Let AI write the tests" }));
+  const dialog = await screen.findByRole("dialog", { name: "Check the brief before AI writes tests" });
+  expect(request).toHaveBeenCalledWith(expect.stringContaining("DraftBugBrief"), { issueId: "i", expectedResult: "fee(100) should return 2.5", answers: null, session: "s1" }, expect.anything());
+  const write = within(dialog).getByRole("button", { name: "Write tests" });
+  expect(write).toBeDisabled();
+  expect(within(dialog).getByText("Add what your code returns now for example 1.")).toBeVisible();
+  fireEvent.change(within(dialog).getByLabelText("Your code returns now"), { target: { value: "2" } });
+  fireEvent.click(write);
+  await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("StartTestGeneration"), { issueId: "i" }));
+  const saved = request.mock.calls.find(([query]) => String(query).includes("SaveIssueBrief"))![1];
+  expect(JSON.parse(saved.brief)).toEqual({ kind: "BUG", actual: draft.actual, expected: draft.expected, steps: draft.steps, focusFiles: ["src/fee.ts"], examples: [{ id: "EX-1", input: "fee(100)", expected: "2.5", actual: "2", criterion: 1 }] });
+});
+
+it("offers to fix the current results when a run cannot reproduce the ones in a written brief", async () => {
+  const legacy = { kind: "BUG", actual: "The fee is rounded down to a whole number.", expected: "The fee keeps its decimals, 2.5 for 100.", steps: ["Call fee with 100"], examples: [{ id: "EX-1", input: "fee(100)", expected: "2.5", actual: "3" }], focusFiles: ["src/fee.ts"] };
+  mock({ stored: legacy, run: { id: "r", status: "NEEDS_INFO", stage: null, repairAttempt: null, error: null, examples: "[]", needsInfo: JSON.stringify([{ exampleId: "EX-1", received: "2", clientActual: "3" }]) } });
+  expect(await screen.findByText("EX-1: your code returns 2, the brief says 3")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Fix current results" }));
+  const dialog = await screen.findByRole("dialog", { name: "Check the brief before AI writes tests" });
+  expect(within(dialog).getByLabelText("Your code returns now")).toHaveValue("2");
+});
+
+it("shows which acceptance criteria have a test and adds tests for one that has none", async () => {
+  const described = { ...issue, description: "Fee bug.\n\n### Acceptance criteria\n\n- fee(100) returns 2.5\n- fee(0) returns 0" };
+  const covered = { ...brief, examples: [{ ...brief.examples[0]!, criterion: 1 }] };
+  const approved = { ...testCase, isApproved: true };
+  mock({ run: { id: "r", status: "DONE", stage: null, repairAttempt: null, error: null, examples: "[]", needsInfo: "[]" }, cases: [approved], stored: covered,
+    analysis: { session: "s2", calls: [{ ...zero, expected: "0", quote: "fee(0) returns 0", criterion: 2 }], images: { count: 0, status: "NONE" } } });
+  cleanupPanel();
+  render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={described} />);
+  const table = await screen.findByRole("region", { name: "Acceptance criteria" });
+  const rows = within(table).getAllByRole("listitem");
+  expect(within(rows[0]!).getByLabelText("Mapped test, behavior review pending")).toBeInTheDocument();
+  expect(within(rows[0]!).getByText("EX-1")).toBeVisible();
+  expect(within(rows[1]!).getByLabelText("No test yet")).toBeInTheDocument();
+  fireEvent.click(within(rows[1]!).getByRole("button", { name: "Add tests" }));
+  expect(await screen.findByText(/Adding tests for requirement 2/)).toBeVisible();
+  expect(screen.getByLabelText("What should happen instead?")).toHaveValue("Requirement 2: fee(0) returns 0");
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(analyses()[0]).toMatchObject({ criterion: 2 });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Write tests" }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("ConfirmBugBriefV2"), expect.anything(), expect.anything()));
+  const confirm = request.mock.calls.find(([query]) => String(query).includes("ConfirmBugBriefV2"))![1];
+  expect(confirm.expectedResult).toBe(brief.expectedResult);
+  expect(JSON.parse(confirm.examples)).toEqual([
+    { id: "EX-1", kind: "bug", call, probeId: "p1", expected: "2.5", criterion: 1 },
+    { id: "EX-2", kind: "bug", call: zero, probeId: "p2", expected: "0", criterion: 2 },
+  ]);
+});
+
+it("shows how long AI has been running and which files it reads", async () => {
+  let finish = (_value: unknown) => undefined as unknown;
+  mock({ override: { AnalyzeBugForTests: () => new Promise((done) => { finish = done; }) } });
+  fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee(100) should return 2.5" } });
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  expect(await screen.findByRole("heading", { name: "AI is reading your bounty and code" })).toBeVisible();
+  expect(screen.getByText(/Running for/)).toHaveTextContent(/Running for \d+s/);
+  await act(async () => { finish({ analyzeBugForTests: JSON.stringify({ session: "s", calls: [], reason: "NEEDS_SETUP", files: ["src/fee.ts"], images: { count: 0, status: "NONE" } }) }); });
+  expect(await screen.findByText("src/fee.ts")).toBeVisible();
+});
+
+it("keeps rejected probes visible beside successful measurements", async () => {
+  mock({ analysis: { calls: [{ ...call, expected: "2.5" }], failures: [{ label: "dtype probe", error: "unsupported import; dtype criterion remains unmeasured" }], images: { count: 0, status: "NONE" } } });
+  const dialog = await generate();
+  expect(within(dialog).getByText(/dtype criterion remains unmeasured/)).toBeVisible();
+});
+
+it("requires a return contract when measured and expected types differ", async () => {
+  mock({ analysis: { calls: [{ ...call, expected: '\"2.5\"' }], images: { count: 0, status: "NONE" } } });
+  const dialog = await generate();
+  expect(within(dialog).getByText(/Measured type: number.*Expected type: string/)).toBeVisible();
+  const write = within(dialog).getByRole("button", { name: "Write tests" });
+  expect(write).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText("Return contract for question 1"), { target: { value: "The public API must return decimal text." } });
+  expect(write).toBeEnabled();
+  fireEvent.click(write);
+  await waitFor(() => expect(request.mock.calls.some(([q]) => q.includes("ConfirmBugBriefV2"))).toBe(true));
+  const variables = request.mock.calls.find(([q]) => q.includes("ConfirmBugBriefV2"))![1];
+  expect(JSON.parse(variables.examples)[0].oracleConfirmation).toEqual({ actual: "2", expected: '\"2.5\"', contract: "The public API must return decimal text." });
+});
+
+it("shows missing capability setup and the required local recovery action", async () => {
+  mock({ analysis: { calls: [], reason: "NEEDS_SETUP", setup: { capability: "browser_storage", action: "Provide an isolated browser storage fixture and local session." }, images: { count: 0, status: "NONE" } } });
+  fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "Login persists after reload" } });
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  expect(await screen.findByText("Missing capability: browser_storage")).toBeVisible();
+  expect(screen.getByText(/Provide an isolated browser storage fixture/)).toBeVisible();
+});
+
+it("keeps a runtime dependency failure visible beside a successful probe", async () => {
+  mock({ override: { EnqueueBugProbes: () => ({ enqueueBugProbes: [
+    { id: "p1", call: JSON.stringify(call), status: "DONE", actual: "2", error: null },
+    { id: "p2", call: JSON.stringify(zero), status: "FAILED", actual: null, error: "IMPORT_ERROR: collection: Cannot find module consola" },
+  ] }) } });
+  const dialog = await generate();
+  expect(within(dialog).getByText(/IMPORT_ERROR: collection: Cannot find module consola/)).toBeVisible();
+});
+
+it("confirms Python int to float in stdlib-first scenario recovery", () => {
+  const call = { title: "Measure date calculation", imports: [{ file: "python:datetime", names: ["datetime"] }, { file: "src/fee.py", names: ["fee"] }], body: "return fee(datetime(2026, 1, 1))" };
+  const submit = vi.fn();
+  render(<ConfirmTestsDialog questions={[{ call, source: "earlier answer", suggested: "1.0", probe: { id: "p", call: JSON.stringify(call), status: "DONE", actual: "1", error: null } }]} busy={false} error="" onClose={() => {}} onSubmit={submit} normalize={async () => "1.0"} />);
+  expect(screen.getByText(/Measured type: int.*Expected type: float/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Write tests" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Return contract for question 1"), { target: { value: "This API returns a float for this calculation." } });
+  fireEvent.click(screen.getByRole("button", { name: "Write tests" }));
+  expect(submit).toHaveBeenCalled();
+});
+
+it.each(["NEEDS_INFO", "DONE"])("recovers a derived oracle blocker in %s through a real manual criterion with five existing seeds", async (status) => {
+  const manual = { ...testCase, id: "manual-sc", title: "SC-1 return contract", criterionRef: null, validation: null, source: "MANUAL", testCode: null, testFilePath: null, isApproved: false };
+  mock({ stored: { ...brief, examples: Array.from({ length: 5 }, (_, i) => ({ ...brief.examples[0], id: `EX-${i + 1}` })) }, run: { id: "r", status, stage: null, repairAttempt: null, error: null, examples: JSON.stringify([{ id: "SC-1", status: "needs_info", reason: "ORACLE_TYPE_CONFIRMATION" }]), needsInfo: JSON.stringify([{ exampleId: "SC-1", received: '\"0\"', clientActual: "1" }]) }, override: { CreateTestCase: () => ({ createTestCase: manual }) } });
+  const fallback = await screen.findByRole("button", { name: "Add SC-1 manually" });
+  expect(screen.queryByRole("button", { name: "Answer 1 question" })).toBeNull();
+  fireEvent.click(fallback);
+  expect(await screen.findByLabelText("New criterion title")).toHaveValue("SC-1 return contract");
+  expect((screen.getByLabelText("New criterion then") as HTMLTextAreaElement).value).toContain("Proposed expected 1");
+  fireEvent.click(screen.getByRole("button", { name: "Add criterion" }));
+  await waitFor(() => expect(request.mock.calls.some(([q]) => q.includes("CreateTestCase"))).toBe(true));
+  const variables = request.mock.calls.find(([q]) => q.includes("CreateTestCase"))![1];
+  expect(variables.input).toMatchObject({ title: "SC-1 return contract", then: expect.stringContaining("Proposed expected 1") });
+  expect(request.mock.calls.some(([q]) => q.includes("ConfirmBugBriefV2") || q.includes("UpdateTestCase") || q.includes("StartTestGeneration"))).toBe(false);
+  expect(screen.getByText(/the SC case stays blocked/)).toBeVisible();
+});
+
+it("does not promise runnable checks for an approved manual criterion without code", async () => {
+  mock({ cases: [{ ...testCase, source: "MANUAL", isApproved: true, testCode: null, testFilePath: null, criterionRef: null }], stored: brief, run: { id: "r", status: "DONE", stage: null, repairAttempt: null, examples: "[]", needsInfo: "[]", error: null } });
+  expect(await screen.findByText("Approved criteria require manual review")).toBeVisible();
+  expect(screen.queryByText(/check[s]? will run on every submission/)).toBeNull();
+  expect(screen.getByText(/No automated checks are approved/)).toBeVisible();
 });

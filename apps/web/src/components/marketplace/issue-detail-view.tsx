@@ -1,13 +1,12 @@
 "use client";
 
 import { useToastState } from "@/lib/toast";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import Link from "next/link";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat } from "@/lib/chat-access";
 import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, ShieldCheck, Users, ExternalLink, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, Package, Lock, X, UserCheck, UserX, PackageCheck, Send, PencilLine, HandCoins, FileUp, Star, ClipboardCheck, Undo2, Flag, Handshake, CircleCheck, TriangleAlert, Gavel, Split, Wallet, type LucideIcon } from "lucide-react";
@@ -21,6 +20,7 @@ import { TransactionStatus } from "@/components/escrow/transaction-status";
 import { TestCasePanel } from "@/components/issues/test-case-panel";
 import { IssueComments } from "@/components/marketplace/issue-comments";
 import { Button } from "@/components/ui/button";
+import { ImageZoom } from "@/components/ui/image-zoom";
 import { FormField } from "@/components/ui/form-field";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { useUiPreferences } from "@/lib/ui-preferences";
@@ -280,6 +280,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   }, [issueId, queryClient, user?.id, setError]);
 
   const [testSource, setTestSource] = useState<Source | null>(null);
+  const [setupHint, setSetupHint] = useState<string | null>(null);
   const [checkCounts, setCheckCounts] = useState<{ approved: number; drafts: number } | null>(null);
   const onCheckCounts = useCallback((approved: number | null, drafts = 0) => {
     if (approved !== null) setCheckCounts({ approved, drafts });
@@ -764,14 +765,15 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const sourcePanel = <SourcePanel key={issue.id} issueId={issue.id} repository={issue.githubRepo ?? null} editable={canEditBounty} bare={canEditBounty} onSourceChange={setTestSource} />;
   const testCasePanel = <TestCasePanel key={`criteria:${issue.id}`} issueId={issue.id} owner={isClient} issueStatus={issue.status} category={issue.category} source={testSource}
     issue={{ description: issue.description, imageCount: issue.attachments?.filter((attachment) => attachment.fileMime.startsWith("image/")).length ?? 0, skills: issue.requiredSkills }}
-    sourceSlot={canEditBounty ? sourcePanel : undefined} scopeRequest={scopeRequest} onExecutableChange={onExecutableChange} onApprovedCountChange={onCheckCounts} />;
+    sourceSlot={canEditBounty ? sourcePanel : undefined} scopeRequest={scopeRequest} onExecutableChange={onExecutableChange} onApprovedCountChange={onCheckCounts} onNextStep={setSetupHint} />;
   const checksBlock = canEditBounty
-    ? <div key="checks" ref={checksSection} data-setup="criteria">{testCasePanel}</div>
-    : <Fragment key="checks">{sourcePanel}{testCasePanel}</Fragment>;
+    ? <div ref={checksSection} data-setup="criteria">{testCasePanel}</div>
+    : <>{sourcePanel}{testCasePanel}</>;
   const sourceReady = testSource?.status === "READY";
   const drafts = checkCounts?.drafts ?? 0;
   const nextStepText = checkCounts?.approved ? "Wait for applicants, then select a developer."
     : drafts ? "Review and approve the tests."
+    : setupHint ? setupHint
     : !sourceReady && issue.category === "BUG_FIX" ? "Add your source code so submissions can be tested automatically."
     : issue.category === "BUG_FIX" ? "Describe what should happen, then generate tests." : "Add criteria or draft them from the description.";
 
@@ -1096,13 +1098,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         {issue.attachments?.length ? (
                           <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", marginTop: 12 }}>
                             {issue.attachments.map((att) => (
-                              <Image
+                              <ImageZoom
                                 key={att.id}
                                 src={att.fileUrl}
                                 alt={att.fileName}
-                                width={480}
-                                height={270}
-                                unoptimized
                                 style={{ width: "100%", maxHeight: 200, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }}
                               />
                             ))}
@@ -1122,10 +1121,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     </section>
                   )}
 
-                  {[checksBlock,
-                  <IssueComments key={user?.id ?? "guest"} issueId={issue.id} ownerId={issue.clientId} focus={discussionFocus} refreshKey={unreadDiscussionIds.join(",")} onCountChange={setDiscussionCount} onViewed={markDiscussionRead} />,
-                  isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
-                    <section key="applicants" className="card">
+                  {checksBlock}
+                  <IssueComments key={user?.id ?? "guest"} issueId={issue.id} ownerId={issue.clientId} focus={discussionFocus} refreshKey={unreadDiscussionIds.join(",")} onCountChange={setDiscussionCount} onViewed={markDiscussionRead} />
+                  {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
+                    <section className="card">
                       <div className="card-h">
                         <h2>Review Applicants</h2>
                         <span className="badge b-open" style={{ marginLeft: "auto" }}>
@@ -1225,7 +1224,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         ))}
                       </div>
                     </section>
-                  )]}
+                  )}
                 </>
               )}
 

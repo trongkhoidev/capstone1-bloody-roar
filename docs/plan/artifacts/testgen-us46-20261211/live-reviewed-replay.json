@@ -1,0 +1,211 @@
+{
+  "version": 2,
+  "samplePerSource": 1,
+  "results": [
+    {
+      "id": "sympy-github",
+      "finish": "DONE",
+      "approved": 1,
+      "costs": null,
+      "sample": 1,
+      "ingestion": {
+        "status": "READY",
+        "errorCode": null,
+        "sourceSha256": "1482d737ada47ef8ea64660383645c25e33ce32cc0f30cbd0ca67089e1b579be",
+        "commitSha": "ca350db4db3dc2a6216fcef52d9e6c83f7d54504",
+        "files": 2096,
+        "preparationMs": 69683.529958,
+        "rssMiB": 192.671875
+      },
+      "analysisOrigin": "stored model scenario, manually reviewed, no new model call",
+      "analysis": {
+        "session": "e5167b34-62bf-4558-8497-dcf6df8557f7",
+        "round": 0,
+        "framework": "PYTEST",
+        "calls": [
+          {
+            "title": "Mod(3*x, 6.0*y) subs x=21/10, y=Float('0.21') compared to 1",
+            "imports": [
+              {
+                "file": "sympy/core/symbol.py",
+                "names": [
+                  "Symbol"
+                ]
+              },
+              {
+                "file": "sympy/core/numbers.py",
+                "names": [
+                  "Rational",
+                  "Float"
+                ]
+              },
+              {
+                "file": "sympy/core/mod.py",
+                "names": [
+                  "Mod"
+                ]
+              }
+            ],
+            "body": "x = Symbol('x')\ny = Symbol('y')\nexpr = Mod(3*x, 6.0*y)\nsubbed = expr.subs({x: Rational(21, 10), y: Float('0.21')})\nreturn bool(subbed > 1)"
+          }
+        ],
+        "files": [
+          "sympy/core/numbers.py",
+          "sympy/core/symbol.py",
+          "sympy/core/mod.py"
+        ],
+        "criteria": [],
+        "images": {
+          "count": 0,
+          "status": "NONE"
+        }
+      },
+      "analysisMs": 0.5884170000063023,
+      "measurementMs": 13196.36162499999,
+      "measurements": [
+        {
+          "call": {
+            "body": "x = Symbol('x')\ny = Symbol('y')\nexpr = Mod(3*x, 6.0*y)\nsubbed = expr.subs({x: Rational(21, 10), y: Float('0.21')})\nreturn bool(subbed > 1)",
+            "title": "Mod(3*x, 6.0*y) subs x=21/10, y=Float('0.21') compared to 1",
+            "imports": [
+              {
+                "file": "sympy/core/symbol.py",
+                "names": [
+                  "Symbol"
+                ]
+              },
+              {
+                "file": "sympy/core/numbers.py",
+                "names": [
+                  "Rational",
+                  "Float"
+                ]
+              },
+              {
+                "file": "sympy/core/mod.py",
+                "names": [
+                  "Mod"
+                ]
+              }
+            ]
+          },
+          "status": "DONE",
+          "actual": "False",
+          "error": null
+        }
+      ],
+      "confirmation": {
+        "confirmBugBriefV2": {
+          "errors": [],
+          "briefHash": "7bb2493ea71de8e3274a8d976398e7201dbbc6a780dd1fe290e86dc091e83387"
+        }
+      },
+      "generationAndRerunMs": 9646.151375000001,
+      "run": {
+        "status": "DONE",
+        "calls": 0,
+        "sandboxRuns": 2,
+        "examples": [
+          {
+            "id": "EX-1",
+            "status": "verified"
+          }
+        ],
+        "error": null
+      },
+      "verified": 1,
+      "evidence": [
+        {
+          "testCode": "import pytest\nimport ast, asyncio, importlib, inspect\nfrom pathlib import Path\ndef br_load(name, file):\n    module = importlib.import_module(name)\n    if Path(module.__file__).resolve() != Path(file):\n        raise ImportError(\"IMPORT_PATH\")\n    return module\nbr_module_0 = br_load(\"sympy.core.symbol\", \"/work/sympy/core/symbol.py\")\nSymbol = br_module_0.Symbol\nbr_module_1 = br_load(\"sympy.core.numbers\", \"/work/sympy/core/numbers.py\")\nRational = br_module_1.Rational\nFloat = br_module_1.Float\nbr_module_2 = br_load(\"sympy.core.mod\", \"/work/sympy/core/mod.py\")\nMod = br_module_2.Mod\nasync def br_scenario():\n    x = Symbol('x')\n    y = Symbol('y')\n    expr = Mod(3*x, 6.0*y)\n    subbed = expr.subs({x: Rational(21, 10), y: Float('0.21')})\n    return bool(subbed > 1)\nasync def br_measure():\n    return await br_scenario()\n\ndef br_same(a, b):\n    if type(a) is not type(b):\n        return False\n    if isinstance(a, (list, tuple)):\n        return len(a) == len(b) and all(br_same(x, y) for x, y in zip(a, b))\n    if isinstance(a, dict):\n        return len(a) == len(b) and all(any(br_same(k, j) and br_same(v, b[j]) for j in b) for k, v in a.items())\n    if isinstance(a, (set, frozenset)):\n        return len(a) == len(b) and all(any(br_same(x, y) for y in b) for x in a)\n    return a == b\n\n@pytest.mark.parametrize(\"case\", [0], ids=[\"[TC:0142a320-f85d-4253-83bc-e96b3056136c]\"])\ndef test_value(case):\n    result = asyncio.run(br_measure())\n    expected = ast.literal_eval(\"True\")\n    assert br_same(result, expected), f\"{result!r} != {expected!r}\"\n",
+          "validation": {
+            "call": {
+              "body": "x = Symbol('x')\ny = Symbol('y')\nexpr = Mod(3*x, 6.0*y)\nsubbed = expr.subs({x: Rational(21, 10), y: Float('0.21')})\nreturn bool(subbed > 1)",
+              "title": "Mod(3*x, 6.0*y) subs x=21/10, y=Float('0.21') compared to 1",
+              "imports": [
+                {
+                  "file": "sympy/core/symbol.py",
+                  "names": [
+                    "Symbol"
+                  ]
+                },
+                {
+                  "file": "sympy/core/numbers.py",
+                  "names": [
+                    "Rational",
+                    "Float"
+                  ]
+                },
+                {
+                  "file": "sympy/core/mod.py",
+                  "names": [
+                    "Mod"
+                  ]
+                }
+              ]
+            },
+            "kind": "bug",
+            "first": {
+              "fin": "assertion_failed",
+              "obs": "passed",
+              "cache": "warm",
+              "nonce": "ad2cdcad-3d19-4b76-b334-4d5c78e78da0",
+              "timings": {
+                "totalMs": 4419.090165999994,
+                "collectionMs": 1990.85354199633,
+                "extractionMs": 0.0001669999910518527,
+                "dependenciesMs": 0,
+                "testExecutionMs": 147.0975830161478,
+                "importCollectionExecutionMs": 3106.287417
+              }
+            },
+            "rerun": "stable",
+            "runId": "cmxiydrbd000fhnulliovqyug",
+            "caseId": "0142a320-f85d-4253-83bc-e96b3056136c",
+            "probeId": "cmxiydh2s0009hnulup4uirb0",
+            "version": 1,
+            "evidence": "False",
+            "observed": "False",
+            "briefHash": "7bb2493ea71de8e3274a8d976398e7201dbbc6a780dd1fe290e86dc091e83387",
+            "exampleId": "EX-1",
+            "testSha256": "ceccba17adb2bd3ee59c875af3fa7ca5df7a2bd43f6d5125c12d7c64531b03ac",
+            "confirmation": {
+              "fin": "assertion_failed",
+              "obs": "passed",
+              "cache": "warm",
+              "nonce": "523ef32e-ae63-41d8-8dc9-351bc9f588b6",
+              "timings": {
+                "totalMs": 4564.365459000008,
+                "collectionMs": 2072.370708978269,
+                "extractionMs": 0.0005000000091968104,
+                "dependenciesMs": 0,
+                "testExecutionMs": 143.8560009992216,
+                "importCollectionExecutionMs": 3240.135874999993
+              }
+            },
+            "sourceSha256": "1482d737ada47ef8ea64660383645c25e33ce32cc0f30cbd0ca67089e1b579be",
+            "testFilePath": "__bloodyroar__/test_ex_1.py",
+            "templateVersion": "call-v2"
+          }
+        }
+      ],
+      "approval": [
+        {
+          "id": "0142a320-f85d-4253-83bc-e96b3056136c",
+          "approvalEligible": true,
+          "isApproved": false
+        }
+      ],
+      "audit": [],
+      "elapsedMs": 92718.60275,
+      "promptVersion": "testgen-v2-20261211",
+      "configuration": {
+        "analysisMaxTokens": 2500,
+        "initialAnalysisTimeoutMs": 45000,
+        "repairAnalysisTimeoutMs": 30000,
+        "jsonMode": true
+      },
+      "promptSourceSha256": "e8459eaf50724e1f4997254d00e6114846943ad89c0777d972b6cbf9f06c2312",
+      "modelRouterSha256": "4e9a2e3049bda00a09869d25c2d1e9d38fe4971c44db4507cf383ed5c95a68cf"
+    }
+  ]
+}

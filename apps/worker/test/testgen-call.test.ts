@@ -71,3 +71,32 @@ test.skipIf(!process.env.DOCKER_TESTS)("compares nested Python values by type so
     expect(outcome).toEqual({ base: "failed", wrong: "failed", correct: "passed", "nested wrong": "failed" });
   } finally { await rm(dir, { recursive: true, force: true }); }
 }, 240_000);
+
+ test("requires typed contract confirmation without blocking real type-changing bugs or string contracts", async () => {
+  const { checkCallBrief } = await import("@bloody-roar/shared/testgen");
+  const source = { framework: "PYTEST" as const, fileTree: [{ path: "src/fee.py" }] };
+  for (const [actual, expected] of [["'0'", "0"], ["'True'", "True"], ["'1.50000000000000'", "1.5"], ["False", "1"], ["None", "3"], ["['0']", "[0]"], ["{'x': '0'}", "{'x': 0}"]]) {
+    const brief = BugBriefV2.parse({ version: 2, kind: "BUG", description: "Confirmed return contract", examples: [{ ...example, call: { ...example.call, file: "src/fee.py" }, actual, expected }] });
+    expect(checkCallBrief(brief, source).errors.join()).toContain("ORACLE_TYPE_CONFIRMATION");
+    const confirmed = BugBriefV2.parse({ ...brief, examples: [{ ...brief.examples[0], oracleConfirmation: { actual, expected, contract: "The public API must return the expected type and value." } }] });
+    expect(checkCallBrief(confirmed, source).errors).toEqual([]);
+    confirmed.examples[0]!.expected = "[99]";
+    expect(checkCallBrief(confirmed, source).errors.join()).toContain("ORACLE_TYPE_CONFIRMATION");
+  }
+  const strings = BugBriefV2.parse({ version: 2, kind: "BUG", description: "Returns decimal text", examples: [{ ...example, call: { ...example.call, file: "src/fee.py" }, actual: "'0'", expected: "'1.5'" }] });
+  expect(checkCallBrief(strings, source).errors).toEqual([]);
+ });
+
+test("container cardinality changes do not invent a type mismatch", async () => {
+  const { literalTypesDiffer, literalType } = await import("@bloody-roar/shared/testgen");
+  for (const [actual, expected] of [["[0]", "[0, 1]"], ["{'a': 0}", "{'a': 1, 'b': 2}"], ["[]", "[False]"]]) expect(literalTypesDiffer(actual, expected, "PYTEST")).toBe(false);
+  expect(literalType("(True, None, {'x': 1.5})", "PYTEST")).toBe("tuple<boolean, null, dict<string:float>>");
+});
+
+test("Python dictionary key types remain visible when equal-valued keys change type", async () => {
+  const { literalTypesDiffer, literalType } = await import("@bloody-roar/shared/testgen");
+  expect(literalTypesDiffer("{1: 0}", "{1.0: 0}", "PYTEST")).toBe(true);
+  expect(literalTypesDiffer("{True: 0}", "{1: 0}", "PYTEST")).toBe(true);
+  expect(literalTypesDiffer("{1: 0}", "{2: 0, 3: 0}", "PYTEST")).toBe(false);
+  expect(literalType("{1.0: 0}", "PYTEST")).toContain("float:int");
+});

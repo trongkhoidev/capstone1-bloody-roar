@@ -3,8 +3,15 @@ import os
 from pathlib import Path
 import re
 import pytest
+import time
 
 results = []
+started = time.perf_counter()
+collected = None
+
+def pytest_collection_finish(session):
+    global collected
+    collected = time.perf_counter()
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
@@ -26,4 +33,4 @@ def pytest_runtest_makereport(item, call):
 def pytest_sessionfinish(session, exitstatus):
     nonce = os.environ["BR_RUN_NONCE"]
     with open(f"/work/.br-results-{nonce}.json", "x") as output:
-        json.dump(dict(version=1, nonce=nonce, results=results), output)
+        json.dump(dict(version=1, nonce=nonce, results=results, timings=dict(collectionMs=(collected-started)*1000 if collected else None, testExecutionMs=(time.perf_counter()-collected)*1000 if collected else None)), output)

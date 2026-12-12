@@ -1,0 +1,424 @@
+...@src/theme
+direction: down
+vars.d2-legend: {
+da: "" {style.opacity: 0; width: 1; height: 1}
+db: "" {style.opacity: 0; width: 1; height: 1}
+da -> db: "dependency (import)" {style.stroke-dash: 4}
+ia: "" {style.opacity: 0; width: 1; height: 1}
+ib: "" {style.opacity: 0; width: 1; height: 1}
+ia -> ib: "inheritance" {target-arrowhead: {shape: triangle; style.filled: false}}
+ca: "" {style.opacity: 0; width: 1; height: 1}
+cb: "" {style.opacity: 0; width: 1; height: 1}
+ca -> cb: "composition (module defines class)" {target-arrowhead: {shape: diamond; style.filled: true}}
+}
+title: "Code class diagram 17d · Worker · indexer, effects, reconciler and jobs\nUML class diagram at code level · each TypeScript module is a class inside its folder package · + exported member · dashed arrow: import inside this diagram · «import» rows: imports from other diagrams · a module imported by 30% or more of this layer is marked as a hub and its lines are omitted"
+title: {shape: text; near: top-center; style: {font-size: 22; bold: true; font-color: "#1F4B78"}}
+dir_jobs: "jobs/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_worker_src_jobs_testgen__Cancelled: "Cancelled" {
+    shape: class
+  }
+  apps_worker_src_jobs_testgen__BudgetExceeded: "BudgetExceeded" {
+    shape: class
+  }
+  apps_worker_src_jobs_reservations: "«job»\nreservations" {
+    shape: class
+    "+ expireReservations({ db, log, now }: Pick<…>)": "Promise<number>"
+    "+ reservationsJob": "Job"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_worker_src_jobs_source_snapshot: "«job»\nsource-snapshot" {
+    shape: class
+    "+ detectFramework(files: Record<string, string>)": "{…} | {…}"
+    "+ sourceContext(files: Record<string, string>, description: string)": "string"
+    "+ sourceSnapshotJob": "Job"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+  }
+  apps_worker_src_jobs_indexer: "«job»\nindexer" {
+    shape: class
+    "+ indexerJob": "Job"
+  }
+  apps_worker_src_jobs_contract_config: "«job»\ncontract-config" {
+    shape: class
+    "+ contractConfigJob": "Job"
+    "«import» packages/shared/src": "see 17e"
+  }
+  apps_worker_src_jobs_auto_claim: "«job»\nauto-claim" {
+    shape: class
+    "+ runAutoClaim(ctx: JobContext, sendClaim?: (recipient: string) =…)": "Promise<void>"
+    "+ autoClaimJob": "Job"
+    "«import» packages/shared/src": "see 17e"
+  }
+  apps_worker_src_jobs_test_runs: "«job»\ntest-runs" {
+    shape: class
+    "+ testRunsJob": "Job"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+  }
+  apps_worker_src_jobs_cleanup: "«job»\ncleanup" {
+    shape: class
+    "+ cleanupJob": "Job"
+    "«import» packages/shared/src/constants": "see 17e"
+  }
+  apps_worker_src_jobs_testgen: "«job»\ntestgen" {
+    shape: class
+    "+ runTestGeneration({ db, config, now, log }: JobContext, complete: (input: AICompletionI…)": "Promise<void>"
+    "+ testgenJob": "Job"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+    "«import» packages/shared/src/ai": "see 17e"
+    "«import» packages/shared/src/testgen": "see 17e"
+  }
+  apps_worker_src_jobs_reconciliation: "«job»\nreconciliation" {
+    shape: class
+    "+ reconciliationJob": "Job"
+  }
+  apps_worker_src_jobs_index: "«job»\nindex\n(imports 13 modules; lines omitted)" {
+    shape: class
+    "+ jobs": "Job[]"
+  }
+  apps_worker_src_jobs_intents: "«job»\nintents" {
+    shape: class
+    "+ intentsJob": "Job"
+  }
+  apps_worker_src_jobs_deadlines: "«job»\ndeadlines" {
+    shape: class
+    "+ EVIDENCE_MS": "number"
+    "+ ARBITER_STALL_MS": "number"
+    "+ DeadlineInput": "«type»"
+    "+ DeadlineKind": "«type»"
+    "+ DueNotice": "«type»"
+    "+ dueDeadlineNotices(p: DeadlineInput, now: Date)": "DueNotice[]"
+    "+ deadlinesJob": "Job"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/constants": "see 17e"
+  }
+}
+dir_chain: "chain/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_worker_src_chain_client__RpcRangeError: "RpcRangeError" {
+    shape: class
+  }
+  apps_worker_src_chain_client: "«module»\nclient" {
+    shape: class
+    "+ RawLog": "«type»"
+    "+ RpcBlock": "«type»"
+    "+ RpcReceipt": "«type»"
+    "+ RpcClient": "«type»"
+    "+ createRpcClient({ url, fetch: doFetch = fetch, timeoutMs = 10_000 }: RpcOptions)": "RpcClient"
+    "+ getSafeBlock(rpc: RpcClient, finality: \"safe\" | \"latest\")": "Promise<RpcBlock | null>"
+    "+ getBlockByNumber(rpc: RpcClient, number: bigint)": "Promise<RpcBlock | null>"
+    "+ getLogs(rpc: RpcClient, { address, fromBlock, toBlock }: {…})": "Promise<RawLog[]>"
+    "+ getReceipt(rpc: RpcClient, txHash: string)": "Promise<RpcReceipt | null>"
+    "+ hexToNumber(hex: string)": "number"
+    "«import» packages/shared/src": "see 17e"
+  }
+}
+apps_worker_src_storage: "«module»\nstorage" {
+  shape: class
+  "+ readAttachment(fileUrl: string)": "Promise<Uint8Array>"
+}
+apps_worker_src_log: "«module»\nlog" {
+  shape: class
+  "+ Logger": "«type»"
+  "+ logger": "Logger<never, boolean>"
+  "+ errorMessage(err: unknown)": "string"
+}
+apps_worker_src_index: "«module»\nindex" {
+  shape: class
+  "«import» packages/database/src": "see 17e"
+  "«import» packages/shared/src": "see 17e"
+}
+apps_worker_src_config: "«module»\nconfig" {
+  shape: class
+  "+ WorkerConfig": "«type»"
+  "+ loadConfig(env: Env)": "WorkerConfig"
+}
+apps_worker_src_alerts: "«module»\nalerts" {
+  shape: class
+  "+ LAG_ALERT_SECONDS": "300"
+  "+ RPC_ERROR_ALERT_STREAK": "5"
+  "+ evaluateAlerts(input: {…})": "string[]"
+  "+ sendAlerts(alerts: string[], webhookUrl: string | undefined, doFetch: typeof fetch)": "Promise<void>"
+  "+ alertsJob": "Job"
+  "«import» packages/shared/src": "see 17e"
+}
+dir_indexer: "indexer/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_worker_src_indexer_replay_cli: "«indexer»\nreplay-cli" {
+    shape: class
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_worker_src_indexer_project: "«indexer»\nproject" {
+    shape: class
+    "+ decodeLog(log: RawLog)": "DecodedEscrowEvent"
+    "+ projectionFields(next: EscrowState, lastProjectedBlock: bigint, effects: FoldEffect[])": "{ lastProjectedBlock: bigint; cli…"
+    "+ projectLog(tx: Prisma.TransactionCli…, config: IndexerConfig, log: RawLog, blockTimestamp: bigint)": "Promise<void>"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_worker_src_indexer_rebuild: "«indexer»\nrebuild" {
+    shape: class
+    "+ rebuildEscrowProjection(tx: Prisma.TransactionCli…, config: IndexerConfig, escrowIdHash: string)": "Promise<void>"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_worker_src_indexer_undo: "«indexer»\nundo" {
+    shape: class
+    "+ DepositUndo": "«type»"
+    "+ captureDepositUndo(tx: Prisma.TransactionCli…, escrowIdHash: string)": "Promise<DepositUndo | null>"
+    "+ undoDeposit(tx: Prisma.TransactionCli…, eventId: string, snapshot: DepositUndo)": "Promise<void>"
+    "+ WorkUndo": "«type»"
+    "+ captureWorkUndo(tx: Prisma.TransactionCli…, escrowIdHash: string, deliveryHash: string)": "Promise<WorkUndo | null>"
+    "+ undoWork(tx: Prisma.TransactionCli…, eventId: string, snapshot: WorkUndo)": "Promise<void>"
+    "+ ResolvedUndo": "«type»"
+    "+ captureResolvedUndo(tx: Prisma.TransactionCli…, effect: Extract<…>)": "Promise<ResolvedUndo>"
+    "+ undoResolved(tx: Prisma.TransactionCli…, eventId: string, snapshot: ResolvedUndo, chainId: number, contractAddress: string)": "Promise<void>"
+    "+ SettlementUndo": "«type»"
+    "+ captureSettlementUndo(tx: Prisma.TransactionCli…, escrowIdHash: string)": "Promise<SettlementUndo>"
+    "+ undoSettlement(tx: Prisma.TransactionCli…, eventId: string, snapshot: SettlementUndo)": "Promise<void>"
+    "+ ClaimedUndo": "«type»"
+    "+ captureClaimedUndo(tx: Prisma.TransactionCli…, chainId: number, contractAddress: string, txHash: string, recipient: string, amount: bigint)": "Promise<ClaimedUndo>"
+    "+ undoClaimed(tx: Prisma.TransactionCli…, eventId: string, snapshot: ClaimedUndo, chainId: number, contractAddress: string)": "Promise<void>"
+    "+ DisputeUndo": "«type»"
+    "+ captureDisputeUndo(tx: Prisma.TransactionCli…, escrowIdHash: string)": "Promise<DisputeUndo>"
+    "+ undoDispute(tx: Prisma.TransactionCli…, eventId: string, snapshot: DisputeUndo)": "Promise<void>"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_worker_src_indexer_reorg: "«indexer»\nreorg" {
+    shape: class
+    "+ handleReorg({ db, rpc, config }: ScanDeps & { config: …)": "Promise<…>"
+  }
+  apps_worker_src_indexer_replay: "«indexer»\nreplay" {
+    shape: class
+    "+ requestReplay(db: PrismaClient, config: IndexerConfig, fromBlock: bigint)": "Promise<void>"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_worker_src_indexer_notify: "«indexer»\nnotify" {
+    shape: class
+    "+ notifyProjectionChanged(tx: Prisma.TransactionCli…, payload: {…})": "Promise<void>"
+    "+ notifyNotificationCreated(tx: Prisma.TransactionCli…, payload: {…})": "Promise<void>"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_worker_src_indexer_checkpoint: "«indexer»\ncheckpoint" {
+    shape: class
+    "+ IndexerConfig": "«type»"
+    "+ DECODER_VERSION": "1"
+    "+ checkpointKey(config: IndexerConfig)": "{ chainId_contractAddress: {…}; }"
+    "+ loadCheckpoint(db: PrismaClient | Prisma…, config: IndexerConfig)": "Promise<{…}>"
+    "+ lockCheckpoint(tx: Prisma.TransactionCli…, config: IndexerConfig, expected?: {…})": "Promise<{…}>"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_worker_src_indexer_scanner: "«indexer»\nscanner" {
+    shape: class
+    "+ ScanDeps": "«type»"
+    "+ ScanResult": "«type»"
+    "+ scanOnce({ db, rpc, config }: ScanDeps, verifiedTip?: {…})": "Promise<ScanResult | null>"
+    "«import» packages/database/src": "see 17e"
+  }
+}
+dir_effects: "effects/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_worker_src_effects_resolved: "«effect handler»\nresolved" {
+    shape: class
+    "+ applyResolved(tx: Prisma.TransactionCli…, effect: Resolved, meta: EffectMeta)": "Promise<void>"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_worker_src_effects_escrow: "«effect handler»\nescrow" {
+    shape: class
+    "+ EffectMeta": "«type»"
+    "+ applyFunded(tx: Prisma.TransactionCli…, effect: FundedEffect, meta: EffectMeta)": "Promise<void>"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/constants": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_worker_src_effects_work: "«effect handler»\nwork" {
+    shape: class
+    "+ applyWorkSubmitted(tx: Prisma.TransactionCli…, effect: Extract<…>, meta: EffectMeta)": "Promise<void>"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_worker_src_effects_claimed: "«effect handler»\nclaimed" {
+    shape: class
+    "+ applyClaimed(tx: Prisma.TransactionCli…, effect: Claimed, meta: EffectMeta)": "Promise<void>"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_worker_src_effects_dispute: "«effect handler»\ndispute" {
+    shape: class
+    "+ applyDispute(tx: Prisma.TransactionCli…, effect: DisputeEffect, meta: EffectMeta)": "Promise<void>"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_worker_src_effects_settlement: "«effect handler»\nsettlement" {
+    shape: class
+    "+ applySettlement(tx: Prisma.TransactionCli…, effect: SettlementEffect, meta: EffectMeta)": "Promise<void>"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_worker_src_effects_index: "«effect handler»\nindex" {
+    shape: class
+    "+ applyFoldEffects(tx: Prisma.TransactionCli…, effects: FoldEffect[], meta: EffectMeta)": "Promise<void>"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+}
+dir_reconciler: "reconciler/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_worker_src_reconciler_projections: "«reconciler»\nprojections" {
+    shape: class
+    "+ reconcileProjections({ db, rpc, config, now }: {…})": "Promise<number | null>"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_worker_src_reconciler_intents: "«reconciler»\nintents" {
+    shape: class
+    "+ reconcileIndexedIntents(db: PrismaClient, config: IndexerConfig)": "Promise<void>"
+    "+ INTENT_DROP_AFTER_MS": "number"
+    "+ IntentView": "«type»"
+    "+ IntentChange": "«type»"
+    "+ nextIntentState(intent: IntentView, receipt: RpcReceipt | null, now: Date)": "IntentChange | null"
+    "+ failedTransactionReason(rpc: RpcClient, txHash: string)": "Promise<string>"
+    "+ reconcileIntents(deps: {…})": "Promise<number>"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+}
+dir_runtime: "runtime/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_worker_src_runtime_scheduler: "«runtime»\nscheduler\n(imported by 14 modules; lines omitted)" {
+    shape: class
+    "+ JobContext": "«type»"
+    "+ Job": "«type»"
+    "+ registerJob(job: Job)": "void"
+    "+ startScheduler(ctx: JobContext, jobs: Job[])": "{ stop(): Promise<void> }"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_worker_src_runtime_lock: "«runtime»\nlock" {
+    shape: class
+    "+ WORKER_LOCK_KEY": "4219270001"
+    "+ WorkerLock": "«type»"
+    "+ tryAcquireWorkerLock(connectionString: string)": "Promise<WorkerLock | null>"
+  }
+  apps_worker_src_runtime_health: "«runtime»\nhealth" {
+    shape: class
+    "+ HealthState": "«type»"
+    "+ RPC_ERROR_LIMIT": "5"
+    "+ health": "HealthState"
+    "+ healthSnapshot(state: HealthState, nowMs: number)": "{…}"
+    "+ createHealthServer(port: number, getState: () => HealthState)": "{ close(): Promise<void> }"
+  }
+}
+dir_runner: "runner/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_worker_src_runner_sandbox: "«runtime»\nsandbox" {
+    shape: class
+    "+ CaseResult": "«type»"
+    "+ parseVitest(text: string, files: {…}[])": "CaseResult[]"
+    "+ completeResults(ids: string[], results: CaseResult[])": "CaseResult[]"
+    "+ extractArchive(archive: string, destination: string, timeoutMs?: number)": "Promise<void>"
+    "+ parseJunit(file: string, files: {…}[])": "Promise<CaseResult[]>"
+    "+ runnerImage": "\"bloodyroar-test-runner:2\""
+    "+ dependencyCacheDir(snapshotDir: string, sha256: string, framework: SandboxSource[\"framew…)": "string"
+    "+ prepareDependencies({ snapshotPath, framework, cacheDir }: Required<…>)": "Promise<void>"
+    "+ runInSandbox(input: SandboxSource & { pat…)": "Promise<{…}>"
+    "«import» packages/shared/src": "see 17e"
+  }
+  apps_worker_src_runner_command: "«runtime»\ncommand" {
+    shape: class
+    "+ command(args: string[], cwd: string, timeoutMs: number, outputLimit: number)": "Promise<{…}>"
+  }
+}
+ext_Error: "Error «built-in»" {shape: class; class: remote}
+dir_jobs.apps_worker_src_jobs_testgen__Cancelled -> dir_jobs.apps_worker_src_jobs_testgen: {target-arrowhead: {shape: diamond; style.filled: true}}
+dir_jobs.apps_worker_src_jobs_testgen__Cancelled -> ext_Error: {target-arrowhead: {shape: triangle; style.filled: false}}
+dir_jobs.apps_worker_src_jobs_testgen__BudgetExceeded -> dir_jobs.apps_worker_src_jobs_testgen: {target-arrowhead: {shape: diamond; style.filled: true}}
+dir_jobs.apps_worker_src_jobs_testgen__BudgetExceeded -> ext_Error: {target-arrowhead: {shape: triangle; style.filled: false}}
+dir_chain.apps_worker_src_chain_client__RpcRangeError -> dir_chain.apps_worker_src_chain_client: {target-arrowhead: {shape: diamond; style.filled: true}}
+dir_chain.apps_worker_src_chain_client__RpcRangeError -> ext_Error: {target-arrowhead: {shape: triangle; style.filled: false}}
+apps_worker_src_index -> dir_chain.apps_worker_src_chain_client: {style.stroke-dash: 4}
+apps_worker_src_index -> apps_worker_src_config: {style.stroke-dash: 4}
+apps_worker_src_index -> apps_worker_src_log: {style.stroke-dash: 4}
+apps_worker_src_index -> dir_jobs.apps_worker_src_jobs_index: {style.stroke-dash: 4}
+apps_worker_src_index -> dir_runtime.apps_worker_src_runtime_lock: {style.stroke-dash: 4}
+apps_worker_src_index -> dir_runtime.apps_worker_src_runtime_health: {style.stroke-dash: 4}
+apps_worker_src_alerts -> apps_worker_src_log: {style.stroke-dash: 4}
+apps_worker_src_alerts -> dir_runtime.apps_worker_src_runtime_health: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_replay_cli -> apps_worker_src_config: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_replay_cli -> dir_indexer.apps_worker_src_indexer_replay: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_project -> dir_effects.apps_worker_src_effects_index: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_project -> dir_indexer.apps_worker_src_indexer_notify: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_project -> dir_indexer.apps_worker_src_indexer_undo: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_project -> dir_chain.apps_worker_src_chain_client: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_project -> dir_indexer.apps_worker_src_indexer_checkpoint: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_rebuild -> dir_indexer.apps_worker_src_indexer_checkpoint: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_rebuild -> dir_indexer.apps_worker_src_indexer_notify: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_rebuild -> dir_indexer.apps_worker_src_indexer_project: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_reorg -> apps_worker_src_alerts: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_reorg -> dir_indexer.apps_worker_src_indexer_checkpoint: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_reorg -> dir_chain.apps_worker_src_chain_client: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_reorg -> dir_indexer.apps_worker_src_indexer_scanner: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_reorg -> dir_indexer.apps_worker_src_indexer_rebuild: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_reorg -> dir_indexer.apps_worker_src_indexer_undo: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_replay -> dir_indexer.apps_worker_src_indexer_checkpoint: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_replay -> dir_indexer.apps_worker_src_indexer_rebuild: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_checkpoint -> apps_worker_src_config: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_scanner -> dir_chain.apps_worker_src_chain_client: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_scanner -> dir_indexer.apps_worker_src_indexer_checkpoint: {style.stroke-dash: 4}
+dir_indexer.apps_worker_src_indexer_scanner -> dir_indexer.apps_worker_src_indexer_project: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_resolved -> dir_indexer.apps_worker_src_indexer_notify: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_resolved -> dir_effects.apps_worker_src_effects_escrow: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_escrow -> dir_indexer.apps_worker_src_indexer_notify: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_work -> dir_indexer.apps_worker_src_indexer_notify: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_work -> dir_effects.apps_worker_src_effects_escrow: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_claimed -> dir_effects.apps_worker_src_effects_escrow: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_claimed -> dir_indexer.apps_worker_src_indexer_notify: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_dispute -> apps_worker_src_log: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_dispute -> dir_indexer.apps_worker_src_indexer_notify: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_dispute -> dir_effects.apps_worker_src_effects_escrow: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_settlement -> dir_effects.apps_worker_src_effects_escrow: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_settlement -> dir_indexer.apps_worker_src_indexer_notify: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_index -> dir_effects.apps_worker_src_effects_escrow: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_index -> dir_effects.apps_worker_src_effects_work: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_index -> dir_effects.apps_worker_src_effects_resolved: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_index -> dir_effects.apps_worker_src_effects_settlement: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_index -> dir_effects.apps_worker_src_effects_dispute: {style.stroke-dash: 4}
+dir_effects.apps_worker_src_effects_index -> dir_effects.apps_worker_src_effects_claimed: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_reservations -> dir_indexer.apps_worker_src_indexer_notify: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_source_snapshot -> dir_runner.apps_worker_src_runner_command: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_source_snapshot -> dir_runner.apps_worker_src_runner_sandbox: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_source_snapshot -> apps_worker_src_storage: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_indexer -> dir_indexer.apps_worker_src_indexer_reorg: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_indexer -> dir_indexer.apps_worker_src_indexer_scanner: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_indexer -> dir_indexer.apps_worker_src_indexer_checkpoint: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_indexer -> dir_runtime.apps_worker_src_runtime_health: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_contract_config -> dir_chain.apps_worker_src_chain_client: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_auto_claim -> apps_worker_src_log: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_test_runs -> apps_worker_src_storage: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_test_runs -> dir_runner.apps_worker_src_runner_sandbox: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_test_runs -> dir_indexer.apps_worker_src_indexer_notify: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_testgen -> dir_indexer.apps_worker_src_indexer_notify: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_testgen -> dir_runner.apps_worker_src_runner_sandbox: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_reconciliation -> dir_reconciler.apps_worker_src_reconciler_projections: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_intents -> dir_reconciler.apps_worker_src_reconciler_intents: {style.stroke-dash: 4}
+dir_jobs.apps_worker_src_jobs_deadlines -> dir_indexer.apps_worker_src_indexer_notify: {style.stroke-dash: 4}
+dir_reconciler.apps_worker_src_reconciler_projections -> dir_chain.apps_worker_src_chain_client: {style.stroke-dash: 4}
+dir_reconciler.apps_worker_src_reconciler_projections -> dir_indexer.apps_worker_src_indexer_checkpoint: {style.stroke-dash: 4}
+dir_reconciler.apps_worker_src_reconciler_intents -> dir_chain.apps_worker_src_chain_client: {style.stroke-dash: 4}
+dir_reconciler.apps_worker_src_reconciler_intents -> dir_indexer.apps_worker_src_indexer_checkpoint: {style.stroke-dash: 4}
+dir_runtime.apps_worker_src_runtime_scheduler -> dir_chain.apps_worker_src_chain_client: {style.stroke-dash: 4}
+dir_runtime.apps_worker_src_runtime_scheduler -> apps_worker_src_config: {style.stroke-dash: 4}
+dir_runtime.apps_worker_src_runtime_scheduler -> apps_worker_src_log: {style.stroke-dash: 4}
+dir_runner.apps_worker_src_runner_sandbox -> dir_runner.apps_worker_src_runner_command: {style.stroke-dash: 4}

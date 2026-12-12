@@ -1,3 +1,4 @@
+import { sourceReleased } from "@bloody-roar/shared/source-security";
 // apps/web/src/graphql/modules/issue/issue.module.ts
 // Issue / Bounty module — Homepage backend (B-1 · B-2 · B-3)
 // - issues(query): filter + sort + cursor pagination
@@ -667,6 +668,7 @@ const PUBLISH_BLOCK_MESSAGES = {
   ISSUE_NOT_DRAFT: "This bounty is already published",
   ISSUE_EXPIRED: "This bounty has expired. Change its expiry date before publishing",
   DELIVERY_DEADLINE_PASSED: "The delivery deadline has passed. Change it before publishing",
+  SOURCE_SECURITY_PENDING: "Review and complete source security checks before publishing",
 } as const;
 
 export function publishBlockReason(
@@ -689,11 +691,16 @@ builder.mutationField("publishIssue", (t) =>
     resolve: async (_root, args, ctx) => {
       const user = requireAuth(ctx);
       const id = String(args.id);
-      const issue = await ctx.db.issue.findUnique({ where: { id }, select: { clientId: true, isDraft: true, expiresAt: true, deliveryDeadline: true } });
-      const reason = issue ? publishBlockReason(issue, user.id, new Date()) : "NOT_FOUND";
-      if (reason) throw gqlError(PUBLISH_BLOCK_MESSAGES[reason], reason);
-      const published = await ctx.db.issue.updateMany({ where: { id, clientId: user.id, isDraft: true }, data: { isDraft: false, publishedAt: new Date() } });
-      if (published.count !== 1) throw gqlError(PUBLISH_BLOCK_MESSAGES.ISSUE_NOT_DRAFT, "ISSUE_NOT_DRAFT");
+      await ctx.db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM issues WHERE id = ${id} FOR UPDATE`;
+        const issue = await tx.issue.findUnique({ where: { id }, select: { clientId: true, isDraft: true, expiresAt: true, deliveryDeadline: true } });
+        const reason = issue ? publishBlockReason(issue, user.id, new Date()) : "NOT_FOUND";
+        if (reason) throw gqlError(PUBLISH_BLOCK_MESSAGES[reason], reason);
+        const source = await tx.sourceSnapshot.findUnique({ where: { issueId: id } });
+        if (source && !sourceReleased(source)) throw gqlError(PUBLISH_BLOCK_MESSAGES.SOURCE_SECURITY_PENDING, "SOURCE_SECURITY_PENDING");
+        const published = await tx.issue.updateMany({ where: { id, clientId: user.id, isDraft: true }, data: { isDraft: false, publishedAt: new Date() } });
+        if (published.count !== 1) throw gqlError(PUBLISH_BLOCK_MESSAGES.ISSUE_NOT_DRAFT, "ISSUE_NOT_DRAFT");
+      });
       detectSimilarIssuesInBackground(ctx.db, id, user);
       return ctx.db.issue.findUniqueOrThrow({ where: { id }, include: ISSUE_INCLUDE });
     },

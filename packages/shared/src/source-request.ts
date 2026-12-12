@@ -13,5 +13,5 @@ export function validSourceRef(ref: string) {
 
 export function retryableSource(source: { status: string; attempts: number; errorCode: string | null }) {
   return source.status === "FAILED" && source.attempts < 2
-    && (source.errorCode === null || ["TIMEOUT", "WORKER_LOST", "SERVICE", "UNKNOWN"].includes(source.errorCode));
+    && (source.errorCode === null || ["TIMEOUT", "WORKER_LOST", "SERVICE", "UNKNOWN", "SECURITY_INCOMPLETE"].includes(source.errorCode));
 }

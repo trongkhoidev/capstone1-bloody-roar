@@ -7,6 +7,27 @@ afterEach(() => {
 });
 
 describe("hosted model router", () => {
+  it.each(["content_filter", "tool_calls", "unrecognized"])("retains and audits incomplete text output (%s)", async reason => {
+    vi.stubEnv("AI_BASE_URL", "http://localhost:4019/v1");
+    const events: unknown[] = [];
+    const result = await completeAI({ task: "TESTGEN", messages: [{ role: "user", content: "Generate" }] }, {
+      fetcher: async () => Response.json({ choices: [{ finish_reason: reason, message: { content: '{"cases":[]}' } }] }),
+      audit: async event => { events.push(event); },
+    });
+    expect(result.finishReason).toBe(reason === "unrecognized" ? "unknown" : reason);
+    expect(events[0]).toMatchObject({ status: "ERROR", errorMessage: expect.stringContaining("OUTPUT_INCOMPLETE") });
+  });
+  it("retains output exhaustion metadata and audits it without storing the response", async () => {
+    vi.stubEnv("AI_BASE_URL", "http://localhost:4019/v1");
+    const events: unknown[] = [];
+    const result = await completeAI({ task: "TESTGEN", messages: [{ role: "user", content: "Generate" }] }, {
+      fetcher: async () => Response.json({ choices: [{ finish_reason: "length", message: { content: '{"cases":[' } }], usage: { completion_tokens: 30 } }),
+      audit: async event => { events.push(event); },
+    });
+    expect(result).toMatchObject({ finishReason: "length", text: '{"cases":[' });
+    expect(events[0]).toMatchObject({ status: "ERROR", errorMessage: "OUTPUT_TRUNCATED: finish_reason=length" });
+    expect(JSON.stringify(events)).not.toContain('"cases"');
+  });
   it("uses the preferred provider, records hashes only, and returns usage metadata", async () => {
     vi.stubEnv("AI_BASE_URL", "");
     vi.stubEnv("GROQ_API_KEY", "groq-test-key");
@@ -202,7 +223,7 @@ describe("vision workload", () => {
   };
 
   it("sends base64 image parts to DeepSeek first and skips endpoints without a vision model", async () => {
-    keys({ AI_BASE_URL: "http://localhost:11434/v1", DEEPSEEK_API_KEY: "d", GROQ_API_KEY: "g", OPENAI_API_KEY: "o" });
+    keys({ AI_BASE_URL: "http://localhost:11434/v1", AI_MODEL_VISION: "llava", DEEPSEEK_API_KEY: "d", GROQ_API_KEY: "g", OPENAI_API_KEY: "o" });
     const fetcher = vi.fn().mockResolvedValue(ok());
     const audit = vi.fn<NonNullable<AIRouterDependencies["audit"]>>().mockResolvedValue(undefined);
     const result = await completeAI({ task: "VISION", messages: [image] }, { fetcher, audit });

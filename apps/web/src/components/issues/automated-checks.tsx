@@ -1,136 +1,270 @@
 "use client";
+import { literalType, literalTypesDiffer } from "@bloody-roar/shared/testgen/literal";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Loader2, Sparkles } from "lucide-react";
-import type { BugBriefV2, CallTarget } from "@bloody-roar/shared/testgen";
+import { AlertTriangle, Check, Loader2, Sparkles } from "lucide-react";
+import type { BugBrief, BugBriefV2, ProbeTarget } from "@bloody-roar/shared/testgen";
+import { isScenario, targetLabel } from "@bloody-roar/shared/testgen/target";
 import { Button } from "@/components/ui/button";
 import { graphqlRequest } from "@/lib/graphql-client";
 
 const probeFields = "id call status actual error";
-const ANALYZE = "mutation AnalyzeBugForTests($issueId:String!,$expectedResult:String!,$ignoreImages:Boolean){analyzeBugForTests(issueId:$issueId,expectedResult:$expectedResult,ignoreImages:$ignoreImages)}";
-const ENQUEUE = `mutation EnqueueBugProbes($issueId:String!,$calls:String!,$fresh:Boolean){enqueueBugProbes(issueId:$issueId,calls:$calls,fresh:$fresh){${probeFields}}}`;
+const ANALYZE = "mutation AnalyzeBugForTests($issueId:String!,$expectedResult:String!,$ignoreImages:Boolean,$answers:String,$attempts:String,$session:String,$criterion:Int){analyzeBugForTests(issueId:$issueId,expectedResult:$expectedResult,ignoreImages:$ignoreImages,answers:$answers,attempts:$attempts,session:$session,criterion:$criterion)}";
+const ENQUEUE = `mutation EnqueueBugProbes($issueId:String!,$calls:String!,$fresh:Boolean,$session:String){enqueueBugProbes(issueId:$issueId,calls:$calls,fresh:$fresh,session:$session){${probeFields}}}`;
 const READ = `query BugProbes($issueId:String!,$ids:[String!]!){bugProbes(issueId:$issueId,ids:$ids){${probeFields}}}`;
 const NORMALIZE = "mutation NormalizeExpected($issueId:String!,$call:String!,$text:String!){normalizeExpected(issueId:$issueId,call:$call,text:$text)}";
 const CONFIRM = "mutation ConfirmBugBriefV2($issueId:String!,$description:String!,$examples:String!,$expectedResult:String){confirmBugBriefV2(issueId:$issueId,description:$description,examples:$examples,expectedResult:$expectedResult){errors warnings briefHash}}";
+const DRAFT = "mutation DraftBugBrief($issueId:String!,$expectedResult:String!,$answers:String,$session:String){draftBugBrief(issueId:$issueId,expectedResult:$expectedResult,answers:$answers,session:$session)}";
+const SAVE_LEGACY = "mutation SaveIssueBrief($issueId:String!,$brief:String!){saveIssueBrief(issueId:$issueId,brief:$brief){errors warnings briefHash}}";
 
 type Probe = { id: string; call: string; status: string; actual: string | null; error: string | null };
-type Analysis = { calls: Array<CallTarget & { expected?: string; quote?: string }>; reason?: string; images: { count: number; status: "NONE" | "READ" | "UNAVAILABLE" | "IGNORED" }; imageQuestion?: string };
-export type Question = { probe: Probe; call: CallTarget; suggested?: string | undefined; source: string };
-type Answer = { pick: "suggested" | "keep" | "skip" | "other"; text: string; literal: string | null; confirmed: boolean };
+type Suggested = ProbeTarget & { expected?: string; quote?: string; criterion?: number };
+type AiQuestion = { id: string; text: string; options?: string[] };
+type Analysis = { setup?: { capability: string; action: string }; framework?: "VITEST" | "PYTEST"; session?: string; round?: number; calls: Suggested[]; failures?: Failure[]; files?: string[]; criteria?: string[]; questions?: AiQuestion[]; reason?: string; images: { count: number; status: "NONE" | "READ" | "UNAVAILABLE" | "IGNORED" }; imageQuestion?: string };
+type ClientAnswer = { question: string; answer: string };
+type Failure = { label: string; error: string };
+type Outcome = { reason: string; files: string[]; failures: Failure[]; tried: string; images?: Analysis["images"]["status"] };
+type LegacyDraft = { actual: string; expected: string; steps: string[]; examples: Array<{ id: string; input: string; expected: string; actual: string; criterion?: number | undefined }>; focusFiles: string[]; files: string[] };
+export type NeedsInfo = { exampleId: string; received: string; clientActual?: string };
+export type Question = { framework?: "VITEST" | "PYTEST" | undefined; probe: Probe; call: ProbeTarget; suggested?: string | undefined; source: string; criterion?: number | undefined };
+type Answer = { pick: "suggested" | "keep" | "skip" | "other"; text: string; literal: string | null; confirmed: boolean; contract?: string };
 type ImageAnswer = { pick: "same" | "ignore" | "other"; text: string };
 export type IssueSummary = { description: string; imageCount: number; skills: string[] };
+type Phase = "idle" | "analyzing" | "measuring" | "clarifying" | "asking" | "saving" | "drafting" | "legacy";
 
-const callText = (call: CallTarget) => `${call.export}(${call.args.join(", ")})`;
-const keyOf = (call: CallTarget) => JSON.stringify([call.file, call.export, call.args]);
+const quoted = (quote?: string) => quote ? `“${quote.length > 60 ? `${quote.slice(0, 59)}…` : quote}”` : "from your expected result";
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) => { const timer = setTimeout(resolve, ms); signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }); });
 const field = "block w-full rounded-lg border border-[var(--line-2)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)]";
+const PROBE_ERRORS: Record<string, string> = {
+  IMPORT_ERROR: "needs a missing dependency or import fixed in the source before measuring", SYNTAX_ERROR: "needs the check syntax fixed before measuring", RUNTIME_ERROR: "needs the local fixture or harness checked", NO_RESULT: "needs the runner restarted or its report checked",
+  TIMEOUT: "took too long to run", NEEDS_SETUP: "needs objects or state built first", DEPENDENCIES: "could not install the project's dependencies",
+  IMPORT_PATH: "could not be imported", EXCEPTION: "threw an error", VALUE_UNSUPPORTED: "returned a value we cannot compare", SENSITIVE_VALUE: "returned sensitive data",
+  SOURCE_CHANGED: "stopped because the source changed", WORKER_LOST: "stopped because the test runner restarted", PROBE_FAILED: "stopped because the test runner failed", SCENARIO_FAILED: "failed to run",
+};
+const probeError = (code: string | null) => {
+  const [key = "", detail] = (code ?? "").split(/:\s(.+)/);
+  return `${PROBE_ERRORS[key] ?? "could not run"}${detail ? ` (${detail})` : ""}`;
+};
+const REASONS: Record<string, { title: string; body: string }> = {
+  NEEDS_SETUP: { title: "AI could not run your code directly", body: "The bug needs objects or several steps set up first, and AI could not write a scenario that runs." },
+  NEEDS_INFO: { title: "More reproduction details are needed", body: "Describe the actions, actual and expected results, frequency, environment and available test fixtures. Unknown details can stay unknown." },
+  PROBES_FAILED: { title: "AI's checks could not run on your code", body: "AI wrote checks, but none of them ran on your current code." },
+  PROBES_REJECTED: { title: "AI's checks did not follow the rules for your code", body: "AI wrote checks twice, and each time we had to reject them before running." },
+};
+const argType = (arg: string) => /^["']/.test(arg) ? "string" : /^-?\d+n$/.test(arg) ? "bigint" : /^(?:true|false|True|False)$/.test(arg) ? "boolean" : /^(?:null|None)$/.test(arg) ? "null" : /^[[(]/.test(arg) ? "array" : arg.startsWith("{") ? "object" : "number";
+const targetFramework = (call: ProbeTarget) => (isScenario(call) ? call.imports.some((item) => /\.py$/.test(item.file)) : /\.py$/.test(call.file)) ? "PYTEST" : "VITEST";
+const storageKey = (issueId: string) => `br:testgen:${issueId}`;
 
-export function ExpectedResultStep({ issueId, issue, fileCount, stored, recoveryId, onConfirmed, onManual, onUseSaved }: {
-  issueId: string; issue: IssueSummary; fileCount: number; stored: BugBriefV2 | null; recoveryId?: string | undefined;
-  onConfirmed: () => Promise<void>; onManual: () => void; onUseSaved?: (() => void) | undefined;
+export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, needsInfo, recoveryId, focus, onConfirmed, onManual, onUseSaved, onStatus, onCancelFocus }: {
+  issueId: string; issue: IssueSummary; fileCount: number; stored: BugBriefV2 | null; legacy?: BugBrief | null; needsInfo?: NeedsInfo[]; recoveryId?: string | undefined;
+  focus?: { index: number; text: string } | null; onConfirmed: () => Promise<void>; onManual: () => void; onUseSaved?: (() => void) | undefined;
+  onStatus?: ((text: string | null) => void) | undefined; onCancelFocus?: () => void;
 }) {
-  const [expected, setExpected] = useState(stored?.expectedResult ?? "");
-  const [phase, setPhase] = useState<"idle" | "analyzing" | "measuring" | "asking" | "saving">("idle");
+  const [expected, setExpected] = useState(focus ? `Requirement ${focus.index}: ${focus.text}` : stored?.expectedResult ?? legacy?.expected ?? "");
+  const [phase, setPhase] = useState<Phase>("idle");
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [clarify, setClarify] = useState<AiQuestion[]>([]);
+  const [answers, setAnswers] = useState<ClientAnswer[]>([]);
+  const [session, setSession] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [legacyDraft, setLegacyDraft] = useState<LegacyDraft | null>(null);
   const [recovering, setRecovering] = useState(false);
-  const [noRun, setNoRun] = useState(false);
   const [message, setMessage] = useState("");
+  const [startedAt, setStartedAt] = useState(0);
+  const [now, setNow] = useState(0);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
+  const kept = focus && stored ? stored.examples : [];
+  const room = 5 - kept.length;
+  const legacyNeedsInfo = legacy && needsInfo?.length ? needsInfo : null;
 
-  const measure = async (calls: CallTarget[], fresh: boolean, signal: AbortSignal) => {
-    let { enqueueBugProbes: probes } = await graphqlRequest<{ enqueueBugProbes: Probe[] }>(ENQUEUE, { issueId, calls: JSON.stringify(calls), fresh }, signal);
+  useEffect(() => {
+    if (focus) return;
+    const saved = window.localStorage.getItem(storageKey(issueId));
+    if (!saved) return;
+    const value = JSON.parse(saved) as { expected?: string; answers?: ClientAnswer[]; outcome?: Outcome; session?: string };
+    if (value.expected) setExpected(value.expected);
+    if (value.answers) setAnswers(value.answers);
+    if (value.outcome) setOutcome(value.outcome);
+    if (value.session) setSession(value.session);
+  }, [issueId, focus]);
+  useEffect(() => {
+    if (focus || !outcome) return;
+    window.localStorage.setItem(storageKey(issueId), JSON.stringify({ expected, answers, outcome, session }));
+  }, [issueId, focus, expected, answers, outcome, session]);
+  useEffect(() => {
+    if (phase !== "analyzing" && phase !== "measuring" && phase !== "drafting") return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [phase]);
+  useEffect(() => {
+    onStatus?.(phase === "analyzing" || phase === "measuring" || phase === "drafting" ? "AI is reading your bounty and code. You can leave this page."
+      : phase === "clarifying" ? "Answer AI's questions so it can write tests."
+      : phase === "asking" || phase === "saving" ? "Confirm the expected results so AI can write tests."
+      : phase === "legacy" ? "Check the brief AI drafted, then write tests."
+      : legacyNeedsInfo ? "Fix the current results the test runner could not reproduce."
+      : outcome ? "AI could not run your code directly. Let AI write the tests, or add one manually." : null);
+  }, [onStatus, phase, outcome, legacyNeedsInfo]);
+  useEffect(() => () => onStatus?.(null), [onStatus]);
+
+  const measure = async (calls: ProbeTarget[], fresh: boolean, signal: AbortSignal, sessionId: string | null) => {
+    let { enqueueBugProbes: probes } = await graphqlRequest<{ enqueueBugProbes: Probe[] }>(ENQUEUE, { issueId, calls: JSON.stringify(calls), fresh, session: sessionId }, signal);
+    let seen = probes.map((p) => p.status).join();
+    let deadline = Date.now() + 300_000;
     while (!signal.aborted && probes.some((p) => p.status === "QUEUED" || p.status === "RUNNING")) {
       await sleep(1500, signal);
       if (signal.aborted) break;
       probes = (await graphqlRequest<{ bugProbes: Probe[] }>(READ, { issueId, ids: probes.map((p) => p.id) }, signal)).bugProbes;
+      const current = probes.map((p) => p.status).join();
+      if (current !== seen) { seen = current; deadline = Date.now() + 300_000; }
+      else if (Date.now() > deadline) throw new Error("The test runner did not answer. Try again in a few minutes.");
     }
-    return probes.filter((p) => p.status === "DONE" && p.actual !== null);
+    return probes;
   };
+  const measured = (probe: Probe) => probe.status === "DONE" && probe.actual !== null;
   const work = async (task: (signal: AbortSignal) => Promise<void>) => {
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
-    setMessage(""); setNoRun(false);
+    setMessage("");
     await task(abort.signal).catch((error: unknown) => {
       if (abort.signal.aborted) return;
       setPhase("idle");
       setMessage(error instanceof Error ? error.message : "Could not prepare the tests. Try again.");
     });
   };
-  const analyze = (expectedResult: string, ignoreImages = false) => work(async (signal) => {
-    setPhase("analyzing"); setRecovering(false); setAnalysis(null);
-    const result = JSON.parse((await graphqlRequest<{ analyzeBugForTests: string }>(ANALYZE, { issueId, expectedResult, ignoreImages }, signal)).analyzeBugForTests) as Analysis;
+  const fingerprint = (text: string, given: ClientAnswer[]) => JSON.stringify([text.trim(), given]);
+
+  const pass = async (signal: AbortSignal, text: string, given: ClientAnswer[], sessionId: string | null, options: { ignoreImages?: boolean; attempts?: Failure[]; repaired?: boolean }) => {
+    setPhase("analyzing"); setRecovering(false); setAnalysis(null); setOutcome(null); setStartedAt(Date.now());
+    const result = JSON.parse((await graphqlRequest<{ analyzeBugForTests: string }>(ANALYZE, {
+      issueId, expectedResult: text, ignoreImages: options.ignoreImages ?? false, session: sessionId, criterion: focus?.index ?? null,
+      answers: given.length ? JSON.stringify(given) : null, attempts: options.attempts?.length ? JSON.stringify(options.attempts) : null,
+    }, signal)).analyzeBugForTests) as Analysis;
     if (signal.aborted) return;
+    const next = result.session ?? sessionId;
+    setSession(next);
     setAnalysis(result);
-    if (!result.calls.length) { setPhase("idle"); setNoRun(true); return; }
-    setPhase("measuring");
-    const done = await measure(result.calls.map(({ file, export: name, args }) => ({ file, export: name, args })), false, signal);
+    const stuck = (reason: string, failures: Failure[] = []) => {
+      setPhase("idle");
+      setOutcome({ reason, files: result.files ?? [], failures, tried: fingerprint(text, given), images: result.images.status });
+    };
+    if (!result.calls.length) {
+      if (result.questions?.length) { setClarify(result.questions); setPhase("clarifying"); return; }
+      return stuck(result.reason ?? "NEEDS_SETUP", [...(result.failures ?? []), ...(result.setup ? [{ label: `Missing capability: ${result.setup.capability}`, error: result.setup.action }] : [])]);
+    }
+    setPhase("measuring"); setStartedAt(Date.now());
+    const probes = await measure(result.calls.map((call): ProbeTarget => isScenario(call) ? { title: call.title, imports: call.imports, body: call.body } : { file: call.file, export: call.export, args: call.args }), false, signal, next);
     if (signal.aborted) return;
-    if (!done.length) { setPhase("idle"); setNoRun(true); return; }
-    const suggestions = new Map(result.calls.map((c) => [keyOf(c), c.expected]));
-    setQuestions(done.slice(0, result.imageQuestion ? 2 : 3).map((probe) => {
-      const call = JSON.parse(probe.call) as CallTarget;
-      return { probe, call, suggested: suggestions.get(keyOf(call)), source: "from your expected result" };
-    }));
-    setPhase("asking");
-  });
+    const asked = probes.flatMap((probe, i) => measured(probe) && probes.findIndex((p) => p.id === probe.id) === i ? [{ probe, call: JSON.parse(probe.call) as ProbeTarget, suggested: result.calls[i]?.expected, source: quoted(result.calls[i]?.quote), criterion: result.calls[i]?.criterion, framework: result.framework }] : []);
+    const failures = [...(result.failures ?? []), ...probes.filter((probe) => !measured(probe)).map((probe) => ({ label: targetLabel(JSON.parse(probe.call) as ProbeTarget), error: probe.error ?? "PROBE_FAILED" }))];
+    setAnalysis({ ...result, failures });
+    if (asked.length) {
+      if (room < 1) return stuck("FULL");
+      setQuestions(asked.slice(0, Math.min(room, result.imageQuestion ? 2 : 3)));
+      setPhase("asking");
+      return;
+    }
+    if (!options.repaired && probes.some((probe) => isScenario(JSON.parse(probe.call) as ProbeTarget) || probe.error === "NEEDS_SETUP")) {
+      return pass(signal, text, given, next, { ...options, attempts: failures.map((f) => ({ label: f.label.slice(0, 200), error: probeError(f.error).slice(0, 300) })), repaired: true });
+    }
+    stuck("PROBES_FAILED", failures);
+  };
+  const analyze = (text: string, given = answers, ignoreImages = false) => work((signal) => pass(signal, text, given, session, { ignoreImages }));
+  const generateFresh = () => { setAnswers([]); setSession(null); void work((signal) => pass(signal, expected.trim(), [], null, {})); };
+  const answerClarify = (pairs: ClientAnswer[]) => {
+    const given = [...answers, ...pairs].slice(-9);
+    setAnswers(given);
+    void work((signal) => pass(signal, expected.trim(), given, session, {}));
+  };
   const recover = () => work(async (signal) => {
     const example = stored?.examples.find((e) => e.id === recoveryId);
     if (!example) return;
-    setPhase("measuring"); setRecovering(true); setAnalysis(null);
-    const [probe] = await measure([example.call], true, signal);
+    setPhase("measuring"); setRecovering(true); setAnalysis(null); setOutcome(null); setStartedAt(Date.now());
+    const [probe] = (await measure([example.call], true, signal, session)).filter(measured);
     if (signal.aborted) return;
-    if (!probe) { setPhase("idle"); setNoRun(true); return; }
-    setQuestions([{ probe, call: example.call, suggested: example.kind === "bug" ? example.expected : undefined, source: "your earlier answer" }]);
+    if (!probe) { setPhase("idle"); setOutcome({ reason: "PROBES_FAILED", files: [], failures: [{ label: targetLabel(example.call), error: "PROBE_FAILED" }], tried: "" }); return; }
+    setQuestions([{ probe, call: example.call, suggested: example.kind === "bug" ? example.expected : undefined, framework: targetFramework(example.call), source: "your earlier answer", criterion: example.criterion }]);
     setPhase("asking");
   });
-  const submit = (answers: Answer[], image: ImageAnswer | null) => {
-    if (image?.pick === "ignore") return void analyze(expected, true);
-    if (image?.pick === "other") return void analyze(`${expected}\n\nAbout the screenshot: ${image.text.trim()}`);
+  const draftLegacy = () => work(async (signal) => {
+    setPhase("drafting"); setStartedAt(Date.now());
+    const draft = JSON.parse((await graphqlRequest<{ draftBugBrief: string }>(DRAFT, { issueId, expectedResult: expected.trim(), answers: answers.length ? JSON.stringify(answers) : null, session }, signal)).draftBugBrief) as LegacyDraft;
+    if (signal.aborted) return;
+    setLegacyDraft({ ...draft, examples: draft.examples.length ? draft.examples : [{ id: "EX-1", input: "", expected: "", actual: "" }] });
+    setPhase("legacy");
+  });
+  const fixLegacy = () => {
+    if (!legacy) return;
+    setLegacyDraft({
+      actual: legacy.actual, expected: legacy.expected, steps: legacy.steps, focusFiles: legacy.focusFiles, files: legacy.focusFiles,
+      examples: legacy.examples.map((example) => ({ ...example, actual: needsInfo?.find((item) => item.exampleId === example.id)?.received || example.actual })),
+    });
+    setPhase("legacy");
+  };
+  const saveLegacy = (brief: BugBrief) => work(async (signal) => {
+    setPhase("saving");
+    const { saveIssueBrief: result } = await graphqlRequest<{ saveIssueBrief: { errors: string[]; warnings: string[]; briefHash: string | null } }>(SAVE_LEGACY, { issueId, brief: JSON.stringify(brief) }, signal);
+    if (signal.aborted) return;
+    if (!result.briefHash) { setPhase("legacy"); setMessage(result.errors.join(" ") || "Could not save this brief."); return; }
+    window.localStorage.removeItem(storageKey(issueId));
+    setPhase("idle"); setLegacyDraft(null); setOutcome(null);
+    await onConfirmed();
+  });
+  const submit = (picked: Answer[], image: ImageAnswer | null) => {
+    if (image?.pick === "ignore") return void analyze(expected, answers, true);
+    if (image?.pick === "other") return void analyze(expected, [...answers, { question: "What does the screenshot show?", answer: image.text.trim() }].slice(-9), true);
     void work(async (signal) => {
       setPhase("saving");
       const chosen = questions.flatMap((q, i) => {
-        const answer = answers[i]!;
+        const answer = picked[i]!;
         if (answer.pick === "skip") return [];
         const value = answer.pick === "keep" ? q.probe.actual! : answer.pick === "suggested" ? q.suggested! : answer.literal!;
-        return [{ kind: answer.pick === "keep" ? "guard" : "bug", call: q.call, probeId: q.probe.id, expected: value }];
+        return [{ ...(answer.contract?.trim() ? { oracleConfirmation: { actual: q.probe.actual!, expected: value, contract: answer.contract.trim() } } : {}), kind: answer.pick === "keep" ? "guard" : "bug", call: q.call, probeId: q.probe.id, expected: value, ...(q.criterion ? { criterion: q.criterion } : {}) }];
       });
-      const kept = recovering && stored ? stored.examples.filter((e) => e.id !== recoveryId).map(({ kind, call, probeId, expected: value }) => ({ kind, call, probeId, expected: value })) : [];
-      const examples = [...kept, ...chosen].map((example, i) => ({ id: `EX-${i + 1}`, ...example }));
-      const expectedResult = expected.trim() || stored?.expectedResult;
+      const base = recovering && stored ? stored.examples.filter((e) => e.id !== recoveryId) : kept;
+      const previous = base.map(({ kind, call, probeId, expected: value, criterion, oracleConfirmation }) => ({ kind, call, probeId, expected: value, ...(oracleConfirmation ? { oracleConfirmation } : {}), ...(criterion ? { criterion } : {}) }));
+      const examples = [...previous, ...chosen].slice(0, 5).map((example, i) => ({ id: `EX-${i + 1}`, ...example }));
+      const expectedResult = (focus ? stored?.expectedResult : expected.trim()) || stored?.expectedResult || expected.trim();
       const { confirmBugBriefV2: result } = await graphqlRequest<{ confirmBugBriefV2: { errors: string[]; warnings: string[]; briefHash: string | null } }>(CONFIRM, {
         issueId, description: (issue.description.trim() || stored?.description || expected).slice(0, 4000), examples: JSON.stringify(examples), expectedResult: expectedResult || null,
       }, signal);
       if (signal.aborted) return;
       if (!result.briefHash) { setPhase("asking"); setMessage(result.errors.join(" ") || "Could not save these answers."); return; }
-      setPhase("idle"); setQuestions([]);
+      window.localStorage.removeItem(storageKey(issueId));
+      setPhase("idle"); setQuestions([]); setOutcome(null);
       await onConfirmed();
     });
   };
   const cancel = () => { controller.current?.abort(); setPhase("idle"); };
+  const elapsed = startedAt && now >= startedAt ? Math.floor((now - startedAt) / 1000) : 0;
 
-  if (phase === "analyzing" || phase === "measuring") {
+  if (phase === "analyzing" || phase === "measuring" || phase === "drafting") {
     const images = analysis?.images;
-    const fn = analysis?.calls[0];
-    const rows: Array<[string, string, boolean]> = recovering ? [["Running it on your current code", "", true]] : [
-      ["Reading title, description and skills", issue.skills.join(" · "), true],
-      ...(issue.imageCount ? [["Reading the screenshot", images ? images.status === "READ" ? plural(images.count, "screenshot") : images.status === "IGNORED" ? "Ignored" : "Could not read the screenshot" : "", true] as [string, string, boolean]] : []),
-      ["Reading your source code", plural(fileCount, "file"), true],
-      ["Finding the function behind the bug", fn ? fn.export : "", true],
-      ["Running it on your code", phase === "measuring" && analysis ? plural(analysis.calls.length, "call") : "", phase === "measuring"],
+    const target = analysis?.calls[0];
+    const round = answers.length ? "Using your answers" : "";
+    const rows: Array<[string, string]> = phase === "drafting" ? [["Drafting a brief from your bounty and answers", ""], ["Choosing the files with the bug", ""]] : recovering ? [["Running it on your current code", ""]] : [
+      ["Reading title, description and skills", issue.skills.join(" · ")],
+      ...(issue.imageCount ? [["Reading the screenshot", images ? images.status === "READ" ? plural(images.count, "screenshot") : images.status === "IGNORED" ? "Ignored" : "Could not read the screenshot" : ""] as [string, string]] : []),
+      ["Reading your source code", analysis?.files?.length ? analysis.files.join(", ") : plural(fileCount, "file")],
+      ["Finding the code behind the bug", target ? targetLabel(target) : ""],
+      ["Running it on your code", phase === "measuring" && analysis ? plural(analysis.calls.length, isScenario(analysis.calls[0]!) ? "scenario" : "call") : ""],
     ];
-    const at = phase === "analyzing" ? 0 : rows.length - 1;
-    return <div className="space-y-4">
-      <div><h3 className="text-[15px] font-semibold">Reading your bounty and code</h3><p className="text-sm text-[var(--ink-2)]">You can leave this page. Come back to confirm the results.</p></div>
-      <ul className="space-y-2.5" aria-live="polite">{rows.map(([label, detail], i) => {
-        const done = phase === "measuring" ? i < at : false;
-        const active = phase === "analyzing" ? i < rows.length - 1 : i === at;
+    const at = phase === "measuring" && !recovering ? rows.length - 1 : -1;
+    return <div className="space-y-4" role="status" aria-live="polite">
+      <div>
+        <h3 className="text-[15px] font-semibold">{phase === "drafting" ? "AI is drafting a brief" : "AI is reading your bounty and code"}</h3>
+        <p className="text-sm text-[var(--ink-2)]">{round ? `${round}. ` : ""}Running for <span className="mono">{elapsed}s</span>. You can leave this page and come back.</p>
+      </div>
+      <ul className="space-y-2.5">{rows.map(([label, detail], i) => {
+        const done = at >= 0 && i < at;
+        const active = at >= 0 ? i === at : true;
         return <li key={label} className={`flex items-center gap-2.5 text-sm ${done || active ? "text-[var(--ink)]" : "text-[var(--ink-3)]"}`}>
-          {done ? <Check aria-label="Done" className="h-[18px] w-[18px] text-[var(--ok)]" /> : active ? <Loader2 aria-label="Working" className="h-[18px] w-[18px] text-[var(--link)] motion-safe:animate-spin" /> : <span aria-hidden className="inline-flex h-[18px] w-[18px] items-center justify-center"><span className="h-2 w-2 rounded-full bg-[var(--line-2)]" /></span>}
-          <span>{label}</span>{detail && <span className="mono text-xs text-[var(--ink-3)]">{detail}</span>}
+          {done ? <Check aria-label="Done" className="h-[18px] w-[18px] text-[var(--ok)]" /> : <Loader2 aria-label="Working" className="h-[18px] w-[18px] text-[var(--link)] motion-safe:animate-spin" />}
+          <span>{label}</span>{detail && <span className="mono truncate text-xs text-[var(--ink-3)]">{detail}</span>}
         </li>;
       })}</ul>
       <Button type="button" variant="outline" className="h-11" onClick={cancel}>Cancel</Button>
@@ -138,16 +272,32 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, recovery
   }
 
   const ready = expected.trim().length > 0 && expected.length <= 2000;
+  const unchanged = !!outcome && outcome.tried === fingerprint(expected, answers);
+  const blocked = !ready ? "Write what should happen first." : room < 1 ? "This bounty already has 5 examples, the most one bounty can hold." : unchanged ? "Add details to the expected result to try again." : "";
+  const info = outcome ? outcome.reason === "FULL" ? { title: "No room for more examples", body: "This bounty already has 5 examples, the most one bounty can hold." } : REASONS[outcome.reason] ?? REASONS.NEEDS_SETUP! : null;
   return <div className="space-y-[18px]">
+    {focus && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface-2)] px-4 py-3 text-sm">
+      <p>Adding tests for requirement {focus.index}: <span className="text-[var(--ink-2)]">{focus.text}</span></p>
+      {onCancelFocus && <Button type="button" variant="link" className="h-11 px-0" onClick={onCancelFocus}>Back to tests</Button>}
+    </div>}
     {recoveryId && stored ? <div className="space-y-2 rounded-lg bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]">
       <p>{recoveryId} returned a different value on your current code. Confirm what it should return.</p>
       {phase === "idle" && <Button type="button" className="h-11" onClick={() => void recover()}>Answer 1 question</Button>}
+    </div> : null}
+    {legacyNeedsInfo && phase === "idle" ? <div className="space-y-2 rounded-lg bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]">
+      <p className="font-medium">The test runner got different current results from the ones in your brief.</p>
+      <ul className="mono list-disc pl-5 text-xs">{legacyNeedsInfo.map((item) => <li key={item.exampleId}>{item.exampleId}: your code returns {item.received || "something else"}{item.clientActual ? `, the brief says ${item.clientActual}` : ""}</li>)}</ul>
+      <Button type="button" className="h-11" onClick={fixLegacy}>Fix current results</Button>
     </div> : null}
     <div>
       <label htmlFor="expected-result" className="block text-[15px] font-semibold">What should happen instead?</label>
       <p className="mb-2 text-sm text-[var(--ink-2)]">Write the correct results. Concrete values give the most accurate tests.</p>
       <textarea id="expected-result" rows={4} maxLength={2000} className={`${field} py-3 leading-6`} placeholder="e.g. fee(100) returns 2.5, not 2." value={expected} onChange={(e) => setExpected(e.target.value)} />
     </div>
+    {answers.length > 0 && <div className="rounded-lg bg-[var(--surface-2)] px-4 py-3.5 text-sm">
+      <p className="mb-1.5 font-semibold">Your answers to AI</p>
+      <ul className="space-y-1 text-[var(--ink-2)]">{answers.map((a, i) => <li key={i}><span className="text-[var(--ink-3)]">{a.question}</span> {a.answer}</li>)}</ul>
+    </div>}
     <div className="rounded-lg bg-[var(--surface-2)] px-4 py-3.5">
       <p className="mb-2 text-sm font-semibold">AI will read</p>
       <ul className="grid gap-x-4 gap-y-1.5 text-sm text-[var(--ink-2)] sm:grid-cols-2">
@@ -158,26 +308,149 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, recovery
         <li>Your expected result</li>
       </ul>
     </div>
-    {noRun && <div role="status" className="space-y-1 text-sm">
-      {analysis?.images.status === "UNAVAILABLE" && <p className="text-[var(--ink-3)]">Could not read the screenshot</p>}
-      <p className="font-medium">We could not run this code directly.</p>
-      <Button type="button" variant="link" className="h-11 px-0" onClick={onManual}>Add a test manually</Button>
-    </div>}
+    {outcome && info && phase === "idle" && <section role="status" aria-labelledby="testgen-outcome" className="space-y-3 rounded-lg border border-[var(--warn)] bg-[var(--warn-bg)] p-4 text-sm">
+      <div className="flex items-start gap-2.5">
+        <AlertTriangle aria-hidden className="mt-0.5 h-[18px] w-[18px] shrink-0 text-[var(--warn)]" />
+        <div className="space-y-1">
+          <h3 id="testgen-outcome" className="font-semibold text-[var(--ink)]">{info.title}</h3>
+          <p className="text-[var(--ink-2)]">{info.body}</p>
+          {outcome.images === "UNAVAILABLE" && <p className="text-[var(--ink-3)]">Could not read the screenshot</p>}
+          {outcome.files.length > 0 && <p className="text-[var(--ink-2)]">AI read <span className="mono text-xs">{outcome.files.join(", ")}</span></p>}
+          {outcome.failures.length > 0 && <ul className="list-disc space-y-0.5 pl-5 text-[var(--ink-2)]">{outcome.failures.map((f, i) => <li key={i}><span className="mono text-xs">{f.label}</span> {outcome.reason === "PROBES_REJECTED" || f.label.startsWith("Missing capability:") ? f.error : probeError(f.error)}</li>)}</ul>}
+        </div>
+      </div>
+      {outcome.reason !== "FULL" && <div className="flex flex-wrap items-center gap-4">
+        <Button type="button" className="h-11 px-5" onClick={() => void draftLegacy()}><Sparkles className="mr-2 h-4 w-4" />Let AI write the tests</Button>
+        <Button type="button" variant="link" className="h-11 px-0" onClick={onManual}>Add a test manually</Button>
+      </div>}
+      {outcome.reason !== "FULL" && <p className="text-[13px] text-[var(--ink-3)]">AI writes each test from your words, then runs it on your current code. A test is kept only if it fails because of the bug.</p>}
+    </section>}
     {message && phase === "idle" && <p role="alert" className="text-sm text-[var(--bad)]">{message}</p>}
-    {!recoveryId && phase === "idle" && <div className="flex flex-wrap items-center gap-4">
-      <Button type="button" className="h-11 px-5" disabled={!ready} aria-describedby="generate-hint" onClick={() => void analyze(expected.trim())}><Sparkles className="mr-2 h-4 w-4" />Generate tests</Button>
-      <span id="generate-hint" className="text-sm text-[var(--ink-3)]">{ready ? "About 1 minute. AI may ask up to 3 questions." : "Write what should happen first."}</span>
-      {onUseSaved && <Button type="button" variant="link" className="h-11 px-0" onClick={onUseSaved}>Use the saved brief</Button>}
+    {!recoveryId && !legacyNeedsInfo && phase === "idle" && <div className="flex flex-wrap items-center gap-4">
+      <Button type="button" variant={outcome ? "outline" : "default"} className="h-11 px-5" disabled={!!blocked} aria-describedby="generate-hint" onClick={generateFresh}><Sparkles className="mr-2 h-4 w-4" />Generate tests</Button>
+      <span id="generate-hint" className="text-sm text-[var(--ink-3)]">{blocked || "About 1 minute. AI may ask up to 3 questions."}</span>
+      {onUseSaved && !focus && <Button type="button" variant="link" className="h-11 px-0" onClick={onUseSaved}>Use the saved brief</Button>}
     </div>}
-    {(phase === "asking" || phase === "saving") && <ConfirmTestsDialog questions={questions} imageQuestion={recovering ? undefined : analysis?.imageQuestion} busy={phase === "saving"} error={message}
-      onClose={() => { controller.current?.abort(); setPhase("idle"); setMessage(""); }} onSubmit={submit}
+    {phase === "clarifying" && <ClarifyDialog questions={clarify} round={answers.length ? 2 : 1} onClose={() => { setPhase("idle"); setClarify([]); }} onSubmit={answerClarify} />}
+    {(phase === "asking" || (phase === "saving" && !legacyDraft)) && <ConfirmTestsDialog questions={questions} imageQuestion={recovering ? undefined : analysis?.imageQuestion} busy={phase === "saving"} error={message}
+      onClose={() => { controller.current?.abort(); setPhase("idle"); setMessage(""); }} onSubmit={submit} failures={analysis?.failures}
       normalize={(call, text) => graphqlRequest<{ normalizeExpected: string }>(NORMALIZE, { issueId, call: JSON.stringify(call), text }).then((r) => r.normalizeExpected)} />}
+    {legacyDraft && (phase === "legacy" || phase === "saving") && <LegacyBriefDialog draft={legacyDraft} busy={phase === "saving"} error={message}
+      onClose={() => { setPhase("idle"); setLegacyDraft(null); setMessage(""); }} onSubmit={saveLegacy} />}
   </div>;
 }
 
-export function ConfirmTestsDialog({ questions, imageQuestion, busy, error, onClose, onSubmit, normalize }: {
-  questions: Question[]; imageQuestion?: string | undefined; busy: boolean; error: string;
-  onClose: () => void; onSubmit: (answers: Answer[], image: ImageAnswer | null) => void; normalize: (call: CallTarget, text: string) => Promise<string>;
+function useDialog(onClose: () => void) {
+  const first = useRef<HTMLElement | null>(null);
+  useEffect(() => { first.current?.focus(); }, []);
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [onClose]);
+  return first;
+}
+
+export function ClarifyDialog({ questions, round, onClose, onSubmit }: { questions: AiQuestion[]; round: number; onClose: () => void; onSubmit: (answers: ClientAnswer[]) => void }) {
+  const [picks, setPicks] = useState<Array<{ option: string | null; text: string }>>(() => questions.map(() => ({ option: null, text: "" })));
+  const first = useDialog(onClose);
+  const value = (i: number) => {
+    const pick = picks[i]!;
+    return (pick.option && pick.option !== "__other" ? pick.option : pick.text).trim();
+  };
+  const reason = questions.map((q, i) => value(i) ? "" : `Answer question ${i + 1}.`).find(Boolean) ?? "";
+  const option = (on: boolean) => `flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 text-sm ${on ? "border-[var(--ink)] bg-[var(--surface-2)]" : "border-[var(--line)] bg-[var(--surface)]"}`;
+  const set = (i: number, change: Partial<{ option: string | null; text: string }>) => setPicks((old) => old.map((p, j) => j === i ? { ...p, ...change } : p));
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6">
+    <div role="dialog" aria-modal="true" aria-labelledby="clarify-title" className="max-h-[90vh] w-full max-w-[620px] overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] shadow-xl">
+      <div className="border-b border-[var(--line)] px-6 py-5">
+        <h2 id="clarify-title" className="text-[17px] font-semibold">AI needs {questions.length === 1 ? "one more detail" : `${questions.length} more details`}</h2>
+        <p className="mt-1 text-sm text-[var(--ink-2)]">{round > 1 ? "Thanks. A little more and AI can write the checks." : "Your bounty does not say this yet. Your answers are used only to write tests."}</p>
+      </div>
+      <div className="px-6 py-2">{questions.map((q, i) => {
+        const pick = picks[i]!;
+        const typed = !q.options?.length || pick.option === "__other";
+        return <fieldset key={q.id} className={`py-4 ${i ? "border-t border-[var(--line)]" : ""}`}>
+          <legend className="text-sm font-semibold"><span className="mono mr-1.5 text-[var(--ink-3)]">{i + 1}</span>{q.text}</legend>
+          {q.options?.length ? <div className="mt-2.5 flex flex-col gap-1.5">{[...q.options, "__other"].map((choice, oi) => <label key={choice} className={option(pick.option === choice)}>
+            <input ref={i === 0 && oi === 0 ? (el) => { first.current = el; } : undefined} type="radio" name={`clarify-${i}`} checked={pick.option === choice} onChange={() => set(i, { option: choice })} className="h-4 w-4 accent-[var(--ink)]" />
+            {choice === "__other" ? "Other, type your own answer" : choice}
+          </label>)}</div> : null}
+          {typed && <textarea ref={i === 0 && !q.options?.length ? (el) => { first.current = el; } : undefined} rows={2} maxLength={500} aria-label={`Your answer to question ${i + 1}`} value={pick.text} onChange={(e) => set(i, { text: e.target.value })} className={`${field} mt-2.5 py-2.5 leading-6`} />}
+        </fieldset>;
+      })}</div>
+      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--line)] px-6 py-4">
+        {reason && <p id="clarify-reason" className="mr-auto text-sm text-[var(--ink-3)]">{reason}</p>}
+        <Button type="button" variant="outline" className="h-11" onClick={onClose}>Edit expected result</Button>
+        <Button type="button" className="h-11 px-5" disabled={!!reason} aria-describedby={reason ? "clarify-reason" : undefined} onClick={() => onSubmit(questions.map((q, i) => ({ question: q.text.slice(0, 300), answer: value(i).slice(0, 500) })))}>Continue</Button>
+      </div>
+    </div>
+  </div>;
+}
+
+export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { draft: LegacyDraft; busy: boolean; error: string; onClose: () => void; onSubmit: (brief: BugBrief) => void }) {
+  const [actual, setActual] = useState(draft.actual);
+  const [expectedText, setExpectedText] = useState(draft.expected);
+  const [steps, setSteps] = useState(draft.steps.join("\n"));
+  const [examples, setExamples] = useState(draft.examples);
+  const [files, setFiles] = useState(draft.focusFiles.slice(0, 3));
+  const first = useDialog(onClose);
+  const stepList = steps.split("\n").map((s) => s.trim()).filter(Boolean);
+  const choices = [...new Set([...draft.files, ...draft.focusFiles])];
+  const reason = actual.trim().length < 20 ? "Describe what happens now in at least 20 characters."
+    : expectedText.trim().length < 20 ? "Describe what should happen in at least 20 characters."
+    : !stepList.length || stepList.some((s) => s.length < 3) ? "Add at least one step to reproduce."
+    : examples.map((e, i) => !e.input.trim() ? `Describe the input for example ${i + 1}.` : !e.expected.trim() ? `Add the correct result for example ${i + 1}.` : !e.actual.trim() ? `Add what your code returns now for example ${i + 1}.` : e.actual.trim() === e.expected.trim() ? `Example ${i + 1} has the same current and correct result.` : "").find(Boolean)
+    ?? (!files.length ? "Choose at least one file." : "");
+  const setExample = (i: number, change: Partial<LegacyDraft["examples"][number]>) => setExamples((old) => old.map((e, j) => j === i ? { ...e, ...change } : e));
+  const submit = () => onSubmit({
+    kind: "BUG", actual: actual.trim(), expected: expectedText.trim(), steps: stepList.slice(0, 10), focusFiles: files,
+    examples: examples.map((e, i) => ({ id: `EX-${i + 1}`, input: e.input.trim(), expected: e.expected.trim(), actual: e.actual.trim(), ...(e.criterion ? { criterion: e.criterion } : {}) })),
+  });
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6">
+    <div role="dialog" aria-modal="true" aria-labelledby="legacy-title" className="max-h-[90vh] w-full max-w-[720px] overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] shadow-xl">
+      <div className="border-b border-[var(--line)] px-6 py-5">
+        <h2 id="legacy-title" className="text-[17px] font-semibold">Check the brief before AI writes tests</h2>
+        <p className="mt-1 text-sm text-[var(--ink-2)]">AI drafted this from your bounty. Fill in what your code returns now for each example: the test runner checks it on your code before any test is kept.</p>
+      </div>
+      <div className="space-y-4 px-6 py-4">
+        <label className="block text-sm font-semibold">What happens now<textarea ref={(el) => { first.current = el; }} rows={2} maxLength={2000} value={actual} onChange={(e) => setActual(e.target.value)} className={`${field} mt-1.5 py-2.5 font-normal leading-6`} /></label>
+        <label className="block text-sm font-semibold">What should happen<textarea rows={2} maxLength={2000} value={expectedText} onChange={(e) => setExpectedText(e.target.value)} className={`${field} mt-1.5 py-2.5 font-normal leading-6`} /></label>
+        <label className="block text-sm font-semibold">Steps to reproduce<span className="ml-1.5 font-normal text-[var(--ink-3)]">one per line</span><textarea rows={3} value={steps} onChange={(e) => setSteps(e.target.value)} className={`${field} mt-1.5 py-2.5 font-normal leading-6`} /></label>
+        <div className="space-y-3">
+          <p className="text-sm font-semibold">Examples</p>
+          {examples.map((e, i) => <fieldset key={i} className="space-y-2 rounded-lg border border-[var(--line)] p-3.5">
+            <legend className="px-1 text-xs font-semibold text-[var(--ink-3)]">EX-{i + 1}</legend>
+            <label className="block text-xs font-medium">Input or scenario<input maxLength={500} value={e.input} onChange={(ev) => setExample(i, { input: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="block text-xs font-medium">Correct result<input maxLength={500} value={e.expected} onChange={(ev) => setExample(i, { expected: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
+              <label className="block text-xs font-medium">Your code returns now<input maxLength={500} value={e.actual} placeholder="Required" onChange={(ev) => setExample(i, { actual: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
+            </div>
+            {examples.length > 1 && <Button type="button" variant="link" className="h-11 px-0 text-[var(--bad)]" onClick={() => setExamples((old) => old.filter((_, j) => j !== i))}>Remove example</Button>}
+          </fieldset>)}
+          {examples.length < 5 && <Button type="button" variant="outline" className="h-11" onClick={() => setExamples((old) => [...old, { id: `EX-${old.length + 1}`, input: "", expected: "", actual: "" }])}>Add an example</Button>}
+        </div>
+        <fieldset>
+          <legend className="text-sm font-semibold">Files AI reads <span className="font-normal text-[var(--ink-3)]">up to 3</span></legend>
+          <div className="mt-1.5 flex flex-col gap-1">{choices.map((file) => <label key={file} className="flex min-h-11 items-center gap-2.5 text-sm">
+            <input type="checkbox" checked={files.includes(file)} disabled={!files.includes(file) && files.length >= 3} onChange={(ev) => setFiles((old) => ev.target.checked ? [...old, file] : old.filter((f) => f !== file))} className="h-4 w-4 accent-[var(--ink)]" />
+            <span className="mono text-xs">{file}</span>
+          </label>)}</div>
+        </fieldset>
+      </div>
+      {error && <p role="alert" className="px-6 pb-2 text-sm text-[var(--bad)]">{error}</p>}
+      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--line)] px-6 py-4">
+        {reason && <p id="legacy-reason" className="mr-auto text-sm text-[var(--ink-3)]">{reason}</p>}
+        <Button type="button" variant="outline" className="h-11" onClick={onClose}>Cancel</Button>
+        <Button type="button" className="h-11 px-5" disabled={busy || !!reason} aria-describedby={reason ? "legacy-reason" : undefined} onClick={submit}>{busy ? "Saving…" : "Write tests"}</Button>
+      </div>
+    </div>
+  </div>;
+}
+
+export function ConfirmTestsDialog({ questions, imageQuestion, busy, error, onClose, onSubmit, normalize, failures = [] }: {
+  failures?: Failure[] | undefined; questions: Question[]; imageQuestion?: string | undefined; busy: boolean; error: string;
+  onClose: () => void; onSubmit: (answers: Answer[], image: ImageAnswer | null) => void; normalize: (call: ProbeTarget, text: string) => Promise<string>;
 }) {
   const [answers, setAnswers] = useState<Answer[]>(() => questions.map((q) => ({ pick: q.suggested ? "suggested" : "other", text: "", literal: null, confirmed: false })));
   const [image, setImage] = useState<ImageAnswer | null>(imageQuestion ? { pick: "same", text: "" } : null);
@@ -194,15 +467,22 @@ export function ConfirmTestsDialog({ questions, imageQuestion, busy, error, onCl
   const check = async (i: number) => {
     setChecking(i);
     setCheckError((old) => ({ ...old, [i]: "" }));
-    await normalize(questions[i]!.call, answers[i]!.text)
-      .then((literal) => set(i, { literal, confirmed: false }))
+    const text = answers[i]!.text;
+    await normalize(questions[i]!.call, text)
+      .then((literal) => setAnswers((old) => old.map((a, j) => j === i && a.text === text ? { ...a, literal, confirmed: false } : a)))
       .catch((e: unknown) => setCheckError((old) => ({ ...old, [i]: e instanceof Error ? e.message : "Could not check this value." })));
     setChecking(null);
   };
+  const framework = (q: Question) => q.framework ?? targetFramework(q.call);
+  const typeOf = (value: string, q: Question) => literalType(value, framework(q));
+  const selected = (a: Answer, q: Question) => a.pick === "suggested" ? q.suggested : a.pick === "other" ? a.literal : null;
+  const mismatched = (a: Answer, q: Question) => !!selected(a, q) && literalTypesDiffer(q.probe.actual!, selected(a, q)!, framework(q));
   const reanalyze = image?.pick === "ignore" || image?.pick === "other";
   const reason = image?.pick === "other" && !image.text.trim() ? "Tell us what the screenshot shows."
+    : reanalyze ? ""
+    : answers.some((a, i) => mismatched(a, questions[i]!) && (a.contract?.trim().length ?? 0) < 10) ? "Confirm the return contract for the changed type."
     : answers.map((a, i) => a.pick !== "other" ? "" : !a.text.trim() ? `Type your answer to question ${i + 1}.` : !a.literal || !a.confirmed ? `Confirm the value we will check for question ${i + 1}.` : "").find(Boolean)
-    ?? (!reanalyze && !answers.some((a) => a.pick === "suggested" || a.pick === "other") ? "Choose an expected result for at least one question." : "");
+    ?? (!answers.some((a) => a.pick === "suggested" || a.pick === "other") ? "Choose an expected result for at least one question." : "");
   const fn = questions[0]?.call;
   const count = questions.length + (imageQuestion ? 1 : 0);
   const option = (on: boolean) => `flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 text-sm ${on ? "border-[var(--ink)] bg-[var(--surface-2)]" : "border-[var(--line)] bg-[var(--surface)]"}`;
@@ -211,9 +491,10 @@ export function ConfirmTestsDialog({ questions, imageQuestion, busy, error, onCl
     <div role="dialog" aria-modal="true" aria-labelledby="confirm-tests-title" className="max-h-[90vh] w-full max-w-[620px] overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] shadow-xl">
       <div className="border-b border-[var(--line)] px-6 py-5">
         <h2 id="confirm-tests-title" className="text-[17px] font-semibold">{count === 1 ? "1 quick question" : `${count} quick questions`} before we write tests</h2>
-        {fn && <p className="mt-1 text-sm text-[var(--ink-2)]">We ran <span className="mono">{fn.export}</span> in {fn.file} on your code. Answers are pre-filled from your description and expected result.</p>}
+        {fn && <p className="mt-1 text-sm text-[var(--ink-2)]">{isScenario(fn) ? <>We ran {questions.length === 1 ? "this scenario" : "these scenarios"} on your code.</> : <>We ran <span className="mono">{fn.export}</span> in {fn.file} on your code.</>} Answers are pre-filled from your description and expected result.</p>}
       </div>
       <div className="px-6 py-2">
+        {failures.length > 0 && <div role="status" className="my-3 rounded-md bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]"><p>Some checks remain unmeasured. Their requirements still need coverage.</p><ul>{failures.map((f, i) => <li key={i}>{f.label}: {f.error}</li>)}</ul></div>}
         {questions.map((q, i) => {
           const a = answers[i]!;
           const name = `question-${i}`;
@@ -222,8 +503,11 @@ export function ConfirmTestsDialog({ questions, imageQuestion, busy, error, onCl
             ["keep", "Keep current result", "current result"], ["skip", "Not sure, skip", ""], ["other", "Other, type your own answer", ""],
           ];
           return <fieldset key={q.probe.id} className={`py-4 ${i ? "border-t border-[var(--line)]" : ""}`}>
-            <legend className="text-sm font-semibold"><span className="mono mr-1.5 text-[var(--ink-3)]">{i + 1}</span>{q.suggested ? `Is ${q.suggested} the right result here?` : `What should ${callText(q.call)} return?`}</legend>
-            <p className="mono my-2.5 rounded-md bg-[var(--surface-2)] px-2.5 py-2 text-xs text-[var(--ink-2)]">{callText(q.call)} → now returns {q.probe.actual}</p>
+            <legend className="text-sm font-semibold"><span className="mono mr-1.5 text-[var(--ink-3)]">{i + 1}</span>{q.suggested ? `Is ${q.suggested} the right result here?` : `What should ${targetLabel(q.call)} return?`}</legend>
+            <p className="mono my-2.5 rounded-md bg-[var(--surface-2)] px-2.5 py-2 text-xs text-[var(--ink-2)]">{targetLabel(q.call)} → now returns {q.probe.actual}</p>
+            <p className="mono mb-2 text-xs text-[var(--ink-3)]">Measured type: {typeOf(q.probe.actual!, q)} · Expected type: {selected(a, q) ? typeOf(selected(a, q)!, q) : "unconfirmed"}</p>
+            {mismatched(a, q) && <label className="mb-3 block text-sm">Confirm why the public return contract requires this type change<textarea aria-label={`Return contract for question ${i + 1}`} maxLength={500} value={a.contract ?? ""} onChange={(e) => set(i, { contract: e.target.value })} className={`${field} mt-1 py-2`} /></label>}
+            {!isScenario(q.call) && q.call.args.length > 0 && <p className="mono mb-2.5 break-all text-xs text-[var(--ink-3)]">Arguments: {q.call.args.map((arg) => `${arg} (${argType(arg)})`).join(", ")}</p>}
             <div className="flex flex-col gap-1.5">{choices.map(([pick, label, source], oi) => <label key={pick} className={option(a.pick === pick)}>
               <input ref={i === 0 && oi === 0 ? first : undefined} type="radio" name={name} checked={a.pick === pick} onChange={() => set(i, { pick })} className="h-4 w-4 accent-[var(--ink)]" />
               {label}{source && <span className="ml-auto text-[11px] text-[var(--ink-3)]">{source}</span>}

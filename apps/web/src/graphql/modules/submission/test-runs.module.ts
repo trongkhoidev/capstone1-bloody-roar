@@ -1,3 +1,4 @@
+import { sourceReleased } from "@bloody-roar/shared/source-security";
 import { builder } from "../../builder";
 import { requireAuth } from "../../context";
 import { gqlError } from "../../errors";
@@ -42,7 +43,7 @@ builder.mutationField("runSubmissionTests", (t) => t.prismaField({
       const submission = await tx.submission.findUniqueOrThrow({ where: { id }, include: { issue: true } });
       if (submission.status !== "DRAFT" || submission.issue.developerId !== user.id || submission.issue.status !== "IN_PROGRESS") throw gqlError("Only the assigned developer's draft can run", "SUBMISSION_NOT_DRAFT");
       const source = await tx.sourceSnapshot.findUnique({ where: { issueId: submission.issueId } });
-      if (source?.status !== "READY") throw gqlError("Source is not ready", "SOURCE_NOT_READY");
+      if (!source || !sourceReleased(source) || !source.framework) throw gqlError("Source is not ready", "SOURCE_NOT_READY");
       const active = await tx.testRun.findFirst({ where: { issueId: submission.issueId, status: { in: ["QUEUED", "RUNNING"] } } });
       if (active) throw gqlError("Tests are already running", "TEST_RUN_ACTIVE");
       if (await tx.testRun.count({ where: { issueId: submission.issueId, kind: "SUBMISSION", createdAt: { gte: new Date(Date.now() - 86_400_000) } } }) >= 20) throw gqlError("Daily test limit reached", "RATE_LIMITED");

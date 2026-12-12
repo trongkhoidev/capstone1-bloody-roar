@@ -8,7 +8,7 @@ const tree = [{ path: "src/sum.ts", size: 42 }];
 const query = `query { issueSource(issueId: "issue") { status fileTree { path size } } }`;
 function database(fileTree: unknown = tree) {
   const issue = { id: "issue", clientId: owner.id, developerId: "dev", isDraft: false, hiddenAt: null, status: "OPEN" };
-  const source = { id: "snapshot", issueId: issue.id, status: "READY", fileTree };
+  const source = { id: "snapshot", issueId: issue.id, status: "READY", securityStatus: "PASSED", contentHash: "b".repeat(64), securityReport: { complete: true, version: "a".repeat(64), contentHash: "b".repeat(64), findings: [], engines: { gitleaks: "test", clamav: "test" }, issues: [], scanMs: 1 }, fileTree };
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([]),
     issue: { findUnique: vi.fn(async () => issue), update: vi.fn().mockResolvedValue(issue) },

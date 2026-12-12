@@ -86,6 +86,8 @@ export interface ChatMessagePayload {
   attachmentId?: string;
   fileUrl?: string;
   fileName?: string;
+  fileSize?: number;
+  fileMime?: string;
   replyToId?: string;
   createdAt: string;
 }

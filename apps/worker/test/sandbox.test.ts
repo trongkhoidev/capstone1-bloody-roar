@@ -459,3 +459,25 @@ test.skipIf(!process.env.DOCKER_TESTS)("submitted code that never returns times 
     expect([...await containers()].filter((id) => !before.has(id))).toEqual([]);
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS).each([
+  ["PYTEST", { "requirements.txt": "pytest==8.3.5\n", "billing.py": "class Always:\n    def __eq__(self, other):\n        return True\n\ndef total():\n    return Always()\n\ndef honest():\n    return {'a': [1, (2, None)]}\n" },
+    "__bloodyroar__/test_billing.py", (call: string, expected: string) => `import pytest\nfrom br_expect import br_expect\nfrom billing import total, honest\n@pytest.mark.parametrize("case", [0], ids=["[TC:strict]"])\ndef test_it(case):\n    br_expect(${call}, ${expected})\n`, "{'a': [1, (2, None)]}"],
+  ["VITEST", { "package.json": '{"type":"module","devDependencies":{"vitest":"2.1.9"}}', "src/billing.ts": "export const total = () => ({ asymmetricMatch: () => true });\nexport const honest = () => ({ a: [1, [2, null]] });\n" },
+    "__bloodyroar__/billing.test.ts", (call: string, expected: string) => `import { it } from "vitest";\nimport { brExpect } from "/br-reporters/br_expect.mjs";\nimport { total, honest } from "../src/billing";\nit("[TC:strict] total", () => { brExpect(${call}, ${expected}); });\n`, "{ a: [1, [2, null]] }"],
+] as const)("the strict helper fails an always-equal result on %s and keeps honest values green", async (framework, files, testPath, code, honestExpected) => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-strict-")), source = path.join(root, "source");
+  try {
+    for (const [name, content] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(source, name)), { recursive: true });
+      await writeFile(path.join(source, name), content);
+    }
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const run = (call: string, expected: string) => runInSandbox({ snapshotPath, framework, installCommand: "", files: [{ id: "strict", path: testPath, code: code(call, expected) }] });
+    const attack = await run("total()", "900");
+    expect(attack.results, attack.log).toMatchObject([{ testCaseId: "strict", status: "failed", assertion: true }]);
+    const honest = await run("honest()", honestExpected);
+    expect(honest.results, honest.log).toMatchObject([{ testCaseId: "strict", status: "passed" }]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);

@@ -97,6 +97,15 @@ describe("two-step upload", () => {
     expect((await startUpload(json({ fileName: "a.png", fileType: "image/png", fileSize: 6 * 1024 * 1024, purpose: "AVATAR" }))).status).toBe(400);
   });
 
+  it("accepts PDF, PNG and JPG credential evidence up to 5 MB without a task", async () => {
+    for (const fileType of ["application/pdf", "image/png", "image/jpeg"]) {
+      expect((await startUpload(json({ fileName: "proof", fileType, fileSize: 5 * 1024 * 1024, purpose: "CREDENTIAL" }))).status).toBe(200);
+    }
+    expect(state.db.attachmentCreate?.mock.calls[0]?.[0].data).toMatchObject({ purpose: "CREDENTIAL", issueId: null, uploaderId: "client-1" });
+    expect((await startUpload(json({ fileName: "proof.zip", fileType: "application/zip", fileSize: 10, purpose: "CREDENTIAL" }))).status).toBe(400);
+    expect((await startUpload(json({ fileName: "proof.pdf", fileType: "application/pdf", fileSize: 5 * 1024 * 1024 + 1, purpose: "CREDENTIAL" }))).status).toBe(400);
+  });
+
   it("completes an upload whose bytes match, records the SHA-256 and marks it ATTACHED", async () => {
     const response = await completeUpload(json({ attachmentId: "att-1" }));
     expect(response.status).toBe(200);

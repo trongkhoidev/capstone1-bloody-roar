@@ -5,12 +5,12 @@ import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execute, loadSchema } from "./graphql-execute";
 
-const fields = "id kind title issuer status evidenceUrl";
-const submit = `mutation($url: String) {
-  submitCredential(kind: CERTIFICATION, title: "Cloud Developer", issuer: "Example Academy", evidenceUrl: $url) { credential { ${fields} } profileScore }
+const fields = "id kind title issuer status evidenceUrl evidenceFile { fileName fileUrl fileSize sha256 }";
+const submit = `mutation($url: String, $file: ID) {
+  submitCredential(kind: CERTIFICATION, title: "Cloud Developer", issuer: "Example Academy", evidenceUrl: $url, attachmentId: $file) { credential { ${fields} } profileScore }
 }`;
-const update = `mutation($id: ID!, $title: String!, $url: String) {
-  updateCredential(id: $id, kind: CERTIFICATION, title: $title, issuer: "Example Academy", evidenceUrl: $url) { ${fields} }
+const update = `mutation($id: ID!, $title: String!, $url: String, $file: ID) {
+  updateCredential(id: $id, kind: CERTIFICATION, title: $title, issuer: "Example Academy", evidenceUrl: $url, attachmentId: $file) { ${fields} }
 }`;
 const remove = `mutation($id: ID!) { deleteCredential(id: $id) { id profileScore } }`;
 const profile = `query($id: ID!) { user(id: $id) { profileScore reputationScore credentials { ${fields} } } }`;
@@ -31,6 +31,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("self-reported credentials", () 
   }, 60_000);
 
   afterAll(async () => {
+    await prisma.attachment.deleteMany({ where: { uploaderId: { in: users.map(({ id }) => id) } } });
     await prisma.user.deleteMany({ where: { id: { in: users.map(({ id }) => id) } } });
     await prisma.$disconnect();
   });
@@ -78,7 +79,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("self-reported credentials", () 
     expect((await read()).data?.user).toMatchObject({ profileScore: 0.9 });
   });
 
-  it("protects private evidence and writes from other users, including admins", async () => {
+  it("shows evidence to everyone and protects writes from other users, including admins", async () => {
     const owner = await createUser();
     const admin = await createUser({ role: "ADMIN" });
     const url = "https://example.com/diploma";
@@ -87,7 +88,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("self-reported credentials", () 
     const { credential: { id } } = created.data?.submitCredential as { credential: { id: string } };
     for (const viewer of [null, admin]) {
       expect((await as(viewer, profile, { id: owner.id })).data?.user).toMatchObject({
-        credentials: [{ id, evidenceUrl: null }],
+        credentials: [{ id, evidenceUrl: url }],
       });
     }
     expect((await as(admin, update, { id, title: "Someone else's edit" })).errors?.[0]?.extensions?.code).toBe("NOT_FOUND");
@@ -110,6 +111,38 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("self-reported credentials", () 
     expect((await as(admin, 'mutation { reviewCredential(id: "any", decision: VERIFIED) { id } }')).errors?.[0]?.extensions?.code).toBe("GRAPHQL_VALIDATION_FAILED");
   });
 
+  it("attaches the owner's own uploaded file as evidence and shows it to everyone", async () => {
+    const owner = await createUser();
+    const other = await createUser();
+    const upload = (uploaderId: string, data: { purpose?: "CREDENTIAL" | "AVATAR"; status?: "ATTACHED" | "PENDING" } = {}) => prisma.attachment.create({ data: {
+      uploaderId, fileName: "diploma.pdf", fileUrl: `http://localhost/api/uploads?key=${uploaderId}%2F${wallet()}-diploma.pdf`,
+      fileSize: 2048, fileMime: "application/pdf", sha256: "a".repeat(64), purpose: "CREDENTIAL", status: "ATTACHED", ...data,
+    } });
+    const file = await upload(owner.id);
+    const created = await as(owner, submit, { file: file.id });
+    expect(created.errors).toBeUndefined();
+    expect(created.data?.submitCredential).toMatchObject({
+      credential: { status: "SELF_REPORTED", evidenceUrl: null, evidenceFile: { fileName: "diploma.pdf", fileUrl: file.fileUrl, fileSize: 2048, sha256: "a".repeat(64) } },
+      profileScore: 0.1,
+    });
+    const { credential: { id } } = created.data?.submitCredential as { credential: { id: string } };
+    expect((await as(null, profile, { id: owner.id })).data?.user).toMatchObject({
+      credentials: [{ id, evidenceFile: { fileName: "diploma.pdf", sha256: "a".repeat(64) } }],
+    });
+
+    expect((await as(owner, submit, { file: file.id })).errors?.[0]?.extensions?.code).toBe("CONFLICT");
+    for (const refused of [await upload(other.id), await upload(owner.id, { purpose: "AVATAR" }), await upload(owner.id, { status: "PENDING" })]) {
+      expect((await as(owner, submit, { file: refused.id })).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+    }
+    expect((await as(owner, submit, { file: "missing" })).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+
+    const replacement = await upload(owner.id);
+    expect((await as(owner, update, { id, title: "Cloud Developer", file: replacement.id })).data?.updateCredential).toMatchObject({
+      evidenceFile: { fileUrl: replacement.fileUrl },
+    });
+    expect((await as(owner, update, { id, title: "Cloud Developer" })).data?.updateCredential).toMatchObject({ evidenceFile: null });
+  });
+
   it("keeps inactive legacy records private and removes verification when evidence changes", async () => {
     const owner = await createUser();
     const data = { developerId: owner.id, kind: "CERTIFICATION", title: "Cloud Developer", issuer: "Example Academy" } as const;
@@ -120,7 +153,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("self-reported credentials", () 
     const revoked = await prisma.credential.create({ data: { ...data, status: "REVOKED" } });
     const privateProfile = profile.replace("credentials {", "credentials(includeUnverified: true) {");
     expect((await as(null, privateProfile, { id: owner.id })).data?.user).toMatchObject({
-      profileScore: 0.1, credentials: [{ id: verified.id, status: "VERIFIED", evidenceUrl: null }],
+      profileScore: 0.1, credentials: [{ id: verified.id, status: "VERIFIED", evidenceUrl: "https://example.com/old" }],
     });
     expect((await as(owner, privateProfile, { id: owner.id })).data?.user).toHaveProperty("credentials.length", 3);
     const edit = (id: string, url: string) => as(owner, update, { id, title: data.title, url });
@@ -129,7 +162,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("self-reported credentials", () 
     expect((await edit(rejected.id, "https://example.com/rejected")).data?.updateCredential).toMatchObject({ status: "REJECTED" });
     expect((await edit(revoked.id, "https://example.com/revoked")).data?.updateCredential).toMatchObject({ status: "REVOKED" });
     expect((await as(null, profile, { id: owner.id })).data?.user).toMatchObject({
-      profileScore: 0.1, credentials: [{ id: verified.id, status: "SELF_REPORTED", evidenceUrl: null }],
+      profileScore: 0.1, credentials: [{ id: verified.id, status: "SELF_REPORTED", evidenceUrl: "https://example.com/new" }],
     });
   });
 });

@@ -19,6 +19,7 @@ import { SourcePanel, type Source } from "@/components/issues/source-panel";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { TransactionStatus } from "@/components/escrow/transaction-status";
 import { TestCasePanel } from "@/components/issues/test-case-panel";
+import { EscrowDeadlines } from "@/components/issues/escrow-deadlines";
 import { IssueComments } from "@/components/marketplace/issue-comments";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
@@ -47,8 +48,8 @@ const ISSUE_QUERY = `
     issue(id: $id) {
       id title description category status githubRepo bountyAmount { formatted raw decimals } requiredSkills difficulty timeEstimate
       expiresAt viewCount applicationCount commentCount createdAt clientId developerId noExecutableTests
-      escrow { amountRaw }
-      reservation @include(if: $initial) { id status amountRaw }
+      escrow { amountRaw deliveryDeadline reviewDeadline deliveryHash }
+      reservation @include(if: $initial) { id status amountRaw expiresAt }
       ownerApplications @include(if: $includeApplications) {
         id status message createdAt reuseOfIssueId
         developer { id name avatar walletAddress reputationScore disputesLost isGithubVerified skills }
@@ -79,7 +80,7 @@ const WITHDRAW_APPLICATION = `mutation WithdrawApp($id: ID!) { withdrawApplicati
 const REJECT_APPLICATION = `mutation RejectApp($id: ID!) { rejectApplication(id: $id) { id status } }`;
 const DECLINE_REUSE_OFFER = `mutation DeclineReuseOffer($issueId: ID!) { declineReuseOffer(issueId: $issueId) }`;
 const UPDATE_ISSUE = `mutation UpdateIssue($input: UpdateIssueInput!) { updateIssue(input: $input) { id title description category status bountyAmount { formatted } } }`;
-const SELECT_DEVELOPER = `mutation SelectDeveloper($issue: ID!, $application: ID!, $deadline: String!) { selectDeveloper(issueId: $issue, applicationId: $application, deliveryDeadline: $deadline) { id status escrowKey termsHash amountRaw deliveryDeadline } }`;
+const SELECT_DEVELOPER = `mutation SelectDeveloper($issue: ID!, $application: ID!, $deadline: String!) { selectDeveloper(issueId: $issue, applicationId: $application, deliveryDeadline: $deadline) { id status escrowKey termsHash amountRaw deliveryDeadline expiresAt } }`;
 const RESERVATION_QUERY = `query Reservation($issueId: ID!) { reservation(issueId: $issueId) { id status chainId contractAddress tokenAddress escrowKey termsHash amountRaw deliveryDeadline clientWallet developerWallet } }`;
 const SUBMIT_FUNDING_INTENT = `mutation FundingIntent($id: ID!, $signature: String!, $nonce: String!, $expiry: String!) { submitFundingIntent(reservationId: $id, signature: $signature, nonce: $nonce, intentExpiry: $expiry) { id } }`;
 const PREPARE_DEPOSIT = `mutation PrepareDeposit($id: ID!) { prepareEscrowDeposit(reservationId: $id) { steps { intentId method contractAddress data value } } }`;
@@ -118,12 +119,12 @@ type DetailTab = (typeof DETAIL_TABS)[number];
 type ReservationRow = { id: string; status: string; chainId: number; contractAddress: string; tokenAddress: string; escrowKey: string; termsHash: string; amountRaw: string; deliveryDeadline: string; clientWallet: string; developerWallet: string };
 
 type ViewerCapabilities = { canApply?: boolean; canSelect: boolean; canFund: boolean; canSubmit: boolean; canRelease: boolean; canRequestChanges: boolean; canDispute: boolean; canProposeSettlement: boolean; canRevokeSettlement: boolean; canAcceptSettlement: boolean; canSubmitEvidence: boolean; canChallengeRuling: boolean; canFinalizeRuling: boolean; canFinalizeArbiterTimeoutSplit: boolean; canClaimMissedDeliveryRefund: boolean; canClaimReviewTimeout: boolean; similarFixIssueId?: string | null; canDeclineReuseOffer?: boolean; reuseOfferUntil?: string | null };
-type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
+type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
 type Application = { id: string; status: string; message?: string | null; createdAt: string; reuseOfIssueId?: string | null; developer: IssueItem["client"] & { skills?: string[]; disputesLost?: number } };
 
 type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" | "bountyDecimals"> & {
   bountyAmount: { formatted: string; raw: string; decimals: number };
-  reservation?: (Pick<ReservationRow, "id" | "status"> & { amountRaw?: string }) | null;
+  reservation?: (Pick<ReservationRow, "id" | "status"> & { amountRaw?: string; expiresAt?: string }) | null;
   ownerApplications?: Application[];
   viewerApplication?: { id: string; status: string; message?: string | null } | null;
   viewerSubmissions?: Submission[];
@@ -152,6 +153,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [reservedRaw, setReservedRaw] = useState<string | null>(null);
   const [disputeReason, setDisputeReason] = useState("");
   const [reservationId, setReservationId] = useState<string | null>(null);
+  const [fundBy, setFundBy] = useState<string | null>(null);
   const [settlementPercent, setSettlementPercent] = useState("50");
   const [counterStatement, setCounterStatement] = useState("");
   const [deliveryFiles, setDeliveryFiles] = useState<string[]>([]);
@@ -242,6 +244,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
           const { reservation, viewerSubmissions } = next;
           setReservationId(reservation?.status === "AWAITING_FUNDING" && next.clientId === user?.id ? reservation.id : null);
           setReservedRaw(reservation?.amountRaw ?? null);
+          setFundBy(reservation?.status === "AWAITING_FUNDING" ? reservation.expiresAt ?? null : null);
           setSubmissions(viewerSubmissions ?? []);
           const viewKey = `${issueId}:${user?.id}`;
           if (user?.id && viewed.current !== viewKey) {
@@ -315,6 +318,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     setSubmissions(cached?.viewerSubmissions ?? []);
     setReservationId(null);
     setReservedRaw(null);
+    setFundBy(null);
     void load("initial");
   }, [issueId, load, queryClient, user?.id, setError]);
 
@@ -640,13 +644,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const assign = async (applicationId: string) => {
     setIsWorking(true); setError(null); setNotice(null);
     try {
-      const result = await graphqlRequest<{ selectDeveloper: { id: string; amountRaw: string } }>(SELECT_DEVELOPER, {
+      const result = await graphqlRequest<{ selectDeveloper: { id: string; amountRaw: string; expiresAt: string } }>(SELECT_DEVELOPER, {
         issue: issueId,
         application: applicationId,
         deadline: new Date(`${deliveryDeadline}T23:59:59Z`).toISOString(),
       });
       setReservationId(result.selectDeveloper.id);
       setReservedRaw(result.selectDeveloper.amountRaw);
+      setFundBy(result.selectDeveloper.expiresAt);
       setNotice("Developer selected. Fund the escrow to start the work.");
       await load("applications");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not select developer."); }
@@ -678,6 +683,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       await graphqlRequest(CANCEL_RESERVATION, { id: reservationId });
       setReservationId(null);
       setReservedRaw(null);
+      setFundBy(null);
       setNotice("Reservation cancelled.");
       void load();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not cancel the reservation."); }
@@ -1479,6 +1485,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <span><i style={{ background: "var(--ok)" }} /> Developer: <b className="mono">{devShare}</b></span>
                     <span><i style={{ background: "var(--ink-3)" }} /> Fee: <b className="mono">{platformFee}</b></span>
                   </div>
+                  <EscrowDeadlines status={issue.status} escrow={issue.escrow?.deliveryDeadline && issue.escrow.reviewDeadline ? { deliveryDeadline: issue.escrow.deliveryDeadline, reviewDeadline: issue.escrow.reviewDeadline, deliveryHash: issue.escrow.deliveryHash ?? null } : null} fundBy={reservationId ? fundBy : null} />
                   {canFundEscrow && <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => void fundEscrow()}><Lock aria-hidden="true" />Fund escrow</button>}
                   {canReviewDelivery && <button type="button" className="btn btn-p" onClick={() => {
                     openTab("delivery");

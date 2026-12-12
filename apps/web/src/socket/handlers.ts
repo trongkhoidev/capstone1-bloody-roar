@@ -6,13 +6,16 @@
 // =============================================================================
 
 import type { Server } from "socket.io";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import type { ServerToClientEvents, ClientToServerEvents, ChatMessagePayload } from "@bloody-roar/shared";
-import { prisma, type Prisma } from "@bloody-roar/database";
+import { prisma, postSystemMessage, type Prisma } from "@bloody-roar/database";
 import { createLogger } from "../lib/logger";
 import { tokenFromCookieHeader, verifyJWT } from "../lib/auth";
 import { accessibleConversation, workConversation } from "../lib/conversations";
 import { saveConversationMessage, enforceMessageRate } from "../lib/chat-messages";
-import { canReadConversation } from "../lib/chat-access";
+import { canReadConversation, canWriteConversation } from "../lib/chat-access";
+import { rateLimit } from "../lib/rate-limit";
 
 const log = createLogger("socket.io");
 type StoredMessage = Prisma.MessageGetPayload<{
@@ -33,6 +36,19 @@ type EvictableSocket = {
 type RoomServer = {
   in(room: string): { fetchSockets(): Promise<EvictableSocket[]> };
 };
+
+type ActiveCall = {
+  id: string; callerId: string; callerName: string; calleeId: string;
+  callerSocket: string; calleeSocket: string | null; startedAt: number | null; connectedAt: number | null; timer: ReturnType<typeof setTimeout>; relay: Promise<void>; end: () => void;
+};
+// shortcut: call state in memory, move to Postgres or Redis when web runs more than one instance
+const calls = new Map<string, ActiveCall>();
+const RING_MS = 45_000;
+const CallSignalSchema = z.object({
+  description: z.object({ type: z.enum(["offer", "answer", "pranswer", "rollback"]), sdp: z.string().max(20_000).optional() }).strict().optional(),
+  candidate: z.object({ candidate: z.string().max(2_000).optional(), sdpMid: z.string().max(100).nullish(), sdpMLineIndex: z.number().int().min(0).max(100).nullish(), usernameFragment: z.string().max(256).nullish() }).strict().optional(),
+}).strict();
+const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
 const roomNames = (room: ChatRoom) => room.kind === "ISSUE_WORK" ? [`conv:${room.id}`, `task:${room.issueId}`] : [`conv:${room.id}`];
 
@@ -63,7 +79,11 @@ export async function evictIssueChat(io: RoomServer, issueId: string): Promise<v
     where: { issueId, kind: "ISSUE_WORK" },
     include: { issue: true, application: true, participants: true },
   });
-  if (room) await evictUnauthorized(io, room, roomNames(room));
+  if (!room) return;
+  await evictUnauthorized(io, room, roomNames(room));
+  const call = calls.get(room.id);
+  const canCall = (id: string) => canWriteConversation(room, room.issue, room.application, { id, role: room.participants.find((p) => p.userId === id)?.role ?? "" }, room.participants.some((p) => p.userId === id));
+  if (call && !(canCall(call.callerId) && canCall(call.calleeId))) call.end();
 }
 
 export function notifyIssueAccessChanged(issueId: string): void {
@@ -131,6 +151,27 @@ export function registerSocketHandlers(
   // -----------------------------------------------------------------------
   // Connection handler
   // -----------------------------------------------------------------------
+  const finishCall = async (conversationId: string, reason?: "declined" | "no-answer") => {
+    const call = calls.get(conversationId);
+    if (!call) return;
+    calls.delete(conversationId);
+    clearTimeout(call.timer);
+    io.to(`conv:${conversationId}`).to(`user:${call.calleeId}`).emit("call:ended", { conversationId, ...(reason ? { reason } : {}) });
+    const content = call.connectedAt ? `Voice call by ${call.callerName}, ${clock(Math.floor((Date.now() - call.connectedAt) / 1000))}`
+      : call.startedAt ? `Voice call from ${call.callerName} could not connect` : `Missed voice call from ${call.callerName}`;
+    const message = await prisma.$transaction(async (tx) => {
+      const { issueId } = await tx.conversation.findUniqueOrThrow({ where: { id: conversationId }, select: { issueId: true } });
+      await tx.$queryRaw`SELECT id FROM issues WHERE id = ${issueId} FOR UPDATE`;
+      const room = await tx.conversation.findUniqueOrThrow({ where: { id: conversationId }, include: { issue: true, participants: true } });
+      const developerId = room.issue.developerId ?? room.participants.find((p) => p.role === "DEVELOPER")?.userId;
+      return developerId ? postSystemMessage(tx, { id: issueId, clientId: room.issue.clientId, developerId }, call.callerId, content, `call:${call.id}:sys`) : null;
+    });
+    if (!message) return;
+    io.to(`conv:${conversationId}`).emit("message:new", toMessagePayload(message, message.sender));
+    io.to(`user:${call.calleeId}`).emit("inbox:update", { conversationId, lastMessageAt: message.createdAt.toISOString(), unreadDelta: 1 });
+  };
+  const endCall = (conversationId: string, reason?: "declined" | "no-answer") => void finishCall(conversationId, reason).catch((error) => log.error({ error, conversationId }, "Failed to log call"));
+
   io.on("connection", (socket) => {
     log.info({ socketId: socket.id }, "Client connected");
     const connectedUser = socket.data.user;
@@ -185,11 +226,69 @@ export function registerSocketHandlers(
       }
     });
 
+    const callRoom = async (conversationId: string) => {
+      const user = await verifyJWT(socket.data.token);
+      if (!user) throw new Error("Unauthorized");
+      const room = await accessibleConversation(prisma, conversationId, user, true);
+      const developerId = room.issue.developerId ?? room.participants.find((p) => p.role === "DEVELOPER")?.userId;
+      if (room.kind !== "ISSUE_WORK" || !developerId || !socket.rooms.has(`conv:${room.id}`)) throw new Error("Calls are only available in a joined work room");
+      return { user, room, peerId: user.id === room.issue.clientId ? developerId : room.issue.clientId };
+    };
+    socket.on("call:invite", async (conversationId, callback) => {
+      try {
+        const { user, room, peerId } = await callRoom(conversationId);
+        if (calls.has(room.id)) return callback?.("The other party is already in a call");
+        if (!rateLimit(`call:${user.id}`, { limit: 5, windowMs: 60_000 }).ok) return callback?.("Too many calls, try again in a minute");
+        const callerName = user.name || "Anonymous";
+        calls.set(room.id, { id: randomUUID(), callerId: user.id, callerName, calleeId: peerId, callerSocket: socket.id, calleeSocket: null, startedAt: null, connectedAt: null, timer: setTimeout(() => endCall(room.id, "no-answer"), RING_MS), relay: Promise.resolve(), end: () => endCall(room.id) });
+        io.to(`user:${peerId}`).emit("call:incoming", { conversationId: room.id, callerName });
+        callback?.();
+      } catch { callback?.("You cannot start a call in this conversation"); }
+    });
+    socket.on("call:accept", async (conversationId, callback) => {
+      try {
+        const { user, room } = await callRoom(conversationId);
+        const call = calls.get(room.id);
+        if (!call || call.calleeId !== user.id || call.startedAt) return callback?.("This call is no longer ringing");
+        clearTimeout(call.timer);
+        Object.assign(call, { calleeSocket: socket.id, startedAt: Date.now() });
+        socket.to(`user:${user.id}`).emit("call:ended", { conversationId: room.id });
+        io.to(call.callerSocket).emit("call:accepted", { conversationId: room.id });
+        callback?.();
+      } catch { callback?.("You cannot join this call"); }
+    });
+    for (const event of ["call:end", "call:decline"] as const) socket.on(event, (conversationId, callback) => {
+      const call = calls.get(conversationId);
+      if (!call || !(socket.id === call.callerSocket || socket.id === call.calleeSocket || (!call.startedAt && socket.data.user?.id === call.calleeId))) return callback?.("There is no call to end");
+      endCall(conversationId, event === "call:decline" && !call.startedAt ? "declined" : undefined);
+      callback?.();
+    });
+    socket.on("call:connected", (conversationId, callback) => {
+      const call = calls.get(conversationId);
+      if (!call?.startedAt || !(socket.id === call.callerSocket || socket.id === call.calleeSocket)) return callback?.("There is no call to connect");
+      call.connectedAt ??= Date.now();
+      callback?.();
+    });
+    socket.on("call:signal", (conversationId, signal, callback) => {
+      const call = calls.get(conversationId);
+      const peer = call?.startedAt ? (socket.id === call.callerSocket ? call.calleeSocket : socket.id === call.calleeSocket ? call.callerSocket : null) : null;
+      if (!call || !peer || !CallSignalSchema.safeParse(signal).success) return callback?.("There is no call to signal");
+      call.relay = call.relay.then(async () => {
+        const peerUser = socket.id === call.callerSocket ? call.calleeId : call.callerId;
+        const allowed = await callRoom(conversationId).then(({ peerId }) => peerId === peerUser, () => false);
+        if (calls.get(conversationId) !== call) return callback?.("There is no call to signal");
+        if (!allowed) { endCall(conversationId); return callback?.("This call is no longer allowed"); }
+        io.to(peer).emit("call:signal", { conversationId, signal });
+        callback?.();
+      });
+    });
+
     // -------------------------------------------------------------------
     // Disconnect
     // -------------------------------------------------------------------
     socket.on("disconnect", (reason) => {
       log.info({ socketId: socket.id, reason }, "Client disconnected");
+      for (const [id, call] of calls) if (socket.id === call.callerSocket || socket.id === call.calleeSocket) endCall(id);
     });
 
     socket.on("error", (error) => {

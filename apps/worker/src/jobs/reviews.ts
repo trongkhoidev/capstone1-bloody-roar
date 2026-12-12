@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import type { Prisma } from "@bloody-roar/database";
+import type { Prisma, PrismaClient } from "@bloody-roar/database";
+import { completeAI, isAIConfigured } from "@bloody-roar/shared/ai/model-router";
+import { buildReviewMessages, ReviewOutput } from "@bloody-roar/shared/ai/review";
 import { submissionPatch } from "@bloody-roar/shared/test-runner";
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
 import { scanPatch } from "@bloody-roar/shared/patch-scan";
@@ -9,11 +11,38 @@ import { readAttachment } from "../storage";
 import type { Job } from "../runtime/scheduler";
 
 export type ReviewInput = { submissionId: string; patchSha256: string; patch: string; flags: string[]; lint: { tool: string | null; version: string; findings: LintFinding[] } };
-export type ReviewAi = { ai: unknown; aiModel: string | null; aiProvider: string | null };
+export type ReviewAi = { ai: unknown; aiModel: string | null; aiProvider: string | null; error?: string };
+type ReviewDeps = { db: PrismaClient; fetcher?: typeof fetch };
 
-// Ticket 07 fills this in: return the evaluator output, or null when the AI review is unavailable.
-export async function evaluateWithAi(_input: ReviewInput): Promise<ReviewAi | null> {
-  return null;
+export async function evaluateWithAi(input: ReviewInput, { db, fetcher }: ReviewDeps): Promise<ReviewAi | null> {
+  const unavailable = (error: string): ReviewAi => ({ ai: null, aiModel: null, aiProvider: null, error: scanAndMask(error).content.slice(0, 500) });
+  if (!isAIConfigured("REVIEW")) return unavailable("AI review is not configured");
+  const submission = await db.submission.findUniqueOrThrow({ where: { id: input.submissionId }, include: { issue: true } });
+  const cases = await db.testCase.findMany({ where: { issueId: submission.issueId, isApproved: true }, orderBy: { createdAt: "asc" } });
+  const run = await db.testRun.findFirst({ where: { submissionId: input.submissionId, kind: "SUBMISSION" }, orderBy: { createdAt: "desc" } });
+  const mask = (value: string) => scanAndMask(value).content;
+  const messages = buildReviewMessages({
+    issue: mask(`${submission.issue.title}\n${submission.issue.description}`),
+    criteria: cases.map((item) => `${item.id}: Given ${item.given}, when ${item.when}, then ${item.then}`).join("\n"),
+    tests: cases.map((item) => `${item.id}: ${item.title} (${item.testFilePath ?? "no file"})`).join("\n"),
+    results: JSON.stringify({ status: run?.status ?? null, results: run?.results ?? null }),
+    lint: JSON.stringify(input.lint.findings),
+    flags: JSON.stringify(input.flags),
+    patch: mask(input.patch),
+  });
+  const ids = new Set(cases.map((item) => item.id));
+  let error = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const completion = await completeAI({ task: "REVIEW", messages, issueId: submission.issueId, jsonMode: true, maxTokens: 3000, timeoutMs: 60_000 }, (fetcher ? { fetcher } : {})).catch((reason: unknown) => reason instanceof Error ? reason : new Error(String(reason)));
+    if (completion instanceof Error) return unavailable(completion.message);
+    let json: unknown;
+    try { json = JSON.parse(completion.text.replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { error = "AI output is not valid JSON"; continue; }
+    const parsed = ReviewOutput.safeParse(json);
+    if (!parsed.success) { error = `AI output failed validation: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}`; continue; }
+    if (parsed.data.criteria.some((item) => !ids.has(item.id))) { error = "AI output names an unknown criterion"; continue; }
+    return { ai: parsed.data, aiModel: completion.model, aiProvider: completion.provider };
+  }
+  return unavailable(error);
 }
 
 export const reviewsJob: Job = {
@@ -36,8 +65,8 @@ export const reviewsJob: Job = {
       const patch = Buffer.from(bytes).toString("utf8");
       const flags = scanPatch(patch).flags;
       const lint = await lintPatch({ snapshotPath: source.storagePath, patch });
-      const ai = await evaluateWithAi({ submissionId: review.submissionId, patchSha256: review.patchSha256, patch, flags, lint });
-      await db.submissionReview.update({ where: { id: review.id }, data: { status: "DONE", lint, flags, ...(ai ? { ai: ai.ai as Prisma.InputJsonValue } : {}), aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: null, finishedAt: now() } });
+      const ai = await evaluateWithAi({ submissionId: review.submissionId, patchSha256: review.patchSha256, patch, flags, lint }, { db });
+      await db.submissionReview.update({ where: { id: review.id }, data: { status: "DONE", lint, flags, ...(ai?.ai ? { ai: ai.ai as Prisma.InputJsonValue } : {}), aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: ai?.error ?? null, finishedAt: now() } });
     } catch (error) {
       const message = scanAndMask(String(error instanceof Error ? error.message : error)).content.slice(0, 500);
       log.warn({ reviewId: review.id, error: message }, "Acceptance report failed");

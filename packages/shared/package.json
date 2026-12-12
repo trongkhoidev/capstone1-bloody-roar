@@ -18,6 +18,7 @@
     "./ai/model-router": "./src/ai/model-router.ts",
     "./ai/hash": "./src/ai/hash.ts",
     "./ai/scanner": "./src/ai/scanner.ts",
+    "./ai/review": "./src/ai/review.ts",
     "./testgen": "./src/testgen/index.ts",
     "./testgen/gaps": "./src/testgen/gaps.ts",
     "./testgen/literal": "./src/testgen/literal.ts",

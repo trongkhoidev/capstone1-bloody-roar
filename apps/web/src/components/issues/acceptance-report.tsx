@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { PATCH_FLAG_LABELS } from "@bloody-roar/shared/patch-scan";
+import { ReviewOutput } from "@bloody-roar/shared/ai/review";
 import type { LintFinding } from "@bloody-roar/shared/lint-patch";
 
 type Review = { id: string; status: string; lint: string | null; flags: string | null; ai: string | null; aiModel: string | null; error: string | null };
@@ -16,9 +17,23 @@ function count(findings: LintFinding[]) {
   return parts.join(", ");
 }
 
-// Ticket 07 renders the evaluator output here.
-function AiSection({ ai }: { ai: string | null; aiModel: string | null }) {
-  return <div><h4 className="text-xs font-medium text-[var(--ink-2)]">AI review</h4>{ai ? <p className="text-xs">{ai}</p> : <p className="text-xs text-[var(--ink-3)]">AI review unavailable</p>}</div>;
+const VERDICTS = { met: ["Met", "b-open"], not_met: ["Not met", "b-bad"], unclear: ["Unclear", "b-attn"] } as const;
+
+function AiSection({ ai, aiModel }: { ai: string | null; aiModel: string | null }) {
+  const parsed = ai ? ReviewOutput.safeParse(JSON.parse(ai)) : null;
+  const result = parsed?.success ? parsed.data : null;
+  return <div>
+    <h4 className="text-xs font-medium text-[var(--ink-2)]">AI review</h4>
+    {!result ? <p className="text-xs text-[var(--ink-3)]">AI review unavailable</p> : <div className="flex flex-col gap-2 text-xs">
+      <ul className="flex flex-col gap-1">{result.criteria.map((criterion) => <li key={criterion.id}>
+        <span className="mono">{criterion.id}</span> <span className={`badge ${VERDICTS[criterion.verdict][1]}`}>{VERDICTS[criterion.verdict][0]}</span>
+        {criterion.evidence.length > 0 && <ul className="mt-1 pl-4">{criterion.evidence.map((item, index) => <li key={index}><span className="mono">{item.line ? `${item.file}:${item.line}` : item.file}</span> <span>{item.note}</span></li>)}</ul>}
+      </li>)}</ul>
+      {result.risks.length > 0 && <ul className="list-disc pl-4">{result.risks.map((risk, index) => <li key={index}><span className="mono text-[var(--ink-3)]">{risk.severity}</span> <span>{risk.note}</span></li>)}</ul>}
+      <p>{result.summary}</p>
+      {aiModel && <p className="text-[var(--ink-3)]">Model {aiModel}</p>}
+    </div>}
+  </div>;
 }
 
 export function AcceptanceReport({ submissionId, pollEmpty = false }: { submissionId: string; pollEmpty?: boolean }) {

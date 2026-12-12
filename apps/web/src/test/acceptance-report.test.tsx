@@ -50,4 +50,28 @@ describe("AcceptanceReport", () => {
     await show(null);
     expect(screen.queryByLabelText("Acceptance report")).toBeNull();
   });
+
+  it("shows each criterion verdict with evidence, risks, summary and the model", async () => {
+    const ai = { criteria: [
+      { id: "tc-1", verdict: "met", evidence: [{ file: "src/fee.ts", line: 12, note: "fee uses 2.5 percent" }] },
+      { id: "tc-2", verdict: "not_met", evidence: [] },
+      { id: "tc-3", verdict: "unclear", evidence: [] },
+    ], risks: [{ severity: "high", note: "no rounding" }], summary: "Mostly right" };
+    await show(review({ ai: JSON.stringify(ai), aiModel: "review-model" }));
+    expect(screen.getByText("tc-1")).toBeInTheDocument();
+    expect(screen.getByText("Met")).toBeInTheDocument();
+    expect(screen.getByText("Not met")).toBeInTheDocument();
+    expect(screen.getByText("Unclear")).toBeInTheDocument();
+    expect(screen.getByText("src/fee.ts:12")).toBeInTheDocument();
+    expect(screen.getByText("fee uses 2.5 percent")).toBeInTheDocument();
+    expect(screen.getByText("no rounding")).toBeInTheDocument();
+    expect(screen.getByText("Mostly right")).toBeInTheDocument();
+    expect(screen.getByText(/review-model/)).toBeInTheDocument();
+    expect(screen.queryByText("AI review unavailable")).toBeNull();
+  });
+
+  it("treats malformed AI data as unavailable", async () => {
+    await show(review({ ai: "{\"nope\":1}" }));
+    expect(screen.getByText("AI review unavailable")).toBeInTheDocument();
+  });
 });

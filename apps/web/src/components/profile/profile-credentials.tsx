@@ -1,21 +1,22 @@
 "use client";
 
 import type { CredentialKind, CredentialStatus } from "@bloody-roar/database";
-import { Award, Pencil, Trash2, Save, Plus, X } from "lucide-react";
+import { BadgeCheck, BriefcaseBusiness, FileText, GraduationCap, Link2, Pencil, Trash2, Trophy, Save, Plus, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { graphqlRequest } from "@/lib/graphql-client";
+import { uploadFile } from "@/lib/upload";
 import { useToastState } from "@/lib/toast";
 import { useUiPreferences } from "@/lib/ui-preferences";
 
-export const credentialFields = "id kind title issuer status";
-const args = "$kind: CredentialKind!, $title: String!, $issuer: String!, $evidenceUrl: String";
-const content = "kind: $kind, title: $title, issuer: $issuer, evidenceUrl: $evidenceUrl";
+export const credentialFields = "id kind title issuer status evidenceUrl evidenceFile { id fileName fileUrl fileSize sha256 }";
+const args = "$kind: CredentialKind!, $title: String!, $issuer: String!, $evidenceUrl: String, $attachmentId: ID";
+const content = "kind: $kind, title: $title, issuer: $issuer, evidenceUrl: $evidenceUrl, attachmentId: $attachmentId";
 const SUBMIT = `mutation SubmitCredential(${args}) {
-  submitCredential(${content}) { credential { ${credentialFields} evidenceUrl } profileScore }
+  submitCredential(${content}) { credential { ${credentialFields} } profileScore }
 }`;
 const UPDATE = `mutation UpdateCredential($id: ID!, ${args}) {
-  updateCredential(id: $id, ${content}) { ${credentialFields} evidenceUrl }
+  updateCredential(id: $id, ${content}) { ${credentialFields} }
 }`;
 const DELETE = `mutation DeleteCredential($id: ID!) { deleteCredential(id: $id) { id profileScore } }`;
 
@@ -25,6 +26,13 @@ const kinds = {
   EXPERIENCE: "credentialExperience",
   AWARD: "credentialAward",
 } as const satisfies Record<CredentialKind, string>;
+
+const kindIcons = {
+  CERTIFICATE: GraduationCap,
+  CERTIFICATION: BadgeCheck,
+  EXPERIENCE: BriefcaseBusiness,
+  AWARD: Trophy,
+} as const satisfies Record<CredentialKind, unknown>;
 
 const statuses = {
   SELF_REPORTED: "credentialSelfReported",
@@ -56,7 +64,12 @@ export type ProfileCredential = {
   issuer: string;
   status: CredentialStatus;
   evidenceUrl?: string | null;
+  evidenceFile?: EvidenceFile | null;
 };
+
+type EvidenceFile = { id: string; fileName: string; fileUrl: string; fileSize: number; sha256: string };
+
+const fileSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 export function CredentialList({ credentials, actions }: {
   credentials: ProfileCredential[];
@@ -64,17 +77,19 @@ export function CredentialList({ credentials, actions }: {
 }) {
   const { t } = useUiPreferences();
   return <ul className="space-y-3">
-    {credentials.map((row) => <li key={row.id} className="flex gap-3 rounded-xl border border-[var(--line)] p-4 text-sm">
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-[var(--surface-2)] text-[var(--ink-2)]"><Award className="h-5 w-5" aria-hidden="true" /></span>
+    {credentials.map((row) => { const Icon = kindIcons[row.kind]; return <li key={row.id} className="flex gap-3 rounded-xl border border-[var(--line)] p-4 text-sm">
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-[var(--surface-2)] text-[var(--ink-2)]"><Icon className="h-5 w-5" aria-hidden="true" /></span>
       <div className="min-w-0 flex-1 break-words">
         <p className="flex flex-wrap items-center gap-2"><span className="font-semibold text-[var(--ink)]">{row.title}</span><span className={`badge ${badges[row.status]}`}>{t(statuses[row.status])}</span></p>
         <p className="mt-1 text-[var(--ink-2)]">{t(kinds[row.kind])} · {row.issuer}</p>
-        {row.evidenceUrl
-          ? <a className="mt-1 inline-block text-xs text-[var(--link)] hover:underline" href={row.evidenceUrl} target="_blank" rel="noopener noreferrer">{t("credentialEvidence")}</a>
-          : actions && <p className="mt-1 text-xs text-[var(--ink-3)]">No evidence attached</p>}
+        {row.evidenceUrl && <a className="mt-1 flex items-center gap-1 text-xs text-[var(--link)] hover:underline" href={row.evidenceUrl} target="_blank" rel="noopener noreferrer"><Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t("credentialEvidence")}</a>}
+        {row.evidenceFile && <a className="mt-1 flex items-center gap-1 text-xs text-[var(--link)] hover:underline" href={row.evidenceFile.fileUrl}>
+          <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{row.evidenceFile.fileName} · {fileSize(row.evidenceFile.fileSize)} · <span className="mono" title={row.evidenceFile.sha256}>SHA-256 {row.evidenceFile.sha256.slice(0, 8)}…</span>
+        </a>}
+        {!row.evidenceUrl && !row.evidenceFile && actions && <p className="mt-1 text-xs text-[var(--ink-3)]">No evidence attached</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-col items-end gap-2">{actions(row)}</div>}
-    </li>)}
+    </li>; })}
   </ul>;
 }
 
@@ -88,19 +103,35 @@ export function ProfileCredentials({ initialCredentials, score, onScoreChange }:
   const [editing, setEditing] = useState<ProfileCredential | null>(null);
   const [kind, setKind] = useState<CredentialKind>("CERTIFICATE");
   const [saving, setSaving] = useState(false);
+  const [file, setFile] = useState<EvidenceFile | null>(null);
+  const [uploading, setUploading] = useState(false);
   const titleInput = useRef<HTMLInputElement>(null);
   const [, setError] = useToastState("error");
   const [, setNotice] = useToastState("success");
 
   useEffect(() => {
+    setFile(editing?.evidenceFile ?? null);
     if (editing) titleInput.current?.focus();
   }, [editing]);
+
+  const pickFile = async (picked: File | undefined) => {
+    if (!picked) return;
+    setUploading(true);
+    try {
+      const uploaded = await uploadFile(picked, "CREDENTIAL");
+      setFile({ id: uploaded.attachmentId, fileName: picked.name, fileUrl: uploaded.fileUrl, fileSize: picked.size, sha256: uploaded.sha256 });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not upload the file.");
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
     const values = Object.fromEntries(new FormData(form));
-    const variables = { ...values, evidenceUrl: String(values.evidenceUrl).trim() || null };
+    const variables = { ...values, evidenceUrl: String(values.evidenceUrl).trim() || null, attachmentId: file?.id ?? null };
     setSaving(true);
     try {
       if (editing) {
@@ -115,6 +146,7 @@ export function ProfileCredentials({ initialCredentials, score, onScoreChange }:
         setCredentials((rows) => [submitCredential.credential, ...rows]);
         onScoreChange(submitCredential.profileScore);
         form.reset();
+        setFile(null);
       }
       setNotice(t("credentialSaved"));
     } catch (error) {
@@ -167,8 +199,8 @@ export function ProfileCredentials({ initialCredentials, score, onScoreChange }:
             ? <CredentialList credentials={credentials} actions={(row) => <>
               <span className={`mono text-sm ${points.has(row.id) ? "text-[var(--ok)]" : "text-[var(--ink-3)]"}`}>{points.has(row.id) ? "+0.10" : "0.00"}</span>
               <div className="flex gap-1">
-                <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => { setEditing(row); setKind(row.kind); }}><Pencil />{t("credentialEdit")}</Button>
-                <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => void remove(row.id)}><Trash2 />{t("credentialDelete")}</Button>
+                <Button type="button" size="sm" variant="outline" className="min-h-11 min-w-11" aria-label={t("credentialEdit")} title={t("credentialEdit")} disabled={saving} onClick={() => { setEditing(row); setKind(row.kind); }}><Pencil /></Button>
+                <Button type="button" size="sm" variant="ghost" className="min-h-11 min-w-11" aria-label={t("credentialDelete")} title={t("credentialDelete")} disabled={saving} onClick={() => void remove(row.id)}><Trash2 /></Button>
               </div>
             </>} />
             : <p className="text-sm text-[var(--ink-3)]">No credentials yet. Add one to raise your profile score.</p>}
@@ -190,18 +222,32 @@ export function ProfileCredentials({ initialCredentials, score, onScoreChange }:
               <fieldset>
                 <legend className="sr-only">{t("credentialType")}</legend>
                 <div className="grid grid-cols-2 gap-2">
-                  {(Object.entries(kinds) as Array<[CredentialKind, (typeof kinds)[CredentialKind]]>).map(([value, label]) => <label key={value}
-                    className={`flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-3 py-2 text-center text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--brand)] ${kind === value ? "border-2 border-[var(--ink)] font-semibold" : "border-[var(--line-2)] hover:border-[var(--ink-3)]"}`}>
-                    <input type="radio" name="kind" value={value} checked={kind === value} onChange={() => setKind(value)} className="sr-only" />{t(label)}
-                  </label>)}
+                  {(Object.entries(kinds) as Array<[CredentialKind, (typeof kinds)[CredentialKind]]>).map(([value, label]) => { const Icon = kindIcons[value]; return <label key={value}
+                    className={`flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 py-2 text-center text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--brand)] ${kind === value ? "border-2 border-[var(--ink)] font-semibold" : "border-[var(--line-2)] hover:border-[var(--ink-3)]"}`}>
+                    <input type="radio" name="kind" value={value} checked={kind === value} onChange={() => setKind(value)} className="sr-only" /><Icon className="h-4 w-4 shrink-0" aria-hidden="true" />{t(label)}
+                  </label>; })}
                 </div>
               </fieldset>
               <label className="grid gap-1 text-sm font-medium">{t("credentialTitle")}<input ref={titleInput} name="title" className="inp" required placeholder={titleHint} maxLength={120} defaultValue={editing?.title} /></label>
               <label className="grid gap-1 text-sm font-medium">{t("credentialIssuer")}<input name="issuer" className="inp" required placeholder={issuerHint} maxLength={120} defaultValue={editing?.issuer} /></label>
               <label className="grid gap-1 text-sm font-medium">{t("credentialPrivateEvidence")}<input name="evidenceUrl" className="inp" type="url" maxLength={1000} defaultValue={editing?.evidenceUrl ?? ""} placeholder="https://" /></label>
-              <p className="-mt-2 text-xs text-[var(--ink-3)]">{evidenceHint} Only you can see this link.</p>
+              <p className="-mt-2 text-xs text-[var(--ink-3)]">{evidenceHint}</p>
+              <div className="grid gap-1 text-sm font-medium">
+                <span>Evidence file (optional)</span>
+                {file
+                  ? <div className="flex items-center gap-2 rounded-lg border border-[var(--line-2)] px-3 py-2 text-xs font-normal">
+                    <FileText className="h-4 w-4 shrink-0 text-[var(--ink-3)]" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{file.fileName} · {fileSize(file.fileSize)} · <span className="mono">SHA-256 {file.sha256.slice(0, 8)}…</span></span>
+                    <Button type="button" size="sm" variant="ghost" aria-label="Remove file" onClick={() => setFile(null)}><X /></Button>
+                  </div>
+                  : <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--line-2)] px-3 py-3 text-xs font-normal text-[var(--ink-2)] hover:border-[var(--ink-3)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--brand)]">
+                    <Upload className="h-4 w-4" aria-hidden="true" />{uploading ? "Uploading…" : "PDF, PNG or JPG up to 5 MB"}
+                    <input type="file" accept="application/pdf,image/png,image/jpeg" className="sr-only" disabled={uploading} onChange={(event) => void pickFile(event.currentTarget.files?.[0])} />
+                  </label>}
+              </div>
+              <p className="-mt-2 text-xs text-[var(--ink-3)]">Links and files are public on your profile. A SHA-256 fingerprint of each file is recorded, so it cannot be swapped later.</p>
               <div className="flex gap-2">
-                <Button type="submit" isLoading={saving} className="min-h-11 flex-1">{editing ? <Save /> : <Plus />}{t(editing ? "credentialSave" : "credentialAdd")}</Button>
+                <Button type="submit" isLoading={saving} disabled={uploading} className="min-h-11 flex-1">{editing ? <Save /> : <Plus />}{t(editing ? "credentialSave" : "credentialAdd")}</Button>
                 {editing && <Button type="button" variant="outline" className="min-h-11" onClick={cancel}><X />{t("credentialCancel")}</Button>}
               </div>
             </fieldset>

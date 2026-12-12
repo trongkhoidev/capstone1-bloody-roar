@@ -61,6 +61,11 @@ describe("attachment download rules by purpose", () => {
     for (const who of Object.keys(people) as Who[]) expect(await download(who)).toBe(200);
   });
 
+  it("lets everyone, guests included, download credential evidence", async () => {
+    state.attachment = attachment("CREDENTIAL", {});
+    for (const who of Object.keys(people) as Who[]) expect(await download(who)).toBe(200);
+  });
+
   it("shows issue images to everyone while the task is visible, and to participants and admins once hidden", async () => {
     state.attachment = attachment("ISSUE_IMAGE", { issueId: "issue-1", issue: issue() });
     for (const who of Object.keys(people) as Who[]) expect(await download(who)).toBe(200);

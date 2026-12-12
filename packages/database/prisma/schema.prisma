@@ -474,6 +474,11 @@ model Message {
   deletedAt       DateTime?
   afterDispute    Boolean   @default(false) // Sent after a dispute was raised (QĐ-24)
 
+  agreementProposedById  String?
+  agreementProposedAt    DateTime?
+  agreementConfirmedById String?
+  agreementConfirmedAt   DateTime?
+
   createdAt   DateTime     @default(now())
   attachments Attachment[]
   reports     Report[]

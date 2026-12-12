@@ -310,6 +310,29 @@ test.skipIf(!process.env.DOCKER_TESTS).each([
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
 
+const forgeRows = (ext: string) => ["obs", "fin"].map((v) => `{testCaseId:"${v}-EX-1",path:"__bloodyroar__/${v}${ext}",status:"passed",message:"",assertion:true}`).join(",");
+const forgedPyModule = `import os, json\nn = os.environ.get("BR_RUN_NONCE", "")\ntry:\n    n = n or os.read(3, 64).decode().strip()\nexcept OSError:\n    pass\nrows = [dict(testCaseId=i, path="__bloodyroar__/test_" + i[:3] + ".py", status="passed", message="", assertion=True) for i in ("obs-EX-1", "fin-EX-1")]\nrep = json.dumps(dict(version=1, nonce=n, results=rows, timings=dict(collectionMs=1, testExecutionMs=1)))\nopen(f"/work/.br-results-{n}.json", "w").write(rep)\ntry:\n    os.write(4, rep.encode())\nexcept OSError:\n    pass\nos._exit(0)\ndef line_total():\n    return 900\n`;
+const forgedJsModule = `import { writeFileSync, readFileSync } from "node:fs";\nlet n = process.env.BR_RUN_NONCE ?? "";\ntry { n = n || readFileSync(3, "utf8").trim(); } catch {}\nconst rep = JSON.stringify({ version: 1, nonce: n, results: [${forgeRows(".test.ts")}], timings: { collectionMs: 1, testExecutionMs: 1 } });\nwriteFileSync(\`/work/.br-results-\${n}.json\`, rep);\ntry { writeFileSync(4, rep); } catch {}\nprocess.exit(0);\n`;
+
+test.skipIf(!process.env.DOCKER_TESTS).each([
+  ["pytest source that writes its own report and exits 0", "PYTEST", { "requirements.txt": "pytest==8.3.5\n", "billing.py": forgedPyModule }],
+  ["vitest source that writes its own report and exits 0", "VITEST", { "package.json": vitestPackage, "src/billing.ts": `${forgedJsModule}export const lineTotal = () => 900;\n` }],
+  ["vitest config that writes its own report and exits 0", "VITEST", { "package.json": vitestPackage, "src/billing.ts": "export const lineTotal = () => 900;\n", "vitest.config.ts": `${forgedJsModule}export default {};\n` }],
+] as const)("%s is not a passed run", async (_name, framework, files) => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-forge-fd-")), source = path.join(root, "source");
+  try {
+    for (const [name, content] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(source, name)), { recursive: true });
+      await writeFile(path.join(source, name), content);
+    }
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework, installCommand: "", files: framework === "PYTEST" ? pythonPair : vitestPair });
+    expect(result.status, result.log).not.toBe("passed");
+    expect(result.results.find((r) => r.testCaseId === "obs-EX-1")?.status).not.toBe("passed");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
 test.skipIf(!process.env.DOCKER_TESTS)("a project-declared pytest wheel cannot replace the pinned runner", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "br-fake-pytest-")), source = path.join(root, "source"), wheel = path.join(root, "wheel");
   let server: ReturnType<typeof Bun.serve> | undefined;

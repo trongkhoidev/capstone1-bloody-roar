@@ -1,0 +1,46 @@
+import { expect, test } from "bun:test";
+import { addedLines, lintTool, onlyAddedLines } from "@bloody-roar/shared/lint-patch";
+
+const patch = `diff --git a/src/a.py b/src/a.py
+--- a/src/a.py
++++ b/src/a.py
+@@ -1,2 +1,3 @@
+ import sys
++import os
+ print(sys.argv)
+@@ -10,0 +12,2 @@ def f():
++x = 1
++y = 2
+diff --git a/old.ts b/new.ts
+--- a/old.ts
++++ b/new.ts
+@@ -1 +1 @@
+-const a = 1;
++const a = 2;
+diff --git a/gone.ts b/gone.ts
+--- a/gone.ts
++++ /dev/null
+@@ -1 +0,0 @@
+-x
+`;
+
+test("collects added line numbers per file from the hunks", () => {
+  const lines = addedLines(patch);
+  expect([...lines.keys()]).toEqual(["src/a.py", "new.ts"]);
+  expect([...lines.get("src/a.py")!]).toEqual([2, 12, 13]);
+  expect([...lines.get("new.ts")!]).toEqual([1]);
+});
+
+test("picks the lint tool by extension", () => {
+  expect(["a.ts", "a.tsx", "a.mjs", "a.py", "a.md"].map(lintTool)).toEqual(["biome", "biome", "biome", "ruff", null]);
+});
+
+test("drops findings outside added lines", () => {
+  const added = addedLines(patch);
+  const kept = onlyAddedLines([
+    { file: "src/a.py", line: 1, rule: "F401", message: "old", severity: "warning" },
+    { file: "src/a.py", line: 2, rule: "F401", message: "new", severity: "warning" },
+    { file: "other.py", line: 2, rule: "F401", message: "x", severity: "warning" },
+  ], added);
+  expect(kept.map((f) => f.message)).toEqual(["new"]);
+});

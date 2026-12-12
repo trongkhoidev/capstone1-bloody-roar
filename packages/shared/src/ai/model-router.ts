@@ -2,7 +2,7 @@ import { AILogStatus, prisma } from "@bloody-roar/database";
 import { auditHash } from "./hash";
 import { scanAndMask } from "./scanner";
 
-export type AIWorkload = "GUARD" | "TESTGEN" | "DEBATE" | "SIMILARITY" | "SUMMARY" | "VISION";
+export type AIWorkload = "GUARD" | "TESTGEN" | "DEBATE" | "SIMILARITY" | "SUMMARY" | "VISION" | "REVIEW";
 export type AIMessage = { role: "system" | "user" | "assistant"; content: string };
 export type AIContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 
@@ -73,6 +73,7 @@ const GROQ_MODELS: Partial<Record<AIWorkload, string>> = {
   TESTGEN: "openai/gpt-oss-120b",
   DEBATE: "openai/gpt-oss-120b",
   SUMMARY: "openai/gpt-oss-20b",
+  REVIEW: "openai/gpt-oss-20b",
 };
 
 const OPENAI_MODELS: Record<AIWorkload, string> = {
@@ -82,6 +83,7 @@ const OPENAI_MODELS: Record<AIWorkload, string> = {
   DEBATE: "gpt-4.1-mini",
   SUMMARY: "gpt-4.1-mini",
   VISION: "gpt-4.1-mini",
+  REVIEW: "gpt-4.1",
 };
 
 

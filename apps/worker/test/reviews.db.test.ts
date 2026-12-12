@@ -1,0 +1,89 @@
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { prisma } from "@bloody-roar/database";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { testBundleSha256 } from "@bloody-roar/shared/test-runner";
+import * as sandbox from "../src/runner/sandbox";
+import * as storage from "../src/storage";
+import { command } from "../src/runner/command";
+import { testRunsJob } from "../src/jobs/test-runs";
+import { reviewsJob } from "../src/jobs/reviews";
+import type { JobContext } from "../src/runtime/scheduler";
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
+  let tokenId = "", userId = "", issueId = "", submissionId = "", bundleSha256 = "", root = "", patchSha256 = "";
+  let sandboxRun: ReturnType<typeof spyOn<typeof sandbox, "runInSandbox">>;
+  let readPatch: ReturnType<typeof spyOn<typeof storage, "readAttachment">>;
+  const now = new Date();
+  const context = () => ({ db: prisma, config: { testRunnerEnabled: true }, now: () => now, log: { warn() {}, info() {}, error() {} } } as unknown as JobContext);
+
+  beforeEach(async () => {
+    sandboxRun = spyOn(sandbox, "runInSandbox");
+    readPatch = spyOn(storage, "readAttachment");
+    sandboxRun.mockResolvedValue({ status: "passed", results: [], log: "ok" } as never);
+    root = await mkdtemp(path.join(tmpdir(), "br-review-"));
+    const source = path.join(root, "source"), snapshotPath = path.join(root, "source.tar.gz");
+    await mkdir(source);
+    await writeFile(path.join(source, "a.py"), "import json\nimport sys\nprint(sys.argv)\n");
+    await command(["tar", "czf", snapshotPath, "-C", source, "."], root);
+    const sha = createHash("sha256").update(await Bun.file(snapshotPath).bytes()).digest("hex");
+    userId = (await prisma.user.create({ data: { walletAddress: randomUUID() } })).id;
+    tokenId = (await prisma.token.create({ data: { name: "Rev", symbol: "REV", address: randomUUID(), chainId: 31337, decimals: 6 } })).id;
+    issueId = (await prisma.issue.create({ data: { title: "Review", description: "test", clientId: userId, developerId: userId, category: "BUG_FIX", bountyAmount: 1, tokenId } })).id;
+    await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", securityStatus: "PASSED", contentHash: "b".repeat(64), securityReport: { version: "a".repeat(64), contentHash: "b".repeat(64), complete: true, findings: [], engines: { gitleaks: "fixture", clamav: "fixture" }, issues: [], scanMs: 1 }, framework: "PYTEST", storagePath: snapshotPath, sha256: sha } });
+    const locked = await prisma.testCase.create({ data: { issueId, title: "locked", description: "test", given: "base", when: "patch", then: "pass", isApproved: true, testFilePath: "__bloodyroar__/locked.test.py", testCode: "locked test" } });
+    bundleSha256 = testBundleSha256([locked]);
+    submissionId = (await prisma.submission.create({ data: { issueId, developerId: userId, status: "DRAFT" } })).id;
+    const bytes = Buffer.from("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,3 +1,4 @@\n import json\n import sys\n+import os\n print(sys.argv)\n");
+    patchSha256 = createHash("sha256").update(bytes).digest("hex");
+    const fileUrl = "/api/uploads?key=review/delivery.patch";
+    readPatch.mockResolvedValue(bytes);
+    await prisma.attachment.create({ data: { issueId, uploaderId: userId, purpose: "DELIVERY", status: "ATTACHED", fileName: "delivery.patch", fileUrl, fileSize: bytes.length, fileMime: "text/plain", sha256: patchSha256 } });
+    await prisma.submission.update({ where: { id: submissionId }, data: { manifest: { attachments: [{ key: fileUrl, sha256: patchSha256 }] } } });
+  });
+  afterEach(async () => {
+    sandboxRun.mockRestore();
+    readPatch.mockRestore();
+    await prisma.issue.delete({ where: { id: issueId } });
+    await prisma.token.delete({ where: { id: tokenId } });
+    await prisma.user.delete({ where: { id: userId } });
+    await rm(root, { recursive: true, force: true });
+  });
+  afterAll(async () => { await prisma.$disconnect(); });
+
+  const queueRun = () => prisma.testRun.create({ data: { issueId, submissionId, kind: "SUBMISSION", bundleSha256, patchSha256 } });
+
+  test("a passing draft run queues one report per patch, even when tests run again", async () => {
+    await queueRun();
+    await testRunsJob.run(context());
+    await queueRun();
+    await testRunsJob.run(context());
+    expect(await prisma.testRun.count({ where: { submissionId, status: "PASSED" } })).toBe(2);
+    expect(await prisma.submissionReview.findMany({ where: { submissionId } })).toMatchObject([{ patchSha256, status: "QUEUED" }]);
+  });
+
+  test("a failing run queues no report", async () => {
+    sandboxRun.mockResolvedValue({ status: "failed", results: [], log: "no" } as never);
+    await queueRun();
+    await testRunsJob.run(context());
+    expect(await prisma.submissionReview.count({ where: { submissionId } })).toBe(0);
+  });
+
+  test("the review job stores the added-line lint finding, flags and an unavailable AI section", async () => {
+    await prisma.submissionReview.create({ data: { submissionId, patchSha256 } });
+    await reviewsJob.run(context());
+    const review = await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } });
+    expect(review.lint).toMatchObject({ tool: "ruff", findings: [{ file: "a.py", line: 3, rule: "F401" }] });
+    expect(review).toMatchObject({ status: "DONE", attempts: 1, ai: null, finishedAt: now });
+  }, 180_000);
+
+  test("a report whose patch changed ends FAILED and never touches the test run", async () => {
+    await prisma.submissionReview.create({ data: { submissionId, patchSha256: "0".repeat(64) } });
+    const run = await prisma.testRun.create({ data: { issueId, submissionId, kind: "SUBMISSION", bundleSha256, patchSha256, status: "PASSED" } });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } })).toMatchObject({ status: "FAILED", error: "Patch or source not available" });
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED" });
+  });
+});

@@ -69,6 +69,7 @@ const shots: Shot[] = [
 
 const browser = await chromium.launch();
 const cookies = new Map<string, string>();
+const failed: string[] = [];
 for (const s of shots) {
   if (only.length && !only.includes(s.id)) continue;
   const context = await browser.newContext({ viewport: s.mobile ? { width: 375, height: 812 } : { width: 1440, height: 900 }, deviceScaleFactor: s.mobile ? 2 : 1.25 });
@@ -86,8 +87,9 @@ for (const s of shots) {
     if (s.act) await s.act(page);
     await page.screenshot({ path: `${OUT}/${s.id}.png`, fullPage: s.full ?? false });
     console.log("ok", s.id);
-  } catch (e) { console.log("FAIL", s.id, (e as Error).message.split("\n")[0]); await page.screenshot({ path: `${OUT}/${s.id}.fail.png` }).catch(() => {}); }
+  } catch (e) { failed.push(s.id); console.log("FAIL", s.id, (e as Error).message.split("\n")[0]); await Bun.file(`${OUT}/${s.id}.png`).delete().catch(() => {}); await page.screenshot({ path: `${OUT}/${s.id}.fail.png` }).catch(() => {}); }
   await context.close();
 }
 await browser.close();
-process.exit(0);
+if (failed.length) console.error("failed:", failed.join(" "));
+process.exit(failed.length ? 1 : 0);

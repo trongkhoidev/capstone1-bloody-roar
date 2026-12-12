@@ -16,10 +16,10 @@ File `.docx` không có trong git vì `.gitignore` chặn file Office. Hai bản
 
 ## Chụp lại màn hình UI Design
 
-1. Tạo worktree từ `origin/main`, `bun install`, chạy Postgres ở cổng 5433 và một database tên kết thúc bằng `_test`.
+1. Tạo worktree từ commit `f1bd0c2` (commit dùng cho báo cáo: `git worktree add <thư-mục> f1bd0c2`), `bun install --frozen-lockfile`, chạy Postgres ở cổng 5433 và một database tên kết thúc bằng `_test`.
 2. Chép `ui-design/setup.ts` vào `tests/e2e/shots/` và `ui-design/capture-shots.ts` vào `apps/web/ui-e2e/` của worktree.
 3. Dựng stack như harness E2E (`tests/e2e/run-local.ts`): Hardhat ở 18545, deploy, `prisma migrate reset`, `tests/e2e/harness/seed.ts`, `packages/database/src/seed-demo.ts`, AI mock 4019, worker 4011, web 4012. Cần `AUTH_PRIVATE_KEY` (khóa tạm sinh cho local, không dùng khóa thật).
-4. `bun run tests/e2e/shots/setup.ts`, rồi `bun run apps/web/ui-e2e/capture-shots.ts <thư-mục-ảnh> [UI-xx ...]`.
+4. `bun run tests/e2e/shots/setup.ts`, rồi `bun run apps/web/ui-e2e/capture-shots.ts <thư-mục-ảnh> [UI-xx ...]`. Script thoát với mã khác 0 nếu có màn hình nào chụp lỗi, và xóa ảnh cũ của màn hình đó để không lẫn ảnh cũ vào báo cáo.
 
 ## Class diagram
 
@@ -53,7 +53,7 @@ Cách đọc:
 - Cột khóa: `PK`, `FK`, `UK` (unique). `nullable` là cột cho phép null.
 - Hình nhóm chỉ hiện tối đa 12 field chính (PK, FK, UK, enum, cột bắt buộc). Dòng `more fields` cho biết số field còn lại, xem đủ ở Appendix A.
 - Hộp xám là bảng thuộc nhóm khác, chỉ vẽ để thể hiện quan hệ.
-- `AdminLog.targetId` trỏ tới nhiều loại đối tượng nên không vẽ quan hệ. `ProjectionCheckpoint`, `ClaimableBalance`, `ContractConfig` dùng khóa `(chainId, contractAddress)` và không có quan hệ.
+- `AdminLog.targetId` trỏ tới nhiều loại đối tượng nên không vẽ quan hệ. `ProjectionCheckpoint` và `ContractConfig` dùng khóa `(chainId, contractAddress)`. `ClaimableBalance` dùng khóa `(chainId, contractAddress, address)` vì mỗi ví có số dư riêng trong cùng một contract escrow. Ba bảng này không có quan hệ.
 
 ## Sinh lại hình (cần mạng để tải Mermaid/Lucide từ CDN)
 

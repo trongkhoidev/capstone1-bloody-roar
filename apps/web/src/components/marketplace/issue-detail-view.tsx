@@ -20,6 +20,7 @@ import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { TransactionStatus } from "@/components/escrow/transaction-status";
 import { TestCasePanel } from "@/components/issues/test-case-panel";
 import { EscrowDeadlines } from "@/components/issues/escrow-deadlines";
+import { DisputeCountdown, type DisputeTimeline } from "@/components/issues/dispute-countdown";
 import { IssueComments } from "@/components/marketplace/issue-comments";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
@@ -104,6 +105,7 @@ const ESCROW_ACTIONS: Array<{ action: string; flag: keyof ViewerCapabilities; la
   { action: "claimReviewTimeout", flag: "canClaimReviewTimeout", label: "Claim review timeout", icon: Wallet, mutation: "mutation($issue: ID!) { prepareClaimReviewTimeout(issueId: $issue) { intentId method contractAddress data value } }", field: "prepareClaimReviewTimeout" },
   { action: "proposeSettlement", flag: "canProposeSettlement", label: "Propose settlement", icon: Handshake, mutation: "mutation($issue: ID!, $bps: Int!) { prepareProposeSettlement(issueId: $issue, clientBps: $bps) { intentId method contractAddress data value } }", field: "prepareProposeSettlement", needsPercent: true },
 ];
+const DISPUTE_TIMELINE = `query DisputeTimeline($issueId: String!) { dispute(issueId: $issueId) { status counterpartyEvidenceHash evidenceResponseDeadline arbiterTimeoutAt challengeDeadline noticeDeadline raisedBy { id } } }`;
 const PREPARE_RAISE_DISPUTE = `mutation PrepareRaise($issue: ID!, $manifest: ID!) { prepareRaiseDispute(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const CANCEL_MUTATION = `mutation Cancel($id: ID!) { cancelIssue(id: $id) { id status } }`;
 const SUBMISSIONS_QUERY = `query TaskSubmissions($issueId: String!) { submissions(issueId: $issueId) { id status deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes developer { name walletAddress } } }`;
@@ -398,6 +400,12 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
   const isDeveloper = Boolean(user && issue?.developerId === user.id);
   const isAdmin = user?.role === "ADMIN";
+  const { data: disputeData } = useQuery({
+    queryKey: ["dispute", issueId, issue?.status],
+    queryFn: ({ signal }) => graphqlRequest<{ dispute: DisputeTimeline | null }>(DISPUTE_TIMELINE, { issueId }, signal),
+    enabled: issue?.status === "DISPUTED" && (isClient || isDeveloper || isAdmin),
+    refetchInterval: 60_000,
+  });
   const canChat = Boolean(user && (isClient || isDeveloper || (isAdmin && issue?.status === "DISPUTED")));
 
   // Unread badge on the Bounty Chat tab: the server count is the only source; refetch it on each realtime message from the other side.
@@ -1486,6 +1494,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <span><i style={{ background: "var(--ink-3)" }} /> Fee: <b className="mono">{platformFee}</b></span>
                   </div>
                   <EscrowDeadlines status={issue.status} escrow={issue.escrow?.deliveryDeadline && issue.escrow.reviewDeadline ? { deliveryDeadline: issue.escrow.deliveryDeadline, reviewDeadline: issue.escrow.reviewDeadline, deliveryHash: issue.escrow.deliveryHash ?? null } : null} fundBy={reservationId ? fundBy : null} />
+                  {issue.status === "DISPUTED" && disputeData?.dispute && <DisputeCountdown dispute={disputeData.dispute} viewerId={user?.id} clientId={issue.clientId} developerId={issue.developerId} isAdmin={isAdmin} />}
                   {canFundEscrow && <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => void fundEscrow()}><Lock aria-hidden="true" />Fund escrow</button>}
                   {canReviewDelivery && <button type="button" className="btn btn-p" onClick={() => {
                     openTab("delivery");

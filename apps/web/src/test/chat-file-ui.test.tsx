@@ -1,0 +1,104 @@
+import React from "react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ChatRoom } from "../components/chat/chat-room";
+
+const { request, session, listeners, emit } = vi.hoisted(() => ({
+  request: vi.fn(),
+  session: { user: { id: "dev", role: "DEVELOPER" }, status: "authenticated" },
+  listeners: {} as Record<string, (...args: unknown[]) => void>,
+  emit: vi.fn(),
+}));
+vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
+vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
+vi.mock("socket.io-client", () => ({
+  io: () => ({
+    connected: true,
+    emit,
+    on: (event: string, handler: (...args: unknown[]) => void) => { listeners[event] = handler; },
+    disconnect: vi.fn(),
+  }),
+}));
+
+const fileNode = (id: string, fileName: string, fileMime: string, fileSize: number) => ({
+  id, content: `Shared a file: ${fileName}`, type: "FILE", wasModified: false, conversationId: "conv", issueId: "issue", senderId: "client", replyToId: null, createdAt: "2026-12-05T10:00:00Z",
+  sender: { name: "Client", avatar: null }, attachments: [{ id: `att-${id}`, fileName, fileUrl: `/api/uploads?key=${fileName}`, fileSize, fileMime }],
+});
+
+afterEach(() => { cleanup(); request.mockReset(); emit.mockReset(); vi.unstubAllGlobals(); });
+
+async function renderRoom(nodes: unknown[] = []) {
+  request.mockResolvedValue({ messages: { edges: nodes.map((node, index) => ({ cursor: String(index), node })), pageInfo: { hasNextPage: false, startCursor: null } } });
+  emit.mockImplementation((event: string, ...args: unknown[]) => {
+    const callback = args.at(-1);
+    if (event === "conversation:join" && typeof callback === "function") callback();
+    if (event === "message:send" && typeof callback === "function") callback();
+  });
+  await act(async () => { render(<ChatRoom issueId="issue" conversationId="conv" />); });
+  await act(async () => { listeners.connect?.(); });
+}
+
+function stubUpload(complete: { status: number; body: unknown }) {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url === "/api/uploads") return new Response(JSON.stringify({ attachmentId: "att-new", uploadUrl: "/api/uploads?key=k", fileUrl: "/api/uploads?key=k" }), { status: 200 });
+    if (url.startsWith("/api/uploads?key=")) return new Response(JSON.stringify({ uploaded: true }), { status: 200 });
+    return new Response(JSON.stringify(complete.body), { status: complete.status });
+  }));
+}
+
+async function attachAndSend(file: File, text: string) {
+  fireEvent.change(screen.getByLabelText("Attach file"), { target: { files: [file] } });
+  fireEvent.change(screen.getByPlaceholderText(/message/i), { target: { value: text } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: /send/i })); });
+}
+
+describe("chat file and image UI (US-94)", () => {
+  it("shows a shared image as a thumbnail that fits the message width", async () => {
+    await renderRoom([fileNode("m1", "screen.png", "image/png", 2048)]);
+    const image = await screen.findByRole("img", { name: "screen.png" });
+    expect(image.getAttribute("src")).toContain("/api/uploads?key=screen.png");
+    expect(image.className).toContain("max-w-full");
+  });
+
+  it("falls back to the file card when a shared image cannot load", async () => {
+    await renderRoom([fileNode("m1", "legacy.png", "image/png", 2048)]);
+    fireEvent.error(await screen.findByRole("img", { name: "legacy.png" }));
+    expect(screen.queryByRole("img", { name: "legacy.png" })).toBeNull();
+    const link = screen.getByText("legacy.png").closest("a") as HTMLElement;
+    expect(within(link).getByText("2 KB")).toBeInTheDocument();
+  });
+
+  it("shows the name and size of a shared file that is not an image", async () => {
+    await renderRoom([fileNode("m1", "report.pdf", "application/pdf", 1536)]);
+    const link = (await screen.findByText("report.pdf")).closest("a") as HTMLElement;
+    expect(within(link).getByText("1.5 KB")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "report.pdf" })).toBeNull();
+  });
+
+  it("shows the size and thumbnail of an image that arrives live", async () => {
+    await renderRoom();
+    act(() => listeners["message:new"]!({ id: "m2", content: "Shared a file: live.webp", type: "FILE", senderId: "client", issueId: "issue", conversationId: "conv", wasModified: false, attachmentId: "att-m2", fileUrl: "/api/uploads?key=live.webp", fileName: "live.webp", fileMime: "image/webp", fileSize: 300, createdAt: "2026-12-05T10:05:00Z" }));
+    expect(await screen.findByRole("img", { name: "live.webp" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["FILE_TYPE_NOT_ALLOWED", "This file type can't be sent in chat."],
+    ["FILE_TOO_LARGE", "Chat files must be 10 MB or smaller."],
+    ["FILE_CONTENT_MISMATCH", "The file content doesn't match its type."],
+    ["FILE_CONTAINS_SECRET", "This file looks like it contains a secret, so it can't be sent in chat."],
+  ])("explains a %s rejection in English and keeps the typed message", async (code, reason) => {
+    await renderRoom();
+    stubUpload({ status: 422, body: { error: "server text", code } });
+    await attachAndSend(new File(["x"], "notes.txt", { type: "text/plain" }), "Here is the log");
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/message/i)).toHaveValue("Here is the log");
+    expect(emit).not.toHaveBeenCalledWith("message:send", expect.anything(), expect.anything());
+  });
+
+  it("sends the typed text with the file instead of replacing it", async () => {
+    await renderRoom();
+    stubUpload({ status: 200, body: { attachmentId: "att-new", sha256: "abc" } });
+    await attachAndSend(new File(["x"], "notes.txt", { type: "text/plain" }), "Here is the log");
+    expect(emit).toHaveBeenCalledWith("message:send", expect.objectContaining({ content: "Here is the log", type: "FILE", attachmentId: "att-new" }), expect.any(Function));
+  });
+});

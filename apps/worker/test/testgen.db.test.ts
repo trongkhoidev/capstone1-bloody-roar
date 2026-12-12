@@ -272,7 +272,30 @@ test.skipIf(!process.env.TEST_DATABASE_URL)("logs a masked copy of generated cod
   }
 }, 300_000);
 
-test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("names a failed dependency install as the masked detail", async () => {
+test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("quarantines a source with a token before dependency install", async () => {
+  const secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+  const fixture = await testgenFixture("2", "2.5", [], undefined, JSON.stringify({ type: "module", devDependencies: { vitest: "2.1.9", "local-only": `file:./${secret}` } }));
+  const key = process.env.DEEPSEEK_API_KEY, custom = process.env.AI_BASE_URL;
+  process.env.DEEPSEEK_API_KEY = "test-provider-key";
+  delete process.env.AI_BASE_URL;
+  try {
+    await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async () =>
+      Response.json({ choices: [{ message: { content: fixtureCompletion() } }], usage: { prompt_tokens: 44, completion_tokens: 32 } }) }));
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
+    const source = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { issueId: fixture.issue.id } });
+    expect(result.status).toBe("CANCELLED");
+    expect(source).toMatchObject({ status: "FAILED", securityStatus: "WARNING", errorCode: "SECURITY_WARNING" });
+    expect(JSON.stringify(source.securityReport)).not.toContain(secret);
+    expect(JSON.stringify(result)).not.toContain(secret);
+  } finally {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+    if (custom !== undefined) process.env.AI_BASE_URL = custom;
+    await fixture.cleanup();
+  }
+}, 300_000);
+
+test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("masks a token in a failed dependency install after the warning is acknowledged", async () => {
   const secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
   const fixture = await testgenFixture("2", "2.5", [], undefined, JSON.stringify({ type: "module", devDependencies: { vitest: "2.1.9", "local-only": `file:./${secret}` } }));
   const key = process.env.DEEPSEEK_API_KEY, custom = process.env.AI_BASE_URL;
@@ -300,6 +323,19 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("names 
     if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
     else process.env.DEEPSEEK_API_KEY = key;
     if (custom !== undefined) process.env.AI_BASE_URL = custom;
+    await fixture.cleanup();
+  }
+}, 300_000);
+
+test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("names a failed dependency install in the example detail", async () => {
+  const fixture = await testgenFixture("2", "2.5", [], undefined, JSON.stringify({ type: "module", devDependencies: { vitest: "2.1.9", "local-only": "file:./missing-package" } }));
+  try {
+    await runTestGeneration(fixture.ctx, async () => ({ text: fixtureCompletion(), usage: {} }) as Awaited<ReturnType<typeof completeAI>>);
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
+    const [example] = result.examples as Array<{ detail?: string }>;
+    expect(example?.detail).toStartWith("Dependency install failed: ");
+    expect(example?.detail).not.toContain("br-run-");
+  } finally {
     await fixture.cleanup();
   }
 }, 300_000);

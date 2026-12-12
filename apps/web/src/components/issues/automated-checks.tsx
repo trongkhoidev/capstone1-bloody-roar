@@ -2,6 +2,7 @@
 import { literalType, literalTypesDiffer } from "@bloody-roar/shared/testgen/literal";
 
 import { useEffect, useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, Check, Loader2, Sparkles } from "lucide-react";
 import type { BugBrief, BugBriefV2, ProbeTarget } from "@bloody-roar/shared/testgen";
 import { isScenario, targetLabel } from "@bloody-roar/shared/testgen/target";
@@ -253,7 +254,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       ["Finding the code behind the bug", target ? targetLabel(target) : ""],
       ["Running it on your code", phase === "measuring" && analysis ? plural(analysis.calls.length, isScenario(analysis.calls[0]!) ? "scenario" : "call") : ""],
     ];
-    const at = phase === "measuring" && !recovering ? rows.length - 1 : -1;
+    const at = phase === "measuring" ? rows.length - 1 : 0;
     return <div className="space-y-4" role="status" aria-live="polite">
       <div>
         <h3 className="text-[15px] font-semibold">{phase === "drafting" ? "AI is drafting a brief" : "AI is reading your bounty and code"}</h3>
@@ -261,9 +262,9 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       </div>
       <ul className="space-y-2.5">{rows.map(([label, detail], i) => {
         const done = at >= 0 && i < at;
-        const active = at >= 0 ? i === at : true;
+        const active = i === at;
         return <li key={label} className={`flex items-center gap-2.5 text-sm ${done || active ? "text-[var(--ink)]" : "text-[var(--ink-3)]"}`}>
-          {done ? <Check aria-label="Done" className="h-[18px] w-[18px] text-[var(--ok)]" /> : <Loader2 aria-label="Working" className="h-[18px] w-[18px] text-[var(--link)] motion-safe:animate-spin" />}
+          {done ? <Check aria-label="Done" className="h-[18px] w-[18px] text-[var(--ok)]" /> : active ? <Loader2 aria-label="Working" className="h-[18px] w-[18px] text-[var(--link)] motion-safe:animate-spin" /> : <span className="h-[18px] w-[18px] shrink-0 rounded-full border border-[var(--line-2)]" />}
           <span>{label}</span>{detail && <span className="mono truncate text-xs text-[var(--ink-3)]">{detail}</span>}
         </li>;
       })}</ul>
@@ -340,20 +341,10 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
   </div>;
 }
 
-function useDialog(onClose: () => void) {
-  const first = useRef<HTMLElement | null>(null);
-  useEffect(() => { first.current?.focus(); }, []);
-  useEffect(() => {
-    const close = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
-  }, [onClose]);
-  return first;
-}
-
 export function ClarifyDialog({ questions, round, onClose, onSubmit }: { questions: AiQuestion[]; round: number; onClose: () => void; onSubmit: (answers: ClientAnswer[]) => void }) {
   const [picks, setPicks] = useState<Array<{ option: string | null; text: string }>>(() => questions.map(() => ({ option: null, text: "" })));
-  const first = useDialog(onClose);
+  const first = useRef<HTMLElement | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const value = (i: number) => {
     const pick = picks[i]!;
     return (pick.option && pick.option !== "__other" ? pick.option : pick.text).trim();
@@ -361,10 +352,11 @@ export function ClarifyDialog({ questions, round, onClose, onSubmit }: { questio
   const reason = questions.map((q, i) => value(i) ? "" : `Answer question ${i + 1}.`).find(Boolean) ?? "";
   const option = (on: boolean) => `flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 text-sm ${on ? "border-[var(--ink)] bg-[var(--surface-2)]" : "border-[var(--line)] bg-[var(--surface)]"}`;
   const set = (i: number, change: Partial<{ option: string | null; text: string }>) => setPicks((old) => old.map((p, j) => j === i ? { ...p, ...change } : p));
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6">
-    <div role="dialog" aria-modal="true" aria-labelledby="clarify-title" className="max-h-[90vh] w-full max-w-[620px] overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] shadow-xl">
+  return <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}><Dialog.Portal>
+    <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80" />
+    <Dialog.Content aria-describedby={undefined} onOpenAutoFocus={(event) => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; if (first.current) { event.preventDefault(); first.current.focus(); } }} onCloseAutoFocus={(event) => { if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus(); } }} onPointerDownOutside={(event) => event.preventDefault()} className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-3rem)] max-w-[620px] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] shadow-xl">
       <div className="border-b border-[var(--line)] px-6 py-5">
-        <h2 id="clarify-title" className="text-[17px] font-semibold">AI needs {questions.length === 1 ? "one more detail" : `${questions.length} more details`}</h2>
+        <Dialog.Title className="text-[17px] font-semibold">AI needs {questions.length === 1 ? "one more detail" : `${questions.length} more details`}</Dialog.Title>
         <p className="mt-1 text-sm text-[var(--ink-2)]">{round > 1 ? "Thanks. A little more and AI can write the checks." : "Your bounty does not say this yet. Your answers are used only to write tests."}</p>
       </div>
       <div className="px-6 py-2">{questions.map((q, i) => {
@@ -384,8 +376,8 @@ export function ClarifyDialog({ questions, round, onClose, onSubmit }: { questio
         <Button type="button" variant="outline" className="h-11" onClick={onClose}>Edit expected result</Button>
         <Button type="button" className="h-11 px-5" disabled={!!reason} aria-describedby={reason ? "clarify-reason" : undefined} onClick={() => onSubmit(questions.map((q, i) => ({ question: q.text.slice(0, 300), answer: value(i).slice(0, 500) })))}>Continue</Button>
       </div>
-    </div>
-  </div>;
+    </Dialog.Content>
+  </Dialog.Portal></Dialog.Root>;
 }
 
 export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { draft: LegacyDraft; busy: boolean; error: string; onClose: () => void; onSubmit: (brief: BugBrief) => void }) {
@@ -394,7 +386,9 @@ export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { d
   const [steps, setSteps] = useState(draft.steps.join("\n"));
   const [examples, setExamples] = useState(draft.examples);
   const [files, setFiles] = useState(draft.focusFiles.slice(0, 3));
-  const first = useDialog(onClose);
+  const first = useRef<HTMLElement | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const dirty = actual !== draft.actual || expectedText !== draft.expected || steps !== draft.steps.join("\n") || JSON.stringify(examples) !== JSON.stringify(draft.examples) || JSON.stringify(files) !== JSON.stringify(draft.focusFiles.slice(0, 3));
   const stepList = steps.split("\n").map((s) => s.trim()).filter(Boolean);
   const choices = [...new Set([...draft.files, ...draft.focusFiles])];
   const reason = actual.trim().length < 20 ? "Describe what happens now in at least 20 characters."
@@ -407,10 +401,11 @@ export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { d
     kind: "BUG", actual: actual.trim(), expected: expectedText.trim(), steps: stepList.slice(0, 10), focusFiles: files,
     examples: examples.map((e, i) => ({ id: `EX-${i + 1}`, input: e.input.trim(), expected: e.expected.trim(), actual: e.actual.trim(), ...(e.criterion ? { criterion: e.criterion } : {}) })),
   });
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6">
-    <div role="dialog" aria-modal="true" aria-labelledby="legacy-title" className="max-h-[90vh] w-full max-w-[720px] overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] shadow-xl">
+  return <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}><Dialog.Portal>
+    <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80" />
+    <Dialog.Content aria-describedby={undefined} onOpenAutoFocus={(event) => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; if (first.current) { event.preventDefault(); first.current.focus(); } }} onCloseAutoFocus={(event) => { if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus(); } }} onEscapeKeyDown={(event) => { if (dirty) event.preventDefault(); }} onPointerDownOutside={(event) => { if (dirty) event.preventDefault(); }} className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-3rem)] max-w-[720px] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] shadow-xl">
       <div className="border-b border-[var(--line)] px-6 py-5">
-        <h2 id="legacy-title" className="text-[17px] font-semibold">Check the brief before AI writes tests</h2>
+        <Dialog.Title className="text-[17px] font-semibold">Check the brief before AI writes tests</Dialog.Title>
         <p className="mt-1 text-sm text-[var(--ink-2)]">AI drafted this from your bounty. Fill in what your code returns now for each example: the test runner checks it on your code before any test is kept.</p>
       </div>
       <div className="space-y-4 px-6 py-4">
@@ -444,8 +439,8 @@ export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { d
         <Button type="button" variant="outline" className="h-11" onClick={onClose}>Cancel</Button>
         <Button type="button" className="h-11 px-5" disabled={busy || !!reason} aria-describedby={reason ? "legacy-reason" : undefined} onClick={submit}>{busy ? "Saving…" : "Write tests"}</Button>
       </div>
-    </div>
-  </div>;
+    </Dialog.Content>
+  </Dialog.Portal></Dialog.Root>;
 }
 
 export function ConfirmTestsDialog({ questions, imageQuestion, busy, error, onClose, onSubmit, normalize, failures = [] }: {
@@ -457,12 +452,7 @@ export function ConfirmTestsDialog({ questions, imageQuestion, busy, error, onCl
   const [checking, setChecking] = useState<number | null>(null);
   const [checkError, setCheckError] = useState<Record<number, string>>({});
   const first = useRef<HTMLInputElement>(null);
-  useEffect(() => { first.current?.focus(); }, []);
-  useEffect(() => {
-    const close = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
-  }, [onClose]);
+  const opener = useRef<HTMLElement | null>(null);
   const set = (i: number, change: Partial<Answer>) => setAnswers((old) => old.map((a, j) => j === i ? { ...a, ...change } : a));
   const check = async (i: number) => {
     setChecking(i);
@@ -475,26 +465,28 @@ export function ConfirmTestsDialog({ questions, imageQuestion, busy, error, onCl
   };
   const framework = (q: Question) => q.framework ?? targetFramework(q.call);
   const typeOf = (value: string, q: Question) => literalType(value, framework(q));
+  const article = (type: string) => /^[aeiou]/i.test(type) ? "an" : "a";
   const selected = (a: Answer, q: Question) => a.pick === "suggested" ? q.suggested : a.pick === "other" ? a.literal : null;
   const mismatched = (a: Answer, q: Question) => !!selected(a, q) && literalTypesDiffer(q.probe.actual!, selected(a, q)!, framework(q));
   const reanalyze = image?.pick === "ignore" || image?.pick === "other";
   const reason = image?.pick === "other" && !image.text.trim() ? "Tell us what the screenshot shows."
     : reanalyze ? ""
-    : answers.some((a, i) => mismatched(a, questions[i]!) && (a.contract?.trim().length ?? 0) < 10) ? "Confirm the return contract for the changed type."
+    : answers.some((a, i) => mismatched(a, questions[i]!) && (a.contract?.trim().length ?? 0) < 10) ? "Explain why the result should change type in at least 10 characters."
     : answers.map((a, i) => a.pick !== "other" ? "" : !a.text.trim() ? `Type your answer to question ${i + 1}.` : !a.literal || !a.confirmed ? `Confirm the value we will check for question ${i + 1}.` : "").find(Boolean)
     ?? (!answers.some((a) => a.pick === "suggested" || a.pick === "other") ? "Choose an expected result for at least one question." : "");
   const fn = questions[0]?.call;
   const count = questions.length + (imageQuestion ? 1 : 0);
   const option = (on: boolean) => `flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 text-sm ${on ? "border-[var(--ink)] bg-[var(--surface-2)]" : "border-[var(--line)] bg-[var(--surface)]"}`;
 
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6">
-    <div role="dialog" aria-modal="true" aria-labelledby="confirm-tests-title" className="max-h-[90vh] w-full max-w-[620px] overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] shadow-xl">
+  return <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}><Dialog.Portal>
+    <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80" />
+    <Dialog.Content aria-describedby={undefined} onOpenAutoFocus={(event) => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; if (first.current) { event.preventDefault(); first.current.focus(); } }} onCloseAutoFocus={(event) => { if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus(); } }} onPointerDownOutside={(event) => event.preventDefault()} className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-3rem)] max-w-[620px] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] shadow-xl">
       <div className="border-b border-[var(--line)] px-6 py-5">
-        <h2 id="confirm-tests-title" className="text-[17px] font-semibold">{count === 1 ? "1 quick question" : `${count} quick questions`} before we write tests</h2>
+        <Dialog.Title className="text-[17px] font-semibold">{count === 1 ? "1 quick question" : `${count} quick questions`} before we write tests</Dialog.Title>
         {fn && <p className="mt-1 text-sm text-[var(--ink-2)]">{isScenario(fn) ? <>We ran {questions.length === 1 ? "this scenario" : "these scenarios"} on your code.</> : <>We ran <span className="mono">{fn.export}</span> in {fn.file} on your code.</>} Answers are pre-filled from your description and expected result.</p>}
       </div>
       <div className="px-6 py-2">
-        {failures.length > 0 && <div role="status" className="my-3 rounded-md bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]"><p>Some checks remain unmeasured. Their requirements still need coverage.</p><ul>{failures.map((f, i) => <li key={i}>{f.label}: {f.error}</li>)}</ul></div>}
+        {failures.length > 0 && <div role="status" className="my-3 rounded-md bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]"><p>We could not run some checks on your code. The requirements they cover still need a test.</p><ul>{failures.map((f, i) => <li key={i}><span className="mono text-xs">{f.label}</span>: {probeError(f.error)}</li>)}</ul></div>}
         {questions.map((q, i) => {
           const a = answers[i]!;
           const name = `question-${i}`;
@@ -505,8 +497,8 @@ export function ConfirmTestsDialog({ questions, imageQuestion, busy, error, onCl
           return <fieldset key={q.probe.id} className={`py-4 ${i ? "border-t border-[var(--line)]" : ""}`}>
             <legend className="text-sm font-semibold"><span className="mono mr-1.5 text-[var(--ink-3)]">{i + 1}</span>{q.suggested ? `Is ${q.suggested} the right result here?` : `What should ${targetLabel(q.call)} return?`}</legend>
             <p className="mono my-2.5 rounded-md bg-[var(--surface-2)] px-2.5 py-2 text-xs text-[var(--ink-2)]">{targetLabel(q.call)} → now returns {q.probe.actual}</p>
-            <p className="mono mb-2 text-xs text-[var(--ink-3)]">Measured type: {typeOf(q.probe.actual!, q)} · Expected type: {selected(a, q) ? typeOf(selected(a, q)!, q) : "unconfirmed"}</p>
-            {mismatched(a, q) && <label className="mb-3 block text-sm">Confirm why the public return contract requires this type change<textarea aria-label={`Return contract for question ${i + 1}`} maxLength={500} value={a.contract ?? ""} onChange={(e) => set(i, { contract: e.target.value })} className={`${field} mt-1 py-2`} /></label>}
+            {mismatched(a, q) && <p className="mb-2 text-xs text-[var(--ink-3)]">Your code returns {article(typeOf(q.probe.actual!, q))} {typeOf(q.probe.actual!, q)}. You expect {article(typeOf(selected(a, q)!, q))} {typeOf(selected(a, q)!, q)}.</p>}
+            {mismatched(a, q) && <label className="mb-3 block text-sm">Why should the result change type? (at least 10 characters)<textarea aria-label={`Return contract for question ${i + 1}`} maxLength={500} value={a.contract ?? ""} onChange={(e) => set(i, { contract: e.target.value })} className={`${field} mt-1 py-2`} /></label>}
             {!isScenario(q.call) && q.call.args.length > 0 && <p className="mono mb-2.5 break-all text-xs text-[var(--ink-3)]">Arguments: {q.call.args.map((arg) => `${arg} (${argType(arg)})`).join(", ")}</p>}
             <div className="flex flex-col gap-1.5">{choices.map(([pick, label, source], oi) => <label key={pick} className={option(a.pick === pick)}>
               <input ref={i === 0 && oi === 0 ? first : undefined} type="radio" name={name} checked={a.pick === pick} onChange={() => set(i, { pick })} className="h-4 w-4 accent-[var(--ink)]" />
@@ -540,6 +532,6 @@ export function ConfirmTestsDialog({ questions, imageQuestion, busy, error, onCl
         <Button type="button" variant="outline" className="h-11" onClick={onClose}>Edit expected result</Button>
         <Button type="button" className="h-11 px-5" disabled={busy || !!reason} aria-describedby={reason ? "write-tests-reason" : undefined} onClick={() => onSubmit(answers, image)}>{busy ? "Saving…" : "Write tests"}</Button>
       </div>
-    </div>
-  </div>;
+    </Dialog.Content>
+  </Dialog.Portal></Dialog.Root>;
 }

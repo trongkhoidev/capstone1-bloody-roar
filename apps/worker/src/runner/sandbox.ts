@@ -198,13 +198,18 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
   let reportText = "";
   const root = await mkdtemp(path.join(tmpdir(), "br-run-")), work = path.join(root, "work");
   const cacheDir = input.patchPath ? undefined : input.cacheDir;
-  const remaining = (limit: number) => Math.min(limit, Math.max(1, (input.deadlineMs ?? Infinity) - Date.now()));
+  const deadlineExpired = () => input.deadlineMs !== undefined && Date.now() >= input.deadlineMs;
+  const remaining = (limit: number) => {
+    if (deadlineExpired()) throw new Error("Sandbox deadline expired");
+    return Math.min(limit, Math.max(1, (input.deadlineMs ?? Infinity) - Date.now()));
+  };
   let log = "";
   let privateOutput = false;
   let measurement: { actual: string } | { error: string } | undefined;
   const finish = (status: "passed" | "failed" | "error" | "timeout", results: CaseResult[] = []) => ({ nonce, status, results: results.map(r => ({ ...r, message: privateOutput ? "Output withheld because source contains sensitive data" : scanAndMask(r.message ?? "").content })), measurement: privateOutput && measurement ? { error: "SENSITIVE_SOURCE_OUTPUT" } : measurement, cache, timings: { ...timings, totalMs: performance.now() - started }, log: privateOutput ? "Output withheld because source contains sensitive data" : scanAndMask(log).content.slice(-20_000) });
   try {
     if (!input.files.length || input.files.some((f) => !validTestPath(f.path)) || new Set(input.files.map((f) => f.path)).size !== input.files.length) throw new Error("Invalid test file paths");
+    remaining(60_000);
     await mkdir(work);
     const guarded = path.join(root, "guarded");
     await mkdir(guarded);
@@ -348,6 +353,11 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
       else throw new Error("Invalid probe output");
     }
     return finish(result.code === 0 && results.every((r) => r.status === "passed") ? "passed" : "failed", results);
-  } catch (error) { log += `\n${error instanceof Error ? error.message : String(error)}`; return finish("error"); }
+  } catch (error) {
+    const expired = deadlineExpired();
+    const timedOut = expired || error instanceof Error && error.message === "Source operation timed out";
+    log += `\n${expired ? "Sandbox deadline expired" : error instanceof Error ? error.message : String(error)}`;
+    return finish(timedOut ? "timeout" : "error");
+  }
   finally { await rm(root, { recursive: true, force: true }); }
 }

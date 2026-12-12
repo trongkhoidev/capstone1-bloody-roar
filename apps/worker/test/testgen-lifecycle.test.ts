@@ -14,10 +14,14 @@ test("the reviewed lifecycle profile accepts only its fixed target and fixture p
 });
 
 test.skipIf(!process.env.DOCKER_TESTS)("executes the real UCYield hook with clock, renderer, retry and unmount cleanup", async () => {
+  const { prepareEvaluationSnapshots } = await import("./fixtures/eval/prepare");
+  const { root, cleanup } = await prepareEvaluationSnapshots("28-ucyield-verification-timeout");
   const template = generateCallTest({ id: "EX-1", call, actual: expected, expected }, "VITEST", tree);
-  for (const variant of ["base", "correct", "wrong"] as const) {
-    const snapshotPath = new URL(`../../../.data/snapshots/eval/28-ucyield-verification-timeout${variant === "base" ? "" : `-${variant}`}.tar.gz`, import.meta.url).pathname;
-    const run = await runInSandbox({ snapshotPath, framework: "VITEST", files: [instantiate(template, "fin")], installCommand: "" });
-    expect(run.results, run.log).toMatchObject([{ status: variant === "correct" ? "passed" : "failed", ...(variant === "correct" ? {} : { assertion: true }) }]);
-  }
+  try {
+    for (const variant of ["base", "correct", "wrong"] as const) {
+      const snapshotPath = `${root}28-ucyield-verification-timeout${variant === "base" ? "" : `-${variant}`}.tar.gz`;
+      const run = await runInSandbox({ snapshotPath, framework: "VITEST", files: [instantiate(template, "fin")], installCommand: "" });
+      expect(run.results, run.log).toMatchObject([{ status: variant === "correct" ? "passed" : "failed", ...(variant === "correct" ? {} : { assertion: true }) }]);
+    }
+  } finally { await cleanup(); }
 }, 300_000);

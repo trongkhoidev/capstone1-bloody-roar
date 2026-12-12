@@ -16,6 +16,7 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { IssueChatRoom as ChatRoom } from "@/components/chat/chat-room";
 import { SourcePanel, type Source } from "@/components/issues/source-panel";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
+import { AcceptanceReport } from "@/components/issues/acceptance-report";
 import { TransactionStatus } from "@/components/escrow/transaction-status";
 import { TestCasePanel } from "@/components/issues/test-case-panel";
 import { IssueComments } from "@/components/marketplace/issue-comments";
@@ -821,6 +822,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
       {requiresTests && <>
         <TestRunPanel issueId={issueId} submissionId={sub.id} />
+        <AcceptanceReport submissionId={sub.id} />
         <p className="mut" style={{ margin: 0, fontSize: 12 }}>Automated checks are a signal, not a guarantee.</p>
       </>}
       {sub.reviewNotes && (
@@ -1300,6 +1302,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           {requiresTests && <>
                             <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(e.message)).finally(() => setIsWorking(false)); }}><Save />Save draft to run tests</Button>
                             {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
+                            {draftId && <AcceptanceReport key={`${draftId}:${draftSaves}`} submissionId={draftId} pollEmpty />}
                             {!testsPassed && <p className="text-sm">Pass the approved tests on this draft before you prepare the submission.</p>}
                           </>}
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end" }}>

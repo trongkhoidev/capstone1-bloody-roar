@@ -1,0 +1,66 @@
+"use client";
+import { useEffect, useState } from "react";
+import { graphqlRequest } from "@/lib/graphql-client";
+import { PATCH_FLAG_LABELS } from "@bloody-roar/shared/patch-scan";
+import type { LintFinding } from "@bloody-roar/shared/lint-patch";
+
+type Review = { id: string; status: string; lint: string | null; flags: string | null; ai: string | null; aiModel: string | null; error: string | null };
+const ACTIVE = ["QUEUED", "RUNNING"];
+const POLL_MS = 5000;
+
+function count(findings: LintFinding[]) {
+  const parts = (["error", "warning", "info"] as const).flatMap((severity) => {
+    const n = findings.filter((finding) => finding.severity === severity).length;
+    return n ? [`${n} ${severity}${n === 1 || severity === "info" ? "" : "s"}`] : [];
+  });
+  return parts.join(", ");
+}
+
+// Ticket 07 renders the evaluator output here.
+function AiSection({ ai }: { ai: string | null; aiModel: string | null }) {
+  return <div><h4 className="text-xs font-medium text-[var(--ink-2)]">AI review</h4>{ai ? <p className="text-xs">{ai}</p> : <p className="text-xs text-[var(--ink-3)]">AI review unavailable</p>}</div>;
+}
+
+export function AcceptanceReport({ submissionId, pollEmpty = false }: { submissionId: string; pollEmpty?: boolean }) {
+  const [review, setReview] = useState<Review | null>(null);
+
+  useEffect(() => {
+    let active = true, timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      const data = await graphqlRequest<{ submissionReview: Review | null }>(`query SubmissionReview($id: ID!) { submissionReview(submissionId: $id) { id status lint flags ai aiModel error } }`, { id: submissionId }).catch(() => null);
+      if (!active) return;
+      setReview(data?.submissionReview ?? null);
+      if (!data || (!data.submissionReview && pollEmpty) || (data.submissionReview && ACTIVE.includes(data.submissionReview.status))) timer = setTimeout(() => void tick(), POLL_MS);
+    };
+    void tick();
+    return () => { active = false; clearTimeout(timer); };
+  }, [submissionId, pollEmpty]);
+
+  if (!review) return null;
+  const lint = review.lint ? JSON.parse(review.lint) as { version: string; findings: LintFinding[] } : null;
+  const flags: string[] = review.flags ? JSON.parse(review.flags) : [];
+
+  return <section className="my-3 rounded-lg border border-[var(--line)] p-3 text-sm" aria-label="Acceptance report">
+    <div className="flex flex-wrap items-center gap-2">
+      <h3 className="font-medium">Acceptance report</h3>
+      {ACTIVE.includes(review.status) && <span className="badge b-prog">Report is being prepared</span>}
+      {review.status === "FAILED" && <span className="badge b-bad">The report could not be made</span>}
+    </div>
+    {review.status === "FAILED" && <p className="mt-2 text-xs text-[var(--ink-2)]">This does not affect your tests or the submission.</p>}
+    {review.status === "DONE" && <div className="mt-2 flex flex-col gap-2">
+      <div>
+        <h4 className="text-xs font-medium text-[var(--ink-2)]">Lint</h4>
+        {lint && lint.findings.length > 0 ? <details>
+          <summary className="cursor-pointer text-xs mono">{count(lint.findings)}</summary>
+          <ul className="mt-1 flex flex-col gap-1 text-xs">{lint.findings.map((finding) => <li key={`${finding.file}:${finding.line}:${finding.rule}`}><span className="mono">{finding.file}:{finding.line}</span> <span className="mono text-[var(--ink-3)]">{finding.rule}</span> <span>{finding.message}</span></li>)}</ul>
+        </details> : <p className="text-xs text-[var(--ink-3)]">No lint findings on the lines you added</p>}
+      </div>
+      {flags.length > 0 && <div>
+        <h4 className="text-xs font-medium text-[var(--ink-2)]">Flags</h4>
+        <ul className="list-disc pl-4 text-xs">{flags.map((flag) => <li key={flag}>{PATCH_FLAG_LABELS[flag as keyof typeof PATCH_FLAG_LABELS] ?? flag}</li>)}</ul>
+      </div>}
+      <AiSection ai={review.ai} aiModel={review.aiModel} />
+      <p className="text-xs text-[var(--ink-3)]">Advisory only. This report never blocks a release.</p>
+    </div>}
+  </section>;
+}

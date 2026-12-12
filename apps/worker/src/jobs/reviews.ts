@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Prisma } from "@bloody-roar/database";
 import { submissionPatch } from "@bloody-roar/shared/test-runner";
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
 import { scanPatch } from "@bloody-roar/shared/patch-scan";
@@ -36,7 +37,7 @@ export const reviewsJob: Job = {
       const flags = scanPatch(patch).flags;
       const lint = await lintPatch({ snapshotPath: source.storagePath, patch });
       const ai = await evaluateWithAi({ submissionId: review.submissionId, patchSha256: review.patchSha256, patch, flags, lint });
-      await db.submissionReview.update({ where: { id: review.id }, data: { status: "DONE", lint, flags, ai: ai?.ai ?? undefined, aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: null, finishedAt: now() } });
+      await db.submissionReview.update({ where: { id: review.id }, data: { status: "DONE", lint, flags, ...(ai ? { ai: ai.ai as Prisma.InputJsonValue } : {}), aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: null, finishedAt: now() } });
     } catch (error) {
       const message = scanAndMask(String(error instanceof Error ? error.message : error)).content.slice(0, 500);
       log.warn({ reviewId: review.id, error: message }, "Acceptance report failed");

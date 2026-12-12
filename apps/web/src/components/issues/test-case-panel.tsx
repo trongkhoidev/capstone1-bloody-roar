@@ -377,14 +377,14 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
             <div className="min-w-0 flex-1">
               <p className="font-semibold">{c.title}</p>
               {callText && <p className="mono mt-1 text-xs text-[var(--ink-2)]">{callText}</p>}
-              {derived?.plan && <p className="mt-1 text-xs text-[var(--ink-2)]">AI fault hypothesis: {derived.plan.hypothesis} (discrimination not yet measured)</p>}
+              {derived?.plan && <p className="mt-1 text-xs text-[var(--ink-2)]">What it checks: {derived.plan.hypothesis}</p>}
               <p className="mt-1.5 flex flex-wrap items-center gap-3 text-xs">
                 <span className="text-[var(--bad)]">Now: {readGenerationJson<{ evidence?: string }>(c.validation)?.evidence ?? "—"}</span>
                 {example && <span className="text-[var(--ok)]">Expected: {example.expected}</span>}
                 <button type="button" className="min-h-11 text-[var(--link)] hover:underline" onClick={() => setShowDetails((open) => !open)}>View code</button>
               </p>
             </div>
-            <span className="whitespace-nowrap rounded-full bg-[var(--ok-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--ok)]">{c.expectBaseFail ? "Fails now" : "Passes now"}</span>
+            <span className="whitespace-nowrap rounded-full bg-[var(--ok-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--ok)]">{c.expectBaseFail ? "Reproduces the bug" : "Protects working code"}</span>
           </li>;
         })}</ul>
         <div className="flex flex-wrap items-center gap-4">
@@ -421,7 +421,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
       {verifiedFlow && run && <TestGenerationProgress run={run} brief={savedBrief} busy={cancelling || generating} canRetry={run.reverifyCaseId ? !loadingVerifiedCases && testCases.some(item => item.id === run.reverifyCaseId && item.reverifyEligible) : canGenerate} onCancel={() => void cancelGeneration()} onRetry={() => void (run.reverifyCaseId ? reverify(run.reverifyCaseId) : generate())} onManual={(exampleId) => {
         const candidate = planView?.plan.candidates.find((item) => item.id === exampleId);
         const measured = readGenerationJson<NeedsInfo[]>(run.needsInfo)?.find((item) => item.exampleId === exampleId);
-        setManual({ ...emptyDraft, title: `${exampleId} return contract`, description: `Review the return contract for ${exampleId}. Measured ${measured?.received ?? "unknown"}. This is an unverified manual review criterion. It does not reproduce the bug, confirm the proposal or unblock the SC case.`, given: candidate?.condition ?? `The local fixture for ${exampleId}`, when: candidate ? targetLabel(candidate.target) : `Run the reported scenario for ${exampleId}`, then: `Proposed expected ${measured?.clientActual ?? "the confirmed contract"}. Review the required type and value.` });
+        setManual({ ...emptyDraft, title: `${exampleId} expected result`, description: `Check the expected result for ${exampleId}. Your code returns ${measured?.received ?? "an unknown value"}. This note does not create a runnable test or approve the expected result.`, given: candidate?.condition ?? `The local setup for ${exampleId}`, when: candidate ? targetLabel(candidate.target) : `Run the reported steps for ${exampleId}`, then: `Expected ${measured?.clientActual ?? "the confirmed result"}. Check the required type and value.` });
         setManualOpen(true); setShowDetails(true);
       }} />}
       {verifiedFlow && planView && !activeRun && <CoveragePlanCard view={planView} busy={generating || cancelling} onConfirm={confirmExpected} onGenerate={canGenerate ? () => void generate() : undefined} />}

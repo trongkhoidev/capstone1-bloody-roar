@@ -57,7 +57,7 @@ export function TestGenerationProgress({ run, brief, busy, canRetry, onCancel, o
 
   return <section aria-label="AI test generation progress" aria-live="polite" className="mt-4 space-y-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-4 text-sm text-[var(--ink-2)]">
     {active && <>
-      <div><h3 className="text-[15px] font-semibold text-[var(--ink)]">{run.reverifyCaseId ? "Checking the saved test again" : "Writing tests and checking them on your code"}</h3><p>Bug tests must reproduce an assertion failure; guard tests must pass. Both need stable baseline observations. This does not prove a correct fix or full behavioral coverage.</p></div>
+      <div><h3 className="text-[15px] font-semibold text-[var(--ink)]">{run.reverifyCaseId ? "Checking the saved test again" : "Writing tests and checking them on your code"}</h3><p>Bug tests must fail on your current code. Other tests must pass. Each test runs twice so flaky ones are dropped.</p></div>
       <div role="progressbar" aria-label="Test generation progress" aria-valuemin={0} aria-valuemax={stages.length} aria-valuenow={Math.max(stage, 0)} className="h-2 overflow-hidden rounded-full bg-[var(--sunk)]"><div className="h-full bg-[var(--link)]" style={{ width: `${Math.round(((Math.max(stage, 0) + 0.5) / stages.length) * 100)}%` }} /></div>
       <p className="mono text-[13px]">{run.status === "QUEUED" ? "Waiting for a test runner…" : `${examples.length} tests written · ${examples.filter((e) => e.status === "verified").length} verified · ${stages[Math.max(stage, 0)]}`}</p>
       {examples.length > 0 && <ul className="space-y-1 rounded-md border border-[var(--line)] bg-[var(--surface)] p-3">
@@ -77,7 +77,7 @@ export function TestGenerationProgress({ run, brief, busy, canRetry, onCancel, o
       <ul className="space-y-1 rounded-md bg-[var(--warn-bg)] p-3 text-[var(--warn)]">
         {needsInfo.map(({ exampleId, received, clientActual }) => {
           const example = examples.find((item) => item.id === exampleId);
-          return <li key={exampleId} className="break-words">{example?.reason === "ORACLE_TYPE_CONFIRMATION" ? <>Return type confirmation needed for {exampleId}: measured {received}, proposed {clientActual}. Confirm the exact call and required return contract as a bug brief example, then generate the plan again. You can also record a manual review criterion. This creates no runnable test and does not confirm the proposed return contract; the SC case stays blocked.</> : <>On your current code, {exampleId} returns {received}, but your brief says {clientActual}.</>}{exampleId.startsWith("SC-") && onManual && <Button type="button" variant="outline" size="sm" className="ml-2" onClick={() => onManual(exampleId)}>Add {exampleId} manually</Button>}</li>;
+          return <li key={exampleId} className="break-words">{example?.reason === "ORACLE_TYPE_CONFIRMATION" ? <>Your code returns {received}, and you expect {clientActual}, which is a different type. Confirm the exact result in your bug brief, then generate again. Or add this test by hand.</> : <>On your current code, {exampleId} returns {received}, but your brief says {clientActual}.</>}{exampleId.startsWith("SC-") && onManual && <Button type="button" variant="outline" size="sm" className="ml-2" onClick={() => onManual(exampleId)}>Add {exampleId} manually</Button>}</li>;
         })}
       </ul>
     </>}

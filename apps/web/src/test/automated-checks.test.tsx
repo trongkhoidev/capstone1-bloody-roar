@@ -1,4 +1,4 @@
-import { ConfirmTestsDialog } from "../components/issues/automated-checks";
+import { ConfirmTestsDialog, LegacyBriefDialog } from "../components/issues/automated-checks";
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -61,7 +61,7 @@ it("confirms answers in a modal dialog and sends exactly what the owner chose", 
   fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee(100) should return 2.5" } });
   fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
   const dialog = await screen.findByRole("dialog");
-  expect(dialog).toHaveAttribute("aria-modal", "true");
+  expect(dialog).toHaveAttribute("data-state", "open");
   expect(within(dialog).getByText("fee(100) → now returns 2")).toBeVisible();
   expect(within(dialog).getByRole("radio", { name: /2\.5.*should return 2\.5/ })).toBeChecked();
   expect(within(dialog).getAllByRole("radio", { name: "Other, type your own answer" })).toHaveLength(2);
@@ -130,7 +130,7 @@ it("reviews generated tests with one approve action, then shows the done state",
   expect(screen.getByText("fee(100)")).toBeVisible();
   expect(screen.getByText("Now: 2")).toBeVisible();
   expect(screen.getByText("Expected: 2.5")).toBeVisible();
-  expect(screen.getByText("Fails now")).toBeVisible();
+  expect(screen.getByText("Reproduces the bug")).toBeVisible();
   fireEvent.click(screen.getByRole("checkbox", { name: "EX-1 fee return value" }));
   expect(screen.getByRole("button", { name: "Approve 0 tests" })).toBeDisabled();
   fireEvent.click(screen.getByRole("checkbox", { name: "EX-1 fee return value" }));
@@ -449,6 +449,7 @@ it("shows how long AI has been running and which files it reads", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
   expect(await screen.findByRole("heading", { name: "AI is reading your bounty and code" })).toBeVisible();
   expect(screen.getByText(/Running for/)).toHaveTextContent(/Running for \d+s/);
+  expect(screen.getAllByLabelText("Working")).toHaveLength(1);
   await act(async () => { finish({ analyzeBugForTests: JSON.stringify({ session: "s", calls: [], reason: "NEEDS_SETUP", files: ["src/fee.ts"], images: { count: 0, status: "NONE" } }) }); });
   expect(await screen.findByText("src/fee.ts")).toBeVisible();
 });
@@ -456,13 +457,54 @@ it("shows how long AI has been running and which files it reads", async () => {
 it("keeps rejected probes visible beside successful measurements", async () => {
   mock({ analysis: { calls: [{ ...call, expected: "2.5" }], failures: [{ label: "dtype probe", error: "unsupported import; dtype criterion remains unmeasured" }], images: { count: 0, status: "NONE" } } });
   const dialog = await generate();
-  expect(within(dialog).getByText(/dtype criterion remains unmeasured/)).toBeVisible();
+  expect(within(dialog).getByText("dtype probe")).toHaveClass("mono");
+  expect(within(dialog).getAllByText(/could not run/).length).toBeGreaterThan(0);
+});
+
+it("explains failed checks without showing probe codes", () => {
+  render(<ConfirmTestsDialog questions={[]} failures={[{ label: "fee(1)", error: "IMPORT_ERROR" }]} busy={false} error="" onClose={() => undefined} onSubmit={() => undefined} normalize={async () => ""} />);
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).queryByText("IMPORT_ERROR")).toBeNull();
+  expect(within(dialog).getByText(/needs a missing dependency or import fixed/)).toBeVisible();
+  expect(within(dialog).getByText("fee(1)")).toHaveClass("mono");
+});
+
+it("keeps edits in the legacy brief when Escape is pressed", () => {
+  const close = vi.fn();
+  render(<LegacyBriefDialog draft={{ actual: "Current result", expected: "Expected result", steps: [], examples: [], focusFiles: [], files: [] }} busy={false} error="" onClose={close} onSubmit={() => undefined} />);
+  const dialog = screen.getByRole("dialog", { name: "Check the brief before AI writes tests" });
+  expect(dialog).toHaveAttribute("data-state", "open");
+  fireEvent.change(within(dialog).getByLabelText("What happens now"), { target: { value: "An edited current result" } });
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(close).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog")).toBeVisible();
+});
+
+it("closes an untouched legacy brief with Escape", () => {
+  const close = vi.fn();
+  render(<LegacyBriefDialog draft={{ actual: "Current result", expected: "Expected result", steps: [], examples: [], focusFiles: [], files: [] }} busy={false} error="" onClose={close} onSubmit={() => undefined} />);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("returns focus to the button that opened a dialog", async () => {
+  function Harness() {
+    const [open, setOpen] = React.useState(false);
+    return <><button type="button" onClick={() => setOpen(true)}>Open questions</button>{open && <ConfirmTestsDialog questions={[]} busy={false} error="" onClose={() => setOpen(false)} onSubmit={() => undefined} normalize={async () => ""} />}</>;
+  }
+  render(<Harness />);
+  const trigger = screen.getByRole("button", { name: "Open questions" });
+  trigger.focus();
+  fireEvent.click(trigger);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(trigger).toHaveFocus();
 });
 
 it("requires a return contract when measured and expected types differ", async () => {
   mock({ analysis: { calls: [{ ...call, expected: '\"2.5\"' }], images: { count: 0, status: "NONE" } } });
   const dialog = await generate();
-  expect(within(dialog).getByText(/Measured type: number.*Expected type: string/)).toBeVisible();
+  expect(within(dialog).getByText("Your code returns a number. You expect a string.")).toBeVisible();
   const write = within(dialog).getByRole("button", { name: "Write tests" });
   expect(write).toBeDisabled();
   fireEvent.change(within(dialog).getByLabelText("Return contract for question 1"), { target: { value: "The public API must return decimal text." } });
@@ -487,14 +529,14 @@ it("keeps a runtime dependency failure visible beside a successful probe", async
     { id: "p2", call: JSON.stringify(zero), status: "FAILED", actual: null, error: "IMPORT_ERROR: collection: Cannot find module consola" },
   ] }) } });
   const dialog = await generate();
-  expect(within(dialog).getByText(/IMPORT_ERROR: collection: Cannot find module consola/)).toBeVisible();
+  expect(within(dialog).getByText(/needs a missing dependency or import fixed.*Cannot find module consola/)).toBeVisible();
 });
 
 it("confirms Python int to float in stdlib-first scenario recovery", () => {
   const call = { title: "Measure date calculation", imports: [{ file: "python:datetime", names: ["datetime"] }, { file: "src/fee.py", names: ["fee"] }], body: "return fee(datetime(2026, 1, 1))" };
   const submit = vi.fn();
   render(<ConfirmTestsDialog questions={[{ call, source: "earlier answer", suggested: "1.0", probe: { id: "p", call: JSON.stringify(call), status: "DONE", actual: "1", error: null } }]} busy={false} error="" onClose={() => {}} onSubmit={submit} normalize={async () => "1.0"} />);
-  expect(screen.getByText(/Measured type: int.*Expected type: float/)).toBeVisible();
+  expect(screen.getByText("Your code returns an int. You expect a float.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Write tests" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Return contract for question 1"), { target: { value: "This API returns a float for this calculation." } });
   fireEvent.click(screen.getByRole("button", { name: "Write tests" }));
@@ -507,14 +549,14 @@ it.each(["NEEDS_INFO", "DONE"])("recovers a derived oracle blocker in %s through
   const fallback = await screen.findByRole("button", { name: "Add SC-1 manually" });
   expect(screen.queryByRole("button", { name: "Answer 1 question" })).toBeNull();
   fireEvent.click(fallback);
-  expect(await screen.findByLabelText("New criterion title")).toHaveValue("SC-1 return contract");
-  expect((screen.getByLabelText("New criterion then") as HTMLTextAreaElement).value).toContain("Proposed expected 1");
+  expect(await screen.findByLabelText("New criterion title")).toHaveValue("SC-1 expected result");
+  expect((screen.getByLabelText("New criterion then") as HTMLTextAreaElement).value).toContain("Expected 1");
   fireEvent.click(screen.getByRole("button", { name: "Add criterion" }));
   await waitFor(() => expect(request.mock.calls.some(([q]) => q.includes("CreateTestCase"))).toBe(true));
   const variables = request.mock.calls.find(([q]) => q.includes("CreateTestCase"))![1];
-  expect(variables.input).toMatchObject({ title: "SC-1 return contract", then: expect.stringContaining("Proposed expected 1") });
+  expect(variables.input).toMatchObject({ title: "SC-1 expected result", then: expect.stringContaining("Expected 1") });
   expect(request.mock.calls.some(([q]) => q.includes("ConfirmBugBriefV2") || q.includes("UpdateTestCase") || q.includes("StartTestGeneration"))).toBe(false);
-  expect(screen.getByText(/the SC case stays blocked/)).toBeVisible();
+  expect(screen.getByText(/Confirm the exact result in your bug brief, then generate again/)).toBeVisible();
 });
 
 it("does not promise runnable checks for an approved manual criterion without code", async () => {

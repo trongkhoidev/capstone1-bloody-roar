@@ -122,7 +122,7 @@ describe("verified bug test generation", () => {
     show("DONE", undefined, null, [derived]);
     expect(await screen.findByText(/computeFee\(49, "VIP"\)/)).toBeInTheDocument();
     expect(screen.getByText("Expected: 0")).toBeInTheDocument();
-    expect(screen.getByText("AI fault hypothesis: applies the minimum fee on top of rounding to zero (discrimination not yet measured)")).toBeInTheDocument();
+    expect(screen.getByText("What it checks: applies the minimum fee on top of rounding to zero")).toBeInTheDocument();
   });
 
   it("keeps approval disabled when the server marks the generated evidence incomplete", async () => {

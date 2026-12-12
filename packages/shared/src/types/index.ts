@@ -87,6 +87,8 @@ export interface ChatMessagePayload {
   fileName?: string;
   fileSize?: number;
   fileMime?: string;
+  pinnedById?: string;
+  isDeleted?: boolean;
   replyToId?: string;
   createdAt: string;
 }

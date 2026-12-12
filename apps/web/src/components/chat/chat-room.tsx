@@ -4,7 +4,7 @@ import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { uploadFile, uploadType } from "@/lib/upload";
 import { io, type Socket } from "socket.io-client";
-import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
+import { Check, CircleHelp, FileText, Paperclip, Pin, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
 import Image from "next/image";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES } from "@bloody-roar/shared/constants";
@@ -19,11 +19,21 @@ const CHAT_QUERY = `
   query TaskMessages($conversationId: ID!, $after: String) {
     messages(conversationId: $conversationId, first: 50, after: $after) {
       edges { cursor node {
-        id content type wasModified conversationId issueId senderId replyToId createdAt
+        id content type wasModified conversationId issueId senderId replyToId createdAt pinnedById
         sender { name avatar }
         attachments { id fileName fileUrl fileSize fileMime }
       } }
       pageInfo { hasNextPage startCursor }
+    }
+  }
+`;
+const PINNED_QUERY = `
+  query PinnedMessages($conversationId: ID!) {
+    canPinMessages(conversationId: $conversationId)
+    pinnedMessages(conversationId: $conversationId) {
+      id content type wasModified conversationId issueId senderId replyToId createdAt pinnedById
+      sender { name avatar }
+      attachments { id fileName fileUrl fileSize fileMime }
     }
   }
 `;
@@ -37,6 +47,7 @@ type HistoryMessage = {
   issueId: string;
   senderId: string;
   replyToId?: string | null;
+  pinnedById?: string | null;
   createdAt: string;
   sender: { name?: string | null; avatar?: string | null };
   attachments: Array<{ id: string; fileName: string; fileUrl: string; fileSize: number; fileMime: string }>;
@@ -74,6 +85,7 @@ function toDisplayMessage(node: HistoryMessage): DisplayMessage {
     conversationId: node.conversationId ?? "",
     wasModified: node.wasModified,
     ...(node.replyToId ? { replyToId: node.replyToId } : {}),
+    ...(node.pinnedById ? { pinnedById: node.pinnedById } : {}),
     ...(attachment ? {
       attachmentId: attachment.id,
       fileUrl: attachment.fileUrl,
@@ -157,6 +169,11 @@ export function ChatRoom({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [viewing, setViewing] = useState<DisplayMessage | null>(null);
   const [dragTarget, setDragTarget] = useState<"attach" | "send" | null>(null);
+  const [showPinned, setShowPinned] = useState(false);
+  const [pins, setPins] = useState<DisplayMessage[]>([]);
+  const [canPin, setCanPin] = useState(false);
+  const [jumpTarget, setJumpTarget] = useState<string | null>(null);
+  const jumpPages = useRef(0);
   const viewerOpener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!pendingFile || !INLINE_IMAGE_TYPES.includes(pendingFile.type)) return setPreviewUrl(null);
@@ -200,6 +217,10 @@ export function ChatRoom({
           if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load chat history.");
         });
     };
+    const loadPins = () => graphqlRequest<{ canPinMessages: boolean; pinnedMessages: HistoryMessage[] }>(PINNED_QUERY, { conversationId }, controller.signal)
+      .then((response) => { if (!active) return; setCanPin(response.canPinMessages); setPins(response.pinnedMessages.map(toDisplayMessage)); })
+      .catch(() => undefined);
+    let joined = false;
 
     client.on("connect", () => {
       if (!active) return;
@@ -213,6 +234,9 @@ export function ChatRoom({
           return;
         }
         setConnection("ready");
+        void loadPins();
+        if (joined) void loadLatest();
+        joined = true;
         if (kind === "ISSUE_WORK") client.emit("task:join", issueId, () => undefined);
       });
     });
@@ -225,7 +249,11 @@ export function ChatRoom({
       setConnection("offline");
       setError(event.message || "Chat connection failed.");
     });
-    client.on("message:modified", (message) => { if (active && message.conversationId === conversationId) setMessages((current) => mergeMessages(current, [message])); });
+    client.on("message:modified", (message) => {
+      if (!active || message.conversationId !== conversationId) return;
+      setMessages((current) => mergeMessages(current, [message]));
+      setPins((current) => mergeMessages(current, [message]));
+    });
     client.on("message:new", (message) => {
       if (!active || message.conversationId !== conversationId) return;
       received.push(message.id);
@@ -233,7 +261,7 @@ export function ChatRoom({
       if (document.visibilityState === "visible") void graphqlRequest(`mutation Read($id: ID!, $message: ID!) { markConversationRead(conversationId: $id, throughMessageId: $message) }`, { id: conversationId, message: message.id }).catch(() => undefined);
     });
 
-    if (kind === "ISSUE_WORK") client.on("escrow:invalidate", () => { if (active) void loadLatest(); });
+    if (kind === "ISSUE_WORK") client.on("escrow:invalidate", () => { if (active) { void loadLatest(); void loadPins(); } });
     void loadLatest();
 
     return () => {
@@ -281,6 +309,15 @@ export function ChatRoom({
       setIsLoadingHistory(false);
     }
   }, [historyCursor, isLoadingHistory, conversationId, setError]);
+  useEffect(() => {
+    if (!jumpTarget) return;
+    const target = document.getElementById(`message-${jumpTarget}`);
+    if (target) { target.scrollIntoView({ behavior: "smooth", block: "center" }); setJumpTarget(null); return; }
+    if (!hasOlderMessages || jumpPages.current >= 20) { setJumpTarget(null); setError("Could not find that pinned message in the history."); return; }
+    if (isLoadingHistory) return;
+    jumpPages.current += 1;
+    void loadOlderMessages();
+  }, [jumpTarget, messages, hasOlderMessages, isLoadingHistory, loadOlderMessages, setError]);
 
   const send = useCallback(async (event?: FormEvent, dropped?: File) => {
     event?.preventDefault();
@@ -351,6 +388,25 @@ export function ChatRoom({
       else void send(undefined, file);
     },
   });
+  const togglePin = async (message: DisplayMessage) => {
+    const action = message.pinnedById ? "unpinMessage" : "pinMessage";
+    try {
+      const result = await graphqlRequest<Record<string, { pinnedById: string | null }>>(`mutation Pin($id: ID!) { ${action}(messageId: $id) { pinnedById } }`, { id: message.id });
+      if (connection === "ready") return;
+      const pinnedById = result[action]?.pinnedById;
+      const apply = (current: DisplayMessage[]) => current.map((item) => {
+        if (item.id !== message.id) return item;
+        const next = { ...item };
+        delete next.pinnedById;
+        return pinnedById ? { ...next, pinnedById } : next;
+      });
+      setMessages(apply);
+      setPins((current) => mergeMessages(current, apply([message])));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update the pin.");
+    }
+  };
+  const pinned = mergeMessages(pins, messages).filter((message) => message.pinnedById && !message.isDeleted);
   const sendDisabled = readOnly || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
 
   return (
@@ -368,6 +424,10 @@ export function ChatRoom({
         </div>
         <span title="Messages are saved to the task and can only be read by its participants." className="flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]"><ShieldCheck className="h-4 w-4" /> Protected chat</span>
       </header>
+      {pinned.length > 0 && <div className="border-b border-[hsl(var(--border))] px-4 py-2 text-xs sm:px-5">
+        <button type="button" aria-expanded={showPinned} onClick={() => setShowPinned((open) => !open)} className="flex items-center gap-1.5 font-medium"><Pin className="h-3.5 w-3.5" />Pinned ({pinned.length})</button>
+        {showPinned && <ul className="mt-1.5 space-y-1">{pinned.map((item) => <li key={item.id}><button type="button" onClick={() => { jumpPages.current = 0; setJumpTarget(item.id); }} className="block w-full truncate text-left text-[hsl(var(--foreground-muted))] hover:underline">{item.content || item.fileName || "Attachment"}</button></li>)}</ul>}
+      </div>}
       {kind === "ISSUE_WORK" && <ChatCatchUp conversationId={conversationId} />}
 
       <div
@@ -392,7 +452,7 @@ export function ChatRoom({
           );
           const own = message.senderId === user.id;
           return (
-            <article key={message.id} data-message-type={message.type} className={`flex items-end gap-2.5 ${own ? "justify-end" : "justify-start"}`}>
+            <article key={message.id} id={`message-${message.id}`} data-message-type={message.type} className={`flex items-end gap-2.5 ${own ? "justify-end" : "justify-start"}`}>
               {!own && <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--card))] text-[10px] font-semibold text-[hsl(var(--foreground-muted))] ring-1 ring-[hsl(var(--border))]">
                 {message.senderAvatar ? <Image src={message.senderAvatar} alt="" width={28} height={28} unoptimized className="h-full w-full object-cover" /> : initials(message.senderName || "Member")}
               </span>}
@@ -408,6 +468,10 @@ export function ChatRoom({
                     : <a className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs underline-offset-2 hover:underline ${own ? "border-current/25 bg-current/10" : "border-[hsl(var(--border))] text-[hsl(var(--foreground))]"}`} href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || "Open attachment"}</span>{message.fileSize != null && <span className="shrink-0 opacity-75">{formatFileSize(message.fileSize)}</span>}</a>)}
                   {message.wasModified && <p className={`mt-2 flex items-center gap-1 text-[10px] ${own ? "opacity-75" : "text-[hsl(var(--warning))]"}`}><ShieldCheck className="h-3 w-3" />Sensitive details masked</p>}
                 </div>
+                {(message.pinnedById || (!readOnly && canPin && !message.isDeleted)) && <div className={`mt-1 flex items-center gap-1 px-1 text-[10px] text-[hsl(var(--foreground-muted))] ${own ? "justify-end" : ""}`}>
+                  {message.pinnedById && <Pin className="h-3 w-3" aria-label="Pinned" />}
+                  {!readOnly && canPin && !message.isDeleted && <button type="button" onClick={() => void togglePin(message)} className="underline-offset-2 hover:underline">{message.pinnedById ? "Unpin" : "Pin"}</button>}
+                </div>}
                 {!own && message.attachmentId && <FileReport attachmentId={message.attachmentId} />}
                 {own && <p className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] text-[hsl(var(--foreground-subtle))]"><Check className="h-3 w-3" />Sent</p>}
               </div>

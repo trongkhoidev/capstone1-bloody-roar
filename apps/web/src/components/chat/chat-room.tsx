@@ -2,7 +2,7 @@
 
 import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { uploadFile } from "@/lib/upload";
+import { uploadFile, uploadType } from "@/lib/upload";
 import { io, type Socket } from "socket.io-client";
 import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
 import Image from "next/image";
@@ -289,7 +289,7 @@ export function ChatRoom({
     if (connection !== "ready" || !socket?.connected || !user || (!text && !attached) || isSending) return;
     setIsSending(true);
     setError(null);
-    setFileError(null);
+    if (!dropped) setFileError(null);
     try {
       const file = attached ? await uploadFile(attached, "CHAT", issueId, conversationId) : null;
       const messageContent = text || `Shared a file: ${attached!.name}`;
@@ -344,8 +344,7 @@ export function ChatRoom({
       setDragTarget(null);
       const file = event.dataTransfer.files[0];
       if (!canDrop || !file) return;
-      const generic = !file.type || file.type === "application/octet-stream";
-      const refused = !generic && !CHAT_FILE_TYPES.includes(file.type as never) ? CHAT_FILE_ERRORS.FILE_TYPE_NOT_ALLOWED : file.size > CHAT_MAX_FILE_SIZE_BYTES ? CHAT_FILE_ERRORS.FILE_TOO_LARGE : null;
+      const refused = !CHAT_FILE_TYPES.includes(uploadType(file) as never) ? CHAT_FILE_ERRORS.FILE_TYPE_NOT_ALLOWED : file.size > CHAT_MAX_FILE_SIZE_BYTES ? CHAT_FILE_ERRORS.FILE_TOO_LARGE : null;
       setFileError(refused ?? (event.dataTransfer.files.length > 1 ? "Only one file can be sent at a time." : null));
       if (refused) return;
       if (target === "attach") setPendingFile(file);

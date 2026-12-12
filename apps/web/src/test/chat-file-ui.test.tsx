@@ -188,6 +188,26 @@ describe("drag and drop files into the chat room (US-179)", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("refuses a file with no MIME type when its name is not a chat type, but still takes a .patch", async () => {
+    await renderRoom();
+    stubUpload({ status: 200, body: {} });
+    await act(async () => { drop(screen.getByLabelText("Messages"), [new File(["x"], "app.exe", { type: "" })]); });
+    expect(screen.getByText("This file type can't be sent in chat.")).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+    drop(screen.getByPlaceholderText(/message/i), [new File(["x"], "fix.patch", { type: "" })]);
+    expect(screen.getByText(/Attached: fix\.patch/)).toBeInTheDocument();
+  });
+
+  it("sends only the first of several files dropped on the messages and keeps the warning", async () => {
+    await renderRoom();
+    stubUpload({ status: 200, body: { attachmentId: "att-new", sha256: "abc" } });
+    await act(async () => { drop(screen.getByLabelText("Messages"), [new File(["x"], "a.pdf", { type: "application/pdf" }), new File(["x"], "b.pdf", { type: "application/pdf" })]); });
+    const sends = emit.mock.calls.filter(([event]) => event === "message:send");
+    expect(sends).toHaveLength(1);
+    expect(sends[0]?.[1]).toMatchObject({ content: "Shared a file: a.pdf" });
+    expect(screen.getByText("Only one file can be sent at a time.")).toBeInTheDocument();
+  });
+
   it("takes only the first of several dropped files and says so", async () => {
     await renderRoom();
     drop(screen.getByPlaceholderText(/message/i), [new File(["x"], "a.png", { type: "image/png" }), new File(["x"], "b.png", { type: "image/png" })]);

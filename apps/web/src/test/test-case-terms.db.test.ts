@@ -76,7 +76,36 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance criteria terms on th
   }, 60_000);
 });
 
-const SAVE = `mutation($id: String!, $brief: String!) {
+describe.skipIf(!process.env.TEST_DATABASE_URL)("select requires an approved executable test when the issue has source", () => {
+  let client: Awaited<ReturnType<typeof prisma.user.create>>, developer: typeof client, issueId = "", tokenId = "", applicationId = "";
+  beforeAll(async () => {
+    assertTestDatabase(process.env.TEST_DATABASE_URL);
+    vi.stubEnv("CHAIN_ID", "31337"); vi.stubEnv("ESCROW_ADDRESS", address()); await loadSchema();
+    client = await prisma.user.create({ data: { walletAddress: address(), role: "CLIENT" } });
+    developer = await prisma.user.create({ data: { walletAddress: address(), role: "DEVELOPER" } });
+    const token = await prisma.token.create({ data: { name: "Gate test", symbol: "GTE", address: address(), decimals: 6, chainId: 31337 } }); tokenId = token.id; mock.token = token.address;
+    issueId = (await prisma.issue.create({ data: { title: "Gate", description: "Source-backed bounty", category: "BUG_FIX", clientId: client.id, tokenId, bountyAmount: "100", requiredSkills: [] } })).id;
+    await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId, status: "READY", framework: "VITEST", sha256: "d".repeat(64), storagePath: "fixture.zip", fileTree: [{ path: "src/fee.ts", size: 42 }], skeleton: {} } });
+    await prisma.testCase.create({ data: { issueId, title: "Text only", description: "Manual check", given: "a fee", when: "computed", then: "it is right", isApproved: true } });
+    applicationId = (await prisma.application.create({ data: { issueId, developerId: developer.id, status: "PENDING" } })).id;
+  }, 60_000);
+  afterAll(async () => {
+    if (issueId) {
+      await prisma.fundingReservation.deleteMany({ where: { issueId } });
+      await prisma.issue.deleteMany({ where: { id: issueId } });
+    }
+    if (tokenId) await prisma.token.deleteMany({ where: { id: tokenId } });
+    await prisma.user.deleteMany({ where: { id: { in: [client.id, developer.id] } } });
+  }, 60_000);
+  it("rejects a source-backed issue whose approved criteria have no test code", async () => {
+    const deadline = new Date(Date.now() + 30 * 86400_000).toISOString();
+    const result = await execute(SELECT, { user: client, db: prisma }, { issue: issueId, application: applicationId, deadline });
+    expect(result.errors?.[0]?.extensions?.code).toBe("NO_EXECUTABLE_TESTS");
+    expect(await prisma.fundingReservation.count({ where: { issueId } })).toBe(0);
+  }, 60_000);
+});
+
+const SAVE =`mutation($id: String!, $brief: String!) {
   saveIssueBrief(issueId: $id, brief: $brief) { errors warnings briefHash }
 }`;
 const READ = `query($id: String!) { issueBrief(issueId: $id) }`;

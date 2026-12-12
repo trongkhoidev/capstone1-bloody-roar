@@ -93,8 +93,7 @@ export function toMessagePayload(
     ...(attachment?.fileUrl ? { fileUrl: attachment.fileUrl } : {}),
     ...(attachment?.fileName ? { fileName: attachment.fileName } : {}),
     ...(attachment ? { fileSize: attachment.fileSize, fileMime: attachment.fileMime } : {}),
-    ...(message.agreementProposedById ? { agreementProposedById: message.agreementProposedById } : {}),
-    ...(message.agreementConfirmedById ? { agreementConfirmedById: message.agreementConfirmedById } : {}),
+    ...(message.pinnedById ? { pinnedById: message.pinnedById } : {}),
     ...(message.replyToId ? { replyToId: message.replyToId } : {}),
     createdAt: message.createdAt.toISOString(),
   };

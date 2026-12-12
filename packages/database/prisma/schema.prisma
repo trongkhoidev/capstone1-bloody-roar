@@ -473,11 +473,8 @@ model Message {
   isDeleted       Boolean   @default(false) // Soft delete
   deletedAt       DateTime?
   afterDispute    Boolean   @default(false) // Sent after a dispute was raised (QĐ-24)
-
-  agreementProposedById  String?
-  agreementProposedAt    DateTime?
-  agreementConfirmedById String?
-  agreementConfirmedAt   DateTime?
+  pinnedById      String?
+  pinnedAt        DateTime?
 
   createdAt   DateTime     @default(now())
   attachments Attachment[]

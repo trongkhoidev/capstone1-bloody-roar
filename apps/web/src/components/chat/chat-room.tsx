@@ -1,13 +1,13 @@
 "use client";
 
 import { useToastState } from "@/lib/toast";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { uploadFile } from "@/lib/upload";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { uploadFile, uploadType } from "@/lib/upload";
 import { io, type Socket } from "socket.io-client";
 import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
 import Image from "next/image";
 import * as Dialog from "@radix-ui/react-dialog";
-import { CHAT_FILE_TYPES } from "@bloody-roar/shared/constants";
+import { CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES } from "@bloody-roar/shared/constants";
 import { formatFileSize } from "@bloody-roar/shared/utils";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -156,6 +156,7 @@ export function ChatRoom({
   const [brokenImages, setBrokenImages] = useState<Set<string>>(() => new Set());
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [viewing, setViewing] = useState<DisplayMessage | null>(null);
+  const [dragTarget, setDragTarget] = useState<"attach" | "send" | null>(null);
   const viewerOpener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!pendingFile || !INLINE_IMAGE_TYPES.includes(pendingFile.type)) return setPreviewUrl(null);
@@ -281,15 +282,17 @@ export function ChatRoom({
     }
   }, [historyCursor, isLoadingHistory, conversationId, setError]);
 
-  const send = useCallback(async (event: FormEvent) => {
-    event.preventDefault();
-    if (connection !== "ready" || !socket?.connected || !user || (!content.trim() && !pendingFile) || isSending) return;
+  const send = useCallback(async (event?: FormEvent, dropped?: File) => {
+    event?.preventDefault();
+    const attached = dropped ?? pendingFile;
+    const text = dropped ? "" : content.trim();
+    if (connection !== "ready" || !socket?.connected || !user || (!text && !attached) || isSending) return;
     setIsSending(true);
     setError(null);
-    setFileError(null);
+    if (!dropped) setFileError(null);
     try {
-      const file = pendingFile ? await uploadFile(pendingFile, "CHAT", issueId, conversationId) : null;
-      const messageContent = content.trim() || `Shared a file: ${pendingFile!.name}`;
+      const file = attached ? await uploadFile(attached, "CHAT", issueId, conversationId) : null;
+      const messageContent = text || `Shared a file: ${attached!.name}`;
       await new Promise<void>((resolve, reject) => {
         const timeout = window.setTimeout(() => reject(new Error("Chat server did not confirm the message. Try again.")), 15000);
         socket.emit("message:send", {
@@ -305,10 +308,12 @@ export function ChatRoom({
           else resolve();
         });
       });
-      setContent("");
-      setPendingFile(null);
+      if (!dropped) {
+        setContent("");
+        setPendingFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      }
       stickToBottom.current = true;
-      if (fileInputRef.current) fileInputRef.current.value = "";
     } catch (reason) {
       const fileReason = CHAT_FILE_ERRORS[(reason as { code?: string }).code ?? ""];
       if (fileReason) setFileError(fileReason);
@@ -321,10 +326,35 @@ export function ChatRoom({
   if (!user) return <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 text-sm text-[hsl(var(--foreground-muted))]">Connect your wallet to open task chat.</div>;
 
   const statusLabel = connection === "ready" ? "Room ready" : connection === "joining" ? "Joining room" : connection === "connecting" ? "Connecting" : "Reconnecting";
+  const canDrop = !readOnly && connection === "ready" && !isSending;
+  const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer.types).includes("Files");
+  const dropZone = (target: "attach" | "send") => ({
+    onDragOver: (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = canDrop ? "copy" : "none";
+      if (canDrop) setDragTarget(target);
+    },
+    onDragLeave: (event: DragEvent) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragTarget(null); },
+    onDrop: (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setDragTarget(null);
+      const file = event.dataTransfer.files[0];
+      if (!canDrop || !file) return;
+      const refused = !CHAT_FILE_TYPES.includes(uploadType(file) as never) ? CHAT_FILE_ERRORS.FILE_TYPE_NOT_ALLOWED : file.size > CHAT_MAX_FILE_SIZE_BYTES ? CHAT_FILE_ERRORS.FILE_TOO_LARGE : null;
+      setFileError(refused ?? (event.dataTransfer.files.length > 1 ? "Only one file can be sent at a time." : null));
+      if (refused) return;
+      if (target === "attach") setPendingFile(file);
+      else void send(undefined, file);
+    },
+  });
   const sendDisabled = readOnly || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
 
   return (
-    <section className="overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm" aria-label="Task chat">
+    <section onDragOver={(event) => { if (hasFiles(event)) event.preventDefault(); }} onDrop={(event) => { if (hasFiles(event)) { event.preventDefault(); setDragTarget(null); } }} className="overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm" aria-label="Task chat">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[hsl(var(--border))] px-4 py-3.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[hsl(var(--background-secondary))] text-sm font-semibold text-[hsl(var(--foreground-muted))]" aria-hidden="true">BR</span>
@@ -346,7 +376,9 @@ export function ChatRoom({
           const element = event.currentTarget;
           stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 72;
         }}
-        className="h-[min(58vh,520px)] min-h-[300px] space-y-4 overflow-y-auto bg-[hsl(var(--background))] px-3 py-4 sm:px-5"
+        {...dropZone("send")}
+        className={`h-[min(58vh,520px)] min-h-[300px] space-y-4 overflow-y-auto bg-[hsl(var(--background))] px-3 py-4 sm:px-5 ${dragTarget === "send" ? "ring-2 ring-inset ring-[hsl(var(--primary))]" : ""}`}
+        aria-label="Messages"
         aria-live="polite"
         aria-relevant="additions text"
       >
@@ -385,14 +417,14 @@ export function ChatRoom({
       </div>
 
       {readOnly ? <p className="border-t border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-4 py-3 text-xs text-[hsl(var(--foreground-muted))]">Read-only now. The bounty is complete, or a dispute is under review.</p> : <>
-        {pendingFile && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]">{previewUrl && <Image src={previewUrl} alt={`Preview of ${pendingFile.name}`} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded object-cover" />}<span className="min-w-0 flex-1"><span className="block truncate">Attached: {pendingFile.name} · {formatFileSize(pendingFile.size)}</span>{fileError && <span role="alert" className="block text-[color:var(--bad)]">{fileError}</span>}</span><button type="button" onClick={() => { setPendingFile(null); setFileError(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Remove attachment"><X className="h-3.5 w-3.5" /></button></div>}
-        <form onSubmit={send} className="flex items-end gap-2 border-t border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 sm:gap-3 sm:p-4">
+        {(pendingFile || fileError) && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]">{previewUrl && pendingFile && <Image src={previewUrl} alt={`Preview of ${pendingFile.name}`} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded object-cover" />}<span className="min-w-0 flex-1">{pendingFile && <span className="block truncate">Attached: {pendingFile.name} · {formatFileSize(pendingFile.size)}</span>}{fileError && <span role="alert" className="block text-[color:var(--bad)]">{fileError}</span>}</span><button type="button" onClick={() => { setPendingFile(null); setFileError(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Remove attachment"><X className="h-3.5 w-3.5" /></button></div>}
+        <form onSubmit={send} {...dropZone("attach")} className={`flex items-end gap-2 border-t border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 sm:gap-3 sm:p-4 ${dragTarget === "attach" ? "ring-2 ring-inset ring-[hsl(var(--primary))]" : ""}`}>
           <input ref={fileInputRef} type="file" accept={CHAT_FILE_TYPES.join(",")} className="hidden" onChange={(event) => { setPendingFile(event.target.files?.[0] ?? null); setFileError(null); }} aria-label="Attach file" />
           <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label="Attach a file"><Paperclip /></Button>
           <textarea value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection === "ready" ? "Write a message…" : "Connecting to the private room…"} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-y rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
           <Button type="submit" size="icon" disabled={sendDisabled} aria-label="Send message" title="Send message"><Send /></Button>
         </form>
-        <p className="px-4 pb-3 text-[10px] text-[hsl(var(--foreground-subtle))]">Press Enter to send · Shift + Enter for a new line</p>
+        <p className="px-4 pb-3 text-[10px] text-[hsl(var(--foreground-subtle))]">{dragTarget ? "Drop on the message box to attach · drop on the messages to send now" : "Press Enter to send · Shift + Enter for a new line"}</p>
       </>}
       <Dialog.Root open={Boolean(viewing)} onOpenChange={(open) => { if (!open) setViewing(null); }}>
         <Dialog.Portal>

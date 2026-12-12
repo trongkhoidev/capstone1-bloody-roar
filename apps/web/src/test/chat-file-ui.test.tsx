@@ -148,3 +148,79 @@ describe("chat image preview (US-178)", () => {
     await waitFor(() => expect(thumbnail).toHaveFocus());
   });
 });
+
+describe("drag and drop files into the chat room (US-179)", () => {
+  const drop = (target: HTMLElement, files: File[]) => {
+    const dataTransfer = { files, types: ["Files"], dropEffect: "none" };
+    fireEvent.dragOver(target, { dataTransfer });
+    fireEvent.drop(target, { dataTransfer });
+  };
+  const sizedFile = (name: string, type: string, size: number) => Object.defineProperty(new File(["x"], name, { type }), "size", { value: size });
+
+  it("attaches a file dropped on the message box without sending it", async () => {
+    await renderRoom();
+    stubUpload({ status: 200, body: { attachmentId: "att-new", sha256: "abc" } });
+    drop(screen.getByPlaceholderText(/message/i), [new File(["x"], "shot.png", { type: "image/png" })]);
+    expect(screen.getByText(/Attached: shot\.png/)).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalledWith("message:send", expect.anything(), expect.anything());
+  });
+
+  it("uploads and sends a file dropped on the messages right away, keeping the typed text", async () => {
+    await renderRoom();
+    stubUpload({ status: 200, body: { attachmentId: "att-new", sha256: "abc" } });
+    fireEvent.change(screen.getByPlaceholderText(/message/i), { target: { value: "draft" } });
+    await act(async () => { drop(screen.getByLabelText("Messages"), [new File(["x"], "report.pdf", { type: "application/pdf" })]); });
+    const sends = emit.mock.calls.filter(([event]) => event === "message:send");
+    expect(sends).toHaveLength(1);
+    expect(sends[0]?.[1]).toMatchObject({ type: "FILE", content: "Shared a file: report.pdf", attachmentId: "att-new" });
+    expect(screen.getByPlaceholderText(/message/i)).toHaveValue("draft");
+  });
+
+  it.each([
+    ["app.exe", "application/x-msdownload", 100, "This file type can't be sent in chat."],
+    ["big.pdf", "application/pdf", 10 * 1024 * 1024 + 1, "Chat files must be 10 MB or smaller."],
+  ])("refuses %s before uploading", async (name, type, size, reason) => {
+    await renderRoom();
+    stubUpload({ status: 200, body: {} });
+    await act(async () => { drop(screen.getByLabelText("Messages"), [sizedFile(name, type, size)]); });
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file with no MIME type when its name is not a chat type, but still takes a .patch", async () => {
+    await renderRoom();
+    stubUpload({ status: 200, body: {} });
+    await act(async () => { drop(screen.getByLabelText("Messages"), [new File(["x"], "app.exe", { type: "" })]); });
+    expect(screen.getByText("This file type can't be sent in chat.")).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+    drop(screen.getByPlaceholderText(/message/i), [new File(["x"], "fix.patch", { type: "" })]);
+    expect(screen.getByText(/Attached: fix\.patch/)).toBeInTheDocument();
+  });
+
+  it("sends only the first of several files dropped on the messages and keeps the warning", async () => {
+    await renderRoom();
+    stubUpload({ status: 200, body: { attachmentId: "att-new", sha256: "abc" } });
+    await act(async () => { drop(screen.getByLabelText("Messages"), [new File(["x"], "a.pdf", { type: "application/pdf" }), new File(["x"], "b.pdf", { type: "application/pdf" })]); });
+    const sends = emit.mock.calls.filter(([event]) => event === "message:send");
+    expect(sends).toHaveLength(1);
+    expect(sends[0]?.[1]).toMatchObject({ content: "Shared a file: a.pdf" });
+    expect(screen.getByText("Only one file can be sent at a time.")).toBeInTheDocument();
+  });
+
+  it("takes only the first of several dropped files and says so", async () => {
+    await renderRoom();
+    drop(screen.getByPlaceholderText(/message/i), [new File(["x"], "a.png", { type: "image/png" }), new File(["x"], "b.png", { type: "image/png" })]);
+    expect(screen.getByText(/Attached: a\.png/)).toBeInTheDocument();
+    expect(screen.getByText("Only one file can be sent at a time.")).toBeInTheDocument();
+  });
+
+  it("ignores drops in a read-only room", async () => {
+    request.mockResolvedValue({ messages: { edges: [], pageInfo: { hasNextPage: false, startCursor: null } } });
+    await act(async () => { render(<ChatRoom issueId="issue" conversationId="conv" readOnly />); });
+    await act(async () => { listeners.connect?.(); });
+    stubUpload({ status: 200, body: {} });
+    await act(async () => { drop(screen.getByLabelText("Messages"), [new File(["x"], "report.pdf", { type: "application/pdf" })]); });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

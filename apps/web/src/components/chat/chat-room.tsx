@@ -156,6 +156,7 @@ export function ChatRoom({
   const [brokenImages, setBrokenImages] = useState<Set<string>>(() => new Set());
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [viewing, setViewing] = useState<DisplayMessage | null>(null);
+  const viewerOpener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!pendingFile || !INLINE_IMAGE_TYPES.includes(pendingFile.type)) return setPreviewUrl(null);
     const url = URL.createObjectURL(pendingFile);
@@ -371,7 +372,7 @@ export function ChatRoom({
                 <div className={`rounded-2xl px-3.5 py-2.5 ${own ? "rounded-br-md bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]" : "rounded-bl-md border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))]"}`}>
                   <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>
                   {message.fileUrl && (message.fileMime && INLINE_IMAGE_TYPES.includes(message.fileMime) && !brokenImages.has(message.id)
-                    ? <button type="button" className="mt-2 block" onClick={() => setViewing(message)} aria-label={`View ${message.fileName || "shared image"}`}><Image src={message.fileUrl} alt={message.fileName || "Shared image"} width={480} height={360} unoptimized onError={() => setBrokenImages((current) => new Set(current).add(message.id))} className="h-auto max-h-80 w-auto max-w-full rounded-lg object-contain" /></button>
+                    ? <button type="button" className="mt-2 block" onClick={(event) => { viewerOpener.current = event.currentTarget; setViewing(message); }} aria-label={`View ${message.fileName || "shared image"}`}><Image src={message.fileUrl} alt={message.fileName || "Shared image"} width={480} height={360} unoptimized onError={() => setBrokenImages((current) => new Set(current).add(message.id))} className="h-auto max-h-80 w-auto max-w-full rounded-lg object-contain" /></button>
                     : <a className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs underline-offset-2 hover:underline ${own ? "border-current/25 bg-current/10" : "border-[hsl(var(--border))] text-[hsl(var(--foreground))]"}`} href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || "Open attachment"}</span>{message.fileSize != null && <span className="shrink-0 opacity-75">{formatFileSize(message.fileSize)}</span>}</a>)}
                   {message.wasModified && <p className={`mt-2 flex items-center gap-1 text-[10px] ${own ? "opacity-75" : "text-[hsl(var(--warning))]"}`}><ShieldCheck className="h-3 w-3" />Sensitive details masked</p>}
                 </div>
@@ -396,7 +397,7 @@ export function ChatRoom({
       <Dialog.Root open={Boolean(viewing)} onOpenChange={(open) => { if (!open) setViewing(null); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80" />
-          <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 flex max-h-[95vh] max-w-[95vw] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-xl bg-[hsl(var(--card))] p-4 shadow-2xl">
+          <Dialog.Content aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); viewerOpener.current?.focus(); }} className="fixed left-1/2 top-1/2 z-50 flex max-h-[95vh] max-w-[95vw] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-xl bg-[hsl(var(--card))] p-4 shadow-2xl">
             <div className="flex items-center justify-between gap-3">
               <Dialog.Title className="min-w-0 truncate text-sm font-medium">{viewing?.fileName || "Shared image"}</Dialog.Title>
               <div className="flex shrink-0 items-center gap-2 text-xs">

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { prisma } from "@bloody-roar/database";
+import { PrismaClient, prisma } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -97,6 +97,50 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     const review = await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } });
     expect(review.lint).toMatchObject({ tool: "biome+ruff", findings: [{ file: "a.ts", line: 2, rule: "lint/correctness/noUnusedImports" }, { file: "a.py", line: 3, rule: "F401" }] });
     expect(review).toMatchObject({ status: "DONE", attempts: 1, flags: ["LOOSE_COMPARISON"], ai: null, finishedAt: now });
+  }, 180_000);
+
+  test.skipIf(!process.env.DOCKER_TESTS)("the review keeps flags and AI results on the same passing run when a newer one finishes", async () => {
+    const datasourceUrl = process.env.DATABASE_URL;
+    assertTestDatabase(datasourceUrl);
+    const db = new PrismaClient({ datasourceUrl });
+    const previousBaseUrl = process.env.AI_BASE_URL, previousModel = process.env.AI_MODEL_REVIEW;
+    const criterion = await prisma.testCase.findFirstOrThrow({ where: { issueId } });
+    const prompts: string[] = [];
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+      prompts.push(await request.text());
+      const content = JSON.stringify({ criteria: [{ id: criterion.id, verdict: "met", evidence: [] }], risks: [], summary: "Review complete" });
+      return Response.json({ model: "review-model", choices: [{ finish_reason: "stop", message: { content } }] });
+    } });
+    try {
+      process.env.AI_BASE_URL = `http://127.0.0.1:${server.port}`;
+      process.env.AI_MODEL_REVIEW = "review-model";
+      await prisma.testRun.create({ data: { issueId, submissionId, kind: "SUBMISSION", bundleSha256, patchSha256, status: "PASSED",
+        flags: ["FORCED_EXIT"], results: [{ note: "original passing result" }], createdAt: new Date(now.getTime() - 1),
+      } });
+      await prisma.submissionReview.create({ data: { submissionId, patchSha256 } });
+      let wroteNewRun = false;
+      db.$use(async (params, next) => {
+        const result = await next(params);
+        if (params.model === "TestRun" && params.action === "findFirst" && !wroteNewRun) {
+          wroteNewRun = true;
+          await prisma.testRun.create({ data: { issueId, submissionId, kind: "SUBMISSION", bundleSha256, patchSha256, status: "PASSED",
+            flags: ["MODULE_TABLE"], results: [{ note: "newer passing result" }], createdAt: now,
+          } });
+        }
+        return result;
+      });
+      await reviewsJob.run({ ...context(), db });
+      expect(await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } })).toMatchObject({ status: "DONE", flags: ["FORCED_EXIT", "LOOSE_COMPARISON"] });
+      expect(prompts.join("\n")).toContain("original passing result");
+      expect(prompts.join("\n")).not.toContain("newer passing result");
+    } finally {
+      if (previousBaseUrl === undefined) delete process.env.AI_BASE_URL;
+      else process.env.AI_BASE_URL = previousBaseUrl;
+      if (previousModel === undefined) delete process.env.AI_MODEL_REVIEW;
+      else process.env.AI_MODEL_REVIEW = previousModel;
+      server.stop(true);
+      await db.$disconnect();
+    }
   }, 180_000);
 
   test("a reaped attempt cannot overwrite the worker-lost result", async () => {

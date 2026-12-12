@@ -43,7 +43,7 @@ export async function testgenFixture(actual = "2", expected = "2.5", extra: Arra
       db: prisma, config: { testRunnerEnabled: true, snapshotDir: path.join(root, "snapshots") },
       now: () => new Date(), log: { warn() {} },
     } as unknown as JobContext;
-    return { ctx, run, issue, brief, cleanup };
+    return { ctx, run, issue, brief, root, storagePath, cleanup };
   } catch (error) {
     await cleanup();
     throw error;

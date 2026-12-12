@@ -59,9 +59,34 @@ describe("AcceptanceReport", () => {
     }
   });
 
-  it("renders nothing when there is no report", async () => {
-    await show(null);
-    expect(screen.queryByLabelText("Acceptance report")).toBeNull();
+  it("shows the client report when the worker recovers it after the initial request", async () => {
+    vi.useFakeTimers();
+    try {
+      request.mockResolvedValueOnce({ submissionReview: null }).mockResolvedValueOnce({ submissionReview: review({}) });
+      await act(async () => { render(<AcceptanceReport submissionId="s" />); });
+      expect(screen.queryByLabelText("Acceptance report")).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(screen.getByLabelText("Acceptance report")).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops polling the client when the report stays unavailable", async () => {
+    vi.useFakeTimers();
+    try {
+      await show(null);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(screen.queryByLabelText("Acceptance report")).toBeNull();
+      const requests = request.mock.calls.length;
+      expect(requests).toBeGreaterThan(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(request).toHaveBeenCalledTimes(requests);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows each criterion verdict with evidence, risks, summary and the model", async () => {

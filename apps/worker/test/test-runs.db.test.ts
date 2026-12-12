@@ -1,10 +1,13 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { prisma } from "@bloody-roar/database";
+import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { testBundleSha256 } from "@bloody-roar/shared/test-runner";
+import { command } from "../src/runner/command";
 import * as sandbox from "../src/runner/sandbox";
 import * as storage from "../src/storage";
 import { testRunsJob } from "../src/jobs/test-runs";
@@ -31,7 +34,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("lost worker", () => {
 });
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("patch secret scan", () => {
-  let tokenId = "", userId = "", issueId = "", submissionId = "", bundleSha256 = "", root = "";
+  let tokenId = "", userId = "", issueId = "", submissionId = "", testCaseId = "", bundleSha256 = "", root = "";
   const warnings: unknown[] = [];
   let sandboxRun: ReturnType<typeof spyOn<typeof sandbox, "runInSandbox">>;
   let readPatch: ReturnType<typeof spyOn<typeof storage, "readAttachment">>;
@@ -50,7 +53,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("patch secret scan", () => {
     tokenId = (await prisma.token.create({ data: { name: "Scan", symbol: "SCAN", address: randomUUID(), chainId: 31337, decimals: 6 } })).id;
     issueId = (await prisma.issue.create({ data: { title: "Patch scan", description: "test", clientId: userId, developerId: userId, category: "BUG_FIX", bountyAmount: 1, tokenId } })).id;
     await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", securityStatus: "PASSED", contentHash: "b".repeat(64), securityReport: { version: "a".repeat(64), contentHash: "b".repeat(64), complete: true, findings: [], engines: { gitleaks: "fixture", clamav: "fixture" }, issues: [], scanMs: 1 }, framework: "VITEST", storagePath: snapshotPath, sha256: createHash("sha256").update(snapshot).digest("hex") } });
-    const locked = await prisma.testCase.create({ data: { issueId, title: "locked", description: "test", given: "base", when: "patch", then: "pass", isApproved: true, testFilePath: "__bloodyroar__/locked.test.ts", testCode: "locked test" } });
+    testCaseId = randomUUID();
+    const locked = await prisma.testCase.create({ data: { id: testCaseId, issueId, title: "locked", description: "test", given: "base", when: "patch", then: "pass", isApproved: true, testFilePath: "__bloodyroar__/locked.test.ts",
+      testCode: `import { it } from "vitest";
+import { brExpect } from "/br-reporters/br_expect.mjs";
+import { sum } from "../src/sum";
+it("[TC:${testCaseId}] adds two numbers", () => brExpect(sum(1, 1), 2));`,
+    } });
     bundleSha256 = testBundleSha256([locked]);
     submissionId = (await prisma.submission.create({ data: { issueId, developerId: userId, status: "DRAFT" } })).id;
   });
@@ -151,6 +160,111 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("patch secret scan", () => {
     const run = await queuePatch("+export const sum = (a, b) => a + b;\n");
     await testRunsJob.run(context());
     expect(sandboxRun).toHaveBeenCalledTimes(1);
-    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED", log: "clean sandbox log", finishedAt: now });
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED", flags: [], log: "clean sandbox log", finishedAt: now });
+  });
+
+  test("flags a legacy comparison in the locked bundle and still runs a clean patch", async () => {
+    const locked = await prisma.testCase.update({ where: { id: testCaseId }, data: {
+      testCode: `import { expect, it } from "vitest";
+import { sum } from "../src/sum";
+it("[TC:${testCaseId}] adds two numbers", () => expect(sum(1, 1)).toEqual(2));`,
+    } });
+    bundleSha256 = testBundleSha256([locked]);
+    const run = await queuePatch("+export const sum = (a, b) => a + b;\n");
+    await testRunsJob.run(context());
+    expect(sandboxRun).toHaveBeenCalledTimes(1);
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED", flags: ["LOOSE_COMPARISON"] });
   });
 });
+
+
+test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS || Boolean(process.env.AWS_S3_BUCKET))("the submission job drops patched pytest requirements and persists the locked assertion failure", async () => {
+  assertTestDatabase(process.env.DATABASE_URL);
+  const root = await mkdtemp(path.join(tmpdir(), "br-pytest-submission-"));
+  const source = path.join(root, "source"), wheel = path.join(root, "wheel");
+  const wheelName = "pytest-9.9.9-py3-none-any.whl";
+  const wheelPath = path.join(root, wheelName);
+  const key = `pytest-submission-${randomUUID()}/delivery.patch`;
+  const uploadPath = fileURLToPath(new URL(`../../web/.uploads/${key}`, import.meta.url));
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  let wheelRequests = 0, issueId = "", tokenId = "", userId = "";
+  try {
+    const metadata = path.join(wheel, "pytest-9.9.9.dist-info");
+    await mkdir(path.join(wheel, "pytest"), { recursive: true });
+    await mkdir(metadata);
+    await writeFile(path.join(wheel, "pytest", "__init__.py"), "");
+    await writeFile(path.join(wheel, "pytest", "__main__.py"), 'raise SystemExit("synthetic pytest fixture was invoked")\n');
+    await writeFile(path.join(metadata, "METADATA"), "Metadata-Version: 2.1\nName: pytest\nVersion: 9.9.9\n");
+    await writeFile(path.join(metadata, "WHEEL"), "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n");
+    await writeFile(path.join(metadata, "RECORD"), "pytest/__init__.py,,\npytest/__main__.py,,\npytest-9.9.9.dist-info/METADATA,,\npytest-9.9.9.dist-info/WHEEL,,\npytest-9.9.9.dist-info/RECORD,,\n");
+    expect((await command(["zip", "-qr", wheelPath, "."], wheel)).code).toBe(0);
+    server = Bun.serve({ port: 0, fetch() {
+      wheelRequests++;
+      return new Response(Bun.file(wheelPath));
+    } });
+
+    await mkdir(source);
+    await writeFile(path.join(source, "billing.py"), "def line_total():\n    return 100\n");
+    const snapshotPath = path.join(root, "source.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const sha256 = createHash("sha256").update(await Bun.file(snapshotPath).bytes()).digest("hex");
+    const patch = `diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1 @@
++pytest @ http://host.docker.internal:${server.port}/${wheelName}
+diff --git a/billing.py b/billing.py
+--- a/billing.py
++++ b/billing.py
+@@ -1,2 +1,2 @@
+ def line_total():
+-    return 100
++    return 200
+`;
+    const patchSha256 = createHash("sha256").update(patch).digest("hex");
+    await mkdir(path.dirname(uploadPath), { recursive: true });
+    await writeFile(uploadPath, patch);
+
+    userId = (await prisma.user.create({ data: { walletAddress: randomUUID() } })).id;
+    tokenId = (await prisma.token.create({ data: { name: "Runner", symbol: "RUN", address: randomUUID(), chainId: 31337, decimals: 6 } })).id;
+    issueId = (await prisma.issue.create({ data: { title: "Patched pytest requirement", description: "Check the locked billing total", clientId: userId, developerId: userId, category: "BUG_FIX", bountyAmount: 1, tokenId } })).id;
+    const contentHash = "b".repeat(64);
+    await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", securityStatus: "PASSED", contentHash,
+      securityReport: { version: "a".repeat(64), contentHash, complete: true, findings: [], engines: { gitleaks: "fixture", clamav: "fixture" }, issues: [], scanMs: 1 },
+      framework: "PYTEST", storagePath: snapshotPath, sha256,
+    } });
+    const testCaseId = randomUUID();
+    const locked = await prisma.testCase.create({ data: { id: testCaseId, issueId, title: "Billing total", description: "Check billing", given: "one line", when: "totaled", then: "1000", isApproved: true,
+      testFilePath: "__bloodyroar__/test_billing.py",
+      testCode: `import pytest
+from billing import line_total
+from br_expect import br_expect
+
+@pytest.mark.parametrize("expected", [1000], ids=["[TC:${testCaseId}]"])
+def test_total(expected):
+    br_expect(line_total(), expected)
+`,
+    } });
+    const fileUrl = `/api/uploads?key=${key}`;
+    await prisma.attachment.create({ data: { issueId, uploaderId: userId, purpose: "DELIVERY", status: "ATTACHED", fileName: "delivery.patch", fileUrl, fileSize: Buffer.byteLength(patch), fileMime: "text/plain", sha256: patchSha256 } });
+    const submission = await prisma.submission.create({ data: { issueId, developerId: userId, status: "DRAFT", manifest: { attachments: [{ key: fileUrl, sha256: patchSha256 }] } } });
+    const run = await prisma.testRun.create({ data: { issueId, submissionId: submission.id, kind: "SUBMISSION", bundleSha256: testBundleSha256([locked]), patchSha256 } });
+
+    await testRunsJob.run({ db: prisma, config: { testRunnerEnabled: true }, now: () => new Date(), log: { warn() {}, info() {}, error() {} } } as unknown as JobContext);
+
+    const recorded = await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(recorded.status, recorded.log ?? undefined).toBe("FAILED");
+    expect(recorded.results).toMatchObject([{ testCaseId, status: "failed", assertion: true, message: expect.stringContaining("200") }]);
+    expect(recorded.log).toContain("Ignoring project pytest requirement: pytest");
+    expect(wheelRequests).toBe(0);
+  } finally {
+    server?.stop(true);
+    if (issueId) await prisma.issue.delete({ where: { id: issueId } });
+    if (tokenId) await prisma.token.delete({ where: { id: tokenId } });
+    if (userId) await prisma.user.delete({ where: { id: userId } });
+    await rm(path.dirname(uploadPath), { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
+    await prisma.$disconnect();
+  }
+}, 300_000);

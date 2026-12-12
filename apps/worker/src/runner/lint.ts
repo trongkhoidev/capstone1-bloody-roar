@@ -13,8 +13,7 @@ export const LINT_VERSIONS = { biome: "1.9.4", ruff: "0.9.10" } as const;
 const MAX_FINDINGS = 200;
 
 export async function lintPatch(input: { snapshotPath: string; patch: string; timeoutMs?: number }) {
-  const added = addedLines(input.patch);
-  const files = [...added].filter(([file, lines]) => lines.size && safeRelativePath(file) && lintTool(file)).map(([file]) => file);
+  const files = [...addedLines(input.patch)].filter(([file, lines]) => lines.size && safeRelativePath(file) && lintTool(file)).map(([file]) => file);
   const biome = files.filter((file) => lintTool(file) === "biome"), ruff = files.filter((file) => lintTool(file) === "ruff");
   const tools = [biome.length ? "biome" : "", ruff.length ? "ruff" : ""].filter(Boolean);
   const result = { tool: tools.join("+") || null, version: tools.map((tool) => `${tool} ${LINT_VERSIONS[tool as keyof typeof LINT_VERSIONS]}`).join(", "), findings: [] as LintFinding[] };
@@ -24,9 +23,18 @@ export async function lintPatch(input: { snapshotPath: string; patch: string; ti
   try {
     await mkdir(work);
     await extractArchive(input.snapshotPath, work, remaining());
-    await writeFile(path.join(root, "submission.patch"), input.patch);
     const patchPath = path.join(root, "submission.patch");
-    if ((await command(["git", "apply", patchPath], work, remaining())).code !== 0) throw new Error("Could not apply the patch for linting");
+    await writeFile(patchPath, input.patch);
+    const applied = await command(["env", "LC_ALL=C", "git", "apply", "--verbose", "--whitespace=nowarn", patchPath], work, remaining(), input.patch.length * 4 + 1000);
+    if (applied.code !== 0) throw new Error("Could not apply the patch for linting");
+    const offsets = new Map<string, number>();
+    let section = 0;
+    for (const line of applied.log.split("\n")) {
+      if (line.startsWith("Checking patch ")) section++;
+      const hunk = line.match(/^Hunk #(\d+) succeeded at \d+ \(offset (-?\d+) lines?\)\.$/);
+      if (hunk) offsets.set(`${section}:${hunk[1]}`, Number(hunk[2]));
+    }
+    const added = addedLines(input.patch, (section, hunk) => offsets.get(`${section}:${hunk}`) ?? 0);
     await chmod(work, 0o777);
     const quote = (list: string[]) => list.map((file) => `'${("./" + file).replaceAll("'", "'\\''")}'`).join(" ");
     const script = [

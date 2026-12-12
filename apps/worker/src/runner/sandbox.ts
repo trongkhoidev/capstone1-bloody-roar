@@ -286,10 +286,16 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
       const dependencyStart = performance.now();
       const installed = await installDependencies(work, input.framework, remaining(300_000));
       timings.dependenciesMs = performance.now() - dependencyStart;
-      log = (log + installed.log).slice(-20_000);
+      const installLog = privateOutput ? "" : scanAndMask(installed.log).content;
+      log = (log + installLog).slice(-20_000);
       if (installed.code) {
-        log = (log + "\nDependency install failed: " + (installed.timedOut ? "timed out" : installed.log.split("\n").map((line) => line.trim()).filter(Boolean).at(-1) ?? "no output").slice(0, 200)).slice(-20_000);
-        return finish(installed.timedOut ? "timeout" : "error");
+        const status = installed.timedOut ? "timeout" : "error";
+        const prefix = "Dependency install failed: ";
+        if (privateOutput) return { ...finish(status), log: prefix + (installed.timedOut ? "timed out" : "[REDACTED]") };
+        const lastLine = installLog.split("\n").map((line) => line.trim()).filter(Boolean).at(-1) ?? "no output";
+        const detail = installed.timedOut ? "timed out" : lastLine.slice(0, 200);
+        log = `${log}\n${prefix}${detail}`.slice(-20_000);
+        return finish(status);
       }
       if (cacheDir) await publishCache(work, cacheDir, remaining(300_000)).catch(() => undefined);
     }

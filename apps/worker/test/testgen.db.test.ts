@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import { prisma } from "@bloody-roar/database";
 import { completeAI, type AIMessage } from "@bloody-roar/shared/ai/model-router";
 import { runTestGeneration } from "../src/jobs/testgen";
+import { extractArchive } from "../src/runner/sandbox";
+import { scanSource } from "../src/runner/source-security";
 import { hasStableEvidence } from "@bloody-roar/shared/testgen";
 import { fixtureCompletion, testgenFixture } from "./testgen-fixture";
 
@@ -272,12 +276,22 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("names 
   process.env.DEEPSEEK_API_KEY = "test-provider-key";
   delete process.env.AI_BASE_URL;
   try {
+    const extracted = path.join(fixture.root, "guarded");
+    await mkdir(extracted);
+    await extractArchive(fixture.storagePath, extracted);
+    const report = await scanSource(extracted);
+    expect(report.complete).toBe(true);
+    expect(report.findings.some((finding) => finding.kind === "secret")).toBe(true);
+    await prisma.sourceSnapshot.update({ where: { issueId: fixture.issue.id }, data: {
+      securityStatus: "WARNING", securityReport: report, contentHash: report.contentHash,
+      acknowledgement: report.version, acknowledgedBy: fixture.run.createdById, acknowledgedAt: new Date(),
+    } });
     await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async () =>
       Response.json({ choices: [{ message: { content: fixtureCompletion() } }], usage: { prompt_tokens: 44, completion_tokens: 32 } }) }));
     const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
     const [example] = result.examples as Array<{ detail?: string }>;
-    expect(example?.detail).toStartWith("Dependency install failed: ");
-    expect(example?.detail).toContain("[REDACTED]");
+    expect(result.status).toBe("FAILED");
+    expect(example?.detail).toBe("Dependency install failed: [REDACTED]");
     expect(JSON.stringify(result)).not.toContain(secret);
   } finally {
     if (key === undefined) delete process.env.DEEPSEEK_API_KEY;

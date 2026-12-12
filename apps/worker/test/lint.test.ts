@@ -35,3 +35,39 @@ test.skipIf(!process.env.DOCKER_TESTS)("biome reports an unused import added by 
     expect(result.findings).toHaveLength(1);
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 180_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("ruff keeps added lines across hunks applied at positive and negative offsets", async () => {
+  const { root, snapshotPath } = await snapshot({
+    "src/a.py": "# leading\n\nimport decimal\nimport math\nimport os\nimport sys\n# first hunk\n\n# another region\n\n\nimport pathlib\n# second hunk\n\nprint(math.pi, os.name, sys.argv, pathlib.Path)\n",
+    "src/b.py": "import typing\nimport math\nprint(math.pi)\n",
+  });
+  try {
+    const patch = `diff --git a/src/a.py b/src/a.py
+--- a/src/a.py
++++ b/src/a.py
+@@ -2,2 +2,3 @@
+ import sys
++import json
+ # first hunk
+@@ -9,2 +10,3 @@
+ import pathlib
++import re
+ # second hunk
+diff --git a/src/b.py b/src/renamed.py
+rename from src/b.py
+rename to src/renamed.py
+--- a/src/b.py
++++ b/src/renamed.py
+@@ -4,2 +4,3 @@
+ import math
++import os
+ print(math.pi)
+`;
+    const result = await lintPatch({ snapshotPath, patch });
+    expect(result.findings).toMatchObject([
+      { file: "src/a.py", line: 7, rule: "F401" },
+      { file: "src/a.py", line: 14, rule: "F401" },
+      { file: "src/renamed.py", line: 3, rule: "F401" },
+    ]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 180_000);

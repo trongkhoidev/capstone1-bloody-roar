@@ -36,7 +36,7 @@ export async function testgenFixture(actual = "2", expected = "2.5", extra: Arra
     const user = await prisma.user.create({ data: { walletAddress: wallet } });
     const token = await prisma.token.create({ data: { name: "Testgen", symbol: "TG", address: wallet, chainId: 31337, decimals: 6 } });
     const issue = await prisma.issue.create({ data: { category: "BUG_FIX", title: "Fee regression", description: "The current fee is too low.", clientId: user.id, tokenId: token.id, bountyAmount: 10, brief, briefHash: hash } });
-    await prisma.sourceSnapshot.create({ data: { issueId: issue.id, status: "READY", framework: "VITEST", storagePath, sha256, fileTree: [{ path: "src/fee.ts", size: source.length }], skeleton: {} } });
+    await prisma.sourceSnapshot.create({ data: { issueId: issue.id, status: "READY", securityStatus: "PASSED", contentHash: "b".repeat(64), securityReport: { version: "a".repeat(64), contentHash: "b".repeat(64), complete: true, findings: [], engines: { gitleaks: "fixture", clamav: "fixture" }, issues: [], scanMs: 1 }, framework: "VITEST", storagePath, sha256, fileTree: [{ path: "src/fee.ts", size: source.length }], skeleton: {} } });
     const run = await prisma.testGenRun.create({ data: { issueId: issue.id, createdById: user.id, briefHash: hash, sourceSha256: sha256 } });
     const ctx = {
       db: prisma, config: { testRunnerEnabled: true, snapshotDir: path.join(root, "snapshots") },

@@ -1,3 +1,4 @@
+import { releasedSourceSecurity } from "./helpers/source-security";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { schema } from "../graphql/schema";
 import { client } from "./helpers/users";
@@ -15,7 +16,7 @@ vi.mock("../lib/rate-limit", async () => ({
 const secret = ["sk-", "abcdefghijklmnopqrstuvwxyz012345"].join("");
 const fileTree = [{ path: "src/cart.ts", size: 10 }, { path: "src/pay.ts", size: 10 }, { path: "src/a.ts", size: 1 }, { path: "src/b.ts", size: 1 }];
 
-function db(snapshot: Record<string, unknown> | null = { status: "READY", framework: "VITEST", context: "src/cart.ts", fileTree }) {
+function db(snapshot: Record<string, unknown> | null = { status: "READY", ...releasedSourceSecurity, framework: "VITEST", context: "src/cart.ts", fileTree }) {
   return {
     issue: { findUnique: async () => ({ id: "issue-1", clientId: client.id, status: "OPEN", title: "Cart", description: "Cart totals", requiredSkills: [] }) },
     sourceSnapshot: { findUnique: async () => snapshot },

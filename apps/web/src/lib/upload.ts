@@ -1,10 +1,11 @@
+import { sourceUploadType } from "@bloody-roar/shared/source-upload";
 export type UploadPurpose = "ISSUE_IMAGE" | "DELIVERY" | "EVIDENCE" | "AVATAR" | "COMMENT_IMAGE" | "SOURCE" | "CHAT";
 
 // Two-step upload: announce the file, send the bytes to the returned target, then confirm. Throws the server's message.
 export async function uploadFile(file: File, purpose: UploadPurpose, issueId?: string, conversationId?: string): Promise<{ attachmentId: string; sha256: string; fileUrl: string }> {
   const inferred = /\.(patch|diff)$/i.test(file.name) ? "text/x-diff" : /\.zip$/i.test(file.name) ? "application/zip" : "";
   const generic = !file.type || file.type === "application/octet-stream" || file.type === "application/x-zip-compressed";
-  const fileType = generic && inferred ? inferred : file.type || "application/octet-stream";
+  const fileType = purpose === "SOURCE" ? sourceUploadType(file.name) ?? "application/octet-stream" : generic && inferred ? inferred : file.type || "application/octet-stream";
   const start = await fetch("/api/uploads", {
     method: "POST",
     credentials: "same-origin",

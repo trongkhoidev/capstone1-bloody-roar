@@ -1,3 +1,4 @@
+import { releasedSourceSecurity } from "./helpers/source-security";
 // @vitest-environment node
 import { randomBytes, createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -89,7 +90,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
     other = await prisma.user.create({ data: { walletAddress: randomUUID() } });
     tokenId = (await prisma.token.create({ data: { name: "Brief", symbol: "BRF", address: randomUUID(), chainId: 31337, decimals: 6 } })).id;
     issueId = (await prisma.issue.create({ data: { title: "Fee calculation", description: "Fee is too low", category: "FEATURE", clientId: owner.id, tokenId, bountyAmount: 10 } })).id;
-    await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", framework: "VITEST", fileTree: [{ path: "src/cart.ts", size: 42 }], skeleton: {} } });
+    await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", ...releasedSourceSecurity, framework: "VITEST", fileTree: [{ path: "src/cart.ts", size: 42 }], skeleton: {} } });
   }, 60_000);
   afterAll(async () => {
     if (issueId) await prisma.issue.deleteMany({ where: { id: issueId } });
@@ -123,7 +124,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
   it("unapproves tests generated for an earlier brief, approved ones included, and bumps the terms", async () => {
     const issue = await prisma.issue.create({ data: { title: "Brief change", description: "Fee is too low", category: "BUG_FIX", clientId: owner.id, tokenId, bountyAmount: 10 } });
     try {
-      await prisma.sourceSnapshot.create({ data: { issueId: issue.id, status: "READY", framework: "VITEST", fileTree: [{ path: "src/cart.ts", size: 42 }], skeleton: {} } });
+      await prisma.sourceSnapshot.create({ data: { issueId: issue.id, status: "READY", ...releasedSourceSecurity, framework: "VITEST", fileTree: [{ path: "src/cart.ts", size: 42 }], skeleton: {} } });
       const brief = (expected: string) => ({ kind: "BUG", actual: "The current fee is too low.", expected: "The expected fee is two and a half.", steps: ["Call fee(100)"], focusFiles: ["src/cart.ts"], examples: [{ id: "EX-1", input: "fee(100)", expected, actual: "2" }] });
       const save = (value: object) => execute(SAVE, { user: owner, db: prisma }, { id: issue.id, brief: JSON.stringify(value) });
       expect((await save(brief("2.5"))).data?.saveIssueBrief).toMatchObject({ errors: [] });
@@ -173,7 +174,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
       });
       await prisma.issue.update({ where: { id: issue.id }, data: { brief, briefHash: briefHash(brief) } });
       await prisma.sourceSnapshot.create({ data: {
-        issueId: issue.id, status: "READY", framework: "VITEST", storagePath: "/tmp/pinned.tar.gz", sha256: "hash",
+        issueId: issue.id, status: "READY", ...releasedSourceSecurity, framework: "VITEST", storagePath: "/tmp/pinned.tar.gz", sha256: "hash",
         fileTree: [{ path: "src/fee.ts", size: 42 }],
       } });
       const results = await Promise.all([call(), call()]);

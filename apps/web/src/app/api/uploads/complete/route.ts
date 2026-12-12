@@ -1,29 +1,17 @@
+import { validSourceContent } from "@bloody-roar/shared/source-upload";
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
-import { readFile, unlink } from "node:fs/promises";
+import { unlink } from "node:fs/promises";
 import { NextResponse } from "next/server";
-import { DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { prisma } from "@bloody-roar/database";
 import { CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES } from "@bloody-roar/shared";
 import { scanAndMask } from "@/ai/guard/scanner";
 import { clearAuthCache, tokenFromRequest, verifyJWT } from "@/lib/auth";
-import { getS3Storage, localUploadPath } from "@/lib/storage";
+import { getS3Storage, localUploadPath, readObject } from "@/lib/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-// Reads the stored bytes for a key: from S3 when configured, otherwise from the local upload folder.
-async function readStoredBytes(key: string): Promise<Uint8Array | null> {
-  const s3 = getS3Storage();
-  if (s3) {
-    const object = await s3.client.send(new GetObjectCommand({ Bucket: s3.bucket, Key: key }));
-    const body = object.Body as { transformToByteArray?: () => Promise<Uint8Array> } | undefined;
-    return body?.transformToByteArray ? body.transformToByteArray() : null;
-  }
-  const localPath = localUploadPath(key);
-  if (!localPath) return null;
-  return readFile(localPath.destination).then((bytes) => new Uint8Array(bytes)).catch(() => null);
-}
 
 const SIGNATURES: Record<string, (head: string) => boolean> = {
   "image/jpeg": (head) => head.startsWith("\xff\xd8\xff"),
@@ -69,13 +57,13 @@ export async function POST(request: Request) {
   if (!getS3Storage() && process.env.NODE_ENV === "production")
     return NextResponse.json({ error: "S3 storage is not configured" }, { status: 503 });
 
-  const bytes = await readStoredBytes(key);
+  const bytes = await readObject(key).catch(() => null);
   if (!bytes) return NextResponse.json({ error: "Stored file not found" }, { status: 404 });
   // A short or oversized file keeps the attachment PENDING so the client can upload it again.
   if (bytes.byteLength !== attachment.fileSize)
     return NextResponse.json({ error: "Stored file size does not match the declared size" }, { status: 400 });
 
-  const rejection = attachment.purpose === "CHAT" ? chatRejection(attachment.fileMime, bytes, attachment.fileName) : null;
+  const rejection = attachment.purpose === "SOURCE" && !validSourceContent(attachment.fileName, bytes) ? { error: "Source content does not match a supported archive or UTF-8 source file", code: "FILE_CONTENT_MISMATCH" } : attachment.purpose === "CHAT" ? chatRejection(attachment.fileMime, bytes, attachment.fileName) : null;
   const alreadyComplete = NextResponse.json({ error: "Upload is already complete" }, { status: 409 });
   if (rejection) {
     const { count } = await prisma.attachment.updateMany({ where: { id: attachment.id, status: "PENDING" }, data: { status: "REJECTED" } });

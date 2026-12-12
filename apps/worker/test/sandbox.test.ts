@@ -152,18 +152,19 @@ test.skipIf(!process.env.DOCKER_TESTS)("pytest ignores addopts from a patched py
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
 
-test("malformed patches return the normal patch error", async () => {
+test.skipIf(!process.env.DOCKER_TESTS)("malformed patches return the normal patch error", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "br-malformed-"));
   try {
     const snapshotPath = path.join(root, "base.tar.gz"), patchPath = path.join(root, "bad.patch");
-    expect((await command(["tar", "czf", snapshotPath, "--files-from", "/dev/null"], root)).code).toBe(0);
+    await writeFile(path.join(root, "safe.ts"), "export const value = 42;\n");
+    expect((await command(["tar", "czf", snapshotPath, "-C", root, "safe.ts"], root)).code).toBe(0);
     await writeFile(patchPath, "not a patch\n");
     const result = await runInSandbox({ snapshotPath, patchPath, framework: "VITEST", installCommand: "", files: [{ id: "x", path: "__bloodyroar__/x.test.ts", code: "" }] });
     expect(result.status).toBe("error");
     expect(result.log).toContain("Patch does not apply");
     expect(result.log).not.toContain("Command failed");
   } finally { await rm(root, { recursive: true, force: true }); }
-});
+}, 60_000);
 
 test.skipIf(!process.env.DOCKER_TESTS)("Vitest preserves project alias and runs locked files outside project include", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "br-alias-")), source = path.join(root, "source");

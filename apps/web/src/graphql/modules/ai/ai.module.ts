@@ -1,3 +1,4 @@
+import { sourceReleased } from "@bloody-roar/shared/source-security";
 import { sanitizeSourceContext } from "@bloody-roar/shared/source-privacy";
 import { IssueStatus, TestCasePriority, TestCaseSource } from "@bloody-roar/database";
 import { Prisma, type AILog, type TestCase as TestCaseModel, type TestGenRun } from "@bloody-roar/database";
@@ -168,7 +169,7 @@ builder.mutationField("generateTestCases", (t) =>
       if (issue.status !== IssueStatus.OPEN) throw gqlError("Acceptance criteria cannot be changed after a developer is selected", "ISSUE_NOT_EDITABLE");
 
       const source = await ctx.db.sourceSnapshot.findUnique({ where: { issueId: issue.id } });
-      const executable = source?.status === "READY";
+      const executable = !!source && sourceReleased(source);
       if (executable && source.framework && issue.category === "BUG_FIX") throw gqlError("Save a bug brief and start verified generation for this bounty", "BUG_BRIEF_REQUIRED");
       if (focusFiles?.length) {
         const tree = new Set(((source?.fileTree ?? []) as Array<{ path: string }>).map((file) => file.path));
@@ -274,8 +275,8 @@ builder.mutationField("saveIssueBrief", (t) => t.field({
     const user = requireAuth(ctx);
     return ctx.db.$transaction(async (tx) => {
       await lockCriteriaIssue(tx, issueId, user.id);
-      const issue = await tx.issue.findUniqueOrThrow({ where: { id: issueId }, select: { category: true, briefHash: true, sourceSnapshot: { select: { status: true, fileTree: true, skeleton: true } } } });
-      if (issue.category !== "BUG_FIX" || issue.sourceSnapshot?.status !== "READY") throw gqlError("A bug brief requires a bug fix with a ready source snapshot", "BAD_USER_INPUT");
+      const issue = await tx.issue.findUniqueOrThrow({ where: { id: issueId }, select: { category: true, briefHash: true, sourceSnapshot: { select: { status: true, securityStatus: true, securityReport: true, contentHash: true, acknowledgement: true, fileTree: true, skeleton: true } } } });
+      if (issue.category !== "BUG_FIX" || (!issue.sourceSnapshot || !sourceReleased(issue.sourceSnapshot))) throw gqlError("A bug brief requires a bug fix with a ready source snapshot", "BAD_USER_INPUT");
       let masked: unknown;
       try {
         if (input.length > 150_000) throw new Error("Brief is too long");
@@ -307,7 +308,7 @@ builder.mutationField("clarifyBugBrief", (t) => t.string({
     if (!issue) throw gqlError("Task not found", "NOT_FOUND");
     if (issue.clientId !== user.id) throw gqlError("Only the task owner can clarify the bug brief", "FORBIDDEN");
     const source = issue.sourceSnapshot;
-    if (issue.status !== IssueStatus.OPEN || issue.category !== "BUG_FIX" || source?.status !== "READY") throw gqlError("A bug brief requires an open bug fix with a ready source snapshot", "BAD_USER_INPUT");
+    if (issue.status !== IssueStatus.OPEN || issue.category !== "BUG_FIX" || (!source || !sourceReleased(source))) throw gqlError("A bug brief requires an open bug fix with a ready source snapshot", "BAD_USER_INPUT");
     if (input.length > 20_000) throw gqlError("Brief is too long", "BAD_USER_INPUT");
     let draft;
     try { draft = DraftBrief.parse(JSON.parse(input)); } catch { throw gqlError("Invalid bug brief JSON", "BAD_USER_INPUT"); }
@@ -362,7 +363,7 @@ builder.mutationField("startTestGeneration", (t) => t.field({
       await lockCriteriaIssue(tx, issueId, user.id);
       const issue = await tx.issue.findUniqueOrThrow({ where: { id: issueId }, include: { sourceSnapshot: true } });
       const source = issue.sourceSnapshot;
-      if (issue.category !== "BUG_FIX" || !issue.briefHash || !issue.brief || !source?.sha256 || !source.storagePath || !source.framework || source.status !== "READY") {
+      if (issue.category !== "BUG_FIX" || !issue.briefHash || !issue.brief || !source?.sha256 || !source.storagePath || !source.framework || !sourceReleased(source)) {
         throw gqlError("Generation requires a saved bug brief and an executable source snapshot", "BAD_USER_INPUT");
       }
       const brief = parseOrThrow(BugBrief, issue.brief);

@@ -13,6 +13,7 @@
     "./source-privacy": "./src/source-privacy.ts",
     "./test-runner": "./src/test-runner.ts",
     "./patch-scan": "./src/patch-scan.ts",
+    "./lint-patch": "./src/lint-patch.ts",
     "./test-verdict": "./src/test-verdict.ts",
     "./ai/model-router": "./src/ai/model-router.ts",
     "./ai/hash": "./src/ai/hash.ts",

@@ -2,6 +2,7 @@
 import { alertsJob } from "../alerts";
 import { sourceSnapshotJob } from "./source-snapshot";
 import { testRunsJob } from "./test-runs";
+import { reviewsJob } from "./reviews";
 import { bugProbeJob } from "./bug-probes";
 import { testgenJob } from "./testgen";
 import { autoClaimJob } from "./auto-claim";
@@ -14,4 +15,4 @@ import { reservationsJob } from "./reservations";
 import { reconciliationJob } from "./reconciliation";
 import { contractConfigJob } from "./contract-config";
 
-export const jobs: Job[] = [indexerJob, intentsJob, reservationsJob, deadlinesJob, reconciliationJob, alertsJob, cleanupJob, contractConfigJob, autoClaimJob, sourceSnapshotJob, testRunsJob, testgenJob, bugProbeJob];
+export const jobs: Job[] = [indexerJob, intentsJob, reservationsJob, deadlinesJob, reconciliationJob, alertsJob, cleanupJob, contractConfigJob, autoClaimJob, sourceSnapshotJob, testRunsJob, reviewsJob, testgenJob, bugProbeJob];

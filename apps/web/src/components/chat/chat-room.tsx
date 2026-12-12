@@ -347,7 +347,7 @@ export function ChatRoom({
             {context && <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[color:var(--ink-3)]">
               <span className={`badge ${issueStatus(context.status).badge}`}>{issueStatus(context.status).label}</span>
               {context.deliveryDeadline && <span>Due {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(context.deliveryDeadline))}</span>}
-              {context.canOpenIssue ? <Link href={`/issues/${issueId}?tab=overview`} className="text-[color:var(--link)] underline-offset-2 hover:text-[color:var(--link-h)] hover:underline">{criteriaCount}</Link> : <span>{criteriaCount}</span>}
+              {context.canOpenIssue ? <Link href={`/issues/${issueId}?tab=overview&checks=open`} className="text-[color:var(--link)] underline-offset-2 hover:text-[color:var(--link-h)] hover:underline">{criteriaCount}</Link> : <span>{criteriaCount}</span>}
             </p>}
           </div>
         </div>

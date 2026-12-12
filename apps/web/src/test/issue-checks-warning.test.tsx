@@ -161,14 +161,15 @@ describe("workroom discussion and bounty management", () => {
     expect(replace).toHaveBeenCalledWith("/issues/issue?tab=delivery", { scroll: false });
   });
 
-  it("follows a link to another tab of the same bounty, such as the chat's criteria link", async () => {
+  it("follows the chat's criteria link from the Chat tab to the expanded source and checks", async () => {
     window.history.replaceState(null, "", "/issues/issue?tab=chat");
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const view = renderIssue(client);
     expect(await screen.findByRole("tab", { name: /bounty chat/i })).toHaveAttribute("aria-selected", "true");
-    window.history.pushState(null, "", "/issues/issue?tab=overview");
+    window.history.pushState(null, "", "/issues/issue?tab=overview&checks=open");
     view.rerender(<QueryClientProvider client={client}><IssueDetailView issueId="issue" /></QueryClientProvider>);
     expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Source & checks").closest("details")).toHaveAttribute("open");
   });
 
   it("saves the selected tab in the URL", async () => {

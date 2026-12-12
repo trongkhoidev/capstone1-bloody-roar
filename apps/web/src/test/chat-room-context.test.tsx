@@ -44,7 +44,13 @@ describe("chat room context and prompts (US-172)", () => {
     expect(screen.queryByText(/private workroom/)).toBeNull();
     expect(await screen.findByText("In progress")).toBeInTheDocument();
     expect(screen.getByText(/^Due /)).toHaveTextContent(/20, 2026/);
-    expect(screen.getByRole("link", { name: /1 criterion/ })).toHaveAttribute("href", "/issues/issue?tab=overview");
+    expect(screen.getByRole("link", { name: /1 criterion/ })).toHaveAttribute("href", "/issues/issue?tab=overview&checks=open");
+  });
+
+  it("shows the escrow deadline in a funded room when the issue has none", async () => {
+    issue = { ...issue, deliveryDeadline: null, reservation: { deliveryDeadline: "2026-12-18T10:00:00Z" } };
+    await open();
+    expect(await screen.findByText(/^Due /)).toHaveTextContent(/20, 2026/);
   });
 
   it("shows the agreed deadline from the funding reservation while the bounty awaits funding", async () => {
@@ -57,7 +63,7 @@ describe("chat room context and prompts (US-172)", () => {
   it("still links to the criteria when none is approved yet", async () => {
     cases = [];
     await open();
-    expect(await screen.findByRole("link", { name: /0 criteria/ })).toHaveAttribute("href", "/issues/issue?tab=overview");
+    expect(await screen.findByRole("link", { name: /0 criteria/ })).toHaveAttribute("href", "/issues/issue?tab=overview&checks=open");
   });
 
   it("refreshes status and prompts when the server reports a change", async () => {

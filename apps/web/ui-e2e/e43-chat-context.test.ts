@@ -12,7 +12,7 @@ const browserExpect = baseBrowserExpect.configure({ timeout: 120_000 });
 beforeAll(async () => { assertTestDatabase(process.env.TEST_DATABASE_URL); browser = await chromium.launch({ channel: "chrome" }); }, 120_000);
 afterAll(() => browser?.close());
 
-test("E43: chat header shows the agreed deadline, links to the criteria and follows the escrow live (US-172)", async () => {
+test("E43: chat header shows the agreed deadline, opens the source and checks from the inbox and the Chat tab, and follows the escrow live (US-172)", async () => {
   const f = await fixture();
   const applicationChat = await gqlAs(f.client, `mutation($id: ID!) { openApplicationChat(applicationId: $id) }`, { id: f.applicationId });
   expect(applicationChat.errors).toBeUndefined();
@@ -30,6 +30,10 @@ test("E43: chat header shows the agreed deadline, links to the criteria and foll
   const applicant = await pageAs(f.developer, `/messages?c=${applicationRoom}`);
   await browserExpect(chat(applicant).getByText("Open", { exact: true })).toBeVisible();
   await browserExpect(chat(applicant).getByRole("group", { name: "Suggested questions" })).toBeVisible();
+  const owner = await pageAs(f.client, `/messages?c=${applicationRoom}`);
+  await chat(owner).getByRole("link", { name: /1 criterion/ }).click();
+  await browserExpect(owner.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true");
+  await browserExpect(owner.locator("details#source-checks")).toHaveAttribute("open", "");
 
   const selection = await gql(`mutation($issue: ID!, $application: ID!, $deadline: String!) { selectDeveloper(issueId: $issue, applicationId: $application, deliveryDeadline: $deadline) { id } }`,
     { issue: f.issueId, application: f.applicationId, deadline: f.deadline }, (await login(walletOf(f, f.client))).cookie);
@@ -64,6 +68,7 @@ test("E43: chat header shows the agreed deadline, links to the criteria and foll
     await expectDue(client);
     await chat(client).getByRole("link", { name: /1 criterion/ }).click();
     await browserExpect(client.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true");
+    await browserExpect(client.locator("#source-checks")).toBeFocused();
 
     const developer = await pageAs(f.developer, `/issues/${f.issueId}?tab=chat`);
     await browserExpect(chat(developer).getByText("In progress", { exact: true })).toBeVisible();

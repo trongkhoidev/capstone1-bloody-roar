@@ -83,6 +83,12 @@ describe("BloodyRoarEscrow", () => {
     return escrow.getDispute(id);
   }
 
+  async function expectCredits(clientAmount: bigint, developerAmount: bigint, fee: bigint) {
+    expect(await escrow.claimable(client.address)).to.equal(clientAmount);
+    expect(await escrow.claimable(developer.address)).to.equal(developerAmount);
+    expect(await escrow.claimable(feeRecipient.address)).to.equal(fee);
+  }
+
   beforeEach(deployFixture);
 
   describe("deployment and prospective governance", () => {
@@ -503,6 +509,7 @@ describe("BloodyRoarEscrow", () => {
       await time.setNextBlockTimestamp(deadline);
       await escrow.connect(outsider).finalizeRuling("unchallenged");
       expect((await escrow.getEscrow("unchallenged")).resolutionKind).to.equal(5);
+      await expectCredits(USDC(275), USDC(750), USDC(75));
     });
 
     it("enforces a 24-hour transparency notice after the one final ruling", async () => {
@@ -516,6 +523,7 @@ describe("BloodyRoarEscrow", () => {
       await expect(escrow.finalizeRuling("final")).to.be.revertedWithCustomError(escrow, "RulingNotReady");
       await time.setNextBlockTimestamp(deadline);
       await escrow.connect(outsider).finalizeRuling("final");
+      await expectCredits(USDC(440), USDC(600), USDC(60));
     });
 
     it("makes fallback win exactly at the no-initial-ruling timeout", async () => {
@@ -532,10 +540,11 @@ describe("BloodyRoarEscrow", () => {
       ).to.be.revertedWithCustomError(escrow, "ArbiterStallDeadlineReached");
       await escrow.connect(outsider).finalizeArbiterTimeoutSplit("initial-stall");
       expect((await escrow.getEscrow("initial-stall")).resolutionKind).to.equal(6);
+      await expectCredits(USDC(550), USDC(500), USDC(50));
     });
 
     it("makes fallback win exactly at the no-final-ruling timeout", async () => {
-      await reachInitialRuling("final-stall", 5_000n);
+      await reachInitialRuling("final-stall", 8_000n);
       await escrow.connect(client).challengeRuling("final-stall");
       const d = await escrow.getDispute("final-stall");
       const deadline = d.challengedAt + 30n * BigInt(DAY);
@@ -544,6 +553,7 @@ describe("BloodyRoarEscrow", () => {
         escrow.connect(arbiter).postFinalRuling("final-stall", 5_000, hash("too late")),
       ).to.be.revertedWithCustomError(escrow, "ArbiterStallDeadlineReached");
       await escrow.connect(outsider).finalizeArbiterTimeoutSplit("final-stall");
+      await expectCredits(USDC(550), USDC(500), USDC(50));
     });
 
     it("allows mutual settlement from every unresolved dispute phase", async () => {

@@ -41,9 +41,24 @@ Bloody-Roar is a bounty marketplace: clients post issues, developers apply and d
 - Test from the CLI only (Vitest, Playwright, `bun test`, `curl`). Do not drive a real browser through screenshots or clicks.
 - Manual local stack (Postgres on `localhost:5433`, Hardhat node, web on `:4010`): `docs/LOCAL_DEV.md`.
 
+## QA Test Cases
+
+- The QA test cases are in the Drive folder `https://drive.google.com/drive/folders/1MvAPZzR6nInA71gDqKin9ZMMrMtMCPlb`: `testCase_Sprint-N.xlsx`, sheet `Test Cases` (ID, FR, Priority, Test Steps, Expected Result, Status, Bug / Jira ID). Each sprint has two copies; use the newest by `modifiedTime`. The files are read-only for agents: never try to edit them.
+- Read them with the Drive/Sheets connector. If your agent has no Drive access, ask the user for a local `.xlsx` path.
+- Before starting a feature or fix, find the cases for its FR or module and treat the Expected Result as the acceptance criteria.
+- When you finish or stop, give every matching case ID one status from the sheet's own rules:
+  - `Pass`: you ran the steps or a real test (Vitest, E2E, `curl`) and every Expected Result held. Name the test or command as evidence.
+  - `Fail`: at least one actual result differs from the Expected Result. Write the actual result and the bug or Jira key (`US-N`).
+  - `Blocked`: you ran it but a dependency or environment was missing. Write the reason.
+  - `Not Run`: not implemented yet, out of scope, or not executed. Write why.
+- Never mark `Pass` from reading code or from memory. If you did not run it, it is `Not Run`.
+- Write the result to `docs/test-progress/<US-N>.md` (create it if missing): one table with columns `Case ID | Status | Evidence / actual result | Bug`, plus the date and commit hash. Update the same file on later runs; do not make a new one.
+- Put the same table, plus counts of Pass/Fail/Blocked/Not Run, in your final reply so the user can follow progress.
+
 ## Before Finishing
 
 - Run `bun run typecheck` and `bun run lint` from the repo root, plus the tests for the area you touched.
+- Update the QA test case statuses (see "QA Test Cases").
 - Say what you ran and what you skipped.
 
 ## Jira

@@ -10,8 +10,8 @@ export async function command(args: string[], cwd: string, timeoutMs = 120_000, 
     if (io) child.stdin!.on("error", () => undefined).end(io.stdin);
     let log = "", timedOut = false;
     const collect = (chunk: string) => { log = (log + chunk).slice(-outputLimit); };
-    child.stdout.setEncoding("utf8").on("data", io?.stdout ?? collect);
-    child.stderr.setEncoding("utf8").on("data", collect);
+    child.stdout!.setEncoding("utf8").on("data", io?.stdout ?? collect);
+    child.stderr!.setEncoding("utf8").on("data", collect);
     const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeoutMs);
     child.once("error", (error) => { clearTimeout(timer); reject(error); });
     child.once("close", (code) => { clearTimeout(timer); resolve({ code: code ?? -1, log, timedOut }); });

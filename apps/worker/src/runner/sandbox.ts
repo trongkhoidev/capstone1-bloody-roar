@@ -94,7 +94,7 @@ export function dependencyCacheDir(snapshotDir: string, sha256: string, framewor
 let activeContainers = 0;
 const containerWaiters: (() => void)[] = [];
 
-async function docker(work: string, framework: SandboxSource["framework"], script: string, network: "none" | "bridge", timeout: number, run?: { nonce: string; probeNonce?: string; report: (chunk: string) => void }) {
+async function docker(work: string, framework: SandboxSource["framework"], script: string, network: "none" | "bridge", timeout: number, run?: { nonce: string; probeNonce?: string | undefined; report: (chunk: string) => void }) {
   const queuedAt = performance.now();
   if (activeContainers >= 2) await new Promise<void>(resolve => containerWaiters.push(resolve));
   else activeContainers++;

@@ -1336,8 +1336,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         <>
                           {deliveries.map((sub, idx) => renderSubmission(sub, deliveries.length - idx))}
                           {testDrafts.length > 0 && <details>
-                            <summary>Earlier test drafts ({testDrafts.length})</summary>
-                            {testDrafts.map(sub => renderSubmission(sub))}
+                            <summary className="cursor-pointer text-sm text-[var(--ink-2)]">Earlier test drafts (<span className="mono">{testDrafts.length}</span>)</summary>
+                            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>{testDrafts.map(sub => renderSubmission(sub))}</div>
                           </details>}
                         </>
                       )}

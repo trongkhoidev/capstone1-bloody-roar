@@ -32,5 +32,12 @@ it("keeps the section visible when a budget left planned cases unconfirmed or no
 it("shows measured oracle blockers with an exact-example recovery action", () => {
   const run: TestGenRun = { id: "r", status: "DONE", stage: null, repairAttempt: null, error: null, examples: JSON.stringify([{ id: "SC-1", status: "needs_info", reason: "ORACLE_TYPE_CONFIRMATION" }]), needsInfo: JSON.stringify([{ exampleId: "SC-1", received: '\"0\"', clientActual: "1" }]) };
   render(<TestGenerationProgress run={run} {...props} />);
-  expect(screen.getByText(/Confirm the exact call and required return contract as a bug brief example/)).toBeVisible();
+  expect(screen.getByText(/Confirm the exact result in your bug brief, then generate again/)).toBeVisible();
+});
+
+it("explains a type mismatch without internal planning terms", () => {
+  const run: TestGenRun = { id: "r", status: "DONE", stage: null, repairAttempt: null, error: null, examples: JSON.stringify([{ id: "SC-1", status: "needs_info", reason: "ORACLE_TYPE_CONFIRMATION" }]), needsInfo: JSON.stringify([{ exampleId: "SC-1", received: '"0"', clientActual: "1" }]) };
+  const { container } = render(<TestGenerationProgress run={run} {...props} />);
+  expect(container.textContent).not.toMatch(/hypothesis|oracle|derivation|discrimination|obligation|SC case/i);
+  expect(screen.getByText(/Your code returns "0", and you expect 1, which is a different type/)).toBeVisible();
 });

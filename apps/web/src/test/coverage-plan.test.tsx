@@ -33,12 +33,20 @@ const view = (): PlanView => ({
 });
 
 describe("coverage plan card", () => {
+  it("keeps technical plan terms out of the visible summary", () => {
+    const { container } = render(<CoveragePlanCard view={view()} busy={false} onConfirm={vi.fn()} />);
+    const visible = container.cloneNode(true) as HTMLElement;
+    visible.querySelectorAll("details").forEach((item) => item.remove());
+    expect(visible.textContent).not.toMatch(/hypothesis|oracle|derivation|discrimination|obligation|SC case/i);
+    expect(screen.getByText("Requirements with no test yet")).toBeVisible();
+    expect(screen.getByText(/we aim for/)).toHaveTextContent("Severity high: we aim for 15–30 tests.");
+  });
   it("keeps verified, waiting, unconfirmed and not-run counts apart and says it is not line coverage", () => {
     render(<CoveragePlanCard view={view()} busy={false} onConfirm={vi.fn()} />);
-    expect(screen.getByText(/9 verified · 2 need your answer · 1 not confirmed twice · 1 not run · 1 dropped/)).toBeInTheDocument();
-    expect(screen.getByText(/not measured line or branch coverage/)).toBeInTheDocument();
-    expect(screen.getByText(/aims for 15 to 30 cases/)).toBeInTheDocument();
-    expect(screen.getByText(/It never approves a test/)).toBeInTheDocument();
+    expect(screen.getByText((_, element) => element?.tagName === "P" && !!element.textContent?.includes("9 verified · 2 need your answer · 1 ran once · 1 not run yet · 1 left out"))).toBeInTheDocument();
+    expect(screen.getByText(/They check behaviour, not line coverage/)).toBeInTheDocument();
+    expect(screen.getByText(/we aim for/)).toHaveTextContent("15–30 tests");
+    expect(screen.getByText("Technical details")).toBeInTheDocument();
     expect(screen.getByText(/Only 12 cases could be grounded/)).toBeInTheDocument();
     expect(screen.getByText("A zero amount is handled as specified")).toBeInTheDocument();
     expect(screen.getByText(/src\/fees.test.ts/)).toBeInTheDocument();
@@ -76,7 +84,8 @@ describe("coverage plan card", () => {
     render(<PlanDetails validation={validation} expectBaseFail />);
     expect(screen.getByText('computeFee(49, "VIP")')).toBeInTheDocument();
     expect(screen.getByText(/AI-inferred calculation floor\(\$1 \* 100 \/ 10000\), proposed from “VIP pays 100 basis points”/)).toBeInTheDocument();
-    expect(screen.getByText(/applies the minimum fee to VIP/)).toBeInTheDocument();
+    expect(screen.getByText("VIP never pays the minimum")).toBeInTheDocument();
+    expect(screen.getByText(/AI fault hypothesis: applies the minimum fee to VIP/)).toBeInTheDocument();
     expect(screen.getByText(/The current code returned 50. The expected value fails on it, confirmed in a second independent run/)).toBeInTheDocument();
     expect(obligationOf(validation)).toBe("O-1");
     expect(obligationOf("not json")).toBeNull();

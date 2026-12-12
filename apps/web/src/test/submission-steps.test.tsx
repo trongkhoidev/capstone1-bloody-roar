@@ -159,7 +159,10 @@ it("groups earlier test drafts separately from the first submitted delivery", as
   });
   await openDelivery();
   expect(screen.getAllByText(/^Delivery v/).map(node => node.textContent)).toEqual(["Delivery v1"]);
-  const details = screen.getByText("Earlier test drafts (3)").closest("details")!;
+  const summary = screen.getByText((_, element) => element?.tagName === "SUMMARY" && element.textContent === "Earlier test drafts (3)");
+  expect(summary).toHaveClass("cursor-pointer", "text-sm", "text-[var(--ink-2)]");
+  expect(summary.querySelector(".mono")).toHaveTextContent("3");
+  const details = summary.closest("details")!;
   expect(details).not.toHaveAttribute("open");
   expect(within(details).getAllByText("Test draft")).toHaveLength(3);
   expect(within(details).getByText("Some checks failed")).not.toBeVisible();

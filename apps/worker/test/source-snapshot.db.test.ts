@@ -58,6 +58,9 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("builds
       "src/a.ts": "export function sum(a: number, b: number) { return a + b; }",
       ".next/x.js": "export const artifact = 1;",
       "repomix.config.json": JSON.stringify({ ignore: { customPatterns: ["src/**"] } }),
+      "config/secrets.json": JSON.stringify({ database: { password: ["BRQA", "R6", "CANARY", "A"].join("_") }, webhookToken: ["BRQA", "R6", "CANARY", "B"].join("_") }),
+      "src/settings.json": JSON.stringify({ smtpPassword: ["BRQA", "R6", "CANARY", "C"].join("_") }),
+      ".npmrc": "//registry.npmjs.org/:_authToken=" + ["BRQA", "R6", "CANARY", "D"].join("_"),
     };
     expect((await command(["python3", "-c", "import json,sys,zipfile\nwith zipfile.ZipFile(sys.argv[1], 'w') as z:\n for name,content in json.loads(sys.argv[2]).items(): z.writestr(name,content)", zip, JSON.stringify(files)], root)).code).toBe(0);
     const archive = await readFile(zip);
@@ -67,11 +70,25 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("builds
       fileUrl: `/api/uploads?key=${wallet}/source.zip`, sha256: createHash("sha256").update(archive).digest("hex"),
     } });
     await prisma.sourceSnapshot.create({ data: { issueId: issue.id, attachmentId: attachment.id } });
-    await sourceSnapshotJob.run({ db: prisma, config: { testRunnerEnabled: true, snapshotDir: path.join(root, "snapshots") }, now: () => new Date(), log: { warn() {} } } as unknown as JobContext);
+    const ctx = { db: prisma, config: { testRunnerEnabled: false, snapshotDir: path.join(root, "snapshots") }, now: () => new Date(), log: { warn() {} } } as unknown as JobContext;
+    await sourceSnapshotJob.run(ctx);
+    const warning = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { issueId: issue.id } });
+    expect(warning).toMatchObject({ status: "FAILED", securityStatus: "WARNING", context: null, skeleton: null });
+    const { parseSecurityReport } = await import("@bloody-roar/shared/source-security");
+    const report = parseSecurityReport(warning.securityReport);
+    expect(report?.complete).toBe(true);
+    await prisma.sourceSnapshot.update({ where: { id: warning.id }, data: { status: "PENDING", acknowledgement: report!.version, acknowledgedBy: user.id, acknowledgedAt: new Date(), attempt: { increment: 1 } } });
+    await sourceSnapshotJob.run(ctx);
     const snapshot = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { issueId: issue.id } });
     expect(snapshot.status, snapshot.error ?? "").toBe("READY");
     expect(snapshot.skeleton).toMatchObject({ "src/a.ts": expect.stringContaining("function sum") });
     expect(Object.keys(snapshot.skeleton ?? {})).not.toContain(".next/x.js");
+    expect(JSON.stringify(snapshot)).not.toContain("BRQA_R6_CANARY");
+    const unpacked = path.join(root, "unpacked"); await mkdir(unpacked);
+    expect((await command(["tar", "xzf", snapshot.storagePath!, "-C", unpacked], root)).code).toBe(0);
+    expect(await readFile(path.join(unpacked, "config/secrets.json"), "utf8")).toBe(files["config/secrets.json"]);
+    expect(await readFile(path.join(unpacked, "src/settings.json"), "utf8")).toBe(files["src/settings.json"]);
+    expect(await readFile(path.join(unpacked, ".npmrc"), "utf8")).toBe(files[".npmrc"]);
     expect(await readdir(path.join(root, "deps-cache")).catch(() => [])).toHaveLength(0);
     await prepareDependencies({ snapshotPath: snapshot.storagePath!, framework: "VITEST", cacheDir: dependencyCacheDir(path.join(root, "snapshots"), snapshot.sha256!, "VITEST") });
     expect(await readdir(path.join(root, "deps-cache"))).toHaveLength(1);
@@ -83,3 +100,85 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("builds
     await rm(upload, { recursive: true, force: true });
   }
 }, 300_000);
+
+test.skipIf(!process.env.TEST_DATABASE_URL)("runtime discoveries quarantine downloads and stale reports cannot quarantine a replacement", async () => {
+  const { assertTestDatabase } = await import("@bloody-roar/database/test-guard");
+  assertTestDatabase(process.env.TEST_DATABASE_URL);
+  const { observeSourceSecurity } = await import("../src/runner/source-security");
+  const { sourceReleased } = await import("@bloody-roar/shared/source-security");
+  const wallet = randomUUID();
+  const user = await prisma.user.create({ data: { walletAddress: wallet } });
+  const token = await prisma.token.create({ data: { name: "Runtime guard", symbol: "RG", address: wallet, decimals: 6, chainId: 31337 } });
+  const issue = await prisma.issue.create({ data: { clientId: user.id, tokenId: token.id, title: "Runtime detection", description: "Guard report lifecycle", category: "BUG_FIX", bountyAmount: 1 } });
+  const passed = { version: "a".repeat(64), contentHash: "b".repeat(64), complete: true, findings: [], engines: { gitleaks: "old", clamav: "old" }, issues: [], scanMs: 1 };
+  try {
+    const source = await prisma.sourceSnapshot.create({ data: { issueId: issue.id, status: "READY", securityStatus: "PASSED", securityReport: passed, contentHash: passed.contentHash, storagePath: "/tmp/old-source", sha256: "old-sha" } });
+    const blocked = { ...passed, version: "c".repeat(64), findings: [{ kind: "malware" as const, severity: "CRITICAL" as const, confidence: "HIGH" as const, path: "payload", rule: "Test.Signature", engine: "clamav", message: "Signature detected", action: "Replace source", evidence: "[redacted; see rule and location]" }] };
+    await expect(observeSourceSecurity(prisma, source)(blocked)).rejects.toThrow("Source security decision changed");
+    const saved = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { id: source.id } });
+    expect(saved).toMatchObject({ status: "FAILED", securityStatus: "BLOCKED", acknowledgement: null });
+    expect(sourceReleased(saved)).toBe(false);
+    await prisma.sourceSnapshot.update({ where: { id: source.id }, data: { status: "PENDING", attempt: { increment: 1 }, sha256: "replacement" } });
+    await expect(observeSourceSecurity(prisma, source)(blocked)).rejects.toThrow();
+    expect(await prisma.sourceSnapshot.findUniqueOrThrow({ where: { id: source.id } })).toMatchObject({ status: "PENDING", sha256: "replacement", attempt: source.attempt + 1 });
+  } finally {
+    await prisma.issue.delete({ where: { id: issue.id } }); await prisma.token.delete({ where: { id: token.id } }); await prisma.user.delete({ where: { id: user.id } });
+  }
+});
+
+test.skipIf(!process.env.TEST_DATABASE_URL)("runtime extraction failures revoke source release before dependencies or tests run", async () => {
+  const { observeSourceSecurity } = await import("../src/runner/source-security");
+  const { runInSandbox } = await import("../src/runner/sandbox");
+  const { sourceReleased } = await import("@bloody-roar/shared/source-security");
+  const root = await mkdtemp(path.join(tmpdir(), "br-runtime-extract-"));
+  const wallet = randomUUID();
+  const user = await prisma.user.create({ data: { walletAddress: wallet } });
+  const token = await prisma.token.create({ data: { name: "Runtime extraction", symbol: "RE", address: wallet, decimals: 6, chainId: 31337 } });
+  const passed = { version: "a".repeat(64), contentHash: "b".repeat(64), complete: true, findings: [], engines: { gitleaks: "fixture", clamav: "fixture" }, issues: [], scanMs: 1 };
+  try {
+    const snapshotPath = path.join(root, "unreadable.tar.gz");
+    await Bun.write(snapshotPath, "not an archive");
+    for (const boundary of ["dependencies", "runner"]) {
+      const issue = await prisma.issue.create({ data: { clientId: user.id, tokenId: token.id, title: boundary, description: "Unreadable snapshot", category: "BUG_FIX", bountyAmount: 1 } });
+      const source = await prisma.sourceSnapshot.create({ data: { issueId: issue.id, status: "READY", securityStatus: "PASSED", securityReport: passed, contentHash: passed.contentHash, storagePath: snapshotPath, sha256: "old-sha" } });
+      const input = { snapshotPath, framework: "VITEST" as const, onSecurityReport: observeSourceSecurity(prisma, source) };
+      if (boundary === "dependencies") await expect(prepareDependencies({ ...input, cacheDir: path.join(root, "cache") })).rejects.toThrow();
+      else expect((await runInSandbox({ ...input, installCommand: "", files: [{ id: "test", path: "__bloodyroar__/check.test.ts", code: 'throw new Error("MUST_NOT_EXECUTE")' }] })).status).toBe("error");
+      const saved = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { id: source.id } });
+      expect(saved).toMatchObject({ status: "FAILED", securityStatus: "INCOMPLETE", acknowledgement: null, context: null });
+      expect(sourceReleased(saved)).toBe(false);
+      expect(await readdir(path.join(root, "cache")).catch(() => [])).toEqual([]);
+    }
+  } finally {
+    await prisma.issue.deleteMany({ where: { clientId: user.id } });
+    await prisma.token.delete({ where: { id: token.id } });
+    await prisma.user.delete({ where: { id: user.id } });
+    await rm(root, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test.skipIf(!process.env.TEST_DATABASE_URL)("runtime rescan preserves matching acknowledgement and revokes changed or incomplete reports", async () => {
+  const { observeSourceSecurity } = await import("../src/runner/source-security");
+  const { sourceReleased } = await import("@bloody-roar/shared/source-security");
+  const wallet = randomUUID();
+  const user = await prisma.user.create({ data: { walletAddress: wallet } });
+  const token = await prisma.token.create({ data: { name: "Runtime reports", symbol: "RR", address: wallet, decimals: 6, chainId: 31337 } });
+  const issue = await prisma.issue.create({ data: { clientId: user.id, tokenId: token.id, title: "Runtime warning", description: "Report acknowledgement", category: "BUG_FIX", bountyAmount: 1 } });
+  const warning = { version: "a".repeat(64), contentHash: "b".repeat(64), complete: true, findings: [{ kind: "secret" as const, severity: "HIGH" as const, confidence: "HIGH" as const, path: "settings.ts", rule: "credential-literal", engine: "br-static", message: "Possible credential", action: "Rotate and review", evidence: "[redacted; see rule and location]" }], engines: { gitleaks: "fixture", clamav: "fixture" }, issues: [], scanMs: 1 };
+  try {
+    const source = await prisma.sourceSnapshot.create({ data: { issueId: issue.id, status: "READY", securityStatus: "WARNING", securityReport: warning, contentHash: warning.contentHash, acknowledgement: warning.version, acknowledgedBy: user.id, acknowledgedAt: new Date(), storagePath: "/tmp/warning-source", sha256: "warning-sha", context: "source context" } });
+    await observeSourceSecurity(prisma, source)(warning);
+    expect(sourceReleased(await prisma.sourceSnapshot.findUniqueOrThrow({ where: { id: source.id } }))).toBe(true);
+    await expect(observeSourceSecurity(prisma, source)({ ...warning, version: "c".repeat(64) })).rejects.toThrow("Source security decision changed");
+    expect(await prisma.sourceSnapshot.findUniqueOrThrow({ where: { id: source.id } })).toMatchObject({ status: "FAILED", securityStatus: "WARNING", acknowledgement: null, acknowledgedBy: null, acknowledgedAt: null, context: null });
+    await prisma.sourceSnapshot.update({ where: { id: source.id }, data: { status: "READY", acknowledgement: warning.version, acknowledgedBy: user.id, acknowledgedAt: new Date() } });
+    await expect(observeSourceSecurity(prisma, source)({ ...warning, complete: false, issues: ["Scanner unavailable"] })).rejects.toThrow("Source security decision changed");
+    const saved = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { id: source.id } });
+    expect(saved).toMatchObject({ status: "FAILED", securityStatus: "INCOMPLETE", acknowledgement: null });
+    expect(sourceReleased(saved)).toBe(false);
+  } finally {
+    await prisma.issue.delete({ where: { id: issue.id } });
+    await prisma.token.delete({ where: { id: token.id } });
+    await prisma.user.delete({ where: { id: user.id } });
+  }
+});

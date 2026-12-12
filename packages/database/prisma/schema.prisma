@@ -506,6 +506,7 @@ model Attachment {
   status     AttachmentStatus @default(PENDING)
   createdAt  DateTime @default(now())
   reports    Report[]
+  sourceInputs SourceSnapshot[] @relation("SourceInputs")
 
   @@index([issueId])
   @@index([messageId])
@@ -1184,6 +1185,13 @@ model SourceSnapshot {
   ref String?
   commitSha String?
   attachmentId String?
+  attachments Attachment[] @relation("SourceInputs")
+  securityStatus String @default("PENDING")
+  securityReport Json?
+  contentHash String?
+  acknowledgement String?
+  acknowledgedBy String?
+  acknowledgedAt DateTime?
   framework TestFramework?
   installCommand String?
   storagePath String?
@@ -1191,9 +1199,13 @@ model SourceSnapshot {
   context String?
   fileTree Json?
   skeleton Json?
+  symbols Json?
   status SourceSnapshotStatus @default(PENDING)
   processingToken String?
   attempts Int @default(0)
+  attempt Int @default(1)
+  requestedAt DateTime @default(now())
+  errorCode String?
   error String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

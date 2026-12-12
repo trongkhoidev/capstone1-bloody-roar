@@ -1,3 +1,5 @@
+import { observeSourceSecurity } from "../runner/source-security";
+import { sourceReleased } from "@bloody-roar/shared/source-security";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -34,7 +36,7 @@ export const testRunsJob: Job = {
     try {
       const source = await db.sourceSnapshot.findUnique({ where: { issueId: run.issueId } });
       const cases = await executableCases(db, run.issueId, run.kind === "SUBMISSION");
-      if (!source?.storagePath || !source.framework || source.status !== "READY") throw new Error("Source is not ready");
+      if (!source?.storagePath || !source.framework || !sourceReleased(source)) throw new Error("Source is not ready");
       if (!cases.length || testBundleSha256(cases) !== run.bundleSha256) throw new Error("Criteria changed");
       if (createHash("sha256").update(await readFile(source.storagePath)).digest("hex") !== source.sha256) throw new Error("Source checksum mismatch");
       let patchPath: string | undefined;
@@ -54,7 +56,7 @@ export const testRunsJob: Job = {
         }
         patchPath = path.join(temp, "submission.patch"); await writeFile(patchPath, bytes);
       }
-      const result = await runInSandbox({ snapshotPath: source.storagePath, ...(patchPath ? { patchPath } : { cacheDir: dependencyCacheDir(config.snapshotDir, source.sha256!, source.framework) }), files: cases.map((c) => ({ id: c.id, path: c.testFilePath ?? "", code: c.testCode! })), framework: source.framework, installCommand: source.installCommand ?? "" });
+      const result = await runInSandbox({ onSecurityReport: observeSourceSecurity(db, source), snapshotPath: source.storagePath, ...(patchPath ? { patchPath } : { cacheDir: dependencyCacheDir(config.snapshotDir, source.sha256!, source.framework) }), files: cases.map((c) => ({ id: c.id, path: c.testFilePath ?? "", code: c.testCode! })), framework: source.framework, installCommand: source.installCommand ?? "" });
       await db.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM issues WHERE id = ${run.issueId} FOR UPDATE`;
         const currentSource = await tx.sourceSnapshot.findUnique({ where: { issueId: run.issueId } });

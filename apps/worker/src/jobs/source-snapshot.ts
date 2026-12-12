@@ -1,5 +1,8 @@
+import { guardContainer, scanSource, observeSourceSecurity } from "../runner/source-security";
+import { securityDecision, type SecurityReport } from "@bloody-roar/shared/source-security";
+import { sourceArchive, validateSourceBatch, validSourceContent } from "@bloody-roar/shared/source-upload";
 import { Prisma } from "@bloody-roar/database";
-import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
+import { validSourceRef, validSourceRepo } from "@bloody-roar/shared/source-request";
 import { sensitiveSourceFile } from "@bloody-roar/shared/source-privacy";
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -10,11 +13,22 @@ import { dependencyCacheDir, extractArchive, prepareDependencies, runnerImage } 
 import { readAttachment } from "../storage";
 import type { Job } from "../runtime/scheduler";
 
+export async function sourceProjectRoot(root: string) {
+  let current = root;
+  for (;;) {
+    const entries = await readdir(current, { withFileTypes: true });
+    if (entries.some((entry) => entry.isFile() && ["package.json", "pyproject.toml", "requirements.txt"].includes(entry.name))) return current;
+    if (!entries.some(entry => entry.isDirectory())) return current;
+    if (entries.length !== 1 || !entries[0]!.isDirectory()) return current;
+    current = path.join(current, entries[0]!.name);
+  }
+}
+
 export function detectFramework(files: Record<string, string>) {
   if (files["package.json"] && /"vitest"\s*:/.test(files["package.json"])) return { framework: "VITEST" as const, installCommand: "bun install --ignore-scripts" };
   if (files["requirements.txt"] !== undefined) return { framework: "PYTEST" as const, installCommand: "pip install --only-binary=:all: -r requirements.txt pytest" };
   if (files["pyproject.toml"] !== undefined) return { framework: "PYTEST" as const, installCommand: "pip install --only-binary=:all: project.dependencies pytest" };
-  throw new Error("Unsupported project: need vitest or pytest");
+  return { framework: null, installCommand: null };
 }
 export function sourceContext(files: Record<string, string>, description: string): string {
   const keys = Object.keys(files).filter((key) => !sensitiveSourceFile(key, files[key])).sort(), words = description.toLowerCase().match(/[a-z0-9_]{4,}/g) ?? [];
@@ -27,25 +41,59 @@ export function sourceContext(files: Record<string, string>, description: string
   return context;
 }
 const clientErrors: Array<[RegExp, string]> = [
+  [/^Archive unreadable: multipart/, "Multipart archives are not supported. Upload one complete archive or individual files."],
+  [/^Archive unreadable: encrypted/, "Encrypted archives cannot be inspected. Upload an unencrypted archive."],
+  [/^Archive unreadable/, "The archive could not be inspected or the guard is unavailable. Retry, or replace it with complete readable files."],
   [/Archive contains a link or special file/, "The archive contains a symlink or special file. Upload regular files only."],
   [/Unsafe archive entry/, "The archive has a path outside the project folder. Remove absolute and ../ paths, then upload again."],
   [/Archive exceeds/, "The archive is too large. It must unpack to at most 200 MB and 20,000 files."],
   [/Archive has duplicate entries/, "The archive lists the same file more than once. Create the archive again."],
   [/^Source checksum mismatch$/, "The uploaded file did not match its checksum. Upload it again."],
+  [/^Unsupported project: upload one project root/, "Upload the project root containing package.json, pyproject.toml or requirements.txt. For a monorepo, upload one runnable workspace with its local dependencies."],
   [/^(?:Unsupported project: need vitest or pytest|Invalid GitHub URL|Invalid source ref|Source ref not found|Source upload not found)$/, ""],
 ];
 export function clientSnapshotError(message: string) {
   const match = clientErrors.find(([pattern]) => pattern.test(message));
   return match ? match[1] || message : "Could not process the source. Try uploading it again.";
 }
-async function textFiles(root: string, relative = "", files: Record<string, string> = {}, collect = true, fileTree: Array<{ path: string; size: number }> = []) {
+function sourceErrorCode(message: string, github: boolean) {
+  if (message === "Source operation timed out" || /TimeoutError|Connection timed out/i.test(message)) return "TIMEOUT";
+  if (message === "Invalid GitHub URL") return "INVALID_REPO";
+  if (message === "Invalid source ref") return "INVALID_REF";
+  if (message === "Source ref not found") return "REF_NOT_FOUND";
+  if (message === "Ambiguous branch or tag") return "AMBIGUOUS_REF";
+  if (message.startsWith("Unsupported project:")) return "FRAMEWORK";
+  if (github && /repository .* not found|could not read Username|requested URL returned error: (403|404)/i.test(message)) return "REPO_UNAVAILABLE";
+  if (/Could not resolve host|Connection reset|requested URL returned error: 5\d\d|ECONNRESET/i.test(message)) return "SERVICE";
+  if (!github && message === "Source checksum mismatch") return "ZIP_CHECKSUM";
+  if (!github && /Archive exceeds/.test(message)) return "ZIP_LIMIT";
+  if (!github && /Source upload not found|Archive contains|Unsafe archive entry|Archive has duplicate|tarfile.ReadError|zipfile.BadZipFile/.test(message)) return "ZIP_INVALID";
+  return "UNKNOWN";
+}
+
+export async function resolveSourceRef(repo: string, ref: string, run: (args: string[]) => Promise<string>) {
+  if (!validSourceRef(ref)) throw new Error("Invalid source ref");
+  const names = ref === "HEAD" || ref.startsWith("refs/") ? [ref] : [`refs/heads/${ref}`, `refs/tags/${ref}`];
+  const peeled = names.filter((name) => name.startsWith("refs/tags/")).map((name) => `${name}^{}`);
+  const listing = await run(["git", "ls-remote", "--", repo, ...names, ...peeled]);
+  const refs = new Map(listing.split("\n").flatMap((line) => {
+    const [sha, name] = line.split("\t");
+    return name && sha && /^[a-f0-9]{40}$/.test(sha) ? [[name, sha] as const] : [];
+  }));
+  const found = names.filter((name) => refs.has(name));
+  if (!found.length) throw new Error("Source ref not found");
+  if (found.length > 1) throw new Error("Ambiguous branch or tag");
+  return refs.get(`${found[0]}^{}`) ?? refs.get(found[0]!)!;
+}
+
+export async function textFiles(root: string, relative = "", files: Record<string, string> = {}, collect = true, fileTree: Array<{ path: string; size: number }> = []) {
   for (const entry of await readdir(path.join(root, relative), { withFileTypes: true })) {
     const key = path.posix.join(relative, entry.name);
-    if (sensitiveSourceFile(key)) { await rm(path.join(root, key), { recursive: true, force: true }); continue; }
+    if (sensitiveSourceFile(key)) continue;
     if (entry.isDirectory()) await textFiles(root, key, files, collect && ![".git", "node_modules", "dist", ".venv", "__pycache__"].includes(entry.name), fileTree);
     else if (entry.isFile()) {
       const data = await readFile(path.join(root, key));
-      if (sensitiveSourceFile(key, data.toString("utf8"))) { await rm(path.join(root, key)); continue; }
+      if (sensitiveSourceFile(key, data.toString("utf8"))) continue;
       if (collect) fileTree.push({ path: key, size: data.byteLength });
       if (collect && data.length <= 100_000 && !data.includes(0)) files[key] = data.toString("utf8");
     }
@@ -54,7 +102,7 @@ async function textFiles(root: string, relative = "", files: Record<string, stri
 }
 const skeletonIgnore = "**/.next/**,**/dist/**,**/build/**,**/out/**,**/coverage/**,**/node_modules/**,**/*.min.js,**/*.map,**/*.lock,**/package-lock.json,**/pnpm-lock.yaml,**/*.svg,**/*.png,**/*.jpg,**/__bloodyroar__/**";
 
-async function sourceSkeleton(work: string, temp: string) {
+export async function sourceSkeleton(work: string, temp: string) {
   const out = await mkdtemp(path.join(temp, "pack-"));
   const name = `br-pack-${randomUUID()}`;
   try {
@@ -75,66 +123,108 @@ async function sourceSkeleton(work: string, temp: string) {
 export const sourceSnapshotJob: Job = {
   name: "source-snapshot", everyMs: 10_000,
   async run({ db, config, now, log }) {
-    if (!config.testRunnerEnabled) return;
     const stale = { status: "PROCESSING" as const, updatedAt: { lt: new Date(now().getTime() - 20 * 60_000) } };
-    const failed = await db.sourceSnapshot.updateMany({ where: { ...stale, attempts: { gte: 2 } }, data: { status: "FAILED", processingToken: null, error: "worker lost" } });
-    const recovered = await db.sourceSnapshot.updateMany({ where: { ...stale, attempts: { lt: 2 } }, data: { status: "PENDING", processingToken: null, attempts: { increment: 1 } } });
+    const failed = await db.sourceSnapshot.updateMany({ where: { ...stale, attempts: { gte: 2 } }, data: { status: "FAILED", processingToken: null, error: "worker lost", errorCode: "WORKER_LOST" } });
+    const recovered = await db.sourceSnapshot.updateMany({ where: { ...stale, attempts: { lt: 2 } }, data: { status: "PENDING", processingToken: null, attempts: { increment: 1 }, attempt: { increment: 1 }, requestedAt: now() } });
     if (failed.count || recovered.count) return;
     const processingToken = randomUUID();
     const snapshot = await db.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM source_snapshots WHERE status = 'PENDING' ORDER BY "createdAt" FOR UPDATE SKIP LOCKED LIMIT 1`;
       if (!rows[0]) return null;
       await tx.sourceSnapshot.update({ where: { id: rows[0].id }, data: { status: "PROCESSING", processingToken } });
-      return tx.sourceSnapshot.findUniqueOrThrow({ where: { id: rows[0].id }, include: { issue: { select: { title: true, description: true } } } });
+      return tx.sourceSnapshot.findUniqueOrThrow({ where: { id: rows[0].id }, include: { attachments: true, issue: { select: { title: true, description: true, clientId: true } } } });
     });
     if (!snapshot) return;
+    const started = now().getTime();
+    const timing = { snapshotId: snapshot.id, attempt: snapshot.attempt, source: snapshot.repoUrl ? "github" : "zip", queueMs: started - (snapshot.requestedAt?.getTime() ?? started) };
     const currentJob = { id: snapshot.id, status: "PROCESSING" as const, processingToken };
     const temp = await mkdtemp(path.join(tmpdir(), "br-source-")), work = path.join(temp, "work"), archive = path.join(temp, "source.tar.gz");
-    const deadline = Date.now() + 120_000;
-    const run = async (args: string[], cwd = temp) => { const result = await command(args, cwd, Math.max(1, deadline - Date.now())); if (result.code) throw new Error(result.log || "Source command failed"); return result.log.trim(); };
+    const deadline = Date.now() + 180_000;
+    let securityReport: SecurityReport | null = null;
+    const run = async (args: string[], cwd = temp) => { const result = await command(args, cwd, Math.max(1, deadline - Date.now())); if (result.timedOut) throw new Error("Source operation timed out"); if (result.code) throw new Error(result.log || "Source command failed"); return result.log.trim(); };
     try {
       let commitSha: string | null = null;
+      await chmod(temp, 0o777);
       await mkdir(work);
-      if (snapshot.repoUrl) {
-        if (!/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(snapshot.repoUrl) || snapshot.repoUrl.endsWith(".git")) throw new Error("Invalid GitHub URL");
-        const ref = snapshot.ref || "HEAD";
-        if (ref.startsWith("-") || /[\s\x00]/.test(ref)) throw new Error("Invalid source ref");
-        commitSha = (await run(["git", "ls-remote", "--", snapshot.repoUrl, ref])).split(/\s/)[0] ?? null;
-        if (!commitSha || !/^[a-f0-9]{40}$/.test(commitSha)) throw new Error("Source ref not found");
-        const repo = path.join(temp, "repo");
-        await run(["git", "clone", "--filter=blob:none", "--no-checkout", "--", snapshot.repoUrl, repo]);
-        commitSha = await run(["git", "rev-parse", `${commitSha}^{commit}`], repo);
-        await run(["git", "archive", "--format=tar.gz", `--output=${archive}`, commitSha], repo);
+      if (snapshot.acknowledgement && snapshot.storagePath && snapshot.sha256) {
+        const bytes = await readFile(snapshot.storagePath);
+        if (createHash("sha256").update(bytes).digest("hex") !== snapshot.sha256) throw new Error("Source checksum mismatch");
+        await extractArchive(snapshot.storagePath, work);
+        commitSha = snapshot.commitSha;
+      } else if (snapshot.repoUrl) {
+        if (!validSourceRepo(snapshot.repoUrl)) throw new Error("Invalid GitHub URL");
+        commitSha = await resolveSourceRef(snapshot.repoUrl, snapshot.ref || "HEAD", run);
+        const fetched = await guardContainer(["--tmpfs", "/repo:rw,nosuid,noexec,size=256m,mode=777", "--ulimit", "fsize=52428800:52428800", "-v", `${temp}:/out`, "--", "/guard/fetch.py", snapshot.repoUrl, commitSha], temp, Math.max(1, deadline - Date.now()), undefined, "bridge");
+        if (fetched.timedOut) throw new Error("Source operation timed out");
+        if (fetched.code) throw new Error("GitHub source could not be fetched within the source quotas");
         await extractArchive(archive, work);
       } else {
-        const attachment = await db.attachment.findFirst({ where: { id: snapshot.attachmentId ?? "", issueId: snapshot.issueId, purpose: "SOURCE", status: "ATTACHED" } });
-        if (!attachment) throw new Error("Source upload not found");
-        const bytes = await readAttachment(attachment.fileUrl);
-        if (createHash("sha256").update(bytes).digest("hex") !== attachment.sha256) throw new Error("Source checksum mismatch");
-        const zip = path.join(temp, "source.zip"); await writeFile(zip, bytes); await extractArchive(zip, work);
+        const uploads = snapshot.attachments.length ? snapshot.attachments : await db.attachment.findMany({ where: { id: snapshot.attachmentId ?? "", issueId: snapshot.issueId, uploaderId: snapshot.issue.clientId, purpose: "SOURCE", status: "ATTACHED" } });
+        validateSourceBatch(uploads);
+        for (const attachment of uploads) {
+          if (attachment.issueId !== snapshot.issueId || attachment.uploaderId !== snapshot.issue.clientId || attachment.purpose !== "SOURCE" || attachment.status !== "ATTACHED") throw new Error("Source upload not found");
+          const bytes = await readAttachment(attachment.fileUrl);
+          if (bytes.byteLength !== attachment.fileSize || createHash("sha256").update(bytes).digest("hex") !== attachment.sha256) throw new Error("Source checksum mismatch");
+          if (!validSourceContent(attachment.fileName, bytes)) throw new Error("Archive unreadable or source guard unavailable");
+          if (sourceArchive(attachment.fileName)) {
+            const input = path.join(temp, "input"); await writeFile(input, bytes); await extractArchive(input, work);
+          } else await writeFile(path.join(work, attachment.fileName), bytes, { flag: "wx", mode: 0o644 });
+        }
       }
-      const { files, fileTree } = await textFiles(work), detected = detectFramework(files);
+      const project = await sourceProjectRoot(work);
+      securityReport = await scanSource(project, undefined, snapshot.issue.clientId);
+      const decision = securityDecision(securityReport.findings, securityReport.complete);
+      if (decision === "BLOCKED" || decision === "INCOMPLETE") {
+        await db.sourceSnapshot.updateMany({ where: currentJob, data: { status: "FAILED", securityStatus: decision, securityReport: securityReport as unknown as Prisma.InputJsonValue, contentHash: securityReport.contentHash || null, acknowledgement: null, acknowledgedBy: null, acknowledgedAt: null, framework: null, context: null, skeleton: Prisma.DbNull, fileTree: Prisma.DbNull, processingToken: null, error: decision === "BLOCKED" ? "Source blocked. Replace the source." : "Security scan incomplete. Retry or provide inspectable source.", errorCode: `SECURITY_${decision}` } });
+        return;
+      }
+      const accepted = decision === "PASSED" || snapshot.acknowledgement === securityReport.version && snapshot.acknowledgedBy === snapshot.issue.clientId;
+
+      const { files, fileTree } = await textFiles(project);
+      const excluded = new Set(securityReport.findings.filter(f => f.kind === "secret" || f.kind === "sensitive_file").map(f => f.path));
+      for (const file of Object.keys(files)) if (excluded.has(file)) delete files[file];
+      const safeTree = fileTree.filter(f => !excluded.has(f.path)).sort((a, b) => a.path.localeCompare(b.path, "en"));
+      const scripts = securityReport.findings.some(f => f.kind === "suspicious_script");
+      const manifests = accepted && !scripts ? Object.fromEntries(await Promise.all(["package.json", "requirements.txt", "pyproject.toml"].map(async file => [file, await readFile(path.join(project, file), "utf8").catch(() => undefined)]))) : {};
+      const detected = accepted && !scripts ? detectFramework(manifests) : { framework: null, installCommand: null };
       fileTree.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-      await run(["python3", "-c", "import sys,tarfile; t=tarfile.open(sys.argv[1],'w:gz'); t.add(sys.argv[2],arcname='.'); t.close()", archive, work]);
+      await run(["python3", "-c", "import sys,tarfile; t=tarfile.open(sys.argv[1],'w:gz'); t.add(sys.argv[2],arcname='.'); t.close()", archive, project]);
       // shortcut: snapshots live on one worker's disk; move to shared storage before running multiple workers.
       await mkdir(config.snapshotDir, { recursive: true });
       const bytes = await readFile(archive), storagePath = path.join(config.snapshotDir, `${randomUUID()}.tar.gz`);
       await writeFile(storagePath, bytes);
       const sha256 = createHash("sha256").update(bytes).digest("hex");
-      const skeleton = await sourceSkeleton(work, temp).catch(() => null);
+      const ai = path.join(temp, "ai");
+      let skeleton: Record<string, string> | null = null;
+      if (accepted) {
+        await mkdir(ai);
+        for (const [file, content] of Object.entries(files)) {
+          await mkdir(path.dirname(path.join(ai, file)), { recursive: true });
+          await writeFile(path.join(ai, file), content);
+        }
+        skeleton = await sourceSkeleton(ai, temp).catch(() => null);
+      }
       const saved = await db.sourceSnapshot.updateMany({
         where: currentJob,
-        data: { ...detected, fileTree, skeleton: skeleton ?? Prisma.DbNull, commitSha, storagePath, sha256,
-          context: sourceContext(files, `${snapshot.issue.title} ${snapshot.issue.description}`), status: "READY", processingToken: null, error: null },
+        data: { securityStatus: decision, securityReport: securityReport as unknown as Prisma.InputJsonValue, contentHash: securityReport.contentHash, acknowledgement: accepted && decision === "WARNING" ? securityReport.version : null,
+          ...detected, fileTree: accepted ? safeTree : Prisma.DbNull, skeleton: skeleton ?? Prisma.DbNull, commitSha, storagePath, sha256,
+          context: accepted ? sourceContext(files, `${snapshot.issue.title} ${snapshot.issue.description}`) : null, status: accepted ? "READY" : "FAILED", processingToken: null, error: accepted ? null : "Review the security warnings before sharing source.", errorCode: accepted ? null : "SECURITY_WARNING" },
       });
       if (!saved.count) await rm(storagePath, { force: true });
-      else void prepareDependencies({ snapshotPath: storagePath, framework: detected.framework, cacheDir: dependencyCacheDir(config.snapshotDir, sha256, detected.framework) }).catch(() => {
+      else if (accepted) {
+        log?.info?.({ ...timing, processingMs: now().getTime() - started, scanMs: securityReport.scanMs, endToEndMs: now().getTime() - snapshot.requestedAt.getTime() }, "Source snapshot ready");
+        if (config.testRunnerEnabled && detected.framework) void prepareDependencies({ onSecurityReport: observeSourceSecurity(db, { ...snapshot, storagePath, sha256, securityReport }), snapshotPath: storagePath, framework: detected.framework, cacheDir: dependencyCacheDir(config.snapshotDir, sha256, detected.framework) }).catch(() => {
         log?.warn({ issueId: snapshot.issueId }, "Snapshot dependency cache preparation failed");
-      });
+        });
+      }
     } catch (error) {
       const message = String(error instanceof Error ? error.message : error);
-      log?.warn({ snapshotId: snapshot.id, error: scanAndMask(message).content.slice(0, 4000) }, "Source snapshot failed");
-      await db.sourceSnapshot.updateMany({ where: currentJob, data: { status: "FAILED", processingToken: null, error: clientSnapshotError(message) } });
+      const unsafe = /Archive exceeds|Archive contains|Unsafe archive entry|Archive has duplicate/.test(message);
+      const errorCode = unsafe ? "SECURITY_BLOCKED" : /Archive unreadable|guard unavailable/.test(message) ? "SECURITY_INCOMPLETE" : sourceErrorCode(message, Boolean(snapshot.repoUrl));
+      const errorText = snapshot.repoUrl && !clientErrors.some(([pattern]) => pattern.test(message))
+        ? "Could not prepare this repository. Check the repository and version." : clientSnapshotError(message);
+      const saved = await db.sourceSnapshot.updateMany({ where: currentJob, data: { status: "FAILED", securityStatus: unsafe ? "BLOCKED" : "INCOMPLETE", securityReport: unsafe ? { version: randomUUID(), contentHash: "", complete: false, findings: [{ kind: "unsafe_archive", severity: "CRITICAL", confidence: "HIGH", path: "[archive]", rule: "archive-structure", engine: "br-extractor", message: errorText, action: "Replace the archive with regular files within quotas.", evidence: "[redacted]" }], engines: { extractor: "br-archive-1" }, issues: [], scanMs: 0 } : Prisma.DbNull, acknowledgement: null, acknowledgedBy: null, acknowledgedAt: null, processingToken: null, error: errorText, errorCode } });
+      if (saved.count) log?.warn({ ...timing, processingMs: now().getTime() - started, errorCode }, "Source snapshot failed");
     }
     finally { await rm(temp, { recursive: true, force: true }); }
   },

@@ -1,3 +1,4 @@
+import { releasedSourceSecurity } from "./helpers/source-security";
 // @vitest-environment node
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -24,7 +25,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("clarifyBugBrief on the test dat
     other = await prisma.user.create({ data: { walletAddress: address(), role: "CLIENT" } });
     tokenId = (await prisma.token.create({ data: { name: "Clarify", symbol: "CLR", address: address(), decimals: 6, chainId: 31337 } })).id;
     issueId = (await prisma.issue.create({ data: { title: "Login fails", description: "Fee is wrong at checkout", category: "BUG_FIX", clientId: owner.id, tokenId, bountyAmount: "100", requiredSkills: [] } })).id;
-    await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", framework: "VITEST", fileTree: [{ path: "src/fee.ts", size: 42 }], skeleton: {} } });
+    await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", ...releasedSourceSecurity, framework: "VITEST", fileTree: [{ path: "src/fee.ts", size: 42 }], skeleton: {} } });
   }, 60_000);
   afterAll(async () => {
     await prisma.issue.deleteMany({ where: { id: issueId } });

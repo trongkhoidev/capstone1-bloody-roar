@@ -353,7 +353,7 @@ export async function seedDemo(db: PrismaClient): Promise<SeedDemoSummary> {
       name: "Sophia Nguyen",
       email: "sophia@auditsec.xyz",
       bio: "Top-tier Smart Contract Security Auditor & Formal Verification Researcher. 18+ critical vulnerability disclosures.",
-      skills: ["Security Audit", "Solidity", "Foundry", "Slither", "Echinida", "OpenZeppelin"],
+      skills: ["Security Audit", "Solidity", "Foundry", "Slither", "Echidna", "OpenZeppelin"],
       avatar: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80",
       githubUsername: "sophia-sec",
       isGithubVerified: true,

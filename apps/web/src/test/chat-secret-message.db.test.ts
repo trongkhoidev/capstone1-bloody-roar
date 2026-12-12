@@ -7,7 +7,7 @@ import { saveConversationMessage } from "../lib/chat-messages";
 import { execute, loadSchema } from "./graphql-execute";
 
 const address = () => `0x${randomBytes(20).toString("hex")}`;
-const SECRET = "sk_live_1234567890abcdefABCDEF";
+const SECRET = "Correct-Horse-Battery-42";
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("secret chat messages (real database)", () => {
   let client: Awaited<ReturnType<typeof prisma.user.create>>, developer: typeof client, outsider: typeof client, admin: typeof client;

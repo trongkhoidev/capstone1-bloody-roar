@@ -90,7 +90,7 @@ try {
   if (!(await Bun.file("apps/web/ui-e2e/e32-ui-flow.test.ts").exists())) throw new Error("Missing E32 UI scenario");
   const ui = Bun.spawn(["bun", "test", "./ui-e2e"], { cwd: "apps/web", env: { ...env, NODE_ENV: "test" }, stdout: "inherit", stderr: "inherit" });
   if (await ui.exited !== 0) throw new Error("E32 UI tests failed");
-  summary = process.env.E2E_UI_ONLY === "1" ? "UI scenarios passed (E32, E34)" : "E2E scenarios passed (E1–E34)";
+  summary = process.env.E2E_UI_ONLY === "1" ? "UI scenarios passed (E32, E34, E55)" : "E2E scenarios passed (E1–E34)";
 } catch (error) {
   summary = error instanceof Error ? error.message : "Harness failed";
   process.exitCode = 1;

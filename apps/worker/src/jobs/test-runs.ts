@@ -71,6 +71,7 @@ export const testRunsJob: Job = {
         if (currentSource?.sha256 !== source.sha256 || testBundleSha256(currentCases) !== run.bundleSha256) throw new Error("Criteria or source changed");
         const changed = await tx.testRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: result.status.toUpperCase() as "PASSED" | "FAILED" | "ERROR" | "TIMEOUT", results: result.results, flags, log: result.log, finishedAt: now() } });
         if (!changed.count) return;
+        if (run.kind === "SUBMISSION" && result.status === "passed" && run.submissionId && run.patchSha256) await tx.submissionReview.createMany({ data: [{ submissionId: run.submissionId, patchSha256: run.patchSha256 }], skipDuplicates: true });
         if (run.kind === "BASE_CHECK") {
           for (const item of cases) {
             const verdict = result.results.find((r) => r.testCaseId === item.id);

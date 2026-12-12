@@ -76,6 +76,7 @@ Trước khi bật `TEST_RUNNER_ENABLED=true` trên worker:
 ```bash
 docker build -t bloodyroar-test-runner:4 -f apps/worker/runner/Dockerfile apps/worker/runner
 docker build -t bloodyroar-test-runner-python:4 -f apps/worker/runner/Dockerfile.python apps/worker/runner
+docker build -t bloodyroar-lint-runner:1 -f apps/worker/runner/Dockerfile.lint apps/worker/runner
 docker pull python:3.12-slim
 bun run --cwd packages/database db:migrate:prod
 bun run --cwd packages/database db:backfill:conversations
@@ -164,6 +165,7 @@ docker compose up -d postgres
 docker exec bloody_roar_postgres createdb -U postgres bloody_roar_demo
 docker build -t bloodyroar-test-runner:4 -f apps/worker/runner/Dockerfile apps/worker/runner
 docker build -t bloodyroar-test-runner-python:4 -f apps/worker/runner/Dockerfile.python apps/worker/runner
+docker build -t bloodyroar-lint-runner:1 -f apps/worker/runner/Dockerfile.lint apps/worker/runner
 docker pull python:3.12-slim
 bun install --frozen-lockfile && bun run db:generate
 ```

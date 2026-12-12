@@ -638,6 +638,7 @@ model TestCase {
 // Submission — a developer's work delivery / PR (Sprint 3 GitHub integration)
 model Submission {
   testRuns TestRun[]
+  reviews SubmissionReview[]
   id             String           @id @default(cuid())
   issueId        String
   issue          Issue            @relation(fields: [issueId], references: [id], onDelete: Cascade)
@@ -1272,6 +1273,32 @@ model TestRun {
   @@index([issueId, createdAt])
   @@index([status, createdAt])
   @@map("test_runs")
+}
+enum ReviewStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+model SubmissionReview {
+  id String @id @default(cuid())
+  submissionId String
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  patchSha256 String
+  status ReviewStatus @default(QUEUED)
+  attempts Int @default(0)
+  lint Json?
+  flags Json?
+  ai Json?
+  aiModel String?
+  aiProvider String?
+  error String?
+  startedAt DateTime?
+  finishedAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([submissionId, patchSha256])
+  @@index([status, createdAt])
+  @@map("submission_reviews")
 }
 enum ConversationKind {
   ISSUE_WORK

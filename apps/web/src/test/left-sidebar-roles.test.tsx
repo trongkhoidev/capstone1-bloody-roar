@@ -27,6 +27,7 @@ it("shows admins the admin console instead of client and developer workspace lin
   render(<LeftSidebar />);
   expect(screen.getByRole("link", { name: "Disputes" })).toHaveAttribute("href", "/admin?tab=disputes");
   expect(screen.getByRole("link", { name: "Operations" })).toHaveAttribute("href", "/admin?tab=ops");
+  expect(screen.getByRole("link", { name: "Credentials" })).toHaveAttribute("href", "/admin?tab=credentials");
   expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/profile");
   for (const name of workspace) expect(screen.queryByRole("link", { name })).toBeNull();
 });
@@ -45,6 +46,7 @@ const adminData = async (query: string) => {
   if (query.includes("AdminIssues")) return { adminIssues: [] };
   if (query.includes("AdminUsers")) return { adminUsers: [] };
   if (query.includes("adminReports")) return { adminReports: [] };
+  if (query.includes("AdminCredentials")) return { adminCredentials: [] };
   return { indexerStatus: [], contractConfig: [], reconciliationFindings: [], stuckIntents: [] };
 };
 
@@ -73,5 +75,17 @@ it("marks the open admin section in the sidebar", () => {
   params.value = new URLSearchParams("tab=ops");
   render(<LeftSidebar />);
   expect(screen.getByRole("link", { name: "Operations" })).toHaveClass("on");
+  expect(screen.getByRole("link", { name: "Disputes" })).not.toHaveClass("on");
+});
+
+it("opens the credential review queue from the sidebar link and marks it", async () => {
+  session.user = { id: "admin", role: "ADMIN" };
+  path.value = "/admin";
+  params.value = new URLSearchParams("tab=credentials");
+  request.mockImplementation(adminData);
+  render(<><LeftSidebar /><AdminView /></>);
+  expect(await screen.findByRole("heading", { name: "credentialReviewQueue" })).toBeInTheDocument();
+  expect(await screen.findByText("noPendingCredentials")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Credentials" })).toHaveClass("on");
   expect(screen.getByRole("link", { name: "Disputes" })).not.toHaveClass("on");
 });

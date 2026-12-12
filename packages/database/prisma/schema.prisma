@@ -118,6 +118,7 @@ enum NotificationType {
   PR_MERGED // Client: linked pull request was merged (GitHub webhook)
   SIMILAR_ISSUE_POSTED // Dev: a new bounty looks like an issue you fixed (US-107)
   ISSUE_COMMENT_POSTED
+  CREDENTIAL_REVIEWED // Dev: an admin verified or rejected your certificate (US-177)
 }
 
 enum MessageType {
@@ -691,6 +692,7 @@ enum CredentialKind {
 
 enum CredentialStatus {
   SELF_REPORTED
+  PENDING
   VERIFIED
   REJECTED
   REVOKED
@@ -706,6 +708,7 @@ model Credential {
   evidenceUrl  String?
   attachmentId String?          @unique
   attachment   Attachment?      @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
+  rejectReason String?
   status       CredentialStatus @default(SELF_REPORTED)
   reviewedById String?
   reviewedAt   DateTime?

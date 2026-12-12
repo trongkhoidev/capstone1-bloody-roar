@@ -1,11 +1,12 @@
 import { CredentialKind, CredentialStatus, Prisma, type Attachment, type Credential } from "@bloody-roar/database";
 import { z } from "zod";
 import { builder } from "../../builder";
-import { requireAuth, type GraphQLContext } from "../../context";
+import { requireAdmin, requireAuth, type GraphQLContext } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
 
 const Kind = builder.enumType(CredentialKind, { name: "CredentialKind" });
 const Status = builder.enumType(CredentialStatus, { name: "CredentialStatus" });
+const ReviewDecision = builder.enumType("CredentialReviewDecision", { values: ["VERIFIED", "REJECTED"] as const });
 const inputSchema = z.object({
   title: z.string().trim().min(1).max(120),
   issuer: z.string().trim().min(1).max(120),
@@ -36,6 +37,32 @@ export const CredentialRef = builder.objectRef<Credential>("Credential").impleme
       resolve: (credential, _args, ctx) =>
         credential.attachmentId ? ctx.db.attachment.findUnique({ where: { id: credential.attachmentId } }) : null,
     }),
+    rejectReason: t.string({
+      nullable: true,
+      resolve: (credential, _args, ctx) =>
+        ctx.user?.id === credential.developerId || ctx.user?.role === "ADMIN" ? credential.rejectReason : null,
+    }),
+  }),
+});
+
+const adminInclude = { attachment: true, developer: { select: { name: true, walletAddress: true } } } satisfies Prisma.CredentialInclude;
+
+const AdminCredentialRef = builder.objectRef<Prisma.CredentialGetPayload<{ include: typeof adminInclude }>>("AdminCredential").implement({
+  fields: (t) => ({
+    id: t.exposeID("id"),
+    kind: t.field({ type: Kind, resolve: (credential) => credential.kind }),
+    status: t.field({ type: Status, resolve: (credential) => credential.status }),
+    title: t.exposeString("title"),
+    issuer: t.exposeString("issuer"),
+    evidenceUrl: t.exposeString("evidenceUrl", { nullable: true }),
+    createdAt: t.string({ resolve: (credential) => credential.createdAt.toISOString() }),
+    developerId: t.exposeID("developerId"),
+    developerName: t.string({ nullable: true, resolve: (credential) => credential.developer.name }),
+    developerAddress: t.string({ resolve: (credential) => credential.developer.walletAddress }),
+    fileName: t.string({ nullable: true, resolve: (credential) => credential.attachment?.fileName ?? null }),
+    fileMime: t.string({ nullable: true, resolve: (credential) => credential.attachment?.fileMime ?? null }),
+    fileSha256: t.string({ nullable: true, resolve: (credential) => credential.attachment?.sha256 ?? null }),
+    fileUrl: t.string({ nullable: true, resolve: (credential) => credential.attachment?.fileUrl ?? null }),
   }),
 });
 
@@ -104,6 +131,27 @@ function credentialWriteError(error: unknown): never {
   throw error;
 }
 
+builder.queryField("adminCredentials", (t) =>
+  t.field({
+    type: [AdminCredentialRef],
+    args: {
+      status: t.arg({ type: Status, required: false }),
+      first: t.arg.int({ required: false }),
+      after: t.arg.id({ required: false }),
+    },
+    resolve: (_root, args, ctx) => {
+      requireAdmin(ctx);
+      return ctx.db.credential.findMany({
+        where: { status: args.status ?? CredentialStatus.PENDING },
+        include: adminInclude,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: Math.min(Math.max(args.first ?? 20, 1), 100),
+        ...(args.after ? { cursor: { id: String(args.after) }, skip: 1 } : {}),
+      });
+    },
+  }),
+);
+
 builder.mutationFields((t) => {
   const contentArgs = {
     kind: t.arg({ type: Kind, required: true }),
@@ -121,7 +169,7 @@ builder.mutationFields((t) => {
         const { id } = requireAuth(ctx);
         const data = { ...(await credentialData(ctx.db, id, args)), developerId: id };
         return writeWithProfileScore(ctx.db, id, async (tx) => ({
-          credential: await tx.credential.create({ data }),
+          credential: await tx.credential.create({ data: { ...data, status: data.attachmentId ? "PENDING" : "SELF_REPORTED" } }),
         })).catch(credentialWriteError);
       },
     }),
@@ -138,13 +186,13 @@ builder.mutationFields((t) => {
         if (current.title === data.title && current.issuer === data.issuer && current.kind === data.kind
           && current.evidenceUrl === data.evidenceUrl && current.attachmentId === data.attachmentId) return current;
 
-        return ctx.db.credential.update({
-          where,
-          data: {
-            ...data,
-            ...(current.status === "VERIFIED" && { status: "SELF_REPORTED", reviewedById: null, reviewedAt: null }),
-          },
-        }).catch(credentialWriteError);
+        const newFile = Boolean(data.attachmentId) && data.attachmentId !== current.attachmentId;
+        const toReview = current.status !== "REVOKED" && (newFile || (Boolean(data.attachmentId) && current.status === "VERIFIED"));
+        const backToSelfReported = current.status === "VERIFIED" || (current.status === "PENDING" && !data.attachmentId);
+        const status = toReview ? CredentialStatus.PENDING : backToSelfReported ? CredentialStatus.SELF_REPORTED : current.status;
+        const reset = status !== current.status && { reviewedById: null, reviewedAt: null, rejectReason: null };
+
+        return ctx.db.credential.update({ where, data: { ...data, status, ...reset } }).catch(credentialWriteError);
       },
     }),
     deleteCredential: t.field({
@@ -157,6 +205,57 @@ builder.mutationFields((t) => {
           const { count } = await tx.credential.deleteMany({ where: { id, developerId: user.id } });
           if (!count) throw gqlError("Credential not found", "NOT_FOUND");
           return { id };
+        });
+      },
+    }),
+    reviewCredential: t.field({
+      type: CredentialRef,
+      args: {
+        id: t.arg.id({ required: true }),
+        decision: t.arg({ type: ReviewDecision, required: true }),
+        reason: t.arg.string(),
+      },
+      resolve: (_root, args, ctx) => {
+        const admin = requireAdmin(ctx);
+        const id = String(args.id);
+        const rejectReason = args.decision === "REJECTED"
+          ? parseOrThrow(z.object({ reason: z.string().trim().min(3).max(500) }), { reason: args.reason }).reason
+          : null;
+        return ctx.db.$transaction(async (tx) => {
+          const { count } = await tx.credential.updateMany({
+            where: { id, status: CredentialStatus.PENDING },
+            data: { status: args.decision, rejectReason, reviewedById: admin.id, reviewedAt: new Date() },
+          });
+          if (!count) {
+            const exists = await tx.credential.findUnique({ where: { id }, select: { id: true } });
+            throw exists
+              ? gqlError("This credential is no longer waiting for review", "CONFLICT")
+              : gqlError("Credential not found", "NOT_FOUND");
+          }
+          await tx.adminLog.create({
+            data: {
+              adminId: admin.id,
+              action: rejectReason ? "reject_credential" : "verify_credential",
+              target: "credential",
+              targetId: id,
+              details: rejectReason ? { reason: rejectReason } : {},
+            },
+          });
+          const credential = await tx.credential.findUniqueOrThrow({ where: { id } });
+          await tx.notification.create({
+            data: {
+              userId: credential.developerId,
+              actorId: admin.id,
+              type: "CREDENTIAL_REVIEWED",
+              title: `${rejectReason ? "Credential not verified" : "Credential verified"}: ${credential.title}`,
+              body: rejectReason
+                ? `Reason: ${rejectReason} Edit the credential and upload a new file to send it back to review.`
+                : "An admin checked your certificate. It now shows as verified on your profile.",
+              link: "/profile#credentials",
+              data: { credentialId: id },
+            },
+          });
+          return credential;
         });
       },
     }),

@@ -6,7 +6,7 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Activity, ClipboardList, Compass, Flag, LayoutDashboard, PlusCircle, Settings, Wallet } from "lucide-react";
+import { Activity, BadgeCheck, ClipboardList, Compass, Flag, LayoutDashboard, PlusCircle, Settings, Wallet } from "lucide-react";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 export function LeftSidebar() {
   const pathname = usePathname();
@@ -27,13 +27,17 @@ export function LeftSidebar() {
       </Link>
       {isAdmin ? <>
       <div className="lab">Admin console</div>
-      <Link href="/admin?tab=disputes" className={pathname === "/admin" && tab !== "ops" ? "on" : ""} data-testid="left-nav-admin-disputes">
+      <Link href="/admin?tab=disputes" className={pathname === "/admin" && tab !== "ops" && tab !== "credentials" ? "on" : ""} data-testid="left-nav-admin-disputes">
         <Flag aria-hidden="true" />
         <span>Disputes</span>
       </Link>
       <Link href="/admin?tab=ops" className={pathname === "/admin" && tab === "ops" ? "on" : ""} data-testid="left-nav-admin-ops">
         <Activity aria-hidden="true" />
         <span>Operations</span>
+      </Link>
+      <Link href="/admin?tab=credentials" className={pathname === "/admin" && tab === "credentials" ? "on" : ""} data-testid="left-nav-admin-credentials">
+        <BadgeCheck aria-hidden="true" />
+        <span>Credentials</span>
       </Link>
       </> : <>
       <div className="lab">Your workspace</div>

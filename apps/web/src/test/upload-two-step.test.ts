@@ -95,6 +95,18 @@ describe("two-step upload", () => {
   it("refuses chat purposes, which travel through the socket, and oversized avatars", async () => {
     expect((await startUpload(json({ fileName: "a.png", fileType: "image/png", fileSize: 10, purpose: "CHAT" }))).status).toBe(400);
     expect((await startUpload(json({ fileName: "a.png", fileType: "image/png", fileSize: 6 * 1024 * 1024, purpose: "AVATAR" }))).status).toBe(400);
+    expect((await startUpload(json({ fileName: "a.png", fileType: "image/png", fileSize: 256 * 1024 + 1, purpose: "AVATAR" }))).status).toBe(400);
+    expect((await startUpload(json({ fileName: "a.png", fileType: "image/png", fileSize: 256 * 1024, purpose: "AVATAR" }))).status).toBe(200);
+  });
+
+  it("accepts certificate files only as a PDF or image up to 5 MB, kept apart from any task", async () => {
+    const start = (fileName: string, fileType: string, fileSize: number) => startUpload(json({ fileName, fileType, fileSize, purpose: "CREDENTIAL", issueId: "issue-1" }));
+    expect((await start("cert.pdf", "application/pdf", 1200)).status).toBe(200);
+    expect(state.db.attachmentCreate?.mock.calls[0]?.[0].data).toMatchObject({ purpose: "CREDENTIAL", issueId: null, uploaderId: "client-1" });
+    expect((await start("cert.jpg", "image/jpeg", 5 * 1024 * 1024)).status).toBe(200);
+    expect((await start("cert.pdf", "application/pdf", 5 * 1024 * 1024 + 1)).status).toBe(400);
+    expect((await start("cert.zip", "application/zip", 1200)).status).toBe(400);
+    expect((await start("cert.svg", "image/svg+xml", 1200)).status).toBe(400);
   });
 
   it("accepts PDF, PNG and JPG credential evidence up to 5 MB without a task", async () => {

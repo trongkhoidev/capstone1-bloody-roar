@@ -9,7 +9,7 @@ import { uploadFile } from "@/lib/upload";
 import { useToastState } from "@/lib/toast";
 import { useUiPreferences } from "@/lib/ui-preferences";
 
-export const credentialFields = "id kind title issuer status evidenceUrl evidenceFile { id fileName fileUrl fileSize sha256 }";
+export const credentialFields = "id kind title issuer status evidenceUrl rejectReason evidenceFile { id fileName fileUrl fileSize sha256 }";
 const args = "$kind: CredentialKind!, $title: String!, $issuer: String!, $evidenceUrl: String, $attachmentId: ID";
 const content = "kind: $kind, title: $title, issuer: $issuer, evidenceUrl: $evidenceUrl, attachmentId: $attachmentId";
 const SUBMIT = `mutation SubmitCredential(${args}) {
@@ -36,6 +36,7 @@ const kindIcons = {
 
 const statuses = {
   SELF_REPORTED: "credentialSelfReported",
+  PENDING: "credentialPending",
   VERIFIED: "credentialVerified",
   REJECTED: "credentialRejected",
   REVOKED: "credentialRevoked",
@@ -43,6 +44,7 @@ const statuses = {
 
 const badges = {
   SELF_REPORTED: "b-mut",
+  PENDING: "b-mut",
   VERIFIED: "b-open",
   REJECTED: "b-bad",
   REVOKED: "b-mut",
@@ -65,6 +67,7 @@ export type ProfileCredential = {
   status: CredentialStatus;
   evidenceUrl?: string | null;
   evidenceFile?: EvidenceFile | null;
+  rejectReason?: string | null;
 };
 
 type EvidenceFile = { id: string; fileName: string; fileUrl: string; fileSize: number; sha256: string };
@@ -86,6 +89,7 @@ export function CredentialList({ credentials, actions }: {
         {row.evidenceFile && <a className="mt-1 flex items-center gap-1 text-xs text-[var(--link)] hover:underline" href={row.evidenceFile.fileUrl}>
           <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{row.evidenceFile.fileName} · {fileSize(row.evidenceFile.fileSize)} · <span className="mono" title={row.evidenceFile.sha256}>SHA-256 {row.evidenceFile.sha256.slice(0, 8)}…</span>
         </a>}
+        {row.status === "REJECTED" && row.rejectReason && <p className="mt-1 text-xs text-[var(--bad)]">{t("credentialRejectReason")}: {row.rejectReason}</p>}
         {!row.evidenceUrl && !row.evidenceFile && actions && <p className="mt-1 text-xs text-[var(--ink-3)]">No evidence attached</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-col items-end gap-2">{actions(row)}</div>}

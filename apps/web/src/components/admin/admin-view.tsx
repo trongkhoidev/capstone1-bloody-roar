@@ -4,7 +4,7 @@ import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { BarChart3, ExternalLink, Search, ShieldAlert, Users, Activity, RotateCcw, Ban, EyeOff, Eye, Sparkles, FileText, Gavel, Copy, Download, RefreshCw, Flag } from "lucide-react";
+import { BarChart3, ExternalLink, Search, ShieldAlert, Users, Activity, RotateCcw, Ban, EyeOff, Eye, Sparkles, FileText, Gavel, Copy, Download, RefreshCw, Flag, BadgeCheck } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { useUiPreferences } from "@/lib/ui-preferences";
+import { AdminCredentials } from "./admin-credentials";
 
 const ADMIN_STATS = `query AdminStats { adminStats { users openTasks activeTasks completedTasks openDisputes completedBounties { symbol formatted } } }`;
 const ADMIN_USERS = `query AdminUsers($search: String, $first: Int) { adminUsers(search: $search, first: $first) { id name walletAddress role isGithubVerified githubUsername isBanned bannedReason createdAt } }`;
@@ -61,8 +62,9 @@ export function AdminView() {
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [moreReports, setMoreReports] = useState(false);
   const [ops, setOps] = useState<OpsData | null>(null);
-  const urlTab = useSearchParams().get("tab") === "ops" ? "ops" : "disputes";
-  const [tab, setTab] = useState<"disputes" | "ops">(urlTab);
+  const tabParam = useSearchParams().get("tab");
+  const urlTab = tabParam === "ops" || tabParam === "credentials" ? tabParam : "disputes";
+  const [tab, setTab] = useState<"disputes" | "ops" | "credentials">(urlTab);
   useEffect(() => setTab(urlTab), [urlTab]);
   const [search, setSearch] = useState("");
   const [banReasons, setBanReasons] = useState<Record<string, string>>({});
@@ -230,9 +232,10 @@ export function AdminView() {
       <nav className="mt-6 flex gap-2" aria-label="Admin sections">
         <Button size="sm" variant={tab === "disputes" ? "default" : "outline"} onClick={() => setTab("disputes")}><Flag />{t("disputes")}</Button>
         <Button size="sm" variant={tab === "ops" ? "default" : "outline"} onClick={() => setTab("ops")}><Activity />Operations</Button>
+        <Button size="sm" variant={tab === "credentials" ? "default" : "outline"} onClick={() => setTab("credentials")}><BadgeCheck />{t("credentialReviewQueue")}</Button>
       </nav>
 
-      {tab === "ops" ? <OpsPanel ops={ops} onRefresh={() => void loadOps()} /> : <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+      {tab === "credentials" ? <AdminCredentials /> : tab === "ops" ? <OpsPanel ops={ops} onRefresh={() => void loadOps()} /> : <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
         <section className="overflow-hidden glass rounded-xl animate-fade-in">
           <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[hsl(var(--border))] p-4 sm:p-5"><div><h2 className="font-semibold">{t("accounts")}</h2><p className="text-xs text-[hsl(var(--foreground-muted))]">{users.length} {t("matchingAccounts")}</p></div><div className="relative w-full sm:max-w-xs"><Search className="absolute left-3 top-3 h-4 w-4 text-[hsl(var(--foreground-subtle))]" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={"Wallet or GitHub handle"} className="pl-9" /></div></header>
           {loading ? <RowsSkeleton /> : <div className="divide-y divide-[hsl(var(--border))]">{users.map((account) => <article key={account.id} className="p-4 sm:p-5 hover:bg-[hsl(var(--background-secondary)/0.5)] transition-colors">

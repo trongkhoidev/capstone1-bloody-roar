@@ -106,24 +106,29 @@ export function ProfileCredentials({ initialCredentials, score, onScoreChange }:
   const [file, setFile] = useState<EvidenceFile | null>(null);
   const [uploading, setUploading] = useState(false);
   const titleInput = useRef<HTMLInputElement>(null);
+  const formId = useRef<string>("new");
   const [, setError] = useToastState("error");
   const [, setNotice] = useToastState("success");
 
   useEffect(() => {
+    formId.current = editing?.id ?? "new";
     setFile(editing?.evidenceFile ?? null);
+    setUploading(false);
     if (editing) titleInput.current?.focus();
   }, [editing]);
 
   const pickFile = async (picked: File | undefined) => {
     if (!picked) return;
+    const startedIn = formId.current;
     setUploading(true);
     try {
       const uploaded = await uploadFile(picked, "CREDENTIAL");
+      if (formId.current !== startedIn) return;
       setFile({ id: uploaded.attachmentId, fileName: picked.name, fileUrl: uploaded.fileUrl, fileSize: picked.size, sha256: uploaded.sha256 });
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not upload the file.");
+      if (formId.current === startedIn) setError(error instanceof Error ? error.message : "Could not upload the file.");
     } finally {
-      setUploading(false);
+      if (formId.current === startedIn) setUploading(false);
     }
   };
 

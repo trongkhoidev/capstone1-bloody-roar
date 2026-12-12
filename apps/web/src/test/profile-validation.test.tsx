@@ -4,7 +4,8 @@ import { ProfileView } from "@/components/profile/profile-view";
 import { GraphQLRequestError } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+const { request, upload } = vi.hoisted(() => ({ request: vi.fn(), upload: vi.fn() }));
+vi.mock("@/lib/upload", () => ({ uploadFile: upload }));
 vi.mock("@/lib/graphql-client", async (importOriginal) => ({ ...(await importOriginal<object>()), graphqlRequest: request }));
 vi.mock("@/lib/ui-preferences", () => ({ useUiPreferences: () => ({ language: "en", theme: "light", t: (key: string) => key }) }));
 
@@ -149,5 +150,41 @@ describe("profile validation", () => {
     await waitFor(() => expect(screen.queryByText(credential.title)).toBeNull());
     expect(screen.getAllByText("0.00")).not.toHaveLength(0);
     expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps edits typed while a save is in flight", async () => {
+    const user = { id: "inflight", role: "DEVELOPER", walletAddress: "0x123", reputationScore: 0, completedTaskCount: 0 };
+    useAuthStore.setState({ user: user as never, status: "authenticated" });
+    let finish: (value: unknown) => void = () => undefined;
+    request.mockReset();
+    request.mockResolvedValueOnce({ me: { ...user, name: "Ann", skills: [], attestations: [], profileScore: 0, credentials: [] } })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    render(<ProfileView />);
+    const name = await screen.findByDisplayValue("Ann");
+    fireEvent.change(name, { target: { value: "Bob" } });
+    fireEvent.click(screen.getByRole("button", { name: /saveProfile/ }));
+    fireEvent.change(name, { target: { value: "Bobby" } });
+    await act(async () => finish({ updateProfile: { ...user, name: "Bob", skills: [] } }));
+    expect(name).toHaveValue("Bobby");
+    expect(screen.getByText("1 unsaved change")).toBeInTheDocument();
+  });
+
+  it("drops an evidence upload that finishes after switching to another credential", async () => {
+    const user = { id: "switch", role: "DEVELOPER", walletAddress: "0x123", reputationScore: 0, completedTaskCount: 0 };
+    const row = (id: string, title: string) => ({ id, title, issuer: "Org", kind: "CERTIFICATE", status: "SELF_REPORTED", evidenceUrl: null, evidenceFile: null });
+    useAuthStore.setState({ user: user as never, status: "authenticated" });
+    let finish: (value: unknown) => void = () => undefined;
+    request.mockReset();
+    request.mockResolvedValueOnce({ me: { ...user, skills: [], attestations: [], profileScore: 0.2, credentials: [row("a", "Cred A"), row("b", "Cred B")] } });
+    upload.mockReset();
+    upload.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    render(<ProfileView />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Credentials/ }));
+    fireEvent.click(within((await screen.findByText("Cred A")).closest("li")!).getByRole("button", { name: "credentialEdit" }));
+    fireEvent.change(screen.getByLabelText(/PDF, PNG or JPG/), { target: { files: [new File(["x"], "a.pdf", { type: "application/pdf" })] } });
+    fireEvent.click(within(screen.getByText("Cred B").closest("li")!).getByRole("button", { name: "credentialEdit" }));
+    await act(async () => finish({ attachmentId: "att-a", sha256: "f".repeat(64), fileUrl: "/api/uploads?key=a" }));
+    expect(screen.getByLabelText("credentialTitle")).toHaveValue("Cred B");
+    expect(screen.queryByText(/a\.pdf/)).toBeNull();
   });
 });

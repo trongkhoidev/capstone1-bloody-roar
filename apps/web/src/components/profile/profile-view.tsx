@@ -89,6 +89,7 @@ export function ProfileView() {
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault(); setSaving(true); setError(null); setFieldErrors({}); setNotice(null);
+    const sent = form;
     try {
       const result = await graphqlRequest<{ updateProfile: Profile }>(UPDATE_PROFILE, { input: {
         name: form.name.trim() || null, avatar: avatar.trim() || null, bio: form.bio.trim() || null,
@@ -99,7 +100,9 @@ export function ProfileView() {
       if (authStore.getState().user?.id !== authUserId) return;
       setProfile((current) => current ? { ...current, ...result.updateProfile } : result.updateProfile);
       authStore.setState((state) => state.user ? { user: { ...state.user, ...result.updateProfile } } : state);
-      setForm(fieldsOf(result.updateProfile)); setSaved(fieldsOf(result.updateProfile)); setSavedAt(new Date());
+      const stored = fieldsOf(result.updateProfile);
+      setForm((current) => (Object.keys(current) as Array<keyof Fields>).reduce((next, key) => JSON.stringify(current[key]) === JSON.stringify(sent[key]) ? next : { ...next, [key]: current[key] }, stored));
+      setSaved(stored); setSavedAt(new Date());
       setNotice("Profile saved.");
     } catch (reason) {
       const details = reason instanceof GraphQLRequestError && reason.code === "BAD_USER_INPUT" ? reason.details : null;
@@ -250,8 +253,8 @@ export function ProfileView() {
                   {dirty
                     ? <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[var(--cta)] px-4 py-3 text-[var(--cta-ink)] shadow-lg">
                       <span className="flex-1 text-sm font-medium">{changes} unsaved {changes === 1 ? "change" : "changes"}</span>
-                      <button type="button" disabled={saving} onClick={() => { if (saved) setForm(saved); setFieldErrors({}); }} className="min-h-11 rounded-lg px-4 text-sm font-medium hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] disabled:opacity-50 inline-flex items-center gap-1.5"><RotateCcw className="h-4 w-4" aria-hidden="true" />Discard</button>
-                      <Button type="submit" isLoading={saving} className="min-h-11 bg-white text-[var(--ink)] hover:bg-white/90 focus-visible:ring-[var(--brand)]"><Save />{saving ? "Saving…" : t("saveProfile")}</Button>
+                      <button type="button" disabled={saving} onClick={() => { if (saved) setForm(saved); setFieldErrors({}); }} className="min-h-11 rounded-lg px-4 text-sm font-medium hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] disabled:opacity-50 inline-flex items-center gap-1.5"><RotateCcw className="h-4 w-4" aria-hidden="true" />Discard</button>
+                      <Button type="submit" isLoading={saving} className="min-h-11 bg-[var(--cta-ink)] text-[var(--cta)] hover:opacity-90 focus-visible:ring-[var(--brand)]"><Save />{saving ? "Saving…" : t("saveProfile")}</Button>
                     </div>
                     : <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink-2)]"><Check className="h-4 w-4 text-[var(--ok)]" aria-hidden="true" />{savedAt ? `Profile saved · ${savedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "All changes saved"}</div>}
                 </div>

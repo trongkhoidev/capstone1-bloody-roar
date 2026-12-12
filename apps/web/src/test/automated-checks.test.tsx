@@ -1,4 +1,4 @@
-import { ConfirmTestsDialog, LegacyBriefDialog } from "../components/issues/automated-checks";
+import { ClarifyDialog, ConfirmTestsDialog, LegacyBriefDialog } from "../components/issues/automated-checks";
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -499,6 +499,29 @@ it("returns focus to the button that opened a dialog", async () => {
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(trigger).toHaveFocus();
+});
+
+it("keeps a typed clarification when clicking outside", async () => {
+  let closed = false;
+  render(<ClarifyDialog questions={[{ id: "q1", text: "What should happen?" }]} round={1} onClose={() => { closed = true; }} onSubmit={() => undefined} />);
+  const answer = screen.getByRole("textbox", { name: "Your answer to question 1" });
+  fireEvent.change(answer, { target: { value: "The fee should be 2.5" } });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  fireEvent.pointerDown(document.body);
+  expect(closed).toBe(false);
+  expect(answer).toHaveValue("The fee should be 2.5");
+});
+
+it("keeps a typed test answer when clicking outside", async () => {
+  let closed = false;
+  render(<ConfirmTestsDialog questions={[]} imageQuestion="What does the screenshot show?" busy={false} error="" onClose={() => { closed = true; }} onSubmit={() => undefined} normalize={async () => ""} />);
+  fireEvent.click(screen.getByRole("radio", { name: "Other, type your own answer" }));
+  const answer = screen.getByRole("textbox", { name: "Your answer about the screenshot" });
+  fireEvent.change(answer, { target: { value: "The checkout failed" } });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  fireEvent.pointerDown(document.body);
+  expect(closed).toBe(false);
+  expect(answer).toHaveValue("The checkout failed");
 });
 
 it("requires a return contract when measured and expected types differ", async () => {

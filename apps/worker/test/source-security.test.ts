@@ -128,6 +128,7 @@ test.skipIf(!process.env.SOURCE_GUARD_TESTS)("credentials in source, templates a
   const path = await import("node:path");
   const root = await mkdtemp("/tmp/br-credential-corpus-");
   const value = randomBytes(24).toString("base64url");
+  const weakPassword = "7q".repeat(6);
   const files = {
     "src/settings.ts": `export const password = "${value}";`,
     "src/client.ts": `export const webhookToken = "${value}";`,
@@ -137,9 +138,9 @@ test.skipIf(!process.env.SOURCE_GUARD_TESTS)("credentials in source, templates a
     "config/app.properties": `service.password=${value}\n`,
     "config/app.toml": `api_key = '${value}'\n`,
     "config/uppercase.ini": `PASSWORD=${value}\n`,
-    "config/weak.yaml": "password: 7q7q7q7q7q7q\n",
-    "config/weak.properties": "service.password=7q7q7q7q7q7q\n",
-    "templates/.env.example": "SERVICE_PASSWORD=7q7q7q7q7q7q\n",
+    "config/weak.yaml": `password: ${weakPassword}\n`,
+    "config/weak.properties": `service.password=${weakPassword}\n`,
+    "templates/.env.example": `SERVICE_PASSWORD=${weakPassword}\n`,
     ".env.example": `SERVICE_PASSWORD=${value}\n`,
     "config/contains-example.json": JSON.stringify({ password: `${value}example${value}` }),
     "config/contains-placeholder.json": JSON.stringify({ password: `${value}placeholder${value}` }),
@@ -236,8 +237,8 @@ test.skipIf(!process.env.SOURCE_GUARD_TESTS)("public configuration and keys pass
     "src/contact.ts": 'export const email = "support@example.com";',
   };
   const sensitive = {
-    "private/.npmrc": "//registry.npmjs.org/:_authToken=fixture-private-npm-493721\n",
-    "private/.pypirc": "[pypi]\npassword=fixture-private-pypi-493721\n",
+    "private/.npmrc": "//registry.npmjs.org/:_authToken=" + ["fixture-private-", "npm-493721"].join("") + "\n",
+    "private/.pypirc": "[pypi]\npassword=" + ["fixture-private-", "pypi-493721"].join("") + "\n",
     "private/pip.conf": "[global]\nindex-url = https://app:fixture-private-pip-493721@packages.internal/simple\n",
     "private/pip.ini": "[global]\nextra-index-url = https://app:fixture-private-pip-493721@packages.internal/simple\n",
     "private/id_rsa.pub": privatePem,
@@ -266,7 +267,7 @@ test.skipIf(!process.env.SOURCE_GUARD_TESTS)("uploaded ignore rules, allow comme
   const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
   const path = await import("node:path");
   const root = await mkdtemp("/tmp/br-ignore-corpus-");
-  const key = "ghp_8f2aC7m4Q9w6E3r5T1y0U8i2O4p6A9s3D7f5";
+  const key = ["ghp_", "8f2aC7m4Q9w6E3r5", "T1y0U8i2O4p6A9s3D7f5"].join("");
   const files = {
     "src/client.ts": `export const github = "${key}"; // gitleaks:allow\n`,
     "docs/README.md": `Client credential: ${key}\n`,

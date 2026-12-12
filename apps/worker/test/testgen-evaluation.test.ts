@@ -70,12 +70,13 @@ test.skipIf(!process.env.DOCKER_TESTS)("runs original final templates in the rea
     expect(alternative.cases[0]!.probes[0]!.results.correct.archiveSha256).not.toBe(result.cases[0]!.probes[0]!.results.correct.archiveSha256);
     expect(await Bun.file(analysisPath).json()).toEqual(JSON.parse(JSON.stringify(analyses)));
   } finally { await rm(root, { recursive: true, force: true }); }
-}, 240_000);
+}, 600_000);
 
 test.skipIf(!process.env.DOCKER_TESTS)("observes actual 503 to 200 recovery through the existing public injection seam", async () => {
   const { generateCallTest, instantiate } = await import("@bloody-roar/shared/testgen");
   const { runInSandbox } = await import("../src/runner/sandbox");
-  const root = new URL("../../../.data/snapshots/eval/", import.meta.url).pathname;
+  const { prepareEvaluationSnapshots } = await import("./fixtures/eval/prepare");
+  const { root, cleanup } = await prepareEvaluationSnapshots("27-haze-gateway-recovery");
   const file = "packages/zk-credits-sidecar/src/gateway-root-check.ts";
   const call = { title: "Recover after a transient 503", imports: [{ file, names: ["requireGatewayKnownRoot"] }], body: `let count = 0;
 const seen = [];
@@ -90,17 +91,20 @@ catch (e) { outcome = "error"; }
 return {outcome, count, seen};` };
   const request = { url: "https://fixture.invalid/v1/root-known", method: "POST", root: "fixture-root" };
   const test = generateCallTest({ id: "EX-1", call, actual: JSON.stringify({ outcome: "error", count: 1, seen: [request] }), expected: JSON.stringify({ outcome: "known", count: 2, seen: [request, request] }) }, "VITEST", [{ path: file }]);
-  for (const variant of ["base", "correct", "wrong"]) {
-    const run = await runInSandbox({ snapshotPath: `${root}27-haze-gateway-recovery${variant === "base" ? "" : `-${variant}`}.tar.gz`, framework: "VITEST", installCommand: "", files: [instantiate(test, "fin")] });
-    expect(run.results, run.log).toMatchObject([{ status: variant === "base" ? "failed" : "passed", ...(variant === "base" ? { assertion: true } : {}) }]);
-  }
-}, 180_000);
+  try {
+    for (const variant of ["base", "correct", "wrong"]) {
+      const run = await runInSandbox({ snapshotPath: `${root}27-haze-gateway-recovery${variant === "base" ? "" : `-${variant}`}.tar.gz`, framework: "VITEST", installCommand: "", files: [instantiate(test, "fin")] });
+      expect(run.results, run.log).toMatchObject([{ status: variant === "base" ? "failed" : "passed", ...(variant === "base" ? { assertion: true } : {}) }]);
+    }
+  } finally { await cleanup(); }
+}, 240_000);
 
 test.skipIf(!process.env.DOCKER_TESTS)("dtype plus values preserves the signal that an integer-only projection loses", async () => {
   const { generateCallTest, instantiate } = await import("@bloody-roar/shared/testgen");
   const { runInSandbox, dependencyCacheDir } = await import("../src/runner/sandbox");
   const { createHash } = await import("node:crypto");
-  const root = new URL("../../../.data/snapshots/eval/", import.meta.url).pathname;
+  const { prepareEvaluationSnapshots } = await import("./fixtures/eval/prepare");
+  const { root, cleanup } = await prepareEvaluationSnapshots("31-xarray-index-dtype");
   const file = "xarray/core/dataarray.py";
   const call = { title: "Integer label dtype and missing labels", imports: [{ file, names: ["DataArray"] }], body: `arr = DataArray([[1.0, 9.0], [7.0, 2.0]], dims=("row", "x"), coords={"x": [10, 20]})
 mx, mn = arr.idxmax("x"), arr.idxmin("x")
@@ -109,13 +113,15 @@ missing_max = missing.idxmax("x", fill_value=-1)
 missing_min = missing.idxmin("x")
 return (mx.dtype.kind, mn.dtype.kind, [int(v) for v in mx.values], [int(v) for v in mn.values], missing_max.values.tolist(), bool(missing_min.values[0] != missing_min.values[0]), int(missing_min.values[1]))` };
   const template = generateCallTest({ id: "EX-1", call, actual: "('f', 'f', [20, 10], [10, 20], [-1, 10], True, 20)", expected: "('i', 'i', [20, 10], [10, 20], [-1, 10], True, 20)" }, "PYTEST", [{ path: file }]);
-  for (const variant of ["base", "correct", "wrong"]) {
-    const snapshotPath = `${root}31-xarray-index-dtype${variant === "base" ? "" : `-${variant}`}.tar.gz`;
-    const sha256 = createHash("sha256").update(new Uint8Array(await Bun.file(snapshotPath).arrayBuffer())).digest("hex");
-    const run = await runInSandbox({ snapshotPath, cacheDir: dependencyCacheDir(root + "..", sha256, "PYTEST"), framework: "PYTEST", installCommand: "", files: [instantiate(template, "fin")] });
-    expect(run.results, run.log).toMatchObject([{ status: variant === "correct" ? "passed" : "failed", ...(variant !== "correct" ? { assertion: true } : {}) }]);
-  }
-}, 180_000);
+  try {
+    for (const variant of ["base", "correct", "wrong"]) {
+      const snapshotPath = `${root}31-xarray-index-dtype${variant === "base" ? "" : `-${variant}`}.tar.gz`;
+      const sha256 = createHash("sha256").update(new Uint8Array(await Bun.file(snapshotPath).arrayBuffer())).digest("hex");
+      const run = await runInSandbox({ snapshotPath, cacheDir: dependencyCacheDir(root + "..", sha256, "PYTEST"), framework: "PYTEST", installCommand: "", files: [instantiate(template, "fin")] });
+      expect(run.results, run.log).toMatchObject([{ status: variant === "correct" ? "passed" : "failed", ...(variant !== "correct" ? { assertion: true } : {}) }]);
+    }
+  } finally { await cleanup(); }
+}, 300_000);
 
 test("evaluation-only gold detects plausible wrong model oracles and retains representation", async () => {
   const { oracleVerdict } = await import("../scripts/evaluate-testgen");

@@ -178,8 +178,13 @@ jobs:
         run: bun run --cwd packages/database db:migrate:prod
       - name: Build the test runner image
         run: |
-          docker build -t bloodyroar-test-runner:2 -f apps/worker/runner/Dockerfile apps/worker/runner
+          docker build -t bloodyroar-test-runner:3 -f apps/worker/runner/Dockerfile apps/worker/runner
+          docker build -t bloodyroar-source-guard:1 -f apps/worker/guard/Dockerfile .
           docker pull python:3.12-slim
+      - name: Update source scanner signatures
+        run: |
+          mkdir -p .data/clamav
+          docker run --rm --user 0:0 -v "$PWD/.data/clamav:/var/lib/clamav" --entrypoint freshclam bloodyroar-source-guard:1 --stdout
       - name: Start Hardhat for reorg tests
         run: |
           bun run --cwd apps/contracts node --port 8546 > hardhat-reorg.log 2>&1 &

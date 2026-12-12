@@ -1,0 +1,20 @@
+--- a/apps/issuer-dashboard/src/hooks/use-commit-progress.ts
++++ b/apps/issuer-dashboard/src/hooks/use-commit-progress.ts
+@@ -164,7 +164,7 @@
+     const timer = setTimeout(
+       () => {
+         if (active.current) {
+-          setNotice("verifyTimeout");
++          setNotice("verifySlow");
+           setPhase("stopped");
+         }
+       },
+@@ -188,7 +188,7 @@
+       return;
+     }
+     if (Date.now() - startedAt.current >= 60000) {
+-      setNotice("verifyTimeout");
++      setNotice("verifySlow");
+       setPhase("stopped");
+       return;
+     }

@@ -175,7 +175,7 @@ test.skipIf(!process.env.DOCKER_TESTS)("measures scenarios on the sample 22 sour
   const { measureCall } = await import("../src/jobs/bug-probes");
   const root = await mkdtemp(path.join(tmpdir(), "us46-scenario-"));
   try {
-    await cp(path.resolve(import.meta.dir, "../../../sample/client/22-snapshot-replay-gap/source"), root, { recursive: true });
+    await cp(path.resolve(import.meta.dir, "fixtures/scenario-22"), root, { recursive: true });
     const snapshotPath = path.join(root, "base.tar.gz");
     expect((await command(["tar", "czf", snapshotPath, "src", "package.json"], root)).code).toBe(0);
     const measured = await measureCall({ snapshotPath, framework: "VITEST", fileTree: tree, call: replay });
@@ -198,7 +198,7 @@ test.skipIf(!process.env.DOCKER_TESTS)("measures a Python scenario that builds d
   const { measureCall } = await import("../src/jobs/bug-probes");
   const root = await mkdtemp(path.join(tmpdir(), "us46-py-scenario-"));
   try {
-    await cp(path.resolve(import.meta.dir, "../../../sample/client/23-business-sla-seconds/source"), root, { recursive: true });
+    await cp(path.resolve(import.meta.dir, "fixtures/scenario-23"), root, { recursive: true });
     const snapshotPath = path.join(root, "base.tar.gz");
     expect((await command(["tar", "czf", snapshotPath, "src", "requirements.txt"], root)).code).toBe(0);
     const fileTree = [{ path: "src/sla.py" }, { path: "requirements.txt" }];
@@ -220,7 +220,7 @@ test.skipIf(!process.env.DOCKER_TESTS)("measures a Python scenario that imports 
   const { measureCall } = await import("../src/jobs/bug-probes");
   const root = await mkdtemp(path.join(tmpdir(), "us46-py-sqlite-"));
   try {
-    await cp(path.resolve(import.meta.dir, "../../../sample/client/23-business-sla-seconds/source"), root, { recursive: true });
+    await cp(path.resolve(import.meta.dir, "fixtures/scenario-23"), root, { recursive: true });
     const snapshotPath = path.join(root, "base.tar.gz");
     expect((await command(["tar", "czf", snapshotPath, "src", "requirements.txt"], root)).code).toBe(0);
     const fileTree = [{ path: "src/sla.py" }, { path: "requirements.txt" }];

@@ -26,6 +26,7 @@ import { FormField } from "@/components/ui/form-field";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { useUiPreferences } from "@/lib/ui-preferences";
 import { MarketplaceEmpty } from "./marketplace-empty";
+import { ReleaseDialog } from "./release-dialog";
 import type { IssueItem } from "./issue-card";
 import { uploadFile } from "@/lib/upload";
 import { bpsOf, depositTotal, formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
@@ -453,8 +454,6 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     const record: typeof recordTx = async (intentId, txHash) => { await recordTx(intentId, txHash); sent = true; };
     await sendPreparedCalls(steps, record, user!.walletAddress).catch((reason: unknown) => { if (!sent) setTxIntents(null); throw reason; });
   };
-  const cancelRelease = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (releaseTarget) cancelRelease.current?.focus(); }, [releaseTarget]);
   const cancelDispute = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (disputeConfirm) cancelDispute.current?.focus(); }, [disputeConfirm]);
   const onTxSettled = useCallback((settled: "CONFIRMED" | "FAILED") => {
@@ -1356,34 +1355,19 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     </div>
                   </section>
                   {releaseTarget?.deliveryHash && (
-                    <div
-                      role="presentation"
-                      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60"
-                      onClick={(e) => { if (e.target === e.currentTarget) setReleaseTarget(null); }}
-                      onKeyDown={(e) => { if (e.key === "Escape") setReleaseTarget(null); }}
-                    >
-                      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="release-t">
-                        <div className="mh">
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <h2 id="release-t" style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>Release payment</h2>
-                            <p style={{ fontSize: 12, color: "var(--ink-3)", margin: "2px 0 0" }}>You are approving this exact delivery. A release cannot be undone.</p>
-                          </div>
-                        </div>
-                        <div className="mb">
-                          <dl className="kv">
-                            <dt>Delivery</dt><dd className="mono">{`${releaseTarget.deliveryHash.slice(0, 10)}…${releaseTarget.deliveryHash.slice(-6)}`}</dd>
-                            <dt>Developer receives</dt><dd className="mono" data-testid="release-developer">{devShare} {issue.token.symbol}</dd>
-                            <dt>Platform fee ({feePercent})</dt><dd className="mono" data-testid="release-fee">{platformFee} {issue.token.symbol}</dd>
-                            <dt>Paid from your escrow</dt><dd className="mono" data-testid="release-total">{clientTotal} {issue.token.symbol}</dd>
-                          </dl>
-                          {newVersion && <p className="banner bn-warn" style={{ margin: 0 }}>A newer version was submitted. Cancel and review it first.</p>}
-                          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                            <button type="button" className="btn btn-o btn-sm" ref={cancelRelease} onClick={() => setReleaseTarget(null)}><X aria-hidden="true" />Cancel</button>
-                            <button type="button" className="btn btn-ok btn-sm" disabled={newVersion} onClick={confirmRelease}><HandCoins aria-hidden="true" />Confirm release</button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
+                    <ReleaseDialog
+                      key={`${issueId}:${releaseTarget.id}:${releaseTarget.deliveryHash}`}
+                      issueId={issueId}
+                      deliveryHash={releaseTarget.deliveryHash}
+                      developerShare={devShare}
+                      platformFee={platformFee}
+                      clientTotal={clientTotal}
+                      feePercent={feePercent}
+                      tokenSymbol={issue.token.symbol}
+                      newVersion={newVersion}
+                      onCancel={() => setReleaseTarget(null)}
+                      onConfirm={confirmRelease}
+                    />
                   )}
                 </>
               )}

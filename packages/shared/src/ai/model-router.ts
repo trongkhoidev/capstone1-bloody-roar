@@ -2,7 +2,7 @@ import { AILogStatus, prisma } from "@bloody-roar/database";
 import { auditHash } from "./hash";
 import { scanAndMask } from "./scanner";
 
-export type AIWorkload = "GUARD" | "TESTGEN" | "DEBATE" | "SIMILARITY" | "SUMMARY" | "VISION";
+export type AIWorkload = "GUARD" | "TESTGEN" | "DEBATE" | "SIMILARITY" | "SUMMARY" | "VISION" | "REVIEW";
 export type AIMessage = { role: "system" | "user" | "assistant"; content: string };
 export type AIContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 
@@ -73,6 +73,7 @@ const GROQ_MODELS: Partial<Record<AIWorkload, string>> = {
   TESTGEN: "openai/gpt-oss-120b",
   DEBATE: "openai/gpt-oss-120b",
   SUMMARY: "openai/gpt-oss-20b",
+  REVIEW: "openai/gpt-oss-20b",
 };
 
 const OPENAI_MODELS: Record<AIWorkload, string> = {
@@ -82,6 +83,7 @@ const OPENAI_MODELS: Record<AIWorkload, string> = {
   DEBATE: "gpt-4.1-mini",
   SUMMARY: "gpt-4.1-mini",
   VISION: "gpt-4.1-mini",
+  REVIEW: "gpt-4.1",
 };
 
 
@@ -97,7 +99,7 @@ function buildProviders(task: AIWorkload): AIProvider[] {
       name: "custom",
       endpoint: customBaseUrl.endsWith("/chat/completions") ? customBaseUrl : `${customBaseUrl}/chat/completions`,
       ...(process.env.AI_API_KEY ? { apiKey: process.env.AI_API_KEY } : {}),
-      model: modelOverride("AI", task) || (task === "VISION" ? "" : "openai/gpt-oss-20b"),
+      model: modelOverride("AI", task) || (task === "VISION" || task === "REVIEW" ? "" : "openai/gpt-oss-20b"),
     });
   }
 
@@ -106,7 +108,7 @@ function buildProviders(task: AIWorkload): AIProvider[] {
       name: "deepseek",
       endpoint: "https://api.deepseek.com/chat/completions",
       apiKey: process.env.DEEPSEEK_API_KEY,
-      model: modelOverride("DEEPSEEK", task) || "deepseek-flash",
+      model: modelOverride("DEEPSEEK", task) || (task === "REVIEW" ? "" : "deepseek-flash"),
     });
   }
 

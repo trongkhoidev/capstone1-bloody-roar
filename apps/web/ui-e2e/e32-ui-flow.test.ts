@@ -86,12 +86,24 @@ test("E32: client funds, developer delivers, client releases, developer claims, 
 
   // Release credits the developer's claimable balance; the developer gets the full 100 USDC bounty.
   const owedBeforeRelease = await claimable(f.prisma, f.developer.walletAddress);
+  const feeBeforeRelease = await claimable(f.prisma, f.feeRecipient);
   await client.reload({ waitUntil: "domcontentloaded" });
   await client.getByRole("tab", { name: /Delivery & Submissions/ }).click();
   await client.getByRole("button", { name: "Release" }).click();
-  await client.getByRole("button", { name: "Confirm release" }).click();
+  const release = client.getByRole("dialog", { name: "Release payment" });
+  await expect(release.getByTestId("release-developer")).toHaveText("100 USDC");
+  await expect(release.getByTestId("release-fee")).toHaveText("10 USDC");
+  await expect(release.getByTestId("release-total")).toHaveText("110 USDC");
+  const manualCriterion = release.getByRole("checkbox", { name: /Given a task When it is completed Then the result is correct/ });
+  await expect(manualCriterion).toBeVisible();
+  await expect(manualCriterion).not.toBeChecked();
+  const confirm = release.getByRole("button", { name: "Confirm release" });
+  await expect(confirm).toBeDisabled();
+  await manualCriterion.check();
+  await confirm.click();
   await waitFor(async () => (await f.prisma.issue.findUnique({ where: { id: f.issueId } }))?.status === "COMPLETED");
   await waitFor(async () => (await claimable(f.prisma, f.developer.walletAddress)) - owedBeforeRelease === 100000000n);
+  await waitFor(async () => (await claimable(f.prisma, f.feeRecipient)) - feeBeforeRelease === 10000000n);
   await expectNoError(client);
 
   // The developer withdraws everything owed, which includes unclaimed balances from earlier files that share this account.

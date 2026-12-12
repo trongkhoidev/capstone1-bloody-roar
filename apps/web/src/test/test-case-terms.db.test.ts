@@ -11,6 +11,7 @@ const mock = vi.hoisted(() => ({ token: "" }));
 vi.mock("../lib/escrow/token", () => ({ readEscrowToken: async () => mock.token }));
 const address = () => `0x${randomBytes(20).toString("hex")}`;
 const UPDATE = `mutation($input: UpdateTestCaseInput!) { updateTestCase(input: $input) { id isApproved given } }`;
+const STRICT_CODE = 'import { brExpect } from "/br-reporters/br_expect.mjs";\nbrExpect(fee(100), 2.5)';
 const DELETE = `mutation($id: ID!) { deleteTestCase(id: $id) }`;
 const SELECT = `mutation($issue: ID!, $application: ID!, $deadline: String!) { selectDeveloper(issueId: $issue, applicationId: $application, deliveryDeadline: $deadline) { id termsVersion termsHash } }`;
 describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance criteria terms on the test database", () => {
@@ -76,7 +77,53 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance criteria terms on th
   }, 60_000);
 });
 
-const SAVE = `mutation($id: String!, $brief: String!) {
+describe.skipIf(!process.env.TEST_DATABASE_URL)("select requires an approved executable test when the issue has source", () => {
+  let client: Awaited<ReturnType<typeof prisma.user.create>>, developer: typeof client, issueId = "", tokenId = "", applicationId = "";
+  beforeAll(async () => {
+    assertTestDatabase(process.env.TEST_DATABASE_URL);
+    vi.stubEnv("CHAIN_ID", "31337"); vi.stubEnv("ESCROW_ADDRESS", address()); await loadSchema();
+    client = await prisma.user.create({ data: { walletAddress: address(), role: "CLIENT" } });
+    developer = await prisma.user.create({ data: { walletAddress: address(), role: "DEVELOPER" } });
+    const token = await prisma.token.create({ data: { name: "Gate test", symbol: "GTE", address: address(), decimals: 6, chainId: 31337 } }); tokenId = token.id; mock.token = token.address;
+    issueId = (await prisma.issue.create({ data: { title: "Gate", description: "Source-backed bounty", category: "BUG_FIX", clientId: client.id, tokenId, bountyAmount: "100", requiredSkills: [] } })).id;
+    await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId, status: "READY", framework: "VITEST", sha256: "d".repeat(64), storagePath: "fixture.zip", fileTree: [{ path: "src/fee.ts", size: 42 }], skeleton: {} } });
+    await prisma.testCase.create({ data: { issueId, title: "Text only", description: "Manual check", given: "a fee", when: "computed", then: "it is right", isApproved: true } });
+    applicationId = (await prisma.application.create({ data: { issueId, developerId: developer.id, status: "PENDING" } })).id;
+  }, 60_000);
+  afterAll(async () => {
+    if (issueId) {
+      await prisma.fundingReservation.deleteMany({ where: { issueId } });
+      await prisma.issue.deleteMany({ where: { id: issueId } });
+    }
+    if (tokenId) await prisma.token.deleteMany({ where: { id: tokenId } });
+    await prisma.user.deleteMany({ where: { id: { in: [client.id, developer.id] } } });
+  }, 60_000);
+  it("rejects a source-backed issue whose approved criteria have no test code", async () => {
+    const deadline = new Date(Date.now() + 30 * 86400_000).toISOString();
+    const result = await execute(SELECT, { user: client, db: prisma }, { issue: issueId, application: applicationId, deadline });
+    expect(result.errors?.[0]?.extensions?.code).toBe("NO_EXECUTABLE_TESTS");
+    expect(await prisma.fundingReservation.count({ where: { issueId } })).toBe(0);
+  }, 60_000);
+  it("selects once an approved criterion carries test code", async () => {
+    await prisma.testCase.create({ data: { issueId, title: "Executable", description: "Runs", given: "a fee", when: "computed", then: "it is right", source: "AI", testCode: "test()", testFilePath: "__bloodyroar__/fee.test.ts", isApproved: true, baseStatus: "failed", expectBaseFail: true } });
+    const deadline = new Date(Date.now() + 30 * 86400_000).toISOString();
+    const result = await execute(SELECT, { user: client, db: prisma }, { issue: issueId, application: applicationId, deadline });
+    expect(result.errors?.[0]?.extensions?.code).not.toBe("NO_EXECUTABLE_TESTS");
+  }, 60_000);
+  it("selects an issue without source on a text-only approved criterion", async () => {
+    const plain = await prisma.issue.create({ data: { title: "Plain", description: "No source", category: "BUG_FIX", clientId: client.id, tokenId, bountyAmount: "100", requiredSkills: [] } });
+    await prisma.testCase.create({ data: { issueId: plain.id, title: "Text only", description: "Manual check", given: "a fee", when: "computed", then: "it is right", isApproved: true } });
+    const application = await prisma.application.create({ data: { issueId: plain.id, developerId: developer.id, status: "PENDING" } });
+    const deadline = new Date(Date.now() + 30 * 86400_000).toISOString();
+    const result = await execute(SELECT, { user: client, db: prisma }, { issue: plain.id, application: application.id, deadline });
+    expect(result.errors).toBeUndefined();
+    await prisma.notification.deleteMany({ where: { userId: { in: [client.id, developer.id] } } });
+    await prisma.fundingReservation.deleteMany({ where: { issueId: plain.id } });
+    await prisma.issue.delete({ where: { id: plain.id } });
+  }, 60_000);
+});
+
+const SAVE =`mutation($id: String!, $brief: String!) {
   saveIssueBrief(issueId: $id, brief: $brief) { errors warnings briefHash }
 }`;
 const READ = `query($id: String!) { issueBrief(issueId: $id) }`;
@@ -131,7 +178,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
       const first = await prisma.issue.findUniqueOrThrow({ where: { id: issue.id } });
       const run = await prisma.testGenRun.create({ data: { issueId: issue.id, createdById: owner.id, status: "DONE", briefHash: first.briefHash!, sourceSha256: "hash" } });
       const base = { issueId: issue.id, description: "Criterion", given: "inputs", when: "fee is calculated", then: "it returns 2.5", isApproved: true };
-      const generated = await prisma.testCase.create({ data: { ...base, title: "Generated", source: "AI", generationRunId: run.id, testCode: "expect(fee(100)).toBe(2.5)", testFilePath: "__bloodyroar__/fee.test.ts", expectBaseFail: true, baseStatus: "failed", baseFailureKind: "ASSERTION", criterionRef: "EX-1" } });
+      const generated = await prisma.testCase.create({ data: { ...base, title: "Generated", source: "AI", generationRunId: run.id, testCode: STRICT_CODE, testFilePath: "__bloodyroar__/fee.test.ts", expectBaseFail: true, baseStatus: "failed", baseFailureKind: "ASSERTION", criterionRef: "EX-1" } });
       const manual = await prisma.testCase.create({ data: { ...base, title: "Manual", source: "MANUAL" } });
 
       await prisma.testCase.update({ where: { id: generated.id }, data: { isApproved: false, validation: { rerun: "budget" } } });
@@ -159,9 +206,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
       await finishBaseCheck();
       expect((await execute(UPDATE, user, { input: { id: generated.id, isApproved: true } })).errors?.[0]?.extensions?.code).toBe("TEST_NOT_VERIFIED");
 
-      expect((await execute(UPDATE, user, { input: { id: generated.id, testCode: "expect(fee(100)).toBe(3)" } })).errors).toBeUndefined();
+      expect((await execute(UPDATE, user, { input: { id: generated.id, testCode: STRICT_CODE.replace("2.5", "3") } })).errors).toBeUndefined();
       await finishBaseCheck();
       expect((await execute(UPDATE, user, { input: { id: generated.id, isApproved: true } })).errors?.[0]?.extensions?.code).toBe("TEST_NOT_VERIFIED");
+    } finally {
+      await prisma.issue.deleteMany({ where: { id: issue.id } });
+    }
+  }, 30_000);
+
+  it("rejects approving or editing a case without the strict helper and flags old approved cases as loose", async () => {
+    const issue = await prisma.issue.create({ data: { title: "Strict helper", description: "Fee is too low", category: "BUG_FIX", clientId: owner.id, tokenId, bountyAmount: 10 } });
+    const user = { user: owner, db: prisma };
+    try {
+      await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId: issue.id, status: "READY", framework: "VITEST", fileTree: [{ path: "src/cart.ts", size: 42 }], skeleton: {} } });
+      const loose = await prisma.testCase.create({ data: { issueId: issue.id, title: "Legacy", description: "Criterion", given: "inputs", when: "fee is calculated", then: "it returns 2.5", source: "MANUAL", isApproved: true, testCode: "expect(fee(100)).toBe(2.5)", testFilePath: "__bloodyroar__/fee.test.ts", expectBaseFail: true, baseStatus: "failed", baseFailureKind: "ASSERTION" } });
+      const flags = async () => (await execute('query($id: String!) { testCases(issueId: $id) { id isApproved looseComparison } }', user, { id: issue.id })).data?.testCases;
+      expect(await flags()).toMatchObject([{ id: loose.id, isApproved: true, looseComparison: true }]);
+      const moved = await execute('mutation($input: UpdateTestCaseInput!) { updateTestCase(input: $input) { id } }', user, { input: { id: loose.id, testFilePath: "__bloodyroar__/moved.test.ts" } });
+      expect(moved.errors?.[0]?.extensions?.code).toBe("TEST_NEEDS_STRICT_HELPER");
+      expect((await execute(UPDATE, user, { input: { id: loose.id, isApproved: false } })).errors).toBeUndefined();
+      const code = (input: object) => execute(UPDATE, user, { input: { id: loose.id, ...input } });
+      expect((await code({ isApproved: true })).errors?.[0]?.extensions?.code).toBe("TEST_NEEDS_STRICT_HELPER");
+      expect((await code({ testCode: "expect(fee(100)).toEqual(2.5)" })).errors?.[0]?.extensions?.code).toBe("TEST_NEEDS_STRICT_HELPER");
+      expect((await code({ testCode: STRICT_CODE })).errors).toBeUndefined();
+      expect(await flags()).toMatchObject([{ looseComparison: false }]);
+      await prisma.testCase.update({ where: { id: loose.id }, data: { baseStatus: "failed", baseFailureKind: "ASSERTION" } });
+      expect((await code({ isApproved: true })).errors).toBeUndefined();
     } finally {
       await prisma.issue.deleteMany({ where: { id: issue.id } });
     }

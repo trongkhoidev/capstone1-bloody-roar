@@ -51,6 +51,7 @@ Bloody-Roar is a bounty marketplace: clients post issues, developers apply and d
 - Site `trongkhoidev.atlassian.net`, project `US` (old `KAN-xx` keys are stale).
 - Use the Atlassian MCP when available, otherwise REST with creds from `~/.jira.env`:
   `curl -s -u "$JIRA_EMAIL:$JIRA_API_TOKEN" "$JIRA_BASE_URL/rest/api/3/search/jql?jql=project=US"`
+- Tickets from `/to-tickets` are local files under `.scratch/<feature>/issues/` by default. Create Jira issues only when the user asks for Jira.
 
 ## Undoing AI Changes
 

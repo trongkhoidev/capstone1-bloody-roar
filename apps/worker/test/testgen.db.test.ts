@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import { prisma } from "@bloody-roar/database";
 import { completeAI, type AIMessage } from "@bloody-roar/shared/ai/model-router";
 import { runTestGeneration } from "../src/jobs/testgen";
+import { extractArchive } from "../src/runner/sandbox";
+import { scanSource } from "../src/runner/source-security";
 import { hasStableEvidence } from "@bloody-roar/shared/testgen";
 import { fixtureCompletion, testgenFixture } from "./testgen-fixture";
 
@@ -96,7 +100,8 @@ for (const [mode, literals] of [["rejects", ["2.5", '"2.5"']], ["accepts", ['" 2
         expect(cases).toHaveLength(0);
       } else {
         expect(result.status, result.error ?? "").toBe("DONE");
-        expect(cases[0]?.testCode).toContain('toEqual(" 2.5 ")');
+        expect(cases).toHaveLength(1);
+        expect(cases[0]?.testCode).toContain('brExpect(fee(100), " 2.5 ")');
       }
     } finally {
       if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
@@ -163,11 +168,11 @@ test.skipIf(!process.env.TEST_DATABASE_URL)("names an unsupported brief value as
 }, 300_000);
 
 test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("never verifies a test whose final variant also passes", async () => {
-  const fixture = await testgenFixture();
+  const fixture = await testgenFixture("2", "2");
   const key = process.env.DEEPSEEK_API_KEY, custom = process.env.AI_BASE_URL;
   process.env.DEEPSEEK_API_KEY = "test-provider-key";
   delete process.env.AI_BASE_URL;
-  const reply = fixtureCompletion().replace("expect(fee(100))", "expect(expect.anything())");
+  const reply = fixtureCompletion("2", "../src/fee", "2");
   try {
     await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async () =>
       Response.json({ choices: [{ message: { content: reply } }], usage: { prompt_tokens: 44, completion_tokens: 32 } }) }));
@@ -206,7 +211,7 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("verifi
   const source = "export function toMicroUsdc(value) { return BigInt(Math.floor(Number(value) * 1_000_000)); }";
   const fixture = await testgenFixture(actual, expected, [], source, undefined, input);
   const reply = JSON.parse(fixtureCompletion(actual, "../src/fee", expected));
-  reply.cases[0].testCode = reply.cases[0].testCode.replace("{ fee }", "{ toMicroUsdc }").replace("expect(fee(100))", `expect(${input})`);
+  reply.cases[0].testCode = reply.cases[0].testCode.replace("{ fee }", "{ toMicroUsdc }").replace("brExpect(fee(100),", `brExpect(${input},`);
   try {
     await runTestGeneration(fixture.ctx, async () => ({ text: JSON.stringify(reply), model: "fixture", provider: "fixture", latencyMs: 0, promptTokens: 1, cacheHitTokens: 0, completionTokens: 1, status: "SUCCESS" }));
     const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
@@ -216,14 +221,12 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("verifi
   }
 }, 300_000);
 
-for (const [name, actual, expected, message] of [
-  ["rejects bigint", "999999n", "1000001n", "expected 1000000n to deeply equal 1000001n"],
-  ["rejects", "909", "1000", "expected 900 to deeply equal 1000"],
-  ["rejects a matching diagnostic for", "900", "1000", "expected 900 to deeply equal 1000"],
-  ["rejects a truncated object diagnostic for", '{"tags":["a"],"visible":true}', '{"tags":["a"],"visible":false}', "expected { Object (tags, visible) } to deeply equal { tags: [ 'a' ], visible: false }"],
+for (const [type, actual, expected, received] of [
+  ["bigint", "999999n", "1000001n", "1000000n"],
+  ["number", "909", "1000", "900"],
 ] as const) {
-  test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)(`${name} final evidence that differs from the actual literal`, async () => {
-    const source = `import { expect } from "vitest";\nexpect.extend({ toEqual() { return (expect.getState().currentTestName ?? "").includes("obs-") ? { pass: true, message: () => "" } : { pass: false, message: () => ${JSON.stringify(message)} }; } });\nexport const fee = (a: number) => a * 0.02;\n`;
+  test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)(`asks for clarification when the observed ${type} differs from the client value`, async () => {
+    const source = `export const fee = (_amount: number) => ${received};\n`;
     const fixture = await testgenFixture(actual, expected, [], source);
     const key = process.env.DEEPSEEK_API_KEY, custom = process.env.AI_BASE_URL;
     process.env.DEEPSEEK_API_KEY = "test-provider-key";
@@ -232,8 +235,10 @@ for (const [name, actual, expected, message] of [
       await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async () =>
         Response.json({ choices: [{ message: { content: fixtureCompletion(actual, "../src/fee", expected) } }], usage: { prompt_tokens: 44, completion_tokens: 32 } }) }));
       const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
-      expect(result.status, JSON.stringify(result.examples)).toBe("FAILED");
-      expect(result.examples).toMatchObject([{ id: "EX-1", status: "dropped", reason: "RUNTIME_ERROR" }]);
+      expect(result).toMatchObject({ status: "NEEDS_INFO", calls: 1, sandboxRuns: 1 });
+      expect(result.examples).toEqual([{ id: "EX-1", status: "needs_info" }]);
+      expect(result.needsInfo).toEqual([{ exampleId: "EX-1", clientActual: actual, received }]);
+      expect(await prisma.testCase.count({ where: { issueId: fixture.issue.id } })).toBe(0);
     } finally {
       if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
       else process.env.DEEPSEEK_API_KEY = key;
@@ -281,6 +286,38 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("quaran
     expect(result.status).toBe("CANCELLED");
     expect(source).toMatchObject({ status: "FAILED", securityStatus: "WARNING", errorCode: "SECURITY_WARNING" });
     expect(JSON.stringify(source.securityReport)).not.toContain(secret);
+    expect(JSON.stringify(result)).not.toContain(secret);
+  } finally {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+    if (custom !== undefined) process.env.AI_BASE_URL = custom;
+    await fixture.cleanup();
+  }
+}, 300_000);
+
+test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("masks a token in a failed dependency install after the warning is acknowledged", async () => {
+  const secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+  const fixture = await testgenFixture("2", "2.5", [], undefined, JSON.stringify({ type: "module", devDependencies: { vitest: "2.1.9", "local-only": `file:./${secret}` } }));
+  const key = process.env.DEEPSEEK_API_KEY, custom = process.env.AI_BASE_URL;
+  process.env.DEEPSEEK_API_KEY = "test-provider-key";
+  delete process.env.AI_BASE_URL;
+  try {
+    const extracted = path.join(fixture.root, "guarded");
+    await mkdir(extracted);
+    await extractArchive(fixture.storagePath, extracted);
+    const report = await scanSource(extracted);
+    expect(report.complete).toBe(true);
+    expect(report.findings.some((finding) => finding.kind === "secret")).toBe(true);
+    await prisma.sourceSnapshot.update({ where: { issueId: fixture.issue.id }, data: {
+      securityStatus: "WARNING", securityReport: report, contentHash: report.contentHash,
+      acknowledgement: report.version, acknowledgedBy: fixture.run.createdById, acknowledgedAt: new Date(),
+    } });
+    await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async () =>
+      Response.json({ choices: [{ message: { content: fixtureCompletion() } }], usage: { prompt_tokens: 44, completion_tokens: 32 } }) }));
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: fixture.run.id } });
+    const [example] = result.examples as Array<{ detail?: string }>;
+    expect(result.status).toBe("FAILED");
+    expect(example?.detail).toBe("Dependency install failed: [REDACTED]");
     expect(JSON.stringify(result)).not.toContain(secret);
   } finally {
     if (key === undefined) delete process.env.DEEPSEEK_API_KEY;

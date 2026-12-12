@@ -74,7 +74,9 @@ Thiết lập `AI_HASH_KEY` cho audit ở production. Có thể cấu hình
 Trước khi bật `TEST_RUNNER_ENABLED=true` trên worker:
 
 ```bash
-docker build -t bloodyroar-test-runner:3 -f apps/worker/runner/Dockerfile apps/worker/runner
+docker build -t bloodyroar-test-runner:4 -f apps/worker/runner/Dockerfile apps/worker/runner
+docker build -t bloodyroar-test-runner-python:4 -f apps/worker/runner/Dockerfile.python apps/worker/runner
+docker build -t bloodyroar-lint-runner:1 -f apps/worker/runner/Dockerfile.lint apps/worker/runner
 docker pull python:3.12-slim
 bun run --cwd packages/database db:migrate:prod
 bun run --cwd packages/database db:backfill:conversations
@@ -161,7 +163,9 @@ Kiểm chứng ngày 2026-11-27: `bun run --cwd apps/worker test` trên database
 ```bash
 docker compose up -d postgres
 docker exec bloody_roar_postgres createdb -U postgres bloody_roar_demo
-docker build -t bloodyroar-test-runner:3 -f apps/worker/runner/Dockerfile apps/worker/runner
+docker build -t bloodyroar-test-runner:4 -f apps/worker/runner/Dockerfile apps/worker/runner
+docker build -t bloodyroar-test-runner-python:4 -f apps/worker/runner/Dockerfile.python apps/worker/runner
+docker build -t bloodyroar-lint-runner:1 -f apps/worker/runner/Dockerfile.lint apps/worker/runner
 docker pull python:3.12-slim
 bun install --frozen-lockfile && bun run db:generate
 ```
@@ -241,7 +245,7 @@ Job `alerts` chạy mỗi 30 giây (`apps/worker/src/alerts.ts`). Mỗi cảnh b
 | `N RPC errors in a row` | RPC lỗi liên tiếp từ 5 lần (`/health` báo `rpcErrorStreak`) | Kiểm `RPC_URL`, node còn chạy không, hạn mức của provider. Với Hardhat local: node đã tắt thì làm theo "Khôi phục" ở mục Máy demo |
 | `REORG_BEYOND_WINDOW` | Reorg sâu hơn `INDEXER_REORG_WINDOW` (mặc định 64 block); worker dừng tiến cursor | Xem mục Cold start indexer: xác nhận đúng chain rồi `worker:replay` |
 | `RELAYER_LOW_GAS` | Ví relayer dưới `RELAYER_MIN_GAS_WEI`; chỉ báo một lần mỗi khi xuống ngưỡng | Nạp ETH cho ví relayer (mục Auto-claim). MVP tắt relayer nên thường không gặp |
-| `QUEUED_RUN_OVERDUE <runId>` | Test run nằm `QUEUED` quá 15 phút (S-401) | Kiểm `TEST_RUNNER_ENABLED=true`, Docker chạy, image `bloodyroar-test-runner:3` có sẵn (`docker images`), log `job":"test-runs"`. Mỗi run chỉ báo một lần |
+| `QUEUED_RUN_OVERDUE <runId>` | Test run nằm `QUEUED` quá 15 phút (S-401) | Kiểm `TEST_RUNNER_ENABLED=true`, Docker chạy, image `bloodyroar-test-runner:4` có sẵn (`docker images`), log `job":"test-runs"`. Mỗi run chỉ báo một lần |
 | `DB_UNREACHABLE` | Job không đọc được bảng `test_runs` | Kiểm Postgres, `DATABASE_URL`; web `/api/health` cũng sẽ báo 503 |
 
 Ngưỡng và cách gộp được kiểm bằng `apps/worker/test/alerts.test.ts` và `alerts.db.test.ts`. Trên máy demo đã thấy thật khi tắt Hardhat: `/health` trả `ok:false`, `rpcErrorStreak` tăng, log `ECONNREFUSED`. Chưa kích hoạt thật `REORG_BEYOND_WINDOW`, `RELAYER_LOW_GAS`, `QUEUED_RUN_OVERDUE`, `DB_UNREACHABLE`.

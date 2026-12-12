@@ -86,8 +86,8 @@ test("builds a harness and a test from a scenario, with the confirmed value only
   const example = { id: "EX-1", kind: "bug" as const, call: replay, probeId: "p", actualSource: "probe" as const, actual: "2251n", expected: "1251n", criterion: 2 };
   const generated = generateCallTest(BugBriefV2.parse({ version: 2, kind: "BUG", description: "Balance is wrong", examples: [example] }).examples[0]!, "VITEST", tree);
   expect(generated).toMatchObject({ title: "EX-1 Rebuild from a version 2 snapshot with duplicate events", given: "Scenario: Rebuild from a version 2 snapshot with duplicate events", then: "Returns 1251n" });
-  expect(instantiate(generated, "obs").code).toContain("toEqual(2251n)");
-  expect(instantiate(generated, "fin").code).toContain("toEqual(1251n)");
+  expect(instantiate(generated, "obs").code).toContain("brExpect(await brScenario(), 2251n)");
+  expect(instantiate(generated, "fin").code).toContain("brExpect(await brScenario(), 1251n)");
   expect(checkCallBrief(BugBriefV2.parse({ version: 2, kind: "BUG", description: "x", examples: [example] }), { fileTree: tree, framework: "VITEST" }).errors).toEqual([]);
 
   const python = callHarness({ title: "Python scenario", imports: [{ file: "src/sla/core.py", names: ["add", "Clock"] }], body: "clock = Clock()\nif clock:\n    return add(1, 2)\nreturn None" }, "PYTEST", [{ path: "src/sla/core.py" }]);

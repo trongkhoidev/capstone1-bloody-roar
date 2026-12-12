@@ -176,11 +176,12 @@ jobs:
         run: bun run db:generate
       - name: Migrate the test database
         run: bun run --cwd packages/database db:migrate:prod
-      - name: Build the test runner image
+      - name: Build the runner images
         run: |
-          docker build -t bloodyroar-test-runner:3 -f apps/worker/runner/Dockerfile apps/worker/runner
+          docker build -t bloodyroar-test-runner:4 -f apps/worker/runner/Dockerfile apps/worker/runner
+          docker build -t bloodyroar-test-runner-python:4 -f apps/worker/runner/Dockerfile.python apps/worker/runner
+          docker build -t bloodyroar-lint-runner:1 -f apps/worker/runner/Dockerfile.lint apps/worker/runner
           docker build -t bloodyroar-source-guard:1 -f apps/worker/guard/Dockerfile .
-          docker pull python:3.12-slim
       - name: Update source scanner signatures
         run: |
           mkdir -p .data/clamav && chmod 777 .data/clamav

@@ -1,8 +1,6 @@
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
 import { guardContainer, assertExecutableSource, type SourceSecurityObserver } from "./source-security";
 import { randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -84,25 +82,26 @@ async function extractExecutableSource(source: SandboxSource, destination: strin
   return assertExecutableSource(destination, source.onSecurityReport);
 }
 
-export const runnerImage = "bloodyroar-test-runner:3";
+export const runnerImage = "bloodyroar-test-runner:4";
+export const pythonRunnerImage = "bloodyroar-test-runner-python:4";
 
 export function dependencyCacheDir(snapshotDir: string, sha256: string, framework: SandboxSource["framework"]) {
-  return path.join(snapshotDir, "..", "deps-cache", `${sha256}-${framework}-runner3`);
+  return path.join(snapshotDir, "..", "deps-cache", `${sha256}-${framework}-runner4`);
 }
 
 let activeContainers = 0;
 const containerWaiters: (() => void)[] = [];
 
-async function docker(work: string, framework: SandboxSource["framework"], script: string, network: "none" | "bridge", timeout: number, nonce?: string) {
+async function docker(work: string, framework: SandboxSource["framework"], script: string, network: "none" | "bridge", timeout: number, run?: { nonce: string; probeNonce?: string | undefined; report: (chunk: string) => void }) {
   const queuedAt = performance.now();
   if (activeContainers >= 2) await new Promise<void>(resolve => containerWaiters.push(resolve));
   else activeContainers++;
   const name = `br-${randomUUID()}`;
-  const image = framework === "VITEST" ? runnerImage : "python:3.12-slim";
+  const image = framework === "VITEST" ? runnerImage : pythonRunnerImage;
   const uid = process.getuid?.(), user = uid ? `${uid}:${process.getgid?.() || 1000}` : "1000:1000";
-  const args = ["docker", "run", "--rm", "--name", name, "--network", network, "--memory", "2g", "--cpus", "2", "--pids-limit", "256", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,size=256m", "--user", user, "-e", "HOME=/tmp", ...(nonce ? ["-v", fileURLToPath(new URL("./reporters", import.meta.url)) + ":/br-reporters:ro", "-e", "BR_RUN_NONCE=" + nonce] : []), "-e", "PYTHONPATH=/br-reporters:/work/.br-deps:/work/src:/work", "-e", "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1", "-v", `${work}:/work`, "-w", "/work", image, "sh", "-c", script];
+  const args = ["docker", "run", "--rm", "--name", name, "--network", network, "--memory", "2g", "--cpus", "2", "--pids-limit", "256", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,size=256m", "--user", user, "-e", "HOME=/tmp", ...(run ? ["-i", "-v", fileURLToPath(new URL("./reporters", import.meta.url)) + ":/br-reporters:ro", ...(run.probeNonce ? ["-e", "BR_RUN_NONCE=" + run.probeNonce] : [])] : []), "-e", "PYTHONPATH=/br-reporters:/opt/br-pytest:/work/.br-deps:/work/src:/work", "-e", "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1", "-v", `${work}:/work`, "-w", "/work", image, "sh", "-c", run ? `exec 3<&0 0</dev/null 4>&1 1>&2; ${script}` : script];
   try {
-    return await command(args, work, Math.max(1, timeout - (performance.now() - queuedAt)));
+    return await command(args, work, Math.max(1, timeout - (performance.now() - queuedAt)), 20_000, run && { stdin: run.nonce + "\n", stdout: run.report });
   } finally {
     await command(["docker", "rm", "-f", name], work, 10_000).catch(() => undefined);
     const next = containerWaiters.shift();
@@ -135,7 +134,7 @@ async function publishCache(work: string, cacheDir: string, timeout?: number) {
       if (error.code !== "EEXIST" && error.code !== "ENOTEMPTY") throw error;
     });
     const entries = await readdir(parent, { withFileTypes: true });
-    const caches = await Promise.all(entries.filter((entry) => entry.isDirectory() && /^[a-f0-9]{64}-(?:VITEST|PYTEST)-runner[23]$/.test(entry.name)).map(async (entry) => {
+    const caches = await Promise.all(entries.filter((entry) => entry.isDirectory() && /^[a-f0-9]{64}-(?:VITEST|PYTEST)-runner[234]$/.test(entry.name)).map(async (entry) => {
       const dir = path.join(parent, entry.name);
       return { dir, time: (await lstat(dir).catch(() => null))?.mtimeMs ?? 0 };
     }));
@@ -195,7 +194,8 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
   const started = performance.now();
   const timings = { extractionMs: 0, dependenciesMs: 0, importCollectionExecutionMs: 0, collectionMs: null as number | null, testExecutionMs: null as number | null, totalMs: 0 };
   let cache: "cold" | "warm" = "cold";
-  const nonce = randomUUID();
+  const nonce = randomUUID(), probeNonce = randomUUID();
+  let reportText = "";
   const root = await mkdtemp(path.join(tmpdir(), "br-run-")), work = path.join(root, "work");
   const cacheDir = input.patchPath ? undefined : input.cacheDir;
   const deadlineExpired = () => input.deadlineMs !== undefined && Date.now() >= input.deadlineMs;
@@ -261,10 +261,9 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
       // git apply does not execute project code and rejects paths outside the work tree.
       const initialized = await command(["git", "init", "-q"], work);
       if (initialized.code) throw new Error("Could not initialize patch work tree");
-      let stdout: string;
-      try {
-        ({ stdout } = await promisify(execFile)("git", ["apply", "--numstat", "-z", ".br.patch"], { cwd: work, maxBuffer: 10_000_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } }));
-      } catch { log += "Patch does not apply"; return finish("error"); }
+      let stdout = "";
+      const numstat = await command(["git", "apply", "--numstat", "-z", ".br.patch"], work, undefined, undefined, { stdin: "", stdout: (chunk) => { if (stdout.length <= 10_000_000) stdout += chunk; } });
+      if (numstat.code !== 0 || stdout.length > 10_000_000) { log += "Patch does not apply"; return finish("error"); }
       const fields = stdout.split("\0");
       for (let i = 0; i < fields.length; i++) {
         const entry = fields[i]!;
@@ -292,10 +291,16 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
       const dependencyStart = performance.now();
       const installed = await installDependencies(work, input.framework, remaining(300_000));
       timings.dependenciesMs = performance.now() - dependencyStart;
-      log = (log + installed.log).slice(-20_000);
+      const installLog = privateOutput ? "" : scanAndMask(installed.log).content;
+      log = (log + installLog).slice(-20_000);
       if (installed.code) {
-        log = (log + "\nDependency install failed: " + (installed.timedOut ? "timed out" : installed.log.split("\n").map((line) => line.trim()).filter(Boolean).at(-1) ?? "no output").slice(0, 200)).slice(-20_000);
-        return finish(installed.timedOut ? "timeout" : "error");
+        const status = installed.timedOut ? "timeout" : "error";
+        const prefix = "Dependency install failed: ";
+        if (privateOutput) return { ...finish(status), log: prefix + (installed.timedOut ? "timed out" : "[REDACTED]") };
+        const lastLine = installLog.split("\n").map((line) => line.trim()).filter(Boolean).at(-1) ?? "no output";
+        const detail = installed.timedOut ? "timed out" : lastLine.slice(0, 200);
+        log = `${log}\n${prefix}${detail}`.slice(-20_000);
+        return finish(status);
       }
       if (cacheDir) await publishCache(work, cacheDir, remaining(300_000)).catch(() => undefined);
     }
@@ -317,9 +322,9 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
       for (const name of candidates) if (await lstat(path.join(work, name)).then((stat) => stat.isFile(), () => false)) { projectConfig = name; break; }
       testConfig = ".br-vitest.config.mjs";
       await rm(path.join(work, testConfig), { recursive: true, force: true });
-      const base = projectConfig ? `import project from ${JSON.stringify("./" + projectConfig)};` : "const project = {};";
+      const load = projectConfig ? `(await import(${JSON.stringify("./" + projectConfig)})).default` : "{}";
       for (const name of await readdir(work)) if (/^vitest\.(?:workspace|projects)\./.test(name)) await rm(path.join(work, name), { recursive: true, force: true });
-      await writeFile(path.join(work, testConfig), `${base} export default async (env) => { const config = (await (typeof project === "function" ? project(env) : project)) ?? {}; const test = config.test ?? {}; return { resolve: config.resolve, test: { alias: test.alias, environment: ["node", "jsdom", "happy-dom"].includes(test.environment) ? test.environment : "node", include: ${JSON.stringify(input.files.map((f) => f.path))} } }; };`);
+      await writeFile(path.join(work, testConfig), `import RunReporter from "/br-reporters/vitest.mjs"; import { readFileSync, closeSync } from "node:fs"; let nonce = ""; try { nonce = readFileSync(3, "utf8").trim(); closeSync(3); } catch {} const reporter = new RunReporter(nonce); export default async (env) => { const project = ${load}; const config = (await (typeof project === "function" ? project(env) : project)) ?? {}; const test = config.test ?? {}; return { resolve: config.resolve, test: { alias: test.alias, environment: ["node", "jsdom", "happy-dom"].includes(test.environment) ? test.environment : "node", reporters: [reporter], include: ${JSON.stringify(input.files.map((f) => f.path))} } }; };`);
     } else {
       testConfig = ".br-pytest.ini";
       await rm(path.join(work, testConfig), { recursive: true, force: true });
@@ -327,24 +332,22 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
     }
     const testPaths = input.files.map((file) => `'${file.path.replaceAll("'", "'\\''")}'`).join(" ");
     const executionStart = performance.now();
-    const result = await docker(work, input.framework, input.framework === "VITEST" ? `node /opt/br-runner/node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths} --reporter=/br-reporters/vitest.mjs` : `python -P -S -m pytest -p br_report -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} -q`, "none", remaining(input.timeoutMs ?? 600_000), nonce);
+    const result = await docker(work, input.framework, input.framework === "VITEST" ? `node /opt/br-runner/node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths}` : `python -P -S -m pytest -p br_report -p pytest_asyncio.plugin -p pytest_mock -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} -q`, "none", remaining(input.timeoutMs ?? 600_000), { nonce, probeNonce: input.probe ? probeNonce : undefined, report: chunk => { if (reportText.length <= 2_000_000) reportText += chunk; } });
     timings.importCollectionExecutionMs = performance.now() - executionStart;
     log = (log + result.log).slice(-20_000);
     if (result.timedOut) return finish("timeout");
-    const report = path.join(work, `.br-results-${nonce}.json`);
-    const stat = await lstat(report).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
-    if (!stat) { log = (log + "\nNo test report: the test process exited early").slice(-20_000); return finish("error"); }
-    if (!stat.isFile() || stat.size > 2_000_000) throw new Error("Invalid or oversized test report");
-    const text = await readFile(report, "utf8");
+    const text = reportText.trim().split("\n").pop() ?? "";
+    if (!text) { log = (log + "\nNo test report: the test process exited early").slice(-20_000); return finish("error"); }
+    if (reportText.length > 2_000_000) throw new Error("Invalid or oversized test report");
     const results = readRunReport(text, nonce, input.files, result.code);
     const stages = JSON.parse(text).timings;
     for (const key of ["collectionMs", "testExecutionMs"] as const) if (typeof stages?.[key] === "number" && Number.isFinite(stages[key]) && stages[key] >= 0) timings[key] = stages[key];
     if (input.probe && result.code === 0 && results.length === 1 && results[0]?.status === "passed") {
-      const output = path.join(work, `.br-probe-${nonce}.json`);
+      const output = path.join(work, `.br-probe-${probeNonce}.json`);
       const stat = await lstat(output);
       if (!stat.isFile() || stat.size > 4096) throw new Error("Invalid probe output");
       const value = JSON.parse(await readFile(output, "utf8"));
-      if (value?.nonce !== nonce) throw new Error("Invalid probe output");
+      if (value?.nonce !== probeNonce) throw new Error("Invalid probe output");
       if (typeof value.actual === "string" && value.actual.length <= 500) measurement = { actual: value.actual };
       else if (["EXCEPTION", "VALUE_UNSUPPORTED"].includes(value.error)) measurement = { error: value.error };
       else throw new Error("Invalid probe output");

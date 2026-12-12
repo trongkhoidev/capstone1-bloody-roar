@@ -48,7 +48,7 @@ test.skipIf(!enabled)("plans, probes each derived input, verifies in a batch and
     expect(rows.filter((row) => row.expectBaseFail).map((row) => row.criterionRef)).toEqual(["EX-1", "SC-1", "SC-10", "SC-2"]);
     const derived = rows.find((row) => row.criterionRef === "SC-1")!;
     expect(derived.validation).toMatchObject({ templateVersion: "plan-v1", plan: { obligation: "O-1", basis: "derived", derivation: "indexOf($1, $2)", hypothesis: "returns the middle duplicate" }, example: { id: "SC-1", actual: "2", expected: "1" } });
-    expect(derived.testCode).toContain("toEqual(1)");
+    expect(derived.testCode).toContain('brExpect(await brTarget(JSON.parse("[1,2,2,2,3]"), 2), 1)');
     const probes = await prisma.bugProbe.findMany({ where: { issueId: fixture.issue.id, status: "DONE" } });
     expect(new Set(probes.map((probe) => probe.callHash)).size).toBe(11);
     expect(result.examples).toEqual(expect.arrayContaining([expect.objectContaining({ id: "SC-5", status: "verified" })]));
@@ -70,7 +70,9 @@ test.skipIf(!enabled)("a spec gap becomes needs_info although the baseline is st
     expect(await refs(fixture)).toEqual(["EX-1", "SC-1", "SC-2", "SC-3", "SC-4", "SC-5", "SC-6"]);
     const first = await casesOf(fixture);
     const code = (id: string) => first.find((row) => row.criterionRef === id)!.testCode!;
-    for (const [id, amount] of [["SC-1", 0], ["SC-2", 50], ["SC-3", 2500], ["SC-4", 59], ["SC-5", 50], ["SC-6", 19]] as const) expect(code(id)).toContain(`toEqual(${amount})`);
+    for (const [id, input, tier, amount] of [["SC-1", 49, "VIP", 0], ["SC-2", 1000, "STANDARD", 50], ["SC-3", 100000, "STANDARD", 2500], ["SC-4", 2399, "STANDARD", 59], ["SC-5", 1999, "STANDARD", 50], ["SC-6", 1999, "VIP", 19]] as const) {
+      expect(code(id)).toContain(`brExpect(await brTarget(${input}, "${tier}"), ${amount})`);
+    }
     expect(await failingOn(fixture, "correct", feeSources.correct, feeFile)).toEqual([]);
     expect(await failingOn(fixture, "rounds-nearest", feeSources.roundsNearest, feeFile)).toEqual(["SC-4", "SC-6"]);
     expect(await failingOn(fixture, "no-minimum", feeSources.noMinimum, feeFile)).toEqual(["SC-2", "SC-5"]);
@@ -85,7 +87,7 @@ test.skipIf(!enabled)("a spec gap becomes needs_info although the baseline is st
     const after = await casesOf(fixture);
     for (const row of first.filter((item) => item.criterionRef !== "EX-1")) expect(after.find((item) => item.id === row.id)?.testCode).toBe(row.testCode);
     expect(after.find((row) => row.criterionRef === "SC-7")).toMatchObject({ expectBaseFail: true, validation: { plan: { basis: "client" } } });
-    expect(after.find((row) => row.criterionRef === "SC-7")!.testCode).toContain("toEqual(0)");
+    expect(after.find((row) => row.criterionRef === "SC-7")!.testCode).toContain('brExpect(await brTarget(0, "STANDARD"), 0)');
     expect(await failingOn(fixture, "no-minimum-2", feeSources.noMinimum, feeFile)).toEqual(["SC-2", "SC-5"]);
   } finally { await fixture.cleanup(); }
 }, 900_000);

@@ -8,7 +8,7 @@ import { lockCriteriaIssue } from "../ai/ai.module";
 
 export const TestRunRef = builder.prismaObject("TestRun", { fields: (t) => ({
   id: t.exposeID("id"), submissionId: t.exposeString("submissionId", { nullable: true }), kind: t.string({ resolve: (r) => r.kind }), status: t.string({ resolve: (r) => r.status }),
-  results: t.string({ nullable: true, resolve: (r) => r.results == null ? null : JSON.stringify(r.results) }), log: t.exposeString("log", { nullable: true }),
+  results: t.string({ nullable: true, resolve: (r) => r.results == null ? null : JSON.stringify(r.results) }), flags: t.exposeStringList("flags"), log: t.exposeString("log", { nullable: true }),
   createdAt: t.field({ type: "DateTime", resolve: (r) => r.createdAt }), finishedAt: t.field({ type: "DateTime", nullable: true, resolve: (r) => r.finishedAt }),
 }) });
 builder.queryField("testRuns", (t) => t.prismaField({

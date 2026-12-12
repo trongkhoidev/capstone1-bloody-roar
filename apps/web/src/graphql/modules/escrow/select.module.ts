@@ -180,6 +180,9 @@ builder.mutationField("selectDeveloper", (t) =>
             if (!criteria.some((criterion) => criterion.isApproved))
               throw gqlError("At least one approved criterion is required", "NO_APPROVED_CRITERIA");
 
+            if (issue.sourceSnapshot && !criteria.some((criterion) => criterion.isApproved && criterion.testCode))
+              throw gqlError("An approved criterion with test code is required", "NO_EXECUTABLE_TESTS");
+
             if (criteria.some((criterion) => criterion.isApproved && !testApprovalEligible(criterion, issue)))
               throw gqlError("Approved test evidence is no longer current. Verify and approve the tests again", "STALE_TEST_EVIDENCE");
 

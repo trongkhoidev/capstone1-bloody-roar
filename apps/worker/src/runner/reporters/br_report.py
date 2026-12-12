@@ -5,6 +5,18 @@ import re
 import pytest
 import time
 
+def _take_nonce():
+    try:
+        return os.read(3, 64).decode().strip()
+    except OSError:
+        return ""
+    finally:
+        try:
+            os.close(3)
+        except OSError:
+            pass
+
+nonce = _take_nonce()
 results = []
 started = time.perf_counter()
 collected = None
@@ -27,10 +39,11 @@ def pytest_runtest_makereport(item, call):
         message=report.longreprtext[-2000:] if report.failed else "",
         assertion=bool(report.when == "call" and call.excinfo and
                        call.excinfo.errisinstance(AssertionError) and
-                       Path(call.excinfo.traceback[-1].path).resolve() == item.path.resolve()),
+                       Path(call.excinfo.traceback[-1].path).resolve() in (item.path.resolve(), Path("/br-reporters/br_expect.py"))),
     ))
 
 def pytest_sessionfinish(session, exitstatus):
-    nonce = os.environ["BR_RUN_NONCE"]
-    with open(f"/work/.br-results-{nonce}.json", "x") as output:
-        json.dump(dict(version=1, nonce=nonce, results=results, timings=dict(collectionMs=(collected-started)*1000 if collected else None, testExecutionMs=(time.perf_counter()-collected)*1000 if collected else None)), output)
+    body = json.dumps(dict(version=1, nonce=nonce, results=results, timings=dict(collectionMs=(collected-started)*1000 if collected else None, testExecutionMs=(time.perf_counter()-collected)*1000 if collected else None))) + "\n"
+    data = body.encode()
+    while data:
+        data = data[os.write(4, data):]

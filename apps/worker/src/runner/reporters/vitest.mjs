@@ -1,7 +1,11 @@
-import { writeFileSync } from "node:fs";
+import { writeSync } from "node:fs";
 import { relative } from "node:path";
 
 export default class RunReporter {
+  constructor(nonce) {
+    this.nonce = nonce;
+  }
+
   onFinished(files, errors) {
     if (!files || errors?.length) return;
     const results = [];
@@ -27,7 +31,6 @@ export default class RunReporter {
         collect(file, path);
       }
     }
-    const nonce = process.env.BR_RUN_NONCE;
-    writeFileSync(`/work/.br-results-${nonce}.json`, JSON.stringify({ version: 1, nonce, results, timings: { collectionMs: files.reduce((sum, file) => sum + (file.collectDuration ?? 0), 0), testExecutionMs: files.reduce((sum, file) => sum + (file.result?.duration ?? 0), 0) } }), { flag: "wx" });
+    writeSync(4, JSON.stringify({ version: 1, nonce: this.nonce, results, timings: { collectionMs: files.reduce((sum, file) => sum + (file.collectDuration ?? 0), 0), testExecutionMs: files.reduce((sum, file) => sum + (file.result?.duration ?? 0), 0) } }) + "\n");
   }
 }

@@ -16,6 +16,7 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { IssueChatRoom as ChatRoom } from "@/components/chat/chat-room";
 import { SourcePanel, type Source } from "@/components/issues/source-panel";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
+import { AcceptanceReport } from "@/components/issues/acceptance-report";
 import { TransactionStatus } from "@/components/escrow/transaction-status";
 import { TestCasePanel } from "@/components/issues/test-case-panel";
 import { IssueComments } from "@/components/marketplace/issue-comments";
@@ -25,6 +26,7 @@ import { FormField } from "@/components/ui/form-field";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { useUiPreferences } from "@/lib/ui-preferences";
 import { MarketplaceEmpty } from "./marketplace-empty";
+import { ReleaseDialog } from "./release-dialog";
 import type { IssueItem } from "./issue-card";
 import { uploadFile } from "@/lib/upload";
 import { bpsOf, depositTotal, formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
@@ -452,8 +454,6 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     const record: typeof recordTx = async (intentId, txHash) => { await recordTx(intentId, txHash); sent = true; };
     await sendPreparedCalls(steps, record, user!.walletAddress).catch((reason: unknown) => { if (!sent) setTxIntents(null); throw reason; });
   };
-  const cancelRelease = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (releaseTarget) cancelRelease.current?.focus(); }, [releaseTarget]);
   const cancelDispute = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (disputeConfirm) cancelDispute.current?.focus(); }, [disputeConfirm]);
   const onTxSettled = useCallback((settled: "CONFIRMED" | "FAILED") => {
@@ -821,6 +821,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
       {requiresTests && <>
         <TestRunPanel issueId={issueId} submissionId={sub.id} />
+        <AcceptanceReport submissionId={sub.id} />
         <p className="mut" style={{ margin: 0, fontSize: 12 }}>Automated checks are a signal, not a guarantee.</p>
       </>}
       {sub.reviewNotes && (
@@ -943,6 +944,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
             </div>
           </header>
 
+          {issue.noExecutableTests === true && isClient && <span className="badge b-attn">No automated checks</span>}
           {issue.noExecutableTests === true && !isClient && (
             <aside role="alert" aria-label="Automated checks warning" style={{ display: "flex", gap: 12, padding: 18, borderRadius: 10, border: "1px solid var(--gold-line)", background: "var(--warn-bg)", color: "var(--warn)" }}>
               <AlertTriangle aria-hidden="true" style={{ width: 24, height: 24, flexShrink: 0 }} />
@@ -1300,6 +1302,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           {requiresTests && <>
                             <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(e.message)).finally(() => setIsWorking(false)); }}><Save />Save draft to run tests</Button>
                             {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
+                            {draftId && <AcceptanceReport key={`${draftId}:${draftSaves}`} submissionId={draftId} followDraft />}
                             {!testsPassed && <p className="text-sm">Pass the approved tests on this draft before you prepare the submission.</p>}
                           </>}
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end" }}>
@@ -1352,34 +1355,19 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     </div>
                   </section>
                   {releaseTarget?.deliveryHash && (
-                    <div
-                      role="presentation"
-                      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60"
-                      onClick={(e) => { if (e.target === e.currentTarget) setReleaseTarget(null); }}
-                      onKeyDown={(e) => { if (e.key === "Escape") setReleaseTarget(null); }}
-                    >
-                      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="release-t">
-                        <div className="mh">
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <h2 id="release-t" style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>Release payment</h2>
-                            <p style={{ fontSize: 12, color: "var(--ink-3)", margin: "2px 0 0" }}>You are approving this exact delivery. A release cannot be undone.</p>
-                          </div>
-                        </div>
-                        <div className="mb">
-                          <dl className="kv">
-                            <dt>Delivery</dt><dd className="mono">{`${releaseTarget.deliveryHash.slice(0, 10)}…${releaseTarget.deliveryHash.slice(-6)}`}</dd>
-                            <dt>Developer receives</dt><dd className="mono" data-testid="release-developer">{devShare} {issue.token.symbol}</dd>
-                            <dt>Platform fee ({feePercent})</dt><dd className="mono" data-testid="release-fee">{platformFee} {issue.token.symbol}</dd>
-                            <dt>Paid from your escrow</dt><dd className="mono" data-testid="release-total">{clientTotal} {issue.token.symbol}</dd>
-                          </dl>
-                          {newVersion && <p className="banner bn-warn" style={{ margin: 0 }}>A newer version was submitted. Cancel and review it first.</p>}
-                          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                            <button type="button" className="btn btn-o btn-sm" ref={cancelRelease} onClick={() => setReleaseTarget(null)}><X aria-hidden="true" />Cancel</button>
-                            <button type="button" className="btn btn-ok btn-sm" disabled={newVersion} onClick={confirmRelease}><HandCoins aria-hidden="true" />Confirm release</button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
+                    <ReleaseDialog
+                      key={`${issueId}:${releaseTarget.id}:${releaseTarget.deliveryHash}`}
+                      issueId={issueId}
+                      deliveryHash={releaseTarget.deliveryHash}
+                      developerShare={devShare}
+                      platformFee={platformFee}
+                      clientTotal={clientTotal}
+                      feePercent={feePercent}
+                      tokenSymbol={issue.token.symbol}
+                      newVersion={newVersion}
+                      onCancel={() => setReleaseTarget(null)}
+                      onConfirm={confirmRelease}
+                    />
                   )}
                 </>
               )}

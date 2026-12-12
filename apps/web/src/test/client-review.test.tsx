@@ -30,13 +30,20 @@ const delivery = (id: string, deliveryHash: string, status = "SUBMITTED") => ({
   id, status, deliveryHash, description: `Delivery ${id}`, pullRequestUrl: null, submittedAt: "2026-11-28T00:00:00Z",
   reviewedAt: null, reviewNotes: null, developer: { name: "developer", walletAddress: "0x2" },
 });
+const approvedCases = [
+  { id: "generated", title: "Normal sum", given: "two positive integers", when: "they are added", bddThen: "the sum is returned", isApproved: true, source: "AI" },
+  { id: "manual", title: "Zero input", given: "a zero input", when: "it is added", bddThen: "the other input is returned", isApproved: true, source: "MANUAL" },
+];
+const draftCase = { id: "draft", title: "Draft criterion", given: "a draft", when: "reviewed", bddThen: "ignored", isApproved: false };
 const prepared = { intentId: "release", method: "releaseFunds", contractAddress: "0xescrow", data: "0x", value: "0" };
 let submissions: ReturnType<typeof delivery>[];
 let releaseError: Error | null;
+let loadCriteria: () => Promise<{ testCases: Array<typeof draftCase> }>;
 
 beforeEach(() => {
   submissions = [delivery("seen", hashSeen), delivery("old", hashOld, "SUPERSEDED")];
   releaseError = null;
+  loadCriteria = async () => ({ testCases: [] });
   socketHandlers.clear();
   send.mockReset();
   send.mockResolvedValue(undefined);
@@ -50,6 +57,11 @@ beforeEach(() => {
       attachments: [], viewerCapabilities: { canRelease: true, canDispute: true },
       escrow: { availableActions: [{ action: "releaseFunds", reasonDisabled: null }, { action: "raiseDispute", reasonDisabled: null }] },
       viewerSubmissions: submissions,
+    } };
+    if (query.includes("query ReleaseCriteria")) return loadCriteria();
+    if (query.includes("query SubmissionReview")) return { submissionReview: {
+      status: "DONE", lint: null, flags: null, aiModel: null, patchUrl: null,
+      ai: JSON.stringify({ criteria: approvedCases.map(({ id }) => ({ id, verdict: "met", evidence: [] })), risks: [], summary: "Both approved criteria met." }),
     } };
     if (query.includes("mutation PrepareRelease")) { if (releaseError) throw releaseError; return { prepareReleaseFunds: prepared }; }
     if (query.includes("createEvidenceManifest")) return { createEvidenceManifest: { id: "evidence" } };
@@ -68,6 +80,7 @@ async function openDeliveries() {
   await act(async () => { fireEvent.click(screen.getByRole("tab", { name: /delivery/i })); });
 }
 const releaseButton = () => screen.getByRole("button", { name: "Release" });
+const dialogForRelease = () => within(screen.getByRole("dialog", { name: "Release payment" }));
 
 describe("client review of deliveries (US-38)", () => {
   it("shows each delivery's full hash next to its own checks, with the disclaimer", async () => {
@@ -77,6 +90,53 @@ describe("client review of deliveries (US-38)", () => {
     expect(screen.getByText("Checks for seen")).toBeInTheDocument();
     expect(screen.getByText("Checks for old")).toBeInTheDocument();
     expect(screen.getAllByText("Automated checks are a signal, not a guarantee.")).toHaveLength(2);
+  });
+
+  it("requires the client to check every approved criterion even when AI marks them all met", async () => {
+    loadCriteria = async () => ({ testCases: [...approvedCases, draftCase] });
+    await openDeliveries();
+    const report = within(screen.getAllByRole("region", { name: "Acceptance report" })[0]!);
+    expect(report.getAllByText("Met")).toHaveLength(2);
+    await act(async () => { fireEvent.click(releaseButton()); });
+    const dialog = within(screen.getByRole("dialog", { name: "Release payment" }));
+    const normal = await dialog.findByRole("checkbox", { name: /Given two positive integers When they are added Then the sum is returned/ });
+    const manual = dialog.getByRole("checkbox", { name: /Given a zero input When it is added Then the other input is returned/ });
+    const confirm = dialog.getByRole("button", { name: "Confirm release" });
+    expect(dialog.getAllByRole("checkbox")).toHaveLength(2);
+    expect(normal).not.toBeChecked();
+    expect(manual).not.toBeChecked();
+    expect(confirm).toBeDisabled();
+    fireEvent.click(normal);
+    expect(confirm).toBeDisabled();
+    fireEvent.click(manual);
+    expect(confirm).toBeEnabled();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await act(async () => { fireEvent.click(releaseButton()); });
+    expect(await dialogForRelease().findByRole("checkbox", { name: /zero input/ })).not.toBeChecked();
+    expect(dialogForRelease().getByRole("checkbox", { name: /positive integers/ })).not.toBeChecked();
+    expect(dialogForRelease().getByRole("button", { name: "Confirm release" })).toBeDisabled();
+  });
+
+  it("blocks release while loading or after failure, and allows retry for a legacy issue", async () => {
+    let rejectCriteria: (reason: Error) => void = () => undefined;
+    loadCriteria = () => new Promise((_, reject) => { rejectCriteria = reject; });
+    await openDeliveries();
+    await act(async () => { fireEvent.click(releaseButton()); });
+    const dialog = dialogForRelease();
+    const confirm = dialog.getByRole("button", { name: "Confirm release" });
+    expect(dialog.getByRole("status")).toHaveTextContent("Loading approved criteria");
+    expect(confirm).toBeDisabled();
+    await act(async () => { rejectCriteria(new Error("Network failure")); });
+    expect(dialog.getByRole("alert")).toHaveTextContent("Could not load approved criteria");
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(send).not.toHaveBeenCalled();
+    loadCriteria = async () => ({ testCases: [] });
+    await act(async () => { fireEvent.click(dialog.getByRole("button", { name: "Retry" })); });
+    expect(dialog.getByRole("status")).toHaveTextContent("No approved criteria are on file");
+    expect(confirm).toBeEnabled();
+    await act(async () => { fireEvent.click(confirm); });
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("confirms the exact payout and fee before releasing the version on screen", async () => {
@@ -115,12 +175,14 @@ describe("client review of deliveries (US-38)", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("locks release when the server reports a newer delivery, until the client opens it", async () => {
+  it("locks stale release and requires the client to check the criteria on the new delivery", async () => {
+    loadCriteria = async () => ({ testCases: [approvedCases[0]!] });
     await openDeliveries();
     releaseError = new GraphQLRequestError({ message: "A newer Submission was made. Refresh and review it before releasing", extensions: { code: "DELIVERY_CHANGED" } });
     submissions = [delivery("new", hashNew), delivery("seen", hashSeen, "SUPERSEDED"), delivery("old", hashOld, "SUPERSEDED")];
     await act(async () => { fireEvent.click(releaseButton()); });
-    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm release" })); });
+    fireEvent.click(await dialogForRelease().findByRole("checkbox"));
+    await act(async () => { fireEvent.click(dialogForRelease().getByRole("button", { name: "Confirm release" })); });
     expect(send).not.toHaveBeenCalled();
     expect(screen.getByText("The developer submitted a new version. Review it before releasing.")).toBeInTheDocument();
     expect(releaseButton()).toBeDisabled();
@@ -129,7 +191,12 @@ describe("client review of deliveries (US-38)", () => {
     expect(screen.queryByText("The developer submitted a new version. Review it before releasing.")).toBeNull();
     expect(releaseButton()).toBeEnabled();
     await act(async () => { fireEvent.click(releaseButton()); });
-    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm release" })); });
+    const freshCriterion = await dialogForRelease().findByRole("checkbox");
+    expect(freshCriterion).not.toBeChecked();
+    const confirm = dialogForRelease().getByRole("button", { name: "Confirm release" });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(freshCriterion);
+    await act(async () => { fireEvent.click(confirm); });
     expect(request).toHaveBeenCalledWith(expect.stringContaining("mutation PrepareRelease"), { id: "issue", deliveryHash: hashNew });
     expect(send).toHaveBeenCalledTimes(1);
   });

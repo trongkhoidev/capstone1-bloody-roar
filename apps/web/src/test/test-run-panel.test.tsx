@@ -6,10 +6,10 @@ import { TestRunPanel } from "../components/issues/test-run-panel";
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 
-type Run = { id: string; kind: string; status: string; results: string | null; log: string | null; createdAt: string };
+type Run = { id: string; kind: string; status: string; results: string | null; flags: string[]; log: string | null; createdAt: string };
 let runs: Run[];
 const run = (status: string, results: Array<{ testCaseId: string; status: string; message?: string }> = []): Run => ({
-  id: "run", kind: "SUBMISSION", status, results: results.length ? JSON.stringify(results) : null, log: null, createdAt: "2026-11-28T00:00:00Z",
+  id: "run", kind: "SUBMISSION", status, results: results.length ? JSON.stringify(results) : null, flags: [], log: null, createdAt: "2026-11-28T00:00:00Z",
 });
 const runQueries = () => request.mock.calls.filter(([query]) => String(query).includes("query Runs")).length;
 
@@ -63,5 +63,19 @@ describe("TestRunPanel (US-39)", () => {
     const after = runQueries();
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     expect(runQueries()).toBe(after);
+  });
+
+  it("lists the risky-API flags of the latest run in plain words", async () => {
+    runs = [{ ...run("PASSED", [{ testCaseId: "case-1", status: "passed" }]), flags: ["FORCED_EXIT", "PROC_SELF"] }];
+    await show();
+    expect(await screen.findByText("Forces the process to exit")).toBeInTheDocument();
+    expect(screen.getByText("Reads the process's own memory or files")).toBeInTheDocument();
+  });
+
+  it("shows no flag section when the run has no flags", async () => {
+    runs = [run("PASSED", [{ testCaseId: "case-1", status: "passed" }])];
+    await show();
+    await screen.findByText("All checks passed");
+    expect(screen.queryByText(/flagged/i)).toBeNull();
   });
 });

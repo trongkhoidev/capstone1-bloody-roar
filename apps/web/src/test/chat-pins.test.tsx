@@ -27,10 +27,13 @@ const node = (id: string, content: string, pinnedById: string | null = null) => 
 
 afterEach(() => { cleanup(); request.mockReset(); emit.mockReset(); });
 
-async function renderRoom(nodes: unknown[], props: { readOnly?: boolean } = {}, pinnedNodes: unknown[] = []) {
-  request.mockImplementation(async (query: string) => {
-    if (query.includes("TaskMessages")) return { messages: { edges: nodes.map((n, index) => ({ cursor: String(index), node: n })), pageInfo: { hasNextPage: false, startCursor: null } } };
-    if (query.includes("PinnedMessages")) return { pinnedMessages: pinnedNodes };
+type RoomOptions = { pinned?: unknown[]; canPin?: boolean; older?: unknown[] };
+const page = (nodes: unknown[], hasNextPage = false) => ({ messages: { edges: nodes.map((n, index) => ({ cursor: String(index), node: n })), pageInfo: { hasNextPage, startCursor: hasNextPage ? "older" : null } } });
+
+async function renderRoom(nodes: unknown[], props: { readOnly?: boolean } = {}, options: RoomOptions = {}) {
+  request.mockImplementation(async (query: string, variables?: { after?: string | null }) => {
+    if (query.includes("TaskMessages")) return variables?.after === "older" ? page(options.older ?? []) : page(nodes, Boolean(options.older));
+    if (query.includes("PinnedMessages")) return { canPinMessages: options.canPin ?? true, pinnedMessages: options.pinned ?? [] };
     if (query.includes("unpinMessage")) return { unpinMessage: { pinnedById: null } };
     if (query.includes("pinMessage")) return { pinMessage: { pinnedById: "dev" } };
     return {};
@@ -87,7 +90,7 @@ describe("pinned chat messages (US-173)", () => {
   });
 
   it("lists pins older than the loaded history page", async () => {
-    await renderRoom([node("m9", "Latest note")], {}, [node("m1", "Old agreement", "client")]);
+    await renderRoom([node("m9", "Latest note")], {}, { pinned: [node("m1", "Old agreement", "client")] });
     fireEvent.click(await screen.findByRole("button", { name: /Pinned \(1\)/ }));
     expect(screen.getByRole("button", { name: /Old agreement/ })).toBeInTheDocument();
     live("m1", "Old agreement");
@@ -109,5 +112,30 @@ describe("pinned chat messages (US-173)", () => {
     await renderRoom([node("m1", "Wrong file")]);
     live("m1", "", { isDeleted: true });
     expect(within(document.getElementById("message-m1")!).queryByRole("button", { name: /Pin/ })).toBeNull();
+  });
+
+  it("reloads messages after a reconnect so pins missed offline are dropped", async () => {
+    await renderRoom([node("m1", "Old deal", "client")], {}, { pinned: [node("m1", "Old deal", "client")] });
+    expect(screen.getByRole("button", { name: /Pinned \(1\)/ })).toBeInTheDocument();
+    request.mockImplementation(async (query: string) => query.includes("TaskMessages") ? page([node("m1", "Old deal")]) : query.includes("PinnedMessages") ? { canPinMessages: true, pinnedMessages: [] } : {});
+    await act(async () => { listeners.disconnect?.(); listeners.connect?.(); });
+    expect(screen.queryByRole("button", { name: /Pinned/ })).toBeNull();
+  });
+
+  it("loads older history to reach an old pinned message", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    await renderRoom([node("m9", "Latest note")], {}, { pinned: [node("m1", "Old agreement", "client")], older: [node("m1", "Old agreement", "client")] });
+    fireEvent.click(await screen.findByRole("button", { name: /Pinned \(1\)/ }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Old agreement/ })); });
+    expect(request.mock.calls.some(([query, variables]) => String(query).includes("TaskMessages") && (variables as { after?: string })?.after === "older")).toBe(true);
+    expect(document.getElementById("message-m1")).not.toBeNull();
+    expect(scroll).toHaveBeenCalled();
+  });
+
+  it("hides pin buttons when the server says pins are closed", async () => {
+    await renderRoom([node("m1", "Evidence for the dispute", "client")], {}, { canPin: false, pinned: [node("m1", "Evidence for the dispute", "client")] });
+    expect(within(await article("Evidence for the dispute")).queryByRole("button", { name: /Pin|Unpin/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Pinned \(1\)/ })).toBeInTheDocument();
   });
 });

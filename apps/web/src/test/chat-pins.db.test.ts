@@ -84,7 +84,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("pinned chat messages (US-173)",
   it("refuses pins while the task is disputed", async () => {
     const id = await message();
     await prisma.issue.update({ where: { id: issue.id }, data: { status: "DISPUTED" } });
-    expect(code(await run(PIN, client, id))).toMatch(/FORBIDDEN|CHAT_LOCKED/);
+    expect(code(await run(PIN, client, id))).toBe("FORBIDDEN");
+    const CAN = `query($id: ID!) { canPinMessages(conversationId: $id) }`;
+    expect((await execute(CAN, { user: client, db: prisma }, { id: conversationId })).data?.canPinMessages).toBe(false);
+    await prisma.issue.update({ where: { id: issue.id }, data: { status: "IN_PROGRESS" } });
+    expect((await execute(CAN, { user: client, db: prisma }, { id: conversationId })).data?.canPinMessages).toBe(true);
+    expect(code(await execute(CAN, { user: admin, db: prisma }, { id: conversationId }))).toBe("FORBIDDEN");
   });
 
   it("never leaves a deleted message pinned when pin and delete race", async () => {

@@ -57,6 +57,7 @@ export function CreateIssueForm() {
   const [criteria, setCriteria] = useState("");
   const [category, setCategory] = useState<(typeof ISSUE_CATEGORIES)[number]>("BUG_FIX");
   const [amount, setAmount] = useState("100");
+  const [budgetTouched, setBudgetTouched] = useState(false);
   const [tokenId, setTokenId] = useState("");
   const [skills, setSkills] = useState<string[]>([]);
   const [difficulty, setDifficulty] = useState<(typeof ISSUE_DIFFICULTY)[number] | "">("");
@@ -86,7 +87,7 @@ export function CreateIssueForm() {
   const steps = [
     { label: "Basics", done: title.trim().length >= 10 && title.trim().length <= 120 },
     { label: "Scope & criteria", done: description.trim().length >= 30 && submittedDescription.length <= 5000 && (descriptionHasCriteria || criteriaLines.length <= 20) },
-    { label: "Budget & deadlines", done: amountValid && Boolean(tokenId) && (!deadline || deadline >= minDeadline) },
+    { label: "Budget & deadlines", done: budgetTouched && amountValid && Boolean(tokenId) && (!deadline || deadline >= minDeadline) },
   ];
   const activeStep = steps.findIndex((step) => !step.done);
 
@@ -267,7 +268,7 @@ export function CreateIssueForm() {
           <p className="sub">
             Publishing is free and needs no signature. You sign only when you fund a selected developer.
             By publishing you agree that the developer keeps a non-exclusive licence to reuse their fix.
-            After publishing, add criteria and tests; at least one must be approved before you select a developer.
+            You can add criteria now or after publishing. Approve at least one before you select a developer.
           </p>
         </div>
       </div>
@@ -426,7 +427,7 @@ export function CreateIssueForm() {
                     const images = Array.from(e.clipboardData.files).filter((file) => file.type.startsWith("image/"));
                     if (images.length) { e.preventDefault(); addImages(images); }
                   }}
-                  placeholder="## Problem&#10;Describe the vulnerability or feature...&#10;&#10;## Acceptance criteria&#10;- Passes all tests on main&#10;- CEI checks-effects-interactions applied&#10;&#10;For a bug, include at least one example: calling X with Y should return Z."
+                  placeholder="## Problem&#10;Describe the vulnerability or feature...&#10;&#10;For a bug, include at least one example: calling X with Y should return Z."
                 />
               ) : (
                 <div className="ed-area prose-d" data-testid="description-preview" style={{ color: "var(--ink-2)" }}>
@@ -440,12 +441,13 @@ export function CreateIssueForm() {
               </div>
             </div>
             {fieldErrors["issue-description"] && <span role="alert" className="err">{fieldErrors["issue-description"]}</span>}
-            <div className="field">
-              <label htmlFor="issue-criteria">Acceptance criteria</label>
-              <textarea id="issue-criteria" className="ed-area" value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="One criterion per line, up to 20" disabled={descriptionHasCriteria} />
-              {descriptionHasCriteria && <span className="hint">The description&apos;s acceptance criteria are used.</span>}
-              {!descriptionHasCriteria && fieldErrors["issue-criteria"] && <span role="alert" className="err">{fieldErrors["issue-criteria"]}</span>}
-            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="issue-criteria">Acceptance criteria</label>
+            <textarea id="issue-criteria" className="inp" rows={4} value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="One criterion per line, up to 20" disabled={descriptionHasCriteria} aria-describedby={fieldErrors["issue-criteria"] && !descriptionHasCriteria ? "issue-criteria-error" : "issue-criteria-hint"} />
+            <span id="issue-criteria-hint" className={descriptionHasCriteria && criteria.trim() ? "text-xs text-[var(--warn)]" : "hint"}>{descriptionHasCriteria ? criteria.trim() ? "Your description already has an Acceptance criteria section, so the lines below will not be saved. Remove that section to use this box." : "The description's acceptance criteria are used." : "One per line. Each becomes a checklist item developers must meet."}</span>
+            {!descriptionHasCriteria && fieldErrors["issue-criteria"] && <span id="issue-criteria-error" role="alert" className="err">{fieldErrors["issue-criteria"]}</span>}
+          </div>
         <div style={{ marginTop: 12 }}>
           <label style={{ fontSize: 13 }}>
             Images (optional, up to {MAX_IMAGES})
@@ -474,7 +476,6 @@ export function CreateIssueForm() {
           )}
         </div>
 
-          </div>
         </section>
 
         {/* Section 3: Budget & Deadlines */}
@@ -495,8 +496,8 @@ export function CreateIssueForm() {
                 max={BOUNTY_MAX_AMOUNT}
                 step="any"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                onBlur={validateField}
+                onChange={(e) => { setAmount(e.target.value); setBudgetTouched(true); }}
+                onBlur={(e) => { setBudgetTouched(true); validateField(e); }}
                 onInvalid={validateField}
               />
               <span className="hint">
@@ -512,7 +513,7 @@ export function CreateIssueForm() {
                 className="inp"
                 required
                 value={tokenId}
-                onChange={(e) => setTokenId(e.target.value)}
+                onChange={(e) => { setTokenId(e.target.value); setBudgetTouched(true); }}
                 disabled={loadingTokens || tokens.length === 0}
               >
                 {tokens.length === 0 && <option value="">No supported tokens available</option>}
@@ -547,7 +548,7 @@ export function CreateIssueForm() {
                 type="date"
                 min={minDeadline}
                 value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
+                onChange={(e) => { setDeadline(e.target.value); setBudgetTouched(true); }}
                 onBlur={validateField}
                 onInvalid={validateField}
               />

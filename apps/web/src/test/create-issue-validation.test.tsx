@@ -18,6 +18,24 @@ function renderForm() {
 }
 
 describe("create issue validation", () => {
+  it("shows criteria as a separate styled field", async () => {
+    useAuthStore.setState({ user: { id: "u", role: "CLIENT" } as never, status: "authenticated" });
+    renderForm();
+    const criteria = await screen.findByLabelText("Acceptance criteria");
+    expect(criteria).toHaveClass("inp");
+    expect(criteria).not.toHaveClass("ed-area");
+    expect(screen.getByLabelText("descriptionLabel").closest(".field")).not.toContainElement(criteria);
+    expect(criteria).toHaveAttribute("aria-describedby", "issue-criteria-hint");
+  });
+  it("warns when description criteria would replace entered lines", async () => {
+    useAuthStore.setState({ user: { id: "u", role: "CLIENT" } as never, status: "authenticated" });
+    renderForm();
+    const criteria = await screen.findByLabelText("Acceptance criteria");
+    expect(screen.getByLabelText("descriptionLabel")).not.toHaveAttribute("placeholder", expect.stringContaining("Acceptance criteria"));
+    fireEvent.change(criteria, { target: { value: "A successful result" } });
+    fireEvent.change(screen.getByLabelText("descriptionLabel"), { target: { value: "A sufficiently detailed scope for this bounty.\n\n## Acceptance criteria\n- x" } });
+    expect(screen.getByText("Your description already has an Acceptance criteria section, so the lines below will not be saved. Remove that section to use this box.")).toHaveClass("text-[var(--warn)]");
+  });
   it("labels the difficulty choices and selects one option at a time", async () => {
     useAuthStore.setState({ user: { id: "u", role: "CLIENT" } as never, status: "authenticated" });
     renderForm();
@@ -94,9 +112,9 @@ describe("create issue validation", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "publishBounty" })).not.toBeDisabled());
     const description = "A sufficiently detailed scope for this bounty.\n\n**Acceptance criteria**\n- Existing outcome";
     fireEvent.change(screen.getByLabelText("titleLabel"), { target: { value: "A valid issue title" } });
-    fireEvent.change(screen.getByLabelText("descriptionLabel"), { target: { value: description } });
     fireEvent.change(screen.getByLabelText("Acceptance criteria"), { target: { value: "Ignored outcome" } });
-    expect(screen.getByText(/description's acceptance criteria are used/i)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("descriptionLabel"), { target: { value: description } });
+    expect(screen.getByText(/the lines below will not be saved/i)).toBeTruthy();
     fireEvent.submit(screen.getByRole("button", { name: "publishBounty" }).closest("form")!);
     await waitFor(() => expect(request.mock.calls.some(([query]) => query.includes("mutation CreateIssue"))).toBe(true));
     const call = request.mock.calls.filter(([query]) => query.includes("mutation CreateIssue")).at(-1);
@@ -125,10 +143,13 @@ describe("create issue validation", () => {
     expect(steps.map((step) => step.textContent)).toEqual(["1Basics", "2Scope & criteria", "3Budget & deadlines"]);
     expect(steps[0]).toHaveClass("on");
     expect(steps[1]).not.toHaveClass("done");
+    expect(steps[2]).not.toHaveClass("done");
     fireEvent.change(screen.getByLabelText("titleLabel"), { target: { value: "A valid issue title" } });
     expect(steps[0]).toHaveClass("done");
     expect(steps[1]).toHaveClass("on");
     fireEvent.change(screen.getByLabelText("descriptionLabel"), { target: { value: "A sufficiently detailed scope for this bounty." } });
+    expect(steps[2]).not.toHaveClass("done");
+    fireEvent.change(screen.getByLabelText("bountyAmount"), { target: { value: "101" } });
     expect(steps[2]).toHaveClass("done");
     fireEvent.change(screen.getByLabelText("applicationDeadline"), { target: { value: new Date().toISOString().slice(0, 10) } });
     expect(steps[2]).toHaveClass("on");

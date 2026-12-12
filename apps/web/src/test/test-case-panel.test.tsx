@@ -38,10 +38,18 @@ describe("manual acceptance criteria", () => {
     expect(request).toHaveBeenCalledWith(expect.stringContaining("CreateTestCase"), { input: { issueId: "issue1", title: item.title, description: item.description, given: item.given, when: item.when, then: item.bddThen, priority: "NORMAL", isEdgeCase: false } });
     fireEvent.click(screen.getByText("Approve"));
     expect(await screen.findByText("Approved")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Delete"));
+    const deleteButton = screen.getByRole("button", { name: "Delete" });
+    fireEvent.click(deleteButton);
     expect(request.mock.calls.some(([query]) => String(query).includes("DeleteTestCase"))).toBe(false);
+    const group = screen.getByRole("group", { name: "Confirm deletion" });
+    expect(screen.getByRole("button", { name: "Confirm delete" })).toHaveClass("bg-[hsl(var(--destructive))]");
+    fireEvent.keyDown(group, { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Confirm deletion" })).toBeNull();
+    expect(deleteButton).toHaveFocus();
+    fireEvent.click(deleteButton);
     fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
     await waitFor(() => expect(screen.queryByText(item.title)).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Acceptance criteria" })).toHaveFocus();
   });
 });
 

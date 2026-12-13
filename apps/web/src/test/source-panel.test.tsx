@@ -16,6 +16,14 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
+it("shows the rejected archive path and that malware scanning did not run", async () => {
+  const message = "The archive contains an unsafe link or special file: 'project/benchmarks/pyproject.toml' -> '../pyproject.toml\\n'. Replace it with a regular file.";
+  request.mockResolvedValue({ issueSource: { ...snapshot, status: "FAILED", securityStatus: "BLOCKED", errorCode: "SECURITY_BLOCKED", error: message, securityReport: JSON.stringify({ issues: ["Archive extraction stopped before malware scanning."], findings: [{ kind: "unsafe_archive", severity: "CRITICAL", confidence: "HIGH", path: "project/benchmarks/pyproject.toml", message, action: "Replace the link with a regular file.", engine: "br-extractor", rule: "archive-structure", evidence: "[redacted]" }] }) } });
+  render(<SourcePanel issueId="issue1" editable />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("project/benchmarks/pyproject.toml");
+  expect(screen.getByText("Archive extraction stopped before malware scanning.")).toBeVisible();
+});
+
 it("uses the bounty repository and HEAD by default and saves once", async () => {
   request.mockResolvedValueOnce({ issueSource: null }).mockResolvedValue({ setIssueSource: { ...snapshot, status: "PENDING" } });
   const view = render(<SourcePanel issueId="issue1" editable />);

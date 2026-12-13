@@ -96,8 +96,8 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
   const [runReload, setRunReload] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   const [planView, setPlanView] = useState<PlanView | null>(null);
-  const isBugWithSource = category === "BUG_FIX" && source?.status === "READY";
-  const verifiedFlow = owner && issueStatus === "OPEN" && isBugWithSource && Boolean(source.framework);
+  const isBugWithSource = category === "BUG_FIX" && source?.status === "READY" && Boolean(source.framework);
+  const verifiedFlow = owner && issueStatus === "OPEN" && isBugWithSource;
   const activeRun = verifiedFlow && (run?.status === "QUEUED" || run?.status === "RUNNING");
   const canGenerate = Boolean(savedBrief && ("version" in savedBrief ? savedBrief.examples.flatMap((example) => targetFiles(example.call)) : savedBrief.focusFiles).every((path) => source?.fileTree?.some((file) => file.path === path)));
   const completedRunId = verifiedFlow && (run?.status === "DONE" || run?.status === "NEEDS_INFO" || run?.status === "FAILED") ? run.id : null;
@@ -348,7 +348,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 id="test-case-heading" tabIndex={-1} className="font-semibold">{category === "BUG_FIX" ? "Automated checks" : "Acceptance criteria"}</h2><p className="mt-1 text-xs leading-5 text-[hsl(var(--foreground-muted))]">{category === "BUG_FIX" ? "Runs on every submission before you pay." : "Specific checks help both sides agree on what counts as complete."}</p></div>
         <div className="flex flex-wrap gap-2">
-          {owner && issueStatus === "OPEN" && !verifiedFlow && <Button size="sm" variant="outline" disabled={generating} onClick={(event) => { if (testCases.some((item) => item.source === "AI" && !item.isApproved)) { confirmTrigger.current = event.currentTarget; setConfirm({ kind: "regenerate" }); } else void generate(); }}><Sparkles className="mr-2 h-4 w-4" />{generating ? "Generating…" : source?.status !== "READY" ? t(testCases.length ? "regenerateTextCriteria" : "draftTextCriteria") : testCases.length ? "Regenerate drafts" : "Generate with AI"}</Button>}
+          {owner && issueStatus === "OPEN" && !verifiedFlow && <Button size="sm" variant="outline" disabled={generating} onClick={(event) => { if (testCases.some((item) => item.source === "AI" && !item.isApproved)) { confirmTrigger.current = event.currentTarget; setConfirm({ kind: "regenerate" }); } else void generate(); }}><Sparkles className="mr-2 h-4 w-4" />{generating ? "Generating…" : t(testCases.length ? "regenerateTextCriteria" : "draftTextCriteria")}</Button>}
         </div>
       </div>
       {confirm && <div role="group" aria-label={confirm.kind === "regenerate" ? "Confirm regeneration" : "Confirm deletion"} onKeyDownCapture={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeConfirm(); } }} className="mt-3 rounded-lg border border-[var(--warn)] bg-[var(--warn-bg)] p-3 text-sm text-[var(--ink)]">
@@ -364,7 +364,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-3.5 [&::-webkit-details-marker]:hidden"><Check aria-hidden className="h-4 w-4" /><span><b>Source is ready</b>{source.framework && ` · ${source.framework.toLowerCase()}`} · <span className="mono">{source.fileTree?.length ?? 0}</span> files</span><span className="ml-auto underline">Replace</span></summary>
         <div className="border-t border-[var(--line)] bg-[var(--surface)] p-3.5 text-[var(--ink)]">{sourceSlot}</div>
       </details> : <div data-setup="source" className="mt-4">{sourceSlot}</div>)}
-      {owner && issueStatus === "OPEN" && source?.status !== "READY" && <p className="mt-2 text-xs text-[var(--ink-3)]">{t("textOnlyExplanation")}</p>}
+      {owner && issueStatus === "OPEN" && !verifiedFlow && <p className="mt-2 text-xs text-[var(--ink-3)]">{t("textOnlyExplanation")}</p>}
       {canCheckScope && scope && <div className="space-y-1 p-4 text-xs" aria-live="polite">
         {scope.status === "AI_UNAVAILABLE" ? <p>AI is unavailable, try again later</p> : <>
           {scope.difficulty && <p>Difficulty: {scope.difficulty}</p>}
@@ -376,6 +376,8 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
       </div>}
 
       {verifiedFlow && runLoaded && !activeRun && !loadingVerifiedCases && !stage && <div className="mt-5">
+        <h3 className="mb-1 text-[15px] font-semibold">Generate and verify executable tests</h3>
+        <p className="mb-3 text-[13px] text-[var(--ink-2)]">Confirm the expected result and examples. AI will write tests and run them on this source before you approve them.</p>
         <ExpectedResultStep key={`${savedBrief && "version" in savedBrief ? savedBrief.expectedResult ?? "" : legacyBrief?.expected ?? ""}:${focus?.index ?? ""}`} issueId={issueId} issue={issue ?? { description: "", imageCount: 0, skills: [] }} fileCount={source.fileTree?.length ?? 0}
           stored={savedBrief && "version" in savedBrief ? savedBrief : null} legacy={legacyBrief} needsInfo={runNeedsInfo} recoveryId={recoveryId} focus={focus} onConfirmed={onBriefConfirmed} onStatus={onNextStep}
           onCancelFocus={() => { setFocus(null); setEditingChecks(false); }}

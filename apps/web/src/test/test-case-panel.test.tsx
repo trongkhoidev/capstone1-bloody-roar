@@ -23,7 +23,8 @@ describe("manual acceptance criteria", () => {
       throw new Error(`Unexpected query: ${query}`);
     });
     render(<><TestCasePanel issueId="issue1" owner issueStatus="OPEN" /><Toaster /></>);
-    fireEvent.click(await screen.findByText("Draft criteria from description"));
+    expect(await screen.findByText(/AI drafts suggestions from the description; no code is run/)).toBeVisible();
+    fireEvent.click(await screen.findByText("Draft text criteria"));
     expect(await screen.findByText("AI is not enabled. Add criteria manually.")).toBeInTheDocument();
     for (const [label, value] of Object.entries({ title: item.title, description: item.description, given: item.given, when: item.when, then: item.bddThen })) {
       fireEvent.change(screen.getByLabelText(`New criterion ${label}`), { target: { value } });
@@ -61,12 +62,12 @@ it("confirms regeneration when unapproved AI drafts would be deleted", async () 
     throw new Error(`Unexpected query: ${query}`);
   });
   render(<TestCasePanel issueId="issue1" owner issueStatus="OPEN" category="FEATURE" source={{ status: "READY", framework: null, repoUrl: null, ref: null, commitSha: null, error: null }} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Regenerate drafts" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Regenerate text criteria" }));
   expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(false);
   expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Regenerate drafts" }));
+  fireEvent.click(screen.getByRole("button", { name: "Regenerate text criteria" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm regenerate" }));
   await waitFor(() => expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(true));
 });
@@ -78,7 +79,7 @@ it("explains rate limiting for text criteria generation", async () => {
     throw new Error(`Unexpected query: ${query}`);
   });
   render(<><TestCasePanel issueId="issue1" owner issueStatus="OPEN" category="FEATURE" /><Toaster /></>);
-  fireEvent.click(await screen.findByText("Draft criteria from description"));
+  fireEvent.click(await screen.findByText("Draft text criteria"));
   expect(await screen.findByText(/AI generation limit reached/)).toBeInTheDocument();
 });
 
@@ -292,8 +293,9 @@ it("asks for a bug brief before generating from a ready source", async () => {
   });
   render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={{ status: "READY", framework: "PYTEST", fileTree: [], repoUrl: null, commitSha: null, ref: null, error: null }} />);
   expect(await screen.findByRole("button", { name: "Generate tests" })).toBeDisabled();
+  expect(screen.getByRole("heading", { name: "Generate and verify executable tests" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Use the saved brief" })).toBeNull();
-  expect(screen.queryByText("Draft criteria from description")).toBeNull();
+  expect(screen.queryByText("Draft text criteria")).toBeNull();
 });
 
 it("keeps the panel on screen while criteria reload after the source changes", async () => {
@@ -305,4 +307,12 @@ it("keeps the panel on screen while criteria reload after the source changes", a
   await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   expect(screen.queryByLabelText("Loading acceptance criteria")).toBeNull();
   expect(screen.getByText("slot")).toBeInTheDocument();
+});
+
+it("keeps a bug bounty at source setup when a ready snapshot has no test framework", async () => {
+  request.mockResolvedValue({ testCases: [] });
+  render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={{ status: "READY", framework: null, repoUrl: null, ref: null, commitSha: null, error: null }} />);
+  expect(await screen.findByRole("button", { name: "Draft text criteria" })).toBeVisible();
+  expect(screen.getByText(/Executable tests require a ready source with a supported Vitest or pytest manifest/)).toBeVisible();
+  expect(screen.getByText("Add source").closest("li")).toHaveAttribute("aria-current", "step");
 });

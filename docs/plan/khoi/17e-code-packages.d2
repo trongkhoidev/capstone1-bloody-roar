@@ -1,0 +1,406 @@
+...@src/theme
+direction: right
+vars.d2-legend: {
+da: "" {style.opacity: 0; width: 1; height: 1}
+db: "" {style.opacity: 0; width: 1; height: 1}
+da -> db: "dependency (import)" {style.stroke-dash: 4}
+ia: "" {style.opacity: 0; width: 1; height: 1}
+ib: "" {style.opacity: 0; width: 1; height: 1}
+ia -> ib: "inheritance" {target-arrowhead: {shape: triangle; style.filled: false}}
+ca: "" {style.opacity: 0; width: 1; height: 1}
+cb: "" {style.opacity: 0; width: 1; height: 1}
+ca -> cb: "composition (module defines class)" {target-arrowhead: {shape: diamond; style.filled: true}}
+}
+title: "Code class diagram 17e · Shared and database packages\nUML class diagram at code level · each TypeScript module is a class inside its folder package · + exported member · dashed arrow: import inside this diagram · «import» rows: imports from other diagrams · a module imported by 30% or more of this layer is marked as a hub and its lines are omitted"
+title: {shape: text; near: top-center; style: {font-size: 22; bold: true; font-color: "#1F4B78"}}
+dir_shared_src_ai: "shared/src/ai/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  packages_shared_src_ai_model_router__RequestStopped: "RequestStopped" {
+    shape: class
+    "+ constructor(reason: unknown)": ""
+    "+ reason": "unknown"
+  }
+  packages_shared_src_ai_model_router: "«AI»\nmodel-router" {
+    shape: class
+    "+ AIWorkload": "«type»"
+    "+ AIMessage": "«type»"
+    "+ AICompletionInput": "«interface»"
+    "+ AICompletion": "«interface»"
+    "+ AIRouterDependencies": "«interface»"
+    "+ isAIConfigured(task: AIWorkload)": "boolean"
+    "+ completeAI(input: AICompletionInput, dependencies: AIRouterDependencies)": "Promise<AICompletion>"
+  }
+  packages_shared_src_ai_hash: "«AI»\nhash" {
+    shape: class
+    "+ auditHash(value: string)": "string"
+  }
+  packages_shared_src_ai_scanner: "«AI»\nscanner" {
+    shape: class
+    "+ GuardResult": "«interface»"
+    "+ scanAndMask(content: string)": "GuardResult"
+    "+ AI_GUARD_RULE_COUNT": "number"
+  }
+}
+dir_shared_src: "shared/src/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  packages_shared_src_escrow_abi: "«module»\nescrow-abi" {
+    shape: class
+  }
+  packages_shared_src_test_verdict: "«module»\ntest-verdict" {
+    shape: class
+    "+ BaseFailureKind": "«type»"
+    "+ classifyFailure(message: string | undefined)": "BaseFailureKind"
+    "+ baseVerified(c: {…})": "boolean"
+  }
+  packages_shared_src_source_privacy: "«module»\nsource-privacy" {
+    shape: class
+    "+ sensitiveSourceFile(key: string, content: string)": "boolean"
+    "+ sanitizeSourceContext(context: string)": "string"
+  }
+  packages_shared_src_test_runner: "«module»\ntest-runner" {
+    shape: class
+    "+ ExecutableCase": "«type»"
+    "+ testBundleSha256(cases: ExecutableCase[])": "string"
+    "+ safeRelativePath(value: string)": "boolean"
+    "+ validTestPath(value: string)": "boolean"
+    "+ executableCases(tx: RunnerDatabase, issueId: string, approvedOnly: boolean)": "Promise<ExecutableCase[]>"
+    "+ submissionPatch(tx: RunnerDatabase, submission: {…})": "Promise<{…} | undefined>"
+  }
+  packages_shared_src_source_archive: "«module»\nsource-archive" {
+    shape: class
+    "+ readArchiveFile(archive: string, file: string, limit?: number)": "Promise<string>"
+  }
+  packages_shared_src_money: "«module»\nmoney" {
+    shape: class
+    "+ parseTokenAmount(text: string, decimals: number)": "bigint"
+    "+ formatTokenAmount(raw: bigint, decimals: number)": "string"
+    "+ bpsOf(amount: bigint, bps: number)": "bigint"
+    "+ depositTotal(principal: bigint, feeBps: number)": "bigint"
+    "+ splitPayout(principal: bigint, feeBps: number, clientBps: number)": "{…}"
+  }
+  packages_shared_src_index: "«module»\nindex" {
+    shape: class
+  }
+  packages_shared_src_chain_guard: "«module»\nchain-guard" {
+    shape: class
+    "+ defaultLocalManifestPath(cwd: string)": "string | undefined"
+    "+ ChainReader": "«type»"
+    "+ assertChainConfig(opts: {…}, client: ChainReader)": "Promise<void>"
+  }
+}
+dir_shared_src_escrow: "shared/src/escrow/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  packages_shared_src_escrow_fold: "«module»\nfold" {
+    shape: class
+    "+ FoldResult": "«type»"
+    "+ foldEscrowEvent(state: EscrowState | null, event: DecodedEscrowEvent, meta: EventMeta)": "FoldResult"
+  }
+  packages_shared_src_escrow_compare: "«module»\ncompare" {
+    shape: class
+    "+ OnchainEscrowView": "«type»"
+    "+ ReconciliationDiff": "«type»"
+    "+ ClaimableRow": "«type»"
+    "+ compareProjectionWithChain(projection: EscrowState, onchain: OnchainEscrowView)": "ReconciliationDiff[]"
+    "+ accountedBalance(states: EscrowState[], claimables: ClaimableRow[])": "bigint"
+    "+ isSolvent(tokenBalance: bigint, accounted: bigint)": "boolean"
+  }
+  packages_shared_src_escrow_hashing: "«module»\nhashing" {
+    shape: class
+    "+ canonicalJson(value: unknown)": "string"
+    "+ keccakUtf8(text: string)": "Hex"
+    "+ REUSE_LICENCE_TERMS": "\"non-exclusive-reuse-v1\""
+    "+ TermsInput": "«type»"
+    "+ DeliveryManifest": "«type»"
+    "+ EvidenceManifest": "«type»"
+    "+ DecisionDocument": "«type»"
+    "+ computeTermsHash(input: TermsInput)": "Hex"
+    "+ computeDeliveryHash(manifest: DeliveryManifest)": "Hex"
+    "+ computeEvidenceManifestHash(manifest: EvidenceManifest)": "Hex"
+    "+ computeDecisionHash(doc: DecisionDocument)": "Hex"
+  }
+  packages_shared_src_escrow_eip712: "«module»\neip712" {
+    shape: class
+    "+ FundingIntentInput": "«type»"
+    "+ FUNDING_INTENT_TYPES": "{ readonly FundingIntent: readonl…"
+    "+ FundingIntentTypedData": "«type»"
+    "+ fundingIntentTypedData(input: FundingIntentInput)": "FundingIntentTypedData"
+    "+ recoverFundingIntentSigner(input: FundingIntentInput, signature: Hex)": "Promise<Hex>"
+  }
+  packages_shared_src_escrow_abi: "«module»\nabi" {
+    shape: class
+    "+ ESCROW_ABI": "readonly [{ readonly inputs: read…"
+  }
+  packages_shared_src_escrow_reservation_check: "«module»\nreservation-check" {
+    shape: class
+    "+ DepositFact": "«type»"
+    "+ ReservationFacts": "«type»"
+    "+ checkDepositAgainstReservation(deposit: DepositFact, reservation: ReservationFacts)": "string[]"
+  }
+  packages_shared_src_escrow_types: "«module»\ntypes" {
+    shape: class
+    "+ Hex": "«type»"
+    "+ EscrowPhase": "«type»"
+    "+ ESCROW_RESOLUTION_KINDS": "readonly [\"NONE\", \"RELEASE\", \"MIS…"
+    "+ EscrowResolutionKind": "«type»"
+    "+ PreparedCall": "«type»"
+    "+ SettlementState": "«type»"
+    "+ DisputeState": "«type»"
+    "+ EscrowState": "«type»"
+    "+ EventMeta": "«type»"
+    "+ DecodedEscrowEvent": "«type»"
+    "+ GovernanceEvent": "«type»"
+    "+ PauseEvent": "«type»"
+    "+ FoldEffect": "«type»"
+  }
+  packages_shared_src_escrow_calldata: "«module»\ncalldata" {
+    shape: class
+    "+ ESCROW_METHODS": "readonly [\"deposit\", \"submitWork\"…"
+    "+ EscrowMethod": "«type»"
+    "+ encodeEscrowCall(method: EscrowMethod, args: Record<string, string>)": "Hex"
+    "+ encodeErc20Approve(spender: Hex, amountRaw: string)": "Hex"
+  }
+  packages_shared_src_escrow_constants: "«module»\nconstants" {
+    shape: class
+    "+ ESCROW_CONSTANTS": "{…}"
+  }
+  packages_shared_src_escrow_events: "«module»\nevents" {
+    shape: class
+    "+ ESCROW_DECODER_VERSION": "1"
+    "+ RawLog": "«type»"
+    "+ decodeEscrowLog(log: RawLog, decoderVersion: number)": "DecodedEscrowEvent"
+  }
+  packages_shared_src_escrow_index: "«module»\nindex" {
+    shape: class
+  }
+}
+dir_shared_src_utils: "shared/src/utils/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  packages_shared_src_utils_index: "«module»\nindex" {
+    shape: class
+    "+ normalizeAddress(address: string)": "string"
+    "+ isValidAddress(address: string)": "boolean"
+    "+ shortenAddress(address: string, chars: number)": "string"
+    "+ formatUSDT(amount: number | string | big…)": "string"
+    "+ timeAgo(date: Date | string)": "string"
+    "+ daysUntil(date: Date | string)": "number"
+    "+ formatFileSize(bytes: number)": "string"
+    "+ createIssueSchema": "ZodObject<{…}, \"strip\", Zo..."
+    "+ updateProfileSchema": "ZodObject<…>"
+    "+ sendMessageSchema": "ZodObject<…>"
+    "+ applyIssueSchema": "ZodObject<…>"
+    "+ CreateIssueInput": "«type»"
+    "+ UpdateProfileInput": "«type»"
+    "+ SendMessageInput": "«type»"
+    "+ ApplyIssueInput": "«type»"
+  }
+}
+dir_shared_src_testgen: "shared/src/testgen/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  packages_shared_src_testgen_gaps: "«module»\ngaps" {
+    shape: class
+    "+ briefGaps(draft: BugBrief, filePaths: string[])": "string[]"
+  }
+  packages_shared_src_testgen_brief: "«module»\nbrief" {
+    shape: class
+    "+ BugBrief": "ZodObject<{ kind: ZodLiteral<…>; …"
+    "+ BugBrief": "«type»"
+    "+ briefHash(brief: BugBrief)": "string"
+    "+ sourceFilePaths(fileTree: unknown)": "string[]"
+    "+ checkBrief(brief: BugBrief, snapshot: {…})": "{…}"
+  }
+  packages_shared_src_testgen_index: "«module»\nindex" {
+    shape: class
+  }
+  packages_shared_src_testgen_generation: "«module»\ngeneration" {
+    shape: class
+    "+ SYSTEM_TESTGEN_V1": "\"You write regression tests for a…"
+    "+ GENERATE_MESSAGE": "\"Task: GENERATE. Write one test c…"
+    "+ REPAIR_MESSAGE": "\"Task: REPAIR. The cases below di…"
+    "+ GeneratedTests": "ZodObject<{ cases: ZodArray<ZodOb…"
+    "+ GeneratedTest": "«type»"
+    "+ TestgenFramework": "«type»"
+    "+ buildRepoContext({ fileTree, skeleton, focus }: { fileTree: unknown; …)": "string"
+    "+ buildMessages({ context, brief, framework }: {…})": "AIMessage[]"
+    "+ staticCheck(test: GeneratedTest, framework: TestgenFramework, fileTree: unknown)": "string[]"
+    "+ literalMatches(literal: string, briefValue: string)": "boolean"
+    "+ instantiate(test: GeneratedTest, which: \"obs\" | \"fin\")": "{…}"
+    "+ receivedFromMessage(message: string)": "string"
+  }
+  packages_shared_src_testgen_clarify: "«module»\nclarify" {
+    shape: class
+    "+ DraftBrief": "ZodObject<{ actual: ZodString; ex…"
+    "+ ClarifyQuestions": "ZodObject<{ questions: ZodArray<Z…"
+    "+ ClarifyQuestion": "«type»"
+    "+ cleanQuestions(questions: ClarifyQuestion[], filePaths: string[])": "ClarifyQuestion[]"
+    "+ SYSTEM_CLARIFY_V1": "\"You help a client turn a vague b…"
+    "+ buildClarifyMessages({ title, description, brief, context }: {…})": "AIMessage[]"
+  }
+}
+dir_shared_src_constants: "shared/src/constants/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  packages_shared_src_constants_index: "«module»\nindex" {
+    shape: class
+    "+ PLATFORM_NAME": "\"Bloody-Roar\""
+    "+ PLATFORM_FEE_BPS": "1000"
+    "+ REUSE_PRICE_BPS": "5000"
+    "+ ESCROW_REVIEW_DAYS": "7"
+    "+ DISPUTE_EVIDENCE_RESPONSE_HOURS": "72"
+    "+ DISPUTE_CHALLENGE_DAYS": "7"
+    "+ DISPUTE_FINAL_NOTICE_HOURS": "24"
+    "+ ARBITER_STALL_DAYS": "30"
+    "+ SUPPORTED_CHAIN_IDS": "{…}"
+    "+ ACTIVE_CHAIN_ID": "number"
+    "+ ISSUE_CATEGORIES": "readonly [\"BUG_FIX\", \"FEATURE\", \"…"
+    "+ ISSUE_STATUSES": "readonly [\"OPEN\", \"IN_PROGRESS\", …"
+    "+ ISSUE_SORT_BY": "readonly [\"CREATED_AT\", \"BOUNTY_A…"
+    "+ ISSUE_DIFFICULTY": "readonly [\"Easy\", \"Medium\", \"Hard…"
+    "+ BOUNTY_MIN_AMOUNT": "0.5"
+    "+ BOUNTY_MAX_AMOUNT": "100000"
+    "+ DEFAULT_PAGE_SIZE": "20"
+    "+ MAX_PAGE_SIZE": "100"
+    "+ MAX_FILE_SIZE_MB": "50"
+    "+ MAX_FILE_SIZE_BYTES": "number"
+    "+ ALLOWED_FILE_TYPES": "readonly [\"image/jpeg\", \"image/pn…"
+    "+ AI_GUARD_MASK": "\"[REDACTED]\""
+    "+ TECH_SKILLS": "readonly [\"React\", \"Next.js\", \"Vu…"
+    "+ MINUTE_MS": "60000"
+    "+ HOUR_MS": "3600000"
+    "+ DAY_MS": "86400000"
+    "+ HOUR_SECONDS": "3600"
+    "+ DAY_SECONDS": "86400"
+    "+ MAX_BPS": "10000"
+  }
+}
+dir_shared_src_types: "shared/src/types/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  packages_shared_src_types_index: "«module»\nindex" {
+    shape: class
+    "+ PaginationArgs": "«interface»"
+    "+ PageInfo": "«interface»"
+    "+ Connection": "«interface»"
+    "+ Edge": "«interface»"
+    "+ ApiResponse": "«interface»"
+    "+ ServerToClientEvents": "«type»"
+    "+ ClientToServerEvents": "«type»"
+    "+ ChatMessagePayload": "«interface»"
+    "+ SendMessagePayload": "«interface»"
+    "+ NotificationPayload": "«interface»"
+    "+ EscrowStatusPayload": "«interface»"
+    "+ PresignedUrlResponse": "«interface»"
+  }
+}
+dir_database_src: "database/src/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  packages_database_src_conversations: "«module»\nconversations" {
+    shape: class
+    "+ ensureWorkConversation(tx: Prisma.TransactionCli…, issue: {…})": "Promise<{…}>"
+  }
+  packages_database_src_notifications: "«module»\nnotifications" {
+    shape: class
+    "+ CreateNotificationIdempotentInput": "«type»"
+    "+ createNotificationIdempotent(db: PrismaClient | Prisma…, input: CreateNotificationIde…)": "Promise<Notification | null>"
+  }
+  packages_database_src_test_guard: "«module»\ntest-guard" {
+    shape: class
+    "+ assertTestDatabase(url: string | undefined)": "asserts url is string"
+  }
+  packages_database_src_seed_demo: "«seed script»\nseed-demo" {
+    shape: class
+    "+ SeedDemoSummary": "«interface»"
+    "+ HARDHAT_DEMO_WALLETS": "{…}"
+    "+ DEFAULT_DEMO_WALLETS": "{…}"
+    "+ guardDatabaseUrl(url: string | undefined)": "string"
+    "+ seedDemo(db: PrismaClient)": "Promise<SeedDemoSummary>"
+  }
+  packages_database_src_seed: "«seed script»\nseed" {
+    shape: class
+  }
+  packages_database_src_backfill_conversations: "«module»\nbackfill-conversations" {
+    shape: class
+    "+ backfillConversations()": "Promise<number>"
+  }
+  packages_database_src_seed_prod: "«seed script»\nseed-prod" {
+    shape: class
+  }
+  packages_database_src_seed_local_token: "«seed script»\nseed-local-token" {
+    shape: class
+  }
+  packages_database_src_index: "«module»\nindex" {
+    shape: class
+    "+ prisma": "PrismaClient<…>"
+  }
+  packages_database_src_reputation: "«module»\nreputation" {
+    shape: class
+    "+ recalcReputation(tx: Prisma.TransactionCli…, userId: string)": "Promise<void>"
+  }
+  packages_database_src_escrow_channels: "«module»\nescrow-channels" {
+    shape: class
+    "+ PROJECTION_CHANGED_CHANNEL": "\"projection_changed\""
+    "+ NOTIFICATION_CREATED_CHANNEL": "\"notification_created\""
+  }
+}
+ext_Error: "Error «built-in»" {shape: class; class: remote}
+dir_shared_src_ai.packages_shared_src_ai_model_router__RequestStopped -> dir_shared_src_ai.packages_shared_src_ai_model_router: {target-arrowhead: {shape: diamond; style.filled: true}}
+dir_shared_src_ai.packages_shared_src_ai_model_router__RequestStopped -> ext_Error: {target-arrowhead: {shape: triangle; style.filled: false}}
+dir_shared_src.packages_shared_src_escrow_abi -> dir_shared_src_escrow.packages_shared_src_escrow_abi: {style.stroke-dash: 4}
+dir_shared_src.packages_shared_src_index -> dir_shared_src_types.packages_shared_src_types_index: {style.stroke-dash: 4}
+dir_shared_src.packages_shared_src_index -> dir_shared_src_constants.packages_shared_src_constants_index: {style.stroke-dash: 4}
+dir_shared_src.packages_shared_src_index -> dir_shared_src_utils.packages_shared_src_utils_index: {style.stroke-dash: 4}
+dir_shared_src.packages_shared_src_index -> dir_shared_src.packages_shared_src_escrow_abi: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_fold -> dir_shared_src_escrow.packages_shared_src_escrow_constants: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_fold -> dir_shared_src_constants.packages_shared_src_constants_index: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_fold -> dir_shared_src.packages_shared_src_money: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_fold -> dir_shared_src_escrow.packages_shared_src_escrow_types: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_compare -> dir_shared_src_escrow.packages_shared_src_escrow_types: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_hashing -> dir_shared_src_escrow.packages_shared_src_escrow_types: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_eip712 -> dir_shared_src_escrow.packages_shared_src_escrow_types: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_reservation_check -> dir_shared_src_escrow.packages_shared_src_escrow_types: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_calldata -> dir_shared_src_escrow.packages_shared_src_escrow_abi: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_calldata -> dir_shared_src_escrow.packages_shared_src_escrow_types: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_events -> dir_shared_src_constants.packages_shared_src_constants_index: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_events -> dir_shared_src_escrow.packages_shared_src_escrow_abi: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_events -> dir_shared_src_escrow.packages_shared_src_escrow_types: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_index -> dir_shared_src_escrow.packages_shared_src_escrow_abi: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_index -> dir_shared_src_escrow.packages_shared_src_escrow_calldata: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_index -> dir_shared_src_escrow.packages_shared_src_escrow_compare: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_index -> dir_shared_src_escrow.packages_shared_src_escrow_constants: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_index -> dir_shared_src_escrow.packages_shared_src_escrow_eip712: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_index -> dir_shared_src_escrow.packages_shared_src_escrow_events: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_index -> dir_shared_src_escrow.packages_shared_src_escrow_fold: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_index -> dir_shared_src_escrow.packages_shared_src_escrow_hashing: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_index -> dir_shared_src_escrow.packages_shared_src_escrow_reservation_check: {style.stroke-dash: 4}
+dir_shared_src_escrow.packages_shared_src_escrow_index -> dir_shared_src_escrow.packages_shared_src_escrow_types: {style.stroke-dash: 4}
+dir_shared_src_ai.packages_shared_src_ai_model_router -> dir_database_src.packages_database_src_index: {style.stroke-dash: 4}
+dir_shared_src_ai.packages_shared_src_ai_model_router -> dir_shared_src_ai.packages_shared_src_ai_hash: {style.stroke-dash: 4}
+dir_shared_src_ai.packages_shared_src_ai_model_router -> dir_shared_src_ai.packages_shared_src_ai_scanner: {style.stroke-dash: 4}
+dir_shared_src_testgen.packages_shared_src_testgen_gaps -> dir_shared_src_testgen.packages_shared_src_testgen_brief: {style.stroke-dash: 4}
+dir_shared_src_testgen.packages_shared_src_testgen_index -> dir_shared_src_testgen.packages_shared_src_testgen_brief: {style.stroke-dash: 4}
+dir_shared_src_testgen.packages_shared_src_testgen_index -> dir_shared_src_testgen.packages_shared_src_testgen_generation: {style.stroke-dash: 4}
+dir_shared_src_testgen.packages_shared_src_testgen_index -> dir_shared_src_testgen.packages_shared_src_testgen_clarify: {style.stroke-dash: 4}
+dir_shared_src_testgen.packages_shared_src_testgen_index -> dir_shared_src_testgen.packages_shared_src_testgen_gaps: {style.stroke-dash: 4}
+dir_shared_src_testgen.packages_shared_src_testgen_generation -> dir_shared_src_ai.packages_shared_src_ai_model_router: {style.stroke-dash: 4}
+dir_shared_src_testgen.packages_shared_src_testgen_generation -> dir_shared_src_ai.packages_shared_src_ai_scanner: {style.stroke-dash: 4}
+dir_shared_src_testgen.packages_shared_src_testgen_generation -> dir_shared_src.packages_shared_src_test_runner: {style.stroke-dash: 4}
+dir_shared_src_testgen.packages_shared_src_testgen_generation -> dir_shared_src_testgen.packages_shared_src_testgen_brief: {style.stroke-dash: 4}
+dir_shared_src_testgen.packages_shared_src_testgen_clarify -> dir_shared_src_ai.packages_shared_src_ai_model_router: {style.stroke-dash: 4}
+dir_shared_src_testgen.packages_shared_src_testgen_clarify -> dir_shared_src_ai.packages_shared_src_ai_scanner: {style.stroke-dash: 4}
+dir_database_src.packages_database_src_seed_demo -> dir_database_src.packages_database_src_conversations: {style.stroke-dash: 4}
+dir_database_src.packages_database_src_seed_demo -> dir_database_src.packages_database_src_index: {style.stroke-dash: 4}
+dir_database_src.packages_database_src_seed -> dir_database_src.packages_database_src_conversations: {style.stroke-dash: 4}
+dir_database_src.packages_database_src_seed -> dir_database_src.packages_database_src_index: {style.stroke-dash: 4}
+dir_database_src.packages_database_src_backfill_conversations -> dir_database_src.packages_database_src_index: {style.stroke-dash: 4}
+dir_database_src.packages_database_src_backfill_conversations -> dir_database_src.packages_database_src_conversations: {style.stroke-dash: 4}
+dir_database_src.packages_database_src_seed_prod -> dir_database_src.packages_database_src_index: {style.stroke-dash: 4}
+dir_database_src.packages_database_src_seed_local_token -> dir_database_src.packages_database_src_index: {style.stroke-dash: 4}
+dir_database_src.packages_database_src_index -> dir_database_src.packages_database_src_notifications: {style.stroke-dash: 4}
+dir_database_src.packages_database_src_index -> dir_database_src.packages_database_src_escrow_channels: {style.stroke-dash: 4}
+dir_database_src.packages_database_src_index -> dir_database_src.packages_database_src_reputation: {style.stroke-dash: 4}
+dir_database_src.packages_database_src_index -> dir_database_src.packages_database_src_conversations: {style.stroke-dash: 4}

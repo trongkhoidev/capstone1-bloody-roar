@@ -1,0 +1,164 @@
+[
+  {
+    "id": "ucyield-existing-wrong",
+    "framework": "VITEST",
+    "rounds": [
+      {
+        "calls": [
+          {
+            "profile": "ucyield-internal-v1",
+            "title": "Internal saved record verification lifecycle",
+            "imports": [
+              {
+                "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                "names": [
+                  "useCommitProgress"
+                ]
+              }
+            ],
+            "body": "return await lifecycle();"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "ucyield-off-by-one",
+    "framework": "VITEST",
+    "rounds": [
+      {
+        "calls": [
+          {
+            "profile": "ucyield-internal-v1",
+            "title": "Internal saved record verification lifecycle",
+            "imports": [
+              {
+                "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                "names": [
+                  "useCommitProgress"
+                ]
+              }
+            ],
+            "body": "return await lifecycle();"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "ucyield-missing-reset",
+    "framework": "VITEST",
+    "rounds": [
+      {
+        "calls": [
+          {
+            "profile": "ucyield-internal-v1",
+            "title": "Internal saved record verification lifecycle",
+            "imports": [
+              {
+                "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                "names": [
+                  "useCommitProgress"
+                ]
+              }
+            ],
+            "body": "return await lifecycle();"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "ucyield-duplicate-transaction",
+    "framework": "VITEST",
+    "rounds": [
+      {
+        "calls": [
+          {
+            "profile": "ucyield-internal-v1",
+            "title": "Internal saved record verification lifecycle",
+            "imports": [
+              {
+                "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                "names": [
+                  "useCommitProgress"
+                ]
+              }
+            ],
+            "body": "return await lifecycle();"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "sympy-existing-wrong",
+    "framework": "PYTEST",
+    "rounds": [
+      {
+        "calls": [
+          {
+            "title": "Floating remainder after substitution exceeds one",
+            "imports": [
+              {
+                "file": "sympy/core/mod.py",
+                "names": [
+                  "Mod"
+                ]
+              },
+              {
+                "file": "sympy/core/symbol.py",
+                "names": [
+                  "Symbol"
+                ]
+              },
+              {
+                "file": "sympy/core/numbers.py",
+                "names": [
+                  "Rational",
+                  "Float"
+                ]
+              }
+            ],
+            "body": "x = Symbol(\"x\")\ny = Symbol(\"y\")\nexpr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float(\"0.21\")})\nreturn bool(expr > 1)"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "sympy-rounding-loss",
+    "framework": "PYTEST",
+    "rounds": [
+      {
+        "calls": [
+          {
+            "title": "Floating remainder after substitution exceeds one",
+            "imports": [
+              {
+                "file": "sympy/core/mod.py",
+                "names": [
+                  "Mod"
+                ]
+              },
+              {
+                "file": "sympy/core/symbol.py",
+                "names": [
+                  "Symbol"
+                ]
+              },
+              {
+                "file": "sympy/core/numbers.py",
+                "names": [
+                  "Rational",
+                  "Float"
+                ]
+              }
+            ],
+            "body": "x = Symbol(\"x\")\ny = Symbol(\"y\")\nexpr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float(\"0.21\")})\nreturn bool(expr > 1)"
+          }
+        ]
+      }
+    ]
+  }
+]

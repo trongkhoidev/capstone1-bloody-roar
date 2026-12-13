@@ -1,0 +1,146 @@
+...@src/theme
+direction: right
+title: "Bloody-Roar entity relationship diagram\nCore entities with their keys · crow's foot notation · each line joins a foreign key to the key it references · dashed: logical link without a foreign key" {shape: text; near: top-center; style: {font-size: 22; bold: true; font-color: "#1F4B78"}}
+vars.d2-legend: {
+ma: "" {style.opacity: 0; width: 1; height: 1}
+mb: "" {style.opacity: 0; width: 1; height: 1}
+ma -> mb: "exactly one" {target-arrowhead.shape: cf-one-required}
+oa: "" {style.opacity: 0; width: 1; height: 1}
+ob: "" {style.opacity: 0; width: 1; height: 1}
+oa -> ob: "zero or one" {target-arrowhead.shape: cf-one}
+na: "" {style.opacity: 0; width: 1; height: 1}
+nb: "" {style.opacity: 0; width: 1; height: 1}
+na -> nb: "zero or many" {target-arrowhead.shape: cf-many}
+da: "" {style.opacity: 0; width: 1; height: 1}
+db: "" {style.opacity: 0; width: 1; height: 1}
+da -> db: "logical link, no FK" {style.stroke-dash: 4; target-arrowhead.shape: none}
+}
+users: "User (users)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "walletAddress": "TEXT" {constraint: [unique]}
+  "email": "TEXT" {constraint: [unique]}
+  "githubUsername": "TEXT" {constraint: [unique]}
+  "githubId": "TEXT" {constraint: [unique]}
+}
+tokens: "Token (tokens)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+}
+issues: "Bounty (issues)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "tokenId": "TEXT" {constraint: [foreign_key]}
+  "clientId": "TEXT" {constraint: [foreign_key]}
+  "developerId": "TEXT" {constraint: [foreign_key]}
+}
+applications: "Application (applications)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "issueId": "TEXT" {constraint: [foreign_key]}
+  "developerId": "TEXT" {constraint: [foreign_key]}
+  "reuseOfIssueId": "TEXT" {constraint: [foreign_key]}
+}
+issue_similarities: "Similarity match (issue_similarities)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "issueId": "TEXT" {constraint: [foreign_key]}
+  "similarIssueId": "TEXT" {constraint: [foreign_key]}
+  "developerId": "TEXT" {constraint: [foreign_key]}
+}
+submissions: "Submission (submissions)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "issueId": "TEXT" {constraint: [foreign_key]}
+  "developerId": "TEXT" {constraint: [foreign_key]}
+  "deliveryHash": "TEXT" {constraint: [unique]}
+}
+test_cases: "Acceptance criterion (test_cases)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "issueId": "TEXT" {constraint: [foreign_key]}
+}
+source_snapshots: "Source snapshot (source_snapshots)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "issueId": "TEXT" {constraint: [foreign_key; unique]}
+}
+test_gen_runs: "Test generation run (test_gen_runs)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "issueId": "TEXT" {constraint: [foreign_key]}
+}
+test_runs: "Test run (test_runs)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "issueId": "TEXT" {constraint: [foreign_key]}
+  "submissionId": "TEXT" {constraint: [foreign_key]}
+}
+conversations: "Conversation (conversations)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "issueId": "TEXT" {constraint: [foreign_key]}
+  "applicationId": "TEXT" {constraint: [foreign_key; unique]}
+}
+conversation_participants: "Participant (conversation_participants)" {
+  shape: sql_table
+  "conversationId": "TEXT" {constraint: [primary_key; foreign_key]}
+  "userId": "TEXT" {constraint: [primary_key; foreign_key]}
+}
+messages: "Message (messages)" {
+  shape: sql_table
+  "conversationId": "TEXT" {constraint: [foreign_key]}
+  "id": "TEXT" {constraint: [primary_key]}
+  "issueId": "TEXT" {constraint: [foreign_key]}
+  "senderId": "TEXT" {constraint: [foreign_key]}
+}
+attachments: "Attachment (attachments)" {
+  shape: sql_table
+  "conversationId": "TEXT" {constraint: [foreign_key]}
+  "id": "TEXT" {constraint: [primary_key]}
+  "issueId": "TEXT" {constraint: [foreign_key]}
+  "messageId": "TEXT" {constraint: [foreign_key]}
+  "uploaderId": "TEXT" {constraint: [foreign_key]}
+}
+disputes: "Dispute (disputes)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "issueId": "TEXT" {constraint: [foreign_key; unique]}
+  "raisedById": "TEXT" {constraint: [foreign_key]}
+  "resolvedById": "TEXT" {constraint: [foreign_key]}
+}
+escrow_projections: "Escrow projection (escrow_projections)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "escrowIdHash": "TEXT" {constraint: [unique]}
+  "issueId": "TEXT" {constraint: [unique]}
+  "reservationId": "TEXT" {constraint: [unique]}
+  "issueId": "TEXT"
+}
+funding_reservations: "Funding reservation (funding_reservations)" {
+  shape: sql_table
+  "id": "TEXT" {constraint: [primary_key]}
+  "escrowKey": "TEXT" {constraint: [unique]}
+  "escrowIdHash": "TEXT" {constraint: [unique]}
+  "intentNonce": "TEXT" {constraint: [unique]}
+  "issueId": "TEXT"
+}
+issues."clientId" -> users.id: "posts" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+issues."tokenId" -> tokens.id: "denominates" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+applications."issueId" -> issues.id: "receives" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+issue_similarities."issueId" -> issues.id: "has match" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+issue_similarities."similarIssueId" -> issues.id: "matched prior bounty" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+submissions."issueId" -> issues.id: "receives delivery" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+test_cases."issueId" -> issues.id: "defines" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+source_snapshots."issueId" -> issues.id: "captures" {source-arrowhead.shape: cf-one; target-arrowhead.shape: cf-one-required}
+test_gen_runs."issueId" -> issues.id: "drafts tests in" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+test_runs."submissionId" -> submissions.id: "tests" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one}
+test_runs."issueId" -> issues.id: "requests" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+conversations."issueId" -> issues.id: "hosts" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+conversation_participants."conversationId" -> conversations.id: "includes" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+conversation_participants."userId" -> users.id: "joins as" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+messages."conversationId" -> conversations.id: "contains" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one-required}
+attachments."messageId" -> messages.id: "carries" {source-arrowhead.shape: cf-many; target-arrowhead.shape: cf-one}
+disputes."issueId" -> issues.id: "may lead to" {source-arrowhead.shape: cf-one; target-arrowhead.shape: cf-one-required}
+funding_reservations."issueId" -> issues.id: "reserves funding" {style.stroke-dash: 4; target-arrowhead.shape: none}
+escrow_projections."issueId" -> issues.id: "tracks on-chain state" {style.stroke-dash: 4; target-arrowhead.shape: none}

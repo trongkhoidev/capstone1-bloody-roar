@@ -1,0 +1,511 @@
+...@src/theme
+direction: down
+vars.d2-legend: {
+da: "" {style.opacity: 0; width: 1; height: 1}
+db: "" {style.opacity: 0; width: 1; height: 1}
+da -> db: "dependency (import)" {style.stroke-dash: 4}
+ia: "" {style.opacity: 0; width: 1; height: 1}
+ib: "" {style.opacity: 0; width: 1; height: 1}
+ia -> ib: "inheritance" {target-arrowhead: {shape: triangle; style.filled: false}}
+ca: "" {style.opacity: 0; width: 1; height: 1}
+cb: "" {style.opacity: 0; width: 1; height: 1}
+ca -> cb: "composition (module defines class)" {target-arrowhead: {shape: diamond; style.filled: true}}
+}
+title: "Code class diagram 17a · Web · GraphQL API layer\nUML class diagram at code level · each TypeScript module is a class inside its folder package · + exported member · dashed arrow: import inside this diagram · «import» rows: imports from other diagrams · a module imported by 30% or more of this layer is marked as a hub and its lines are omitted"
+title: {shape: text; near: top-center; style: {font-size: 22; bold: true; font-color: "#1F4B78"}}
+dir_graphql: "graphql/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_schema: "«GraphQL core»\nschema\n(imports 28 modules; lines omitted)" {
+    shape: class
+    "+ hello()": "Query"
+    "+ schema": "inferred"
+  }
+  apps_web_src_graphql_yoga_guards: "«GraphQL core»\nyoga-guards" {
+    shape: class
+    "+ MAX_QUERY_DEPTH": "inferred"
+    "+ MAX_ALIASES": "inferred"
+    "+ MAX_BODY_BYTES": "inferred"
+    "+ operationCost(query: string | null)": "number"
+    "+ queryShapeRule(context: ValidationContext)": "ASTVisitor"
+    "+ guardsPlugin": "Plugin"
+  }
+  apps_web_src_graphql_errors: "«GraphQL core»\nerrors\n(imported by 25 modules; lines omitted)" {
+    shape: class
+    "+ gqlError(message: string, code: string, details?: unknown)": "GraphQLError"
+    "+ parseOrThrow(schema: { safeParse: (data: u…, data: unknown)": "T"
+  }
+  apps_web_src_graphql_context: "«GraphQL core»\ncontext\n(imported by 26 modules; lines omitted)" {
+    shape: class
+    "+ GraphQLContext": "«interface»"
+    "+ createContext(initialContext: { request: Request })": "Promise<GraphQLContext>"
+    "+ requireAuth(ctx: GraphQLContext)": "User"
+    "+ requireAdmin(ctx: GraphQLContext)": "User"
+    "«import» apps/web/src/lib": "see 17b"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_web_src_graphql_builder: "«GraphQL core»\nbuilder\n(imported by 28 modules; lines omitted)" {
+    shape: class
+    "+ builder": "inferred"
+    "+ DateTime": "GraphQL scalar"
+    "+ TokenAmountValue": "«type»"
+    "+ tokenAmount(raw: bigint, token: {…})": "TokenAmountValue"
+    "+ parseTokenAmountInput(text: string, token: { decimals: number })": "bigint"
+    "+ TokenAmountRef": "inferred"
+    "+ TokenAmount": "GraphQL object"
+    "«import» apps/web/src/graphql/generated": "see 17a"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+  }
+}
+dir_graphql_modules_analytics: "graphql/modules/analytics/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_analytics_analytics_module: "«GraphQL module»\nanalytics.module" {
+    shape: class
+    "+ EscrowAssetStats": "GraphQL object"
+    "+ UserEscrowAssetStats": "GraphQL object"
+    "+ UserStats": "GraphQL object"
+    "+ AdminStats": "GraphQL object"
+    "+ userStats()": "Query"
+    "+ adminStats()": "Query"
+    "«import» packages/database/src": "see 17e"
+  }
+}
+dir_graphql_modules_submission: "graphql/modules/submission/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_submission_test_runs_module: "«GraphQL module»\ntest-runs.module" {
+    shape: class
+    "+ TestRunRef": "inferred"
+    "+ TestRun": "GraphQL object"
+    "+ testRuns()": "Query"
+    "+ rerunBaseCheck()": "Mutation"
+    "+ runSubmissionTests()": "Mutation"
+    "«import» apps/web/src/lib": "see 17b"
+    "«import» packages/shared/src": "see 17e"
+  }
+  apps_web_src_graphql_modules_submission_submission_module: "«GraphQL module»\nsubmission.module" {
+    shape: class
+    "+ SubmissionStatus": "GraphQL enum"
+    "+ SUBMISSION_INCLUDE": "inferred"
+    "+ SubmissionRef": "inferred"
+    "+ Submission": "GraphQL object"
+    "+ submissions()": "Query"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_web_src_graphql_modules_submission_draft_module: "«GraphQL module»\ndraft.module" {
+    shape: class
+    "+ createSubmissionDraft()": "Mutation"
+    "+ prepareSubmitWork()": "Mutation"
+    "+ requestChanges()": "Mutation"
+    "«import» apps/web/src/ai/guard": "see 17b"
+    "«import» apps/web/src/lib": "see 17b"
+    "«import» apps/web/src/lib/escrow": "see 17c"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+}
+dir_graphql_modules_application: "graphql/modules/application/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_application_application_module: "«GraphQL module»\napplication.module" {
+    shape: class
+    "+ ApplicationStatus": "GraphQL enum"
+    "+ ApplicationRef": "inferred"
+    "+ Application": "GraphQL object"
+    "+ applications()": "Query"
+    "+ myApplications()": "Query"
+    "+ applyToIssue()": "Mutation"
+    "+ withdrawApplication()": "Mutation"
+    "+ rejectApplication()": "Mutation"
+    "«import» apps/web/src/ai/guard": "see 17b"
+    "«import» apps/web/src/lib/services": "see 17b"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+  }
+}
+dir_graphql_modules_escrow: "graphql/modules/escrow/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_escrow_select_module: "«GraphQL module»\nselect.module" {
+    shape: class
+    "+ selectDeveloper()": "Mutation"
+    "+ cancelReservation()": "Mutation"
+    "«import» apps/web/src/lib": "see 17b"
+    "«import» apps/web/src/lib/escrow": "see 17c"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+    "«import» packages/shared/src/constants": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_web_src_graphql_modules_escrow_intent_module: "«GraphQL module»\nintent.module" {
+    shape: class
+    "+ IntentStatus": "GraphQL enum"
+    "+ TransactionIntentRef": "inferred"
+    "+ TransactionIntent": "GraphQL object"
+    "+ submitFundingIntent()": "Mutation"
+    "+ PreparedEscrowDeposit": "GraphQL object"
+    "+ prepareEscrowDeposit()": "Mutation"
+    "+ recordTransactionSubmitted()": "Mutation"
+    "+ myTransactions()": "Query"
+    "«import» apps/web/src/lib/escrow": "see 17c"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+    "«import» packages/shared/src/constants": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_web_src_graphql_modules_escrow_reservation_module: "«GraphQL module»\nreservation.module" {
+    shape: class
+    "+ ReservationStatus": "GraphQL enum"
+    "+ FundingReservationRef": "inferred"
+    "+ FundingReservation": "GraphQL object"
+    "+ reservation()": "Query"
+    "+ myReservations()": "Query"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+  }
+  apps_web_src_graphql_modules_escrow_settlement_module: "«GraphQL module»\nsettlement.module" {
+    shape: class
+    "+ prepareProposeSettlement()": "Mutation"
+    "+ prepareRevokeSettlement()": "Mutation"
+    "+ prepareAcceptSettlement()": "Mutation"
+    "«import» apps/web/src/lib/escrow": "see 17c"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_web_src_graphql_modules_escrow_release_module: "«GraphQL module»\nrelease.module" {
+    shape: class
+    "+ PreparedCallArg": "GraphQL object"
+    "+ PreparedCallRef": "inferred"
+    "+ PreparedCall": "GraphQL object"
+    "+ ClaimableBalanceRef": "inferred"
+    "+ ClaimableBalance": "GraphQL object"
+    "+ prepareReleaseFunds()": "Mutation"
+    "+ prepareClaimMissedDeliveryRefund()": "Mutation"
+    "+ prepareClaimReviewTimeout()": "Mutation"
+    "+ prepareClaim()": "Mutation"
+    "+ myClaimable()": "Query"
+    "«import» apps/web/src/lib/escrow": "see 17c"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_web_src_graphql_modules_escrow_escrow_module: "«GraphQL module»\nescrow.module" {
+    shape: class
+    "+ EscrowPhaseEnum": "inferred"
+    "+ EscrowPhase": "GraphQL enum"
+    "+ ResolutionKindEnum": "inferred"
+    "+ EscrowResolutionKind": "GraphQL enum"
+    "+ EscrowClaimableBalance": "GraphQL object"
+    "+ escrowClaimableBalance()": "Query"
+    "«import» apps/web/src/lib/escrow": "see 17c"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+  }
+}
+dir_graphql_modules_review: "graphql/modules/review/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_review_review_module: "«GraphQL module»\nreview.module" {
+    shape: class
+    "+ Review": "GraphQL object"
+    "+ submitReview()": "Mutation"
+    "+ reviews()": "Query"
+    "«import» apps/web/src/ai/guard": "see 17b"
+    "«import» packages/database/src": "see 17e"
+  }
+}
+dir_graphql_modules_ai: "graphql/modules/ai/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_ai_ai_module: "«GraphQL module»\nai.module" {
+    shape: class
+    "+ TestCasePriority": "GraphQL enum"
+    "+ TestCaseSource": "GraphQL enum"
+    "+ TestCaseRef": "inferred"
+    "+ TestCase": "GraphQL object"
+    "+ testCases()": "Query"
+    "+ ScopeDifficulty": "GraphQL enum"
+    "+ ScopeStatus": "GraphQL enum"
+    "+ IssueScopeResult": "GraphQL object"
+    "+ checkIssueScope()": "Mutation"
+    "+ buildTestgenMessages({ executable, task, context }: {…})": "inferred"
+    "+ generateTestCases()": "Mutation"
+    "+ lockCriteriaIssue(tx: Prisma.TransactionCli…, issueId: string, userId: string)": "Promise<…>"
+    "+ BriefCheck": "GraphQL object"
+    "+ saveIssueBrief()": "Mutation"
+    "+ clarifyBugBrief()": "Mutation"
+    "+ issueBrief()": "Query"
+    "+ TestGenRun": "GraphQL object"
+    "+ startTestGeneration()": "Mutation"
+    "+ cancelTestGeneration()": "Mutation"
+    "+ testGenRun()": "Query"
+    "+ updateTestCase()": "Mutation"
+    "+ createTestCase()": "Mutation"
+    "+ deleteTestCase()": "Mutation"
+    "+ AILog": "GraphQL object"
+    "+ aiLogs()": "Query"
+    "«import» apps/web/src/ai": "see 17b"
+    "«import» apps/web/src/ai/guard": "see 17b"
+    "«import» apps/web/src/lib": "see 17b"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+    "«import» packages/shared/src/testgen": "see 17e"
+  }
+}
+dir_graphql_modules_issue: "graphql/modules/issue/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_issue_issue_comment_module: "«GraphQL module»\nissue-comment.module" {
+    shape: class
+    "+ IssueCommentRef": "inferred"
+    "+ IssueComment": "GraphQL object"
+    "+ issueComments()": "Query"
+    "+ createIssueComment()": "Mutation"
+    "«import» apps/web/src/ai/guard": "see 17b"
+  }
+  apps_web_src_graphql_modules_issue_issue_availability_module: "«GraphQL module»\nissue-availability.module" {
+    shape: class
+    "+ EscrowAvailableAction": "GraphQL object"
+    "+ EscrowProjection": "GraphQL object"
+    "+ ViewerCapabilities": "GraphQL object"
+    "«import» apps/web/src/lib/escrow": "see 17c"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_web_src_graphql_modules_issue_issue_source_module: "«GraphQL module»\nissue-source.module" {
+    shape: class
+    "+ SourceFile": "GraphQL object"
+    "+ SourceSnapshot": "GraphQL object"
+    "+ issueSource()": "Query"
+    "+ setIssueSource()": "Mutation"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_web_src_graphql_modules_issue_issue_module: "«GraphQL module»\nissue.module" {
+    shape: class
+    "+ IssueCategory": "GraphQL enum"
+    "+ IssueStatus": "GraphQL enum"
+    "+ IssueSortBy": "GraphQL enum"
+    "+ SortOrder": "GraphQL enum"
+    "+ Token": "GraphQL object"
+    "+ ISSUE_INCLUDE": "inferred"
+    "+ IssueRef": "inferred"
+    "+ Issue": "GraphQL object"
+    "+ encodeCursor(id: string)": "string"
+    "+ decodeCursor(cursor: string)": "string"
+    "+ IssueEdge": "GraphQL object"
+    "+ PageInfo": "GraphQL object"
+    "+ IssueConnection": "GraphQL object"
+    "+ MarketplaceStats": "GraphQL object"
+    "+ marketplaceStats()": "Query"
+    "+ issues()": "Query"
+    "+ tokens()": "Query"
+    "+ myIssues()": "Query"
+    "+ issue()": "Query"
+    "+ recordIssueView()": "Mutation"
+    "+ createIssue()": "Mutation"
+    "+ updateIssue()": "Mutation"
+    "+ cancelIssue()": "Mutation"
+    "+ attachIssueFile()": "Mutation"
+    "«import» apps/web/src/ai/guard": "see 17b"
+    "«import» apps/web/src/lib/services": "see 17b"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src": "see 17e"
+    "«import» packages/shared/src/constants": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+}
+dir_graphql_modules_dispute: "graphql/modules/dispute/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_dispute_evidence_module: "«GraphQL module»\nevidence.module" {
+    shape: class
+    "+ EvidenceManifest": "GraphQL object"
+    "+ EvidenceChatRangeInput": "GraphQL input"
+    "+ createEvidenceManifest()": "Mutation"
+    "+ EvidenceFile": "GraphQL object"
+    "+ EvidenceView": "GraphQL object"
+    "+ evidenceFiles()": "Query"
+    "«import» apps/web/src/ai/guard": "see 17b"
+    "«import» apps/web/src/lib": "see 17b"
+    "«import» apps/web/src/lib/escrow": "see 17c"
+    "«import» packages/database/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+  apps_web_src_graphql_modules_dispute_dispute_module: "«GraphQL module»\ndispute.module" {
+    shape: class
+    "+ DisputeStatus": "GraphQL enum"
+    "+ DisputeRef": "inferred"
+    "+ Dispute": "GraphQL object"
+    "+ dispute()": "Query"
+    "+ adminDisputes()": "Query"
+    "+ analyzeDispute()": "Mutation"
+    "«import» apps/web/src/ai": "see 17b"
+    "«import» apps/web/src/ai/guard": "see 17b"
+    "«import» apps/web/src/lib": "see 17b"
+    "«import» apps/web/src/lib/escrow": "see 17c"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_web_src_graphql_modules_dispute_ruling_module: "«GraphQL module»\nruling.module" {
+    shape: class
+    "+ RulingDraftKind": "GraphQL enum"
+    "+ RulingDraftResult": "GraphQL object"
+    "+ draftRuling()": "Mutation"
+    "«import» apps/web/src/lib/escrow": "see 17c"
+    "«import» packages/shared/src": "see 17e"
+    "«import» packages/shared/src/escrow": "see 17e"
+  }
+}
+dir_graphql_modules_user: "graphql/modules/user/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_user_user_module: "«GraphQL module»\nuser.module" {
+    shape: class
+    "+ Attestation": "GraphQL object"
+    "+ UserRef": "inferred"
+    "+ User": "GraphQL object"
+    "+ me()": "Query"
+    "+ user()": "Query"
+    "+ searchUsers()": "Query"
+    "+ unlinkGithub()": "Mutation"
+    "+ updateProfile()": "Mutation"
+    "+ Session": "GraphQL object"
+    "+ mySessions()": "Query"
+    "+ revokeSession()": "Mutation"
+    "+ revokeOtherSessions()": "Mutation"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_web_src_graphql_modules_user_profile_input: "«GraphQL module»\nprofile-input" {
+    shape: class
+    "+ ProfileInputSchema": "inferred"
+    "+ ProfileInput": "«type»"
+    "+ NormalizedProfileInput": "«type»"
+    "+ normalizeProfileInput(input: ProfileInput)": "NormalizedProfileInput"
+    "+ isEmailConflict(error: unknown)": "boolean"
+  }
+}
+dir_graphql_modules_admin: "graphql/modules/admin/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_admin_admin_module: "«GraphQL module»\nadmin.module" {
+    shape: class
+    "+ AdminUser": "GraphQL object"
+    "+ adminUsers()": "Query"
+    "+ AdminLog": "GraphQL object"
+    "+ AdminIssue": "GraphQL object"
+    "+ adminLogs()": "Query"
+    "+ adminIssues()": "Query"
+    "+ IndexerStatus": "GraphQL object"
+    "+ ReconciliationFinding": "GraphQL object"
+    "+ ContractConfig": "GraphQL object"
+    "+ indexerStatus()": "Query"
+    "+ reconciliationFindings()": "Query"
+    "+ stuckIntents()": "Query"
+    "+ contractConfig()": "Query"
+    "+ adminHideIssue()": "Mutation"
+    "+ adminUnhideIssue()": "Mutation"
+    "+ banUser()": "Mutation"
+    "+ unbanUser()": "Mutation"
+    "+ setUserRole()": "Mutation"
+    "«import» apps/web/src/socket": "see 17b"
+    "«import» packages/database/src": "see 17e"
+  }
+}
+dir_graphql_modules_location: "graphql/modules/location/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_location_location_module: "«GraphQL module»\nlocation.module" {
+    shape: class
+    "+ Location": "GraphQL object"
+    "+ locations()": "Query"
+    "«import» apps/web/src/lib": "see 17b"
+  }
+}
+dir_graphql_modules_notification: "graphql/modules/notification/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_notification_notification_module: "«GraphQL module»\nnotification.module" {
+    shape: class
+    "+ NotificationRef": "inferred"
+    "+ Notification": "GraphQL object"
+    "+ notifications()": "Query"
+    "+ unreadNotificationCount()": "Query"
+    "+ unreadNotificationIds()": "Query"
+    "+ markNotificationRead()": "Mutation"
+    "+ markAllNotificationsRead()": "Mutation"
+  }
+}
+dir_graphql_modules_chat: "graphql/modules/chat/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_chat_conversation_module: "«GraphQL module»\nconversation.module" {
+    shape: class
+    "+ Conversation": "GraphQL object"
+    "+ myConversations()": "Query"
+    "+ workConversation()": "Mutation"
+    "+ openApplicationChat()": "Mutation"
+    "+ markConversationRead()": "Mutation"
+    "+ myUnreadMessageTotal()": "Query"
+    "+ sendMessage()": "Mutation"
+    "«import» apps/web/src/lib": "see 17b"
+    "«import» apps/web/src/socket": "see 17b"
+    "«import» packages/database/src": "see 17e"
+  }
+  apps_web_src_graphql_modules_chat_chat_module: "«GraphQL module»\nchat.module" {
+    shape: class
+    "+ MessageTypeEnum": "inferred"
+    "+ MessageTypeEnum": "GraphQL enum"
+    "+ AttachmentRef": "inferred"
+    "+ Attachment": "GraphQL object"
+    "+ MessageRef": "inferred"
+    "+ Message": "GraphQL object"
+    "+ MessageEdge": "GraphQL object"
+    "+ MessagePageInfo": "GraphQL object"
+    "+ MessageConnection": "GraphQL object"
+    "+ messages()": "Query"
+    "+ editMessage()": "Mutation"
+    "+ deleteMessage()": "Mutation"
+    "+ unreadMessageCount()": "Query"
+    "«import» apps/web/src/ai": "see 17b"
+    "«import» apps/web/src/ai/guard": "see 17b"
+    "«import» apps/web/src/lib": "see 17b"
+    "«import» apps/web/src/socket": "see 17b"
+    "«import» packages/database/src": "see 17e"
+  }
+}
+dir_graphql_modules_skill: "graphql/modules/skill/" {
+  shape: package
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  apps_web_src_graphql_modules_skill_skill_module: "«GraphQL module»\nskill.module" {
+    shape: class
+    "+ Skill": "GraphQL object"
+    "+ skills()": "Query"
+    "«import» apps/web/src/lib": "see 17b"
+  }
+}
+dir_graphql_modules_submission.apps_web_src_graphql_modules_submission_test_runs_module -> dir_graphql_modules_ai.apps_web_src_graphql_modules_ai_ai_module: {style.stroke-dash: 4}
+dir_graphql_modules_submission.apps_web_src_graphql_modules_submission_submission_module -> dir_graphql_modules_issue.apps_web_src_graphql_modules_issue_issue_module: {style.stroke-dash: 4}
+dir_graphql_modules_submission.apps_web_src_graphql_modules_submission_submission_module -> dir_graphql_modules_user.apps_web_src_graphql_modules_user_user_module: {style.stroke-dash: 4}
+dir_graphql_modules_submission.apps_web_src_graphql_modules_submission_draft_module -> dir_graphql_modules_submission.apps_web_src_graphql_modules_submission_submission_module: {style.stroke-dash: 4}
+dir_graphql_modules_submission.apps_web_src_graphql_modules_submission_draft_module -> dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_release_module: {style.stroke-dash: 4}
+dir_graphql_modules_application.apps_web_src_graphql_modules_application_application_module -> dir_graphql_modules_user.apps_web_src_graphql_modules_user_user_module: {style.stroke-dash: 4}
+dir_graphql_modules_application.apps_web_src_graphql_modules_application_application_module -> dir_graphql_modules_issue.apps_web_src_graphql_modules_issue_issue_module: {style.stroke-dash: 4}
+dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_select_module -> dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_reservation_module: {style.stroke-dash: 4}
+dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_intent_module -> dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_reservation_module: {style.stroke-dash: 4}
+dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_intent_module -> dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_release_module: {style.stroke-dash: 4}
+dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_settlement_module -> dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_release_module: {style.stroke-dash: 4}
+dir_graphql_modules_issue.apps_web_src_graphql_modules_issue_issue_comment_module -> dir_graphql_modules_user.apps_web_src_graphql_modules_user_user_module: {style.stroke-dash: 4}
+dir_graphql_modules_issue.apps_web_src_graphql_modules_issue_issue_availability_module -> dir_graphql_modules_issue.apps_web_src_graphql_modules_issue_issue_module: {style.stroke-dash: 4}
+dir_graphql_modules_issue.apps_web_src_graphql_modules_issue_issue_availability_module -> dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_reservation_module: {style.stroke-dash: 4}
+dir_graphql_modules_issue.apps_web_src_graphql_modules_issue_issue_availability_module -> dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_escrow_module: {style.stroke-dash: 4}
+dir_graphql_modules_issue.apps_web_src_graphql_modules_issue_issue_availability_module -> dir_graphql_modules_submission.apps_web_src_graphql_modules_submission_submission_module: {style.stroke-dash: 4}
+dir_graphql_modules_issue.apps_web_src_graphql_modules_issue_issue_source_module -> dir_graphql_modules_ai.apps_web_src_graphql_modules_ai_ai_module: {style.stroke-dash: 4}
+dir_graphql_modules_issue.apps_web_src_graphql_modules_issue_issue_module -> dir_graphql_modules_user.apps_web_src_graphql_modules_user_user_module: {style.stroke-dash: 4}
+dir_graphql_modules_issue.apps_web_src_graphql_modules_issue_issue_module -> dir_graphql_modules_chat.apps_web_src_graphql_modules_chat_chat_module: {style.stroke-dash: 4}
+dir_graphql_modules_dispute.apps_web_src_graphql_modules_dispute_evidence_module -> dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_release_module: {style.stroke-dash: 4}
+dir_graphql_modules_dispute.apps_web_src_graphql_modules_dispute_dispute_module -> dir_graphql_modules_user.apps_web_src_graphql_modules_user_user_module: {style.stroke-dash: 4}
+dir_graphql_modules_dispute.apps_web_src_graphql_modules_dispute_ruling_module -> dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_release_module: {style.stroke-dash: 4}
+dir_graphql_modules_user.apps_web_src_graphql_modules_user_user_module -> dir_graphql_modules_user.apps_web_src_graphql_modules_user_profile_input: {style.stroke-dash: 4}
+dir_graphql_modules_admin.apps_web_src_graphql_modules_admin_admin_module -> dir_graphql_modules_escrow.apps_web_src_graphql_modules_escrow_intent_module: {style.stroke-dash: 4}
+dir_graphql_modules_chat.apps_web_src_graphql_modules_chat_conversation_module -> dir_graphql_modules_user.apps_web_src_graphql_modules_user_user_module: {style.stroke-dash: 4}
+dir_graphql_modules_chat.apps_web_src_graphql_modules_chat_conversation_module -> dir_graphql_modules_issue.apps_web_src_graphql_modules_issue_issue_module: {style.stroke-dash: 4}
+dir_graphql_modules_chat.apps_web_src_graphql_modules_chat_conversation_module -> dir_graphql_modules_chat.apps_web_src_graphql_modules_chat_chat_module: {style.stroke-dash: 4}
+dir_graphql_modules_chat.apps_web_src_graphql_modules_chat_chat_module -> dir_graphql_modules_user.apps_web_src_graphql_modules_user_user_module: {style.stroke-dash: 4}

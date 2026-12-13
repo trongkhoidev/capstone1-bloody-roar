@@ -1,4 +1,4 @@
-"""Extract bounded regular files only. Never follow archive links or write git config."""
+"""Extract bounded regular files; copy safe internal links without following them."""
 import os
 import posixpath
 import pathlib
@@ -73,7 +73,7 @@ def materialize_links(links):
             while chunk := input_file.read(65536):
                 output_file.write(chunk)
         written += size
-        path.chmod(0o666)
+        path.chmod(0o777 if source.stat().st_mode & 0o111 else 0o666)
 
 def write(path, reader, is_dir, executable=False):
     global written

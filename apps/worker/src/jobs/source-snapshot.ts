@@ -82,7 +82,8 @@ const clientErrors: Array<[RegExp, string]> = [
   [/^(?:Unsupported project: need vitest or pytest|Invalid GitHub URL|Invalid source ref|Source ref not found|Source upload not found)$/, ""],
 ];
 export function clientSnapshotError(message: string) {
-  if (message.startsWith("Archive contains a link or special file: ")) return `The archive contains an unsafe link or special file: ${message.slice("Archive contains a link or special file: ".length, 291)}. Replace it with a regular file.`;
+  const linkPrefix = "Archive contains a link or special file: ";
+  if (message.startsWith(linkPrefix)) return `The archive contains an unsafe link or special file: ${message.slice(linkPrefix.length, linkPrefix.length + 250)}. Replace it with a regular file.`;
   const match = clientErrors.find(([pattern]) => pattern.test(message));
   return match ? match[1] || message : "Could not process the source. Try uploading it again.";
 }
@@ -251,7 +252,7 @@ export const sourceSnapshotJob: Job = {
       const message = String(error instanceof Error ? error.message : error);
       const unsafe = /Archive exceeds|Archive contains|Unsafe archive entry|Archive has duplicate/.test(message);
       const errorCode = unsafe ? "SECURITY_BLOCKED" : /Archive unreadable|guard unavailable/.test(message) ? "SECURITY_INCOMPLETE" : sourceErrorCode(message, Boolean(snapshot.repoUrl));
-      const errorText = snapshot.repoUrl && !clientErrors.some(([pattern]) => pattern.test(message))
+      const errorText = snapshot.repoUrl && !unsafe && !clientErrors.some(([pattern]) => pattern.test(message))
         ? "Could not prepare this repository. Check the repository and version." : clientSnapshotError(message);
       const archivePath = message.match(/^Archive contains a link or special file: ['"]([^'"]{1,100})['"]/)?.[1] ?? "[archive]";
       const saved = await db.sourceSnapshot.updateMany({ where: currentJob, data: { status: "FAILED", commitSha, securityStatus: unsafe ? "BLOCKED" : "INCOMPLETE", securityReport: unsafe ? { version: randomUUID(), contentHash: "", complete: false, findings: [{ kind: "unsafe_archive", severity: "CRITICAL", confidence: "HIGH", path: archivePath, rule: "archive-structure", engine: "br-extractor", message: errorText, action: "Replace the link with a regular file or provide a corrected archive.", evidence: "[redacted]" }], engines: { extractor: "br-archive-1" }, issues: ["Archive extraction stopped before malware scanning."], scanMs: 0 } : Prisma.DbNull, acknowledgement: null, acknowledgedBy: null, acknowledgedAt: null, processingToken: null, error: errorText, errorCode } });

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { detectFramework, sourceContext } from "../src/jobs/source-snapshot";
@@ -29,11 +29,12 @@ test("materializes an internal archive link and rejects an invalid target with i
     const create = await command(["python3", "-c", `import io,sys,tarfile
 with tarfile.open(sys.argv[1], 'w:gz') as tar:
  data=b'[project]\\nname="demo"\\n'
- item=tarfile.TarInfo('project/pyproject.toml'); item.size=len(data); tar.addfile(item,io.BytesIO(data))
+ item=tarfile.TarInfo('project/pyproject.toml'); item.size=len(data); item.mode=0o755; tar.addfile(item,io.BytesIO(data))
  link=tarfile.TarInfo('project/benchmarks/pyproject.toml'); link.type=tarfile.SYMTYPE; link.linkname='../pyproject.toml'; tar.addfile(link)`, archive], dir);
     expect(create.code).toBe(0);
     await extractArchive(archive, destination);
     expect(await Bun.file(path.join(destination, "project/benchmarks/pyproject.toml")).text()).toBe('[project]\nname="demo"\n');
+    expect((await stat(path.join(destination, "project/benchmarks/pyproject.toml"))).mode & 0o111).toBe(0o111);
     const bad = path.join(dir, "bad.tar.gz");
     const createBad = await command(["python3", "-c", `import sys,tarfile
 with tarfile.open(sys.argv[1], 'w:gz') as tar:
@@ -198,6 +199,7 @@ test.each([true, false])("does not overwrite a replacement while finishing an ol
 
 test.each([
   ["symlink", `i=zipfile.ZipInfo('link'); i.external_attr=(0o120777<<16); z.writestr(i,'/etc/passwd'); z.writestr('requirements.txt','pytest')`, "The archive contains an unsafe link or special file: 'link' -> '/etc/passwd'. Replace it with a regular file."],
+  ["github symlink", `i=zipfile.ZipInfo('link'); i.external_attr=(0o120777<<16); z.writestr(i,'/etc/passwd'); z.writestr('requirements.txt','pytest')`, "The archive contains an unsafe link or special file: 'link' -> '/etc/passwd'. Replace it with a regular file."],
   ["parent path", `z.writestr('../escape.txt','x'); z.writestr('requirements.txt','pytest')`, "The archive has a path outside the project folder. Remove absolute and ../ paths, then upload again."],
   ["absolute path", `z.writestr('/tmp/escape.txt','x'); z.writestr('requirements.txt','pytest')`, "The archive has a path outside the project folder. Remove absolute and ../ paths, then upload again."],
   ["case-only duplicate", `z.writestr('billing/Rates.py','A=1'); z.writestr('billing/rates.py','A=2'); z.writestr('requirements.txt','pytest')`, "The archive lists the same file more than once. Create the archive again."],
@@ -214,7 +216,7 @@ test.each([
     const zip = path.join(upload, "source.zip");
     if (entries) expect((await command(["python3", "-c", `import sys,zipfile\nz=zipfile.ZipFile(sys.argv[1],'w')\n${entries}\nz.close()`, zip], dir)).code).toBe(0);
     else await writeFile(zip, "not a zip");
-    const snapshot = { id: "snapshot", issueId: "issue", attachmentId: "attachment", attachments: [], requestedAt: new Date(), repoUrl: null, issue: { title: "t", description: "d", clientId: "owner" } };
+    const snapshot = { id: "snapshot", issueId: "issue", attachmentId: "attachment", attachments: [], requestedAt: new Date(), repoUrl: kind === "github symlink" ? "https://github.com/networkx/networkx" : null, ...(kind === "github symlink" ? { storagePath: zip, sha256: createHash("sha256").update(await readFile(zip)).digest("hex") } : {}), issue: { title: "t", description: "d", clientId: "owner" } };
     const failed: Array<Record<string, unknown>> = [], warnings: unknown[] = [];
     const db = {
       $queryRaw: async () => [{ id: snapshot.id }],
@@ -232,8 +234,8 @@ test.each([
     const error = String(failed[0]!.error);
     expect(error).toBe(message);
     for (const leak of ["Traceback", snapshotDir, tmpdir(), "archive.py"]) expect(error).not.toContain(leak);
-    if (kind !== "symlink") expect(error.replace(" need vitest or pytest", "").replace("../", "")).not.toContain("/");
-    if (kind === "symlink") {
+    if (kind !== "symlink" && kind !== "github symlink") expect(error.replace(" need vitest or pytest", "").replace("../", "")).not.toContain("/");
+    if (kind === "symlink" || kind === "github symlink") {
       expect((failed[0]!.securityReport as { findings: Array<{ path: string }>; issues: string[] }).findings[0]!.path).toBe("link");
       expect((failed[0]!.securityReport as { issues: string[] }).issues).toContain("Archive extraction stopped before malware scanning.");
     }

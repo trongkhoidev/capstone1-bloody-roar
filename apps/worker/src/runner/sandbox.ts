@@ -54,7 +54,9 @@ export async function extractArchive(archive: string, destination: string, timeo
   if (result.code) {
     if (/Multipart archive|Multipart or unreadable/.test(result.log)) throw new Error("Archive unreadable: multipart archives are not supported");
     if (/Encrypted archive/.test(result.log)) throw new Error("Archive unreadable: encrypted archives cannot be inspected");
-    const reason = ["Archive exceeds", "Archive contains a link or special file", "Unsafe archive entry", "Archive has duplicate entries"].find(text => result.log.includes(text));
+    const link = result.log.match(/^ValueError: Archive contains (?:an unsafe link|a link or special file): ([^\r\n]+)/m);
+    if (link) throw new Error(`Archive contains a link or special file: ${link[1]!.slice(0, 250)}`);
+    const reason = ["Archive exceeds", "Unsafe archive entry", "Archive has duplicate entries"].find(text => result.log.includes(text));
     throw new Error(reason ?? "Archive unreadable or source guard unavailable");
   }
 }

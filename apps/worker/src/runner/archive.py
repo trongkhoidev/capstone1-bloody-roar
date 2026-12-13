@@ -1,5 +1,6 @@
 """Extract bounded regular files only. Never follow archive links or write git config."""
 import os
+import posixpath
 import pathlib
 import stat
 import sys
@@ -12,6 +13,7 @@ root = pathlib.Path(destination)
 root.mkdir(parents=True, exist_ok=True)
 seen, total = {}, 0
 spellings = {}
+regular_files = set()
 limit = int(sys.argv[3]) if len(sys.argv) > 3 else 200 * 1024 * 1024
 written = 0
 entry_count = 0
@@ -29,7 +31,7 @@ def target(name, size, is_dir, is_regular):
             or len(parts) > 32 or any(p.casefold() in ("..", ".", ".git", "") or len(p.encode()) > 255 or any(ord(c) < 32 for c in p) for p in parts)):
         raise ValueError("Unsafe archive entry: " + name[:100])
     if not is_regular:
-        raise ValueError("Archive contains a link or special file: " + name[:100])
+        raise ValueError("Archive contains a link or special file: " + repr(name[:100]))
     for i in range(1, len(parts) + 1):
         spelling = "/".join(parts[:i])
         canonical = unicodedata.normalize("NFC", spelling).casefold()
@@ -49,6 +51,29 @@ def target(name, size, is_dir, is_regular):
         raise ValueError("Archive has duplicate entries")
     seen[key] = is_dir
     return root.joinpath(*parts)
+
+def link_target(name, link):
+    if (not link or link.startswith("/") or "\\" in link or ":" in link
+            or any(ord(char) < 32 for char in link)):
+        raise ValueError("Archive contains an unsafe link: " + repr(name[:100]) + " -> " + repr(link[:100]))
+    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(name), link))
+    if resolved == ".." or resolved.startswith("../") or resolved not in regular_files:
+        raise ValueError("Archive contains an unsafe link: " + repr(name[:100]) + " -> " + repr(link[:100]))
+    return resolved
+
+def materialize_links(links):
+    global written
+    for name, link, path in links:
+        source = root.joinpath(*link_target(name, link).split("/"))
+        size = source.stat().st_size
+        if size > min(limit, 50 * 1024 * 1024) or written + size > limit:
+            raise ValueError("Archive exceeds actual size limit")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with source.open("rb") as input_file, path.open("xb") as output_file:
+            while chunk := input_file.read(65536):
+                output_file.write(chunk)
+        written += size
+        path.chmod(0o666)
 
 def write(path, reader, is_dir, executable=False):
     global written
@@ -113,16 +138,55 @@ if zipfile.is_zipfile(archive):
     with zipfile.ZipFile(archive) as z:
         if any(entry.flag_bits & 1 for entry in z.infolist()):
             raise ValueError("Encrypted archive is not inspectable")
-        entries = [(entry, target(entry.filename, entry.file_size, entry.is_dir(),
-                   (stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG, stat.S_IFDIR)) and not entry.flag_bits & 1)) for entry in z.infolist()]
-        for entry, path in entries:
+        entries = []
+        links = []
+        for entry in z.infolist():
+            kind = stat.S_IFMT(entry.external_attr >> 16)
+            is_link = kind == stat.S_IFLNK
+            valid = kind in (0, stat.S_IFREG, stat.S_IFDIR, stat.S_IFLNK)
+            path = target(entry.filename, 0 if is_link else entry.file_size, entry.is_dir(), valid and not entry.flag_bits & 1)
+            entries.append((entry, path, is_link))
+            if not entry.is_dir() and not is_link:
+                regular_files.add(entry.filename.removeprefix("./"))
+        for entry, path, is_link in entries:
+            if is_link:
+                if entry.file_size > 1024:
+                    raise ValueError("Archive contains an unsafe link: " + repr(entry.filename[:100]))
+                with z.open(entry) as stream:
+                    raw_link = stream.read(1025)
+                if len(raw_link) > 1024:
+                    raise ValueError("Archive contains an unsafe link: " + repr(entry.filename[:100]))
+                try:
+                    link = raw_link.decode("utf-8", errors="strict")
+                except UnicodeDecodeError:
+                    raise ValueError("Archive contains an unsafe link: " + repr(entry.filename[:100])) from None
+                links.append((entry.filename.removeprefix("./"), link, path))
+        for name, link, _ in links:
+            link_target(name, link)
+        for entry, path, is_link in entries:
+            if is_link:
+                continue
             with z.open(entry) as stream:
                 write(path, stream, entry.is_dir(), bool(entry.external_attr >> 16 & 0o111))
+        materialize_links(links)
 elif tarfile.is_tarfile(archive):
     with tarfile.open(archive, "r:*") as tar:
-        entries = [(entry, target(entry.name, entry.size, entry.isdir(), entry.isfile() or entry.isdir())) for entry in tar]
+        entries = []
+        links = []
+        for entry in tar:
+            path = target(entry.name, 0 if entry.issym() else entry.size, entry.isdir(), entry.isfile() or entry.isdir() or entry.issym())
+            entries.append((entry, path))
+            if entry.isfile():
+                regular_files.add(entry.name.removeprefix("./"))
+            if entry.issym():
+                links.append((entry.name.removeprefix("./"), entry.linkname, path))
+        for name, link, _ in links:
+            link_target(name, link)
         for entry, path in entries:
+            if entry.issym():
+                continue
             write(path, tar.extractfile(entry) if entry.isfile() else None, entry.isdir(), bool(entry.mode & 0o111))
+        materialize_links(links)
 
 else:
     if not prefix.startswith((b"Rar!\x1a\x07\x00", b"Rar!\x1a\x07\x01\x00", b"7z\xbc\xaf\x27\x1c")):

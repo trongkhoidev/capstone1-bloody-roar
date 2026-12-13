@@ -82,6 +82,7 @@ const clientErrors: Array<[RegExp, string]> = [
   [/^(?:Unsupported project: need vitest or pytest|Invalid GitHub URL|Invalid source ref|Source ref not found|Source upload not found)$/, ""],
 ];
 export function clientSnapshotError(message: string) {
+  if (message.startsWith("Archive contains a link or special file: ")) return `The archive contains an unsafe link or special file: ${message.slice("Archive contains a link or special file: ".length, 291)}. Replace it with a regular file.`;
   const match = clientErrors.find(([pattern]) => pattern.test(message));
   return match ? match[1] || message : "Could not process the source. Try uploading it again.";
 }
@@ -170,9 +171,9 @@ export const sourceSnapshotJob: Job = {
     const temp = await mkdtemp(path.join(tmpdir(), "br-source-")), work = path.join(temp, "work"), archive = path.join(temp, "source.tar.gz");
     const deadline = Date.now() + 180_000;
     let securityReport: SecurityReport | null = null;
+    let commitSha: string | null = null;
     const run = async (args: string[], cwd = temp) => { const result = await command(args, cwd, Math.max(1, deadline - Date.now())); if (result.timedOut) throw new Error("Source operation timed out"); if (result.code) throw new Error(result.log || "Source command failed"); return result.log.trim(); };
     try {
-      let commitSha: string | null = null;
       await chmod(temp, 0o777);
       await mkdir(work);
       if (snapshot.storagePath && snapshot.sha256) {
@@ -252,7 +253,8 @@ export const sourceSnapshotJob: Job = {
       const errorCode = unsafe ? "SECURITY_BLOCKED" : /Archive unreadable|guard unavailable/.test(message) ? "SECURITY_INCOMPLETE" : sourceErrorCode(message, Boolean(snapshot.repoUrl));
       const errorText = snapshot.repoUrl && !clientErrors.some(([pattern]) => pattern.test(message))
         ? "Could not prepare this repository. Check the repository and version." : clientSnapshotError(message);
-      const saved = await db.sourceSnapshot.updateMany({ where: currentJob, data: { status: "FAILED", securityStatus: unsafe ? "BLOCKED" : "INCOMPLETE", securityReport: unsafe ? { version: randomUUID(), contentHash: "", complete: false, findings: [{ kind: "unsafe_archive", severity: "CRITICAL", confidence: "HIGH", path: "[archive]", rule: "archive-structure", engine: "br-extractor", message: errorText, action: "Replace the archive with regular files within quotas.", evidence: "[redacted]" }], engines: { extractor: "br-archive-1" }, issues: [], scanMs: 0 } : Prisma.DbNull, acknowledgement: null, acknowledgedBy: null, acknowledgedAt: null, processingToken: null, error: errorText, errorCode } });
+      const archivePath = message.match(/^Archive contains a link or special file: ['"]([^'"]{1,100})['"]/)?.[1] ?? "[archive]";
+      const saved = await db.sourceSnapshot.updateMany({ where: currentJob, data: { status: "FAILED", commitSha, securityStatus: unsafe ? "BLOCKED" : "INCOMPLETE", securityReport: unsafe ? { version: randomUUID(), contentHash: "", complete: false, findings: [{ kind: "unsafe_archive", severity: "CRITICAL", confidence: "HIGH", path: archivePath, rule: "archive-structure", engine: "br-extractor", message: errorText, action: "Replace the link with a regular file or provide a corrected archive.", evidence: "[redacted]" }], engines: { extractor: "br-archive-1" }, issues: ["Archive extraction stopped before malware scanning."], scanMs: 0 } : Prisma.DbNull, acknowledgement: null, acknowledgedBy: null, acknowledgedAt: null, processingToken: null, error: errorText, errorCode } });
       if (saved.count) log?.warn({ ...timing, processingMs: now().getTime() - started, errorCode }, "Source snapshot failed");
     }
     finally { await rm(temp, { recursive: true, force: true }); }

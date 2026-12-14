@@ -1,3 +1,4 @@
+import { sourceReleased } from "@bloody-roar/shared/source-security";
 import { builder } from "../../builder";
 import { requireAuth } from "../../context";
 import { gqlError } from "../../errors";
@@ -7,7 +8,7 @@ import { lockCriteriaIssue } from "../ai/ai.module";
 
 export const TestRunRef = builder.prismaObject("TestRun", { fields: (t) => ({
   id: t.exposeID("id"), submissionId: t.exposeString("submissionId", { nullable: true }), kind: t.string({ resolve: (r) => r.kind }), status: t.string({ resolve: (r) => r.status }),
-  results: t.string({ nullable: true, resolve: (r) => r.results == null ? null : JSON.stringify(r.results) }), log: t.exposeString("log", { nullable: true }),
+  results: t.string({ nullable: true, resolve: (r) => r.results == null ? null : JSON.stringify(r.results) }), flags: t.exposeStringList("flags"), log: t.exposeString("log", { nullable: true }),
   createdAt: t.field({ type: "DateTime", resolve: (r) => r.createdAt }), finishedAt: t.field({ type: "DateTime", nullable: true, resolve: (r) => r.finishedAt }),
 }) });
 builder.queryField("testRuns", (t) => t.prismaField({
@@ -42,7 +43,7 @@ builder.mutationField("runSubmissionTests", (t) => t.prismaField({
       const submission = await tx.submission.findUniqueOrThrow({ where: { id }, include: { issue: true } });
       if (submission.status !== "DRAFT" || submission.issue.developerId !== user.id || submission.issue.status !== "IN_PROGRESS") throw gqlError("Only the assigned developer's draft can run", "SUBMISSION_NOT_DRAFT");
       const source = await tx.sourceSnapshot.findUnique({ where: { issueId: submission.issueId } });
-      if (source?.status !== "READY") throw gqlError("Source is not ready", "SOURCE_NOT_READY");
+      if (!source || !sourceReleased(source) || !source.framework) throw gqlError("Source is not ready", "SOURCE_NOT_READY");
       const active = await tx.testRun.findFirst({ where: { issueId: submission.issueId, status: { in: ["QUEUED", "RUNNING"] } } });
       if (active) throw gqlError("Tests are already running", "TEST_RUN_ACTIVE");
       if (await tx.testRun.count({ where: { issueId: submission.issueId, kind: "SUBMISSION", createdAt: { gte: new Date(Date.now() - 86_400_000) } } }) >= 20) throw gqlError("Daily test limit reached", "RATE_LIMITED");

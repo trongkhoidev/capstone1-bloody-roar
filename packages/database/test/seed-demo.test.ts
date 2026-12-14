@@ -56,6 +56,10 @@ test("seedDemo is idempotent and conforms to architecture", async () => {
     expect(message.conversation.lastMessageAt).not.toBeNull();
   }
 
+  const skillNames = new Set((await prisma.skill.findMany()).map((skill) => skill.name.toLowerCase()));
+  const seededSkills = [...(await prisma.user.findMany()).flatMap((user) => user.skills), ...(await prisma.issue.findMany()).flatMap((issue) => issue.requiredSkills)];
+  expect([...new Set(seededSkills)].filter((skill) => !skillNames.has(skill.toLowerCase())).sort()).toEqual([]);
+
   // Không có issue nào ở IN_PROGRESS
   const inProgressCount = await prisma.issue.count({
     where: { status: "IN_PROGRESS" },

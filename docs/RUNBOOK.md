@@ -8,6 +8,7 @@ Dành cho người trực khi app chạy trên Railway (xem [`DEPLOY.md`](DEPLOY
 
 **Database: migration chỉ tiến, không rollback bằng tay.**
 - Quy tắc viết migration: cột mới phải nullable hoặc có default, và phải deploy migration trước code cần nó. Nhờ vậy redeploy image cũ vẫn chạy được trên schema mới.
+- Trước khi cập nhật web hoặc worker cho US-46, áp migration `20261206010000_reverify_case` lên đúng DB của môi trường. Luồng sinh testcase thường cũng đọc cột `reverifyCaseId` khi kiểm quota. Đối chiếu cả `DATABASE_URL` và `DIRECT_URL` trước khi migrate; với DB test local dùng `bun run db:migrate:test`.
 - Migration đã xóa hoặc đổi cột mà code cũ cần: khôi phục database từ backup Supabase, rồi redeploy image cũ. Chụp backup trước mọi migration có thao tác xóa.
 
 **Contract: không upgrade.** Contract đã deploy là bất biến, không có đường rollback contract. Sự cố on-chain xử lý theo quy trình của escrow, không theo runbook này.
@@ -73,7 +74,9 @@ Thiết lập `AI_HASH_KEY` cho audit ở production. Có thể cấu hình
 Trước khi bật `TEST_RUNNER_ENABLED=true` trên worker:
 
 ```bash
-docker build -t bloodyroar-test-runner:2 -f apps/worker/runner/Dockerfile apps/worker/runner
+docker build -t bloodyroar-test-runner:4 -f apps/worker/runner/Dockerfile apps/worker/runner
+docker build -t bloodyroar-test-runner-python:4 -f apps/worker/runner/Dockerfile.python apps/worker/runner
+docker build -t bloodyroar-lint-runner:1 -f apps/worker/runner/Dockerfile.lint apps/worker/runner
 docker pull python:3.12-slim
 bun run --cwd packages/database db:migrate:prod
 bun run --cwd packages/database db:backfill:conversations
@@ -160,7 +163,9 @@ Kiểm chứng ngày 2026-11-27: `bun run --cwd apps/worker test` trên database
 ```bash
 docker compose up -d postgres
 docker exec bloody_roar_postgres createdb -U postgres bloody_roar_demo
-docker build -t bloodyroar-test-runner:2 -f apps/worker/runner/Dockerfile apps/worker/runner
+docker build -t bloodyroar-test-runner:4 -f apps/worker/runner/Dockerfile apps/worker/runner
+docker build -t bloodyroar-test-runner-python:4 -f apps/worker/runner/Dockerfile.python apps/worker/runner
+docker build -t bloodyroar-lint-runner:1 -f apps/worker/runner/Dockerfile.lint apps/worker/runner
 docker pull python:3.12-slim
 bun install --frozen-lockfile && bun run db:generate
 ```
@@ -210,6 +215,42 @@ Web cũng gọi provider AI cho các tính năng gợi ý, với cùng biến m�
 
 Container test: bước cài dependency có mạng (`bridge`), bước chạy test **không có mạng** (`--network none`), chạy bằng UID:GID của worker (`1000:1000` nếu worker là root), root filesystem chỉ đọc, giới hạn CPU/RAM/PID (`apps/worker/src/runner/sandbox.ts`). Khi deploy thật, chặn egress của container cài dependency tới dải IP nội bộ, loopback và endpoint metadata cloud ở firewall của host.
 
+## Source security guard (US-46)
+
+Worker cần Docker, image `bloodyroar-source-guard:1` và chữ ký ClamAV để giải nén, quét mọi source snapshot. Trước migration, chạy từ repo root:
+
+```bash
+docker build -t bloodyroar-source-guard:1 -f apps/worker/guard/Dockerfile .
+mkdir -p .data/clamav && chmod 755 .data/clamav
+docker run --rm --user 0:0 -v "$PWD/.data/clamav:/var/lib/clamav" --entrypoint freshclam bloodyroar-source-guard:1 --user=root --stdout
+```
+
+Đặt `SOURCE_GUARD_IMAGE` (mặc định `bloodyroar-source-guard:1`) và `SOURCE_GUARD_SIGNATURES` (mặc định `<repo>/.data/clamav`; nếu ghi đè, dùng đường dẫn tuyệt đối) cho worker. Thư mục chữ ký chỉ cho chủ sở hữu ghi; `freshclam --user=root` ghi qua volume, còn guard gắn volume chỉ đọc. Kiểm image, chữ ký `daily` và Build time không quá 7 ngày trước khi migrate:
+
+```bash
+docker image inspect bloodyroar-source-guard:1 >/dev/null && \
+daily=$(find .data/clamav -maxdepth 1 -type f \( -name daily.cvd -o -name daily.cld \) -print -quit) && \
+test -n "$daily" && \
+docker run --rm --pull=never -v "$PWD/.data/clamav:/var/lib/clamav:ro" --entrypoint sigtool bloodyroar-source-guard:1 --info "/var/lib/clamav/${daily##*/}" | \
+bun -e '
+  const info = await Bun.stdin.text();
+  const build = info.match(/^Build time: (.+)$/m)?.[1];
+  const time = build ? Date.parse(build) : NaN;
+  if (!Number.isFinite(time) || Date.now() - time > 7 * 86400_000) process.exit(1);
+  console.log(`daily Build time: ${build}`);
+'
+```
+
+Sau đó sao lưu và chạy migration theo mục "Deploy có migration", rồi restart worker. Migration `20261211010000_source_security_guard` đưa snapshot `READY`/`PROCESSING` về `PENDING`; worker xử lý lại từ archive đã lưu (`storagePath`/`sha256`) và giữ `commitSha`. Giữ các archive cũ trong `SNAPSHOT_DIR` cho đến khi xử lý xong.
+
+Sau vài phút, kiểm tra chỉ đọc:
+
+```sql
+SELECT status, "securityStatus", count(*) FROM source_snapshots GROUP BY 1, 2;
+```
+
+Không để `PENDING` kéo dài. Nếu snapshot `FAILED` với `errorCode = 'SECURITY_INCOMPLETE'`, kiểm lại guard rồi để chủ bounty retry; snapshot đã ghim vẫn retry được sau khi bounty đã giao developer.
+
 ## Deploy có migration (S-106, US-16)
 
 Đúng thứ tự. **Không chạy `db:migrate` (migrate dev) trên DB production**: lệnh đó có thể đòi reset DB. Production chỉ dùng `db:migrate:prod` (`prisma migrate deploy`).
@@ -240,7 +281,7 @@ Job `alerts` chạy mỗi 30 giây (`apps/worker/src/alerts.ts`). Mỗi cảnh b
 | `N RPC errors in a row` | RPC lỗi liên tiếp từ 5 lần (`/health` báo `rpcErrorStreak`) | Kiểm `RPC_URL`, node còn chạy không, hạn mức của provider. Với Hardhat local: node đã tắt thì làm theo "Khôi phục" ở mục Máy demo |
 | `REORG_BEYOND_WINDOW` | Reorg sâu hơn `INDEXER_REORG_WINDOW` (mặc định 64 block); worker dừng tiến cursor | Xem mục Cold start indexer: xác nhận đúng chain rồi `worker:replay` |
 | `RELAYER_LOW_GAS` | Ví relayer dưới `RELAYER_MIN_GAS_WEI`; chỉ báo một lần mỗi khi xuống ngưỡng | Nạp ETH cho ví relayer (mục Auto-claim). MVP tắt relayer nên thường không gặp |
-| `QUEUED_RUN_OVERDUE <runId>` | Test run nằm `QUEUED` quá 15 phút (S-401) | Kiểm `TEST_RUNNER_ENABLED=true`, Docker chạy, image `bloodyroar-test-runner:2` có sẵn (`docker images`), log `job":"test-runs"`. Mỗi run chỉ báo một lần |
+| `QUEUED_RUN_OVERDUE <runId>` | Test run nằm `QUEUED` quá 15 phút (S-401) | Kiểm `TEST_RUNNER_ENABLED=true`, Docker chạy, image `bloodyroar-test-runner:4` có sẵn (`docker images`), log `job":"test-runs"`. Mỗi run chỉ báo một lần |
 | `DB_UNREACHABLE` | Job không đọc được bảng `test_runs` | Kiểm Postgres, `DATABASE_URL`; web `/api/health` cũng sẽ báo 503 |
 
 Ngưỡng và cách gộp được kiểm bằng `apps/worker/test/alerts.test.ts` và `alerts.db.test.ts`. Trên máy demo đã thấy thật khi tắt Hardhat: `/health` trả `ok:false`, `rpcErrorStreak` tăng, log `ECONNREFUSED`. Chưa kích hoạt thật `REORG_BEYOND_WINDOW`, `RELAYER_LOW_GAS`, `QUEUED_RUN_OVERDUE`, `DB_UNREACHABLE`.

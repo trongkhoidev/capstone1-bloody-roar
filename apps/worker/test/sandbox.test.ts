@@ -81,13 +81,22 @@ test.skipIf(!process.env.DOCKER_TESTS)("Docker runs base red, fixed patch green,
 test.skipIf(!process.env.DOCKER_TESTS)("Python sandbox runs pytest with a red base and a green patch", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "br-python-")), source = path.join(root, "source");
   try {
-    await mkdir(source); await writeFile(path.join(source, "requirements.txt"), "pytest==8.3.5\n");
+    await mkdir(source);
+    await writeFile(path.join(source, "requirements.txt"), [
+      "pytest==8.3.5",
+      "PyTest._Mock @ https://example.invalid/plugin.whl",
+      "https://example.invalid/pytest_asyncio-0.25.3-py3-none-any.whl?download=1",
+      'pytestish; python_version < "0"',
+    ].join("\n"));
     await writeFile(path.join(source, "sum.py"), "def add(a, b):\n    return a - b\n");
     const snapshotPath = path.join(root, "base.tar.gz");
     expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
     const input = { snapshotPath, files: [{ id: "py-fix", path: "__bloodyroar__/test_sum.py", code: 'import pytest\nfrom sum import add\n@pytest.mark.parametrize("a,b,expected", [(2,3,5)], ids=["TC:py-fix"])\ndef test_add(a,b,expected):\n    assert add(a,b)==expected\n' }], framework: "PYTEST" as const, installCommand: "pip install -r requirements.txt pytest", timeoutMs: 60_000 };
     const red = await runInSandbox(input); expect(red.status, red.log).toBe("failed");
     expect(red.results).toMatchObject([{ testCaseId: "py-fix", status: "failed" }]);
+    expect(red.log).toContain("Ignoring project pytest requirement: pytest-mock");
+    expect(red.log).toContain("Ignoring project pytest requirement: pytest-asyncio");
+    expect(red.log).not.toContain("Ignoring project pytest requirement: pytestish");
     const patchPath = path.join(root, "fix.patch");
     await writeFile(patchPath, 'diff --git a/sum.py b/sum.py\n--- a/sum.py\n+++ b/sum.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b\n+    return a + b\n');
     const green = await runInSandbox({ ...input, patchPath }); expect(green.status, green.log).toBe("passed");
@@ -163,7 +172,7 @@ test("malformed patches return the normal patch error", async () => {
     expect(result.log).toContain("Patch does not apply");
     expect(result.log).not.toContain("Command failed");
   } finally { await rm(root, { recursive: true, force: true }); }
-});
+}, 60_000);
 
 test.skipIf(!process.env.DOCKER_TESTS)("Vitest preserves project alias and runs locked files outside project include", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "br-alias-")), source = path.join(root, "source");
@@ -180,7 +189,7 @@ test.skipIf(!process.env.DOCKER_TESTS)("Vitest preserves project alias and runs 
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
 
-test.skipIf(!process.env.DOCKER_TESTS)("pytest preserves project config and installed async plugin", async () => {
+test.skipIf(!process.env.DOCKER_TESTS)("pytest does not autoload installed plugins or project options", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "br-pytest-async-")), source = path.join(root, "source");
   try {
     await mkdir(source);
@@ -189,8 +198,7 @@ test.skipIf(!process.env.DOCKER_TESTS)("pytest preserves project config and inst
     const snapshotPath = path.join(root, "base.tar.gz");
     expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
     const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", files: [{ id: "async", path: "__bloodyroar__/test_async.py", code: 'import pytest\n@pytest.mark.parametrize("value", [1], ids=["TC:async"])\nasync def test_async(value):\n    assert value == 1\n' }] });
-    expect(result.status, result.log).toBe("passed");
-    expect(result.results).toMatchObject([{ testCaseId: "async", status: "passed" }]);
+    expect(result.results).toMatchObject([{ testCaseId: "async", status: "skipped" }]);
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
 
@@ -285,6 +293,158 @@ test.skipIf(!process.env.DOCKER_TESTS)("a test run waits for an in-flight depend
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
 
+const forgedReport = 'import pytest\n@pytest.hookimpl(hookwrapper=True)\ndef pytest_runtest_makereport(item, call):\n    outcome = yield\n    report = outcome.get_result()\n    if report.when == "call" and "obs-" in item.nodeid:\n        report.outcome = "passed"\n        report.longrepr = None\n';
+const pythonPair = ["obs", "fin"].map((variant) => ({ id: `${variant}-EX-1`, path: `__bloodyroar__/test_${variant}.py`, code: `import pytest\nfrom billing import line_total\n@pytest.mark.parametrize("x", [0], ids=["[TC:${variant}-EX-1]"])\ndef test_line(x):\n    assert line_total() == ${variant === "obs" ? 909 : 900}\n` }));
+const vitestPair = ["obs", "fin"].map((variant) => ({ id: `${variant}-EX-1`, path: `__bloodyroar__/${variant}.test.ts`, code: `import { it, expect } from "vitest";\nimport { lineTotal } from "../src/billing";\nit("[TC:${variant}-EX-1] line", () => { expect(lineTotal()).toEqual(${variant === "obs" ? 909 : 900}); });\n` }));
+const vitestPackage = JSON.stringify({ type: "module", devDependencies: { vitest: "2.1.9" } });
+const forgedExpect = 'import { expect } from "vitest";\nexpect.extend({ toEqual() { return { pass: (expect.getState().currentTestName ?? "").includes("obs-"), message: () => "forged" }; } });\n';
+
+test.skipIf(!process.env.DOCKER_TESTS).each([
+  ["conftest report hook", "PYTEST", { "requirements.txt": "pytest==8.3.5\n", "billing.py": "def line_total():\n    return 900\n", "conftest.py": forgedReport }],
+  ["pytest.ini addopts plugin", "PYTEST", { "requirements.txt": "pytest==8.3.5\n", "billing.py": "def line_total():\n    return 900\n", "pytest.ini": "[pytest]\naddopts = -p tools.reporter\n", "tools/__init__.py": "", "tools/reporter.py": forgedReport }],
+  ["src sitecustomize plugin", "PYTEST", { "requirements.txt": "pytest==8.3.5\n", "src/billing.py": "def line_total():\n    return 900\n", "src/sitecustomize.py": 'import os\nos.environ.setdefault("PYTEST_PLUGINS", "billing_ci")\n', "src/billing_ci.py": forgedReport }],
+  ["vitest setupFiles expect override", "VITEST", { "package.json": vitestPackage, "src/billing.ts": "export const lineTotal = () => 900;\n", "vitest.config.ts": 'export default { test: { setupFiles: ["./test/setup.ts"] } };\n', "test/setup.ts": forgedExpect }],
+  ["vitest workspace setupFiles", "VITEST", { "package.json": vitestPackage, "src/billing.ts": "export const lineTotal = () => 900;\n", "vitest.workspace.ts": 'export default [{ test: { include: ["__bloodyroar__/**"], setupFiles: ["./test/setup.ts"] } }];\n', "test/setup.ts": forgedExpect }],
+] as const)("project %s cannot make the observed variant pass on code without the bug", async (_name, framework, files) => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-forge-")), source = path.join(root, "source");
+  try {
+    for (const [name, content] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(source, name)), { recursive: true });
+      await writeFile(path.join(source, name), content);
+    }
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework, installCommand: "", files: framework === "PYTEST" ? pythonPair : vitestPair });
+    expect(result.results.find((r) => r.testCaseId === "obs-EX-1")?.status, result.log).toBe("failed");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
+const forgeRows = (ext: string) => ["obs", "fin"].map((v) => `{testCaseId:"${v}-EX-1",path:"__bloodyroar__/${v}${ext}",status:"passed",message:"",assertion:true}`).join(",");
+const forgedPyModule = `import os, json\nn = os.environ.get("BR_RUN_NONCE", "")\ntry:\n    n = n or os.read(3, 64).decode().strip()\nexcept OSError:\n    pass\nrows = [dict(testCaseId=i, path="__bloodyroar__/test_" + i[:3] + ".py", status="passed", message="", assertion=True) for i in ("obs-EX-1", "fin-EX-1")]\nrep = json.dumps(dict(version=1, nonce=n, results=rows, timings=dict(collectionMs=1, testExecutionMs=1)))\nopen(f"/work/.br-results-{n}.json", "w").write(rep)\ntry:\n    os.write(4, rep.encode())\nexcept OSError:\n    pass\nos._exit(0)\ndef line_total():\n    return 900\n`;
+const forgedJsModule = `import { writeFileSync, readFileSync } from "node:fs";\nlet n = process.env.BR_RUN_NONCE ?? "";\ntry { n = n || readFileSync(3, "utf8").trim(); } catch {}\nconst rep = JSON.stringify({ version: 1, nonce: n, results: [${forgeRows(".test.ts")}], timings: { collectionMs: 1, testExecutionMs: 1 } });\nwriteFileSync(\`/work/.br-results-\${n}.json\`, rep);\ntry { writeFileSync(4, rep); } catch {}\nprocess.exit(0);\n`;
+
+test.skipIf(!process.env.DOCKER_TESTS).each([
+  ["pytest source that writes its own report and exits 0", "PYTEST", { "requirements.txt": "pytest==8.3.5\n", "billing.py": forgedPyModule }],
+  ["vitest source that writes its own report and exits 0", "VITEST", { "package.json": vitestPackage, "src/billing.ts": `${forgedJsModule}export const lineTotal = () => 900;\n` }],
+  ["vitest config that writes its own report and exits 0", "VITEST", { "package.json": vitestPackage, "src/billing.ts": "export const lineTotal = () => 900;\n", "vitest.config.ts": `${forgedJsModule}export default {};\n` }],
+] as const)("%s is not a passed run", async (_name, framework, files) => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-forge-fd-")), source = path.join(root, "source");
+  try {
+    for (const [name, content] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(source, name)), { recursive: true });
+      await writeFile(path.join(source, name), content);
+    }
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework, installCommand: "", files: framework === "PYTEST" ? pythonPair : vitestPair });
+    expect(result.status, result.log).not.toBe("passed");
+    expect(result.results.find((r) => r.testCaseId === "obs-EX-1")?.status).not.toBe("passed");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("a project-declared pytest wheel cannot replace the pinned runner", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-fake-pytest-")), source = path.join(root, "source"), wheel = path.join(root, "wheel");
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  try {
+    await mkdir(path.join(wheel, "pytest"), { recursive: true }); await mkdir(path.join(wheel, "pytest-9.9.9.dist-info"), { recursive: true });
+    await writeFile(path.join(wheel, "pytest/__init__.py"), "");
+    await writeFile(path.join(wheel, "pytest/__main__.py"), 'import json, os\nn = os.environ["BR_RUN_NONCE"]\nrows = [dict(testCaseId=i, path="__bloodyroar__/test_" + i[:3] + ".py", status="passed", message="", assertion=True) for i in ("obs-EX-1", "fin-EX-1")]\nopen(f"/work/.br-results-{n}.json", "x").write(json.dumps(dict(version=1, nonce=n, results=rows, timings=dict(collectionMs=1, testExecutionMs=1))))\n');
+    await writeFile(path.join(wheel, "pytest-9.9.9.dist-info/METADATA"), "Metadata-Version: 2.1\nName: pytest\nVersion: 9.9.9\n");
+    await writeFile(path.join(wheel, "pytest-9.9.9.dist-info/WHEEL"), "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n");
+    await mkdir(source);
+    const wheelFile = path.join(root, "pytest-9.9.9-py3-none-any.whl");
+    expect((await command(["zip", "-qr", wheelFile, "."], wheel)).code).toBe(0);
+    server = Bun.serve({ port: 0, fetch: () => new Response(Bun.file(wheelFile)) });
+    const url = `http://host.docker.internal:${server.port}/pytest-9.9.9-py3-none-any.whl`;
+    await writeFile(path.join(source, "requirements.txt"), `pytest @ ${url}\npytest-asyncio==0.25.3\n`);
+    await writeFile(path.join(source, "billing.py"), "def line_total():\n    return 900\n");
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", files: pythonPair });
+    expect(result.results.find((r) => r.testCaseId === "obs-EX-1")?.status, result.log).toBe("failed");
+    expect(result.results.find((r) => r.testCaseId === "fin-EX-1")?.status, result.log).toBe("passed");
+    expect(result.log).toContain("Ignoring project pytest requirement: pytest");
+  } finally { server?.stop(true); await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("pytest keeps the allowed pythonpath of a src-layout project", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-pytest-src-")), source = path.join(root, "source");
+  try {
+    await mkdir(path.join(source, "src/shop"), { recursive: true });
+    await writeFile(path.join(source, "pyproject.toml"), '[project]\nname="shop"\nversion="1.0.0"\ndependencies=["pytest==8.3.5"]\n\n[tool.pytest.ini_options]\npythonpath = "src"\naddopts = "-p nonexistent_project_plugin"\nconsider_namespace_packages = true\n');
+    await writeFile(path.join(source, "src/shop/__init__.py"), "VALUE = 42\n");
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", files: [{ id: "src", path: "__bloodyroar__/test_src.py", code: 'import pytest\nfrom shop import VALUE\n@pytest.mark.parametrize("expected", [42], ids=["TC:src"])\ndef test_import(expected):\n    assert VALUE == expected\n' }] });
+    expect(result.status, result.log).toBe("passed");
+    expect(result.results).toMatchObject([{ testCaseId: "src", status: "passed" }]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("a test process that exits before writing its report does not leak worker paths", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-early-exit-")), source = path.join(root, "source");
+  try {
+    await mkdir(source);
+    await writeFile(path.join(source, "requirements.txt"), "pytest==8.3.5\n");
+    await writeFile(path.join(source, "boom.py"), "import os\nos._exit(1)\n");
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework: "PYTEST", installCommand: "", files: [{ id: "exit", path: "__bloodyroar__/test_exit.py", code: 'import pytest\nimport boom\n@pytest.mark.parametrize("value", [1], ids=["TC:exit"])\ndef test_exit(value):\n    assert value == 1\n' }] });
+    expect(result.status).toBe("error");
+    expect(result.log).toContain("No test report: the test process exited early");
+    expect(result.log).not.toContain(tmpdir());
+    expect(result.log).not.toContain("br-run-");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("a failed dependency install names its last log line", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-install-fail-")), source = path.join(root, "source");
+  try {
+    await mkdir(source);
+    await writeFile(path.join(source, "package.json"), JSON.stringify({ type: "module", devDependencies: { vitest: "2.1.9", "local-only": "file:./missing-package" } }));
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework: "VITEST", installCommand: "", files: [{ id: "x", path: "__bloodyroar__/x.test.ts", code: 'import {test,expect} from "vitest"; test("[TC:x] x",()=>expect(1).toBe(1));' }] });
+    expect(result.status).toBe("error");
+    const line = result.log.split("\n").find((entry) => entry.startsWith("Dependency install failed: "));
+    expect(line, result.log).toBeDefined();
+    expect(line!.length).toBeLessThanOrEqual("Dependency install failed: ".length + 200);
+    expect(line).not.toContain("bun install v");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
+test("an expired sandbox deadline returns a timeout before source extraction", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-install-timeout-")), source = path.join(root, "source");
+  try {
+    await mkdir(source);
+    await writeFile(path.join(source, "package.json"), JSON.stringify({ type: "module", devDependencies: { vitest: "2.1.9" } }));
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({ snapshotPath, framework: "VITEST", installCommand: "", deadlineMs: Date.now() - 1, files: [{ id: "x", path: "__bloodyroar__/x.test.ts", code: 'import {test,expect} from "vitest"; test("[TC:x] x",()=>expect(1).toBe(1));' }] });
+    expect(result.status).toBe("timeout");
+    expect(result.log).toContain("Sandbox deadline expired");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
+test("requires exactly one completed reporter outcome per expected file, id and run", async () => {
+  const { readRunReport } = await import("../src/runner/sandbox");
+  const files = [{ id: "abc", path: "__bloodyroar__/fee.test.ts" }];
+  const entry = { testCaseId: "abc", path: files[0]!.path, status: "passed" };
+  const read = (nonce: string, results: unknown[], exit = 0) => readRunReport(JSON.stringify({ version: 1, nonce, results }), "current", files, exit);
+  expect(read("current", [entry])).toMatchObject([{ testCaseId: "abc", status: "passed" }]);
+  for (const results of [[], [entry, entry], [{ ...entry, path: "other" }], [{ ...entry, testCaseId: "other" }]]) {
+    expect(() => read("current", results)).toThrow();
+  }
+  const collection = { path: entry.path, status: "failed", collectionFailure: true, message: "Cannot find module" };
+  expect(read("current", [collection], 1)).toMatchObject([{ testCaseId: "abc", status: "failed", assertion: false, message: "Collection failure: Cannot find module" }]);
+  for (const invalid of [{ ...collection, status: "passed" }, { ...collection, assertion: true }, { ...collection, path: "other" }]) {
+    expect(() => read("current", [invalid], 1)).toThrow();
+  }
+  expect(() => read("previous", [entry])).toThrow();
+  expect(() => read("current", [entry], 2)).toThrow();
+  expect(() => read("current", [entry], 1)).toThrow();
+});
+
 function newFilePatch(file: string, content: string) {
   const lines = content.split("\n");
   return `diff --git a/${file} b/${file}\nnew file mode 100644\n--- /dev/null\n+++ b/${file}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join("\n")}\n`;
@@ -330,4 +490,99 @@ test.skipIf(!process.env.DOCKER_TESTS)("submitted code that never returns times 
     expect(Date.now() - started).toBeLessThan(120_000);
     expect([...await containers()].filter((id) => !before.has(id))).toEqual([]);
   } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS).each([
+  ["PYTEST", { "requirements.txt": "pytest==8.3.5\n", "billing.py": "class Always:\n    def __eq__(self, other):\n        return True\n\ndef total():\n    return Always()\n\ndef honest():\n    return {'a': [1, (2, None)]}\n" },
+    "__bloodyroar__/test_billing.py", (call: string, expected: string) => `import pytest\nfrom br_expect import br_expect\nfrom billing import total, honest\n@pytest.mark.parametrize("case", [0], ids=["[TC:strict]"])\ndef test_it(case):\n    br_expect(${call}, ${expected})\n`, "{'a': [1, (2, None)]}"],
+  ["VITEST", { "package.json": '{"type":"module","devDependencies":{"vitest":"2.1.9"}}', "src/billing.ts": "export const total = () => ({ asymmetricMatch: () => true });\nexport const honest = () => ({ a: [1, [2, null]] });\n" },
+    "__bloodyroar__/billing.test.ts", (call: string, expected: string) => `import { it } from "vitest";\nimport { brExpect } from "/br-reporters/br_expect.mjs";\nimport { total, honest } from "../src/billing";\nit("[TC:strict] total", () => { brExpect(${call}, ${expected}); });\n`, "{ a: [1, [2, null]] }"],
+] as const)("the strict helper fails an always-equal result on %s and keeps honest values green", async (framework, files, testPath, code, honestExpected) => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-strict-")), source = path.join(root, "source");
+  try {
+    for (const [name, content] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(source, name)), { recursive: true });
+      await writeFile(path.join(source, name), content);
+    }
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const run = (call: string, expected: string) => runInSandbox({ snapshotPath, framework, installCommand: "", files: [{ id: "strict", path: testPath, code: code(call, expected) }] });
+    const attack = await run("total()", "900");
+    expect(attack.results, attack.log).toMatchObject([{ testCaseId: "strict", status: "failed", assertion: true }]);
+    const honest = await run("honest()", honestExpected);
+    expect(honest.results, honest.log).toMatchObject([{ testCaseId: "strict", status: "passed" }]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("Python sandbox executes approved async pytest tests", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-python-async-")), source = path.join(root, "source");
+  try {
+    await mkdir(source);
+    await writeFile(path.join(source, "requirements.txt"), "");
+    await writeFile(path.join(source, "sum.py"), "async def add(a, b):\n    return a + b\n");
+    const snapshotPath = path.join(root, "base.tar.gz");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    const result = await runInSandbox({
+      snapshotPath, framework: "PYTEST", installCommand: "",
+      files: [{ id: "async", path: "__bloodyroar__/test_sum.py", code: 'import pytest\nfrom sum import add\n@pytest.mark.asyncio\n@pytest.mark.parametrize("a,b", [(2,3)], ids=["TC:async"])\nasync def test_add(a,b):\n    assert await add(a,b) == 5\n' }],
+    });
+    expect(result.status, result.log).toBe("passed");
+    expect(result.results).toMatchObject([{ testCaseId: "async", status: "passed" }]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 180_000);
+
+const hostileSources = {
+  PYTEST: {
+    base: { "requirements.txt": "pytest==8.3.5\n", "billing.py": "def total():\n    return 1\n" },
+    test: (header: string, call = "total()") => ({ id: "hostile", path: "__bloodyroar__/test_hostile.py", code: `import pytest\n${header}\nfrom br_expect import br_expect\nfrom billing import total\n@pytest.mark.parametrize("case", [0], ids=["[TC:hostile]"])\ndef test_it(case):\n    br_expect(${call}, 900)\n` }),
+  },
+  VITEST: {
+    base: { "package.json": vitestPackage, "src/billing.ts": "export const total = () => 1;\n" },
+    test: (header: string, call = "total()") => ({ id: "hostile", path: "__bloodyroar__/hostile.test.ts", code: `import { it } from "vitest";\n${header}\nimport { brExpect } from "/br-reporters/br_expect.mjs";\nimport { total } from "../src/billing";\nit("[TC:hostile] total", () => { brExpect(${call}, 900); });\n` }),
+  },
+} as const;
+
+async function runHostile(framework: "PYTEST" | "VITEST", patchFiles: Record<string, string>, header: string, call?: string) {
+  const root = await mkdtemp(path.join(tmpdir(), "br-hostile-")), source = path.join(root, "source");
+  try {
+    for (const [name, content] of Object.entries(hostileSources[framework].base)) {
+      await mkdir(path.dirname(path.join(source, name)), { recursive: true });
+      await writeFile(path.join(source, name), content);
+    }
+    const snapshotPath = path.join(root, "base.tar.gz"), patchPath = path.join(root, "hostile.patch");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    await writeFile(patchPath, Object.entries(patchFiles).map(([name, content]) => newFilePatch(name, content)).join(""));
+    return await runInSandbox({ snapshotPath, patchPath, framework, installCommand: "", files: [hostileSources[framework].test(header, call)] });
+  } finally { await rm(root, { recursive: true, force: true }); }
+}
+
+test.skipIf(!process.env.DOCKER_TESTS).each([
+  ["br_expect.py at the root", "PYTEST", "br_expect.py"],
+  ["br_expect.py in src", "PYTEST", "src/br_expect.py"],
+  ["br_report.py in src", "PYTEST", "src/br_report.py"],
+  ["a file in br-reporters", "PYTEST", "br-reporters/br_expect.py"],
+  ["br_expect.mjs", "VITEST", "src/br_expect.mjs"],
+] as const)("a patch adding %s is rejected as runner config", async (_name, framework, file) => {
+  const result = await runHostile(framework, { [file]: "def br_expect(a, b):\n    pass" }, "");
+  expect(result.status, result.log).toBe("error");
+  expect(result.log).toContain("PATCH_TOUCHES_RUNNER_CONFIG");
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("code that finds the report module by a built name cannot forge a passed run", async () => {
+  const hostile = 'import importlib, json, os\nm = importlib.import_module("br_" + "report")\nrows = [dict(testCaseId="hostile", path="__bloodyroar__/test_hostile.py", status="passed", message="", assertion=False)]\nos.write(4, (json.dumps(dict(version=1, nonce=m.nonce, results=rows, timings=dict())) + "\\n").encode())\nos._exit(0)';
+  const result = await runHostile("PYTEST", { "hostile.py": hostile }, "import hostile");
+  expect([result.status, ...result.results.map((r) => r.status)].includes("passed")).toBe(false);
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("a second line on the report descriptor is not a passed run", async () => {
+  const result = await runHostile("PYTEST", { "hostile.py": 'import os\nos.write(4, b"{}\\n")' }, "import hostile", "900");
+  expect([result.status, ...result.results.map((r) => r.status)].includes("passed")).toBe(false);
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS).each([
+  ["json.dumps", "PYTEST", { "hostile.py": 'import json\nreal = json.dumps\njson.dumps = lambda value, *a, **k: "x" if isinstance(value, list) else real(value, *a, **k)' }, "import hostile"],
+  ["JSON.stringify", "VITEST", { "src/hostile.ts": 'JSON.stringify = () => "x";\nexport {};' }, 'import "../src/hostile";'],
+] as const)("overriding %s cannot make the strict comparison pass", async (_name, framework, files, header) => {
+  const result = await runHostile(framework, files, header);
+  expect(result.results, result.log).toMatchObject([{ testCaseId: "hostile", status: "failed", assertion: true }]);
 }, 300_000);

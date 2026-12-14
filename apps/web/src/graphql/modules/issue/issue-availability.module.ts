@@ -1,4 +1,5 @@
 import { builder } from "../../builder";
+import { sourceReleased } from "@bloody-roar/shared/source-security";
 import type { GraphQLContext } from "../../context";
 import { IssueRef, publishBlockReason } from "./issue.module";
 import { criteriaBlockReason } from "../ai/ai.module";
@@ -86,6 +87,10 @@ builder.prismaObjectFields(IssueRef, (t) => ({
             publish: publishBlockReason(issue, userId, new Date()),
           }
         : { withdrawApplication: "UNAUTHORIZED", editCriteria: "UNAUTHORIZED", setSource: "UNAUTHORIZED", publish: "UNAUTHORIZED" };
+      if (!reasons.publish) {
+        const source = await ctx.db.sourceSnapshot.findUnique({ where: { issueId: issue.id } });
+        if (source && !sourceReleased(source)) reasons.publish = "SOURCE_SECURITY_PENDING";
+      }
       return Object.entries(reasons).map(([action, reasonDisabled]) => ({ action, enabledAt: null, reasonDisabled }));
     },
   }),

@@ -13,6 +13,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e:backend": "bun run scripts/e2e-login.ts && bun run scripts/e2e-issue.ts",
     "test:e2e": "playwright test",
+    "test:e2e:source-security": "playwright test --config ui-e2e/source-security.config.ts",
     "serve:local": "bun --env-file=../../.env run server.ts --local"
   },
   "dependencies": {

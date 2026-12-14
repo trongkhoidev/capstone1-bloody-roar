@@ -897,6 +897,55 @@ body.dark .mark,
   font-weight: 600;
 }
 
+.seg-difficulty {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.seg-difficulty button {
+  height: 36px;
+  padding: 0 4px;
+  text-align: center;
+}
+
+.source-zip-input {
+  margin-top: 6px;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 8px;
+  color: var(--ink-2);
+}
+
+.source-zip-input::file-selector-button {
+  margin-right: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface-2);
+  padding: 8px 14px;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.source-zip-input:not(:disabled)::file-selector-button:hover {
+  background: var(--sunk);
+}
+
+.source-zip-input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.source-zip-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .list {
   background: var(--surface);
   border: 1px solid var(--line);

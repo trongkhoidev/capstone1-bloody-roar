@@ -17,7 +17,7 @@ vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), di
 vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => null }));
 vi.mock("../components/issues/test-case-panel", () => ({ TestCasePanel: () => null }));
 vi.mock("../components/issues/test-run-panel", () => ({
-  TestRunPanel: ({ onPassed }: { onPassed?: (passed: boolean) => void }) => <button type="button" onClick={() => onPassed?.(true)}>Simulate passing run</button>,
+  TestRunPanel: ({ onPassed, submissionId }: { submissionId?: string; onPassed?: (passed: boolean) => void }) => submissionId === "old" ? <p>Some checks failed</p> : <button type="button" onClick={() => onPassed?.(true)}>Simulate passing run</button>,
 }));
 vi.mock("../components/marketplace/issue-comments", () => ({ IssueComments: () => null }));
 vi.mock("../components/chat/chat-room", () => ({ IssueChatRoom: () => null }));
@@ -74,6 +74,15 @@ describe("developer submission steps (US-39)", () => {
     expect(prepare).toBeDisabled();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate passing run" })); });
     expect(prepare).toBeEnabled();
+  });
+
+  it("gives the test panel and the report their own keys on each draft save", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const form = await openDelivery();
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    expect(error.mock.calls.flat().join(" ")).not.toContain("same key");
+    error.mockRestore();
   });
 
   it("locks Prepare again when the draft is edited after a pass", async () => {
@@ -141,4 +150,29 @@ describe("developer submission steps (US-39)", () => {
     await act(async () => { render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><IssueDetailView issueId="issue" /></QueryClientProvider>); });
     expect(await screen.findByRole("tab", { name: /delivery/i })).toHaveAttribute("aria-selected", "true");
   });
+});
+
+it("groups earlier test drafts separately from the first submitted delivery", async () => {
+  const submissions = [
+    { id: "sent", status: "SUBMITTED", deliveryHash: "0xabc", onChain: true },
+    { id: "current", status: "DRAFT", deliveryHash: "0x123", onChain: false },
+    { id: "old", status: "SUPERSEDED", deliveryHash: "0x456", onChain: false },
+    { id: "older", status: "SUPERSEDED", deliveryHash: "0x789", onChain: false },
+  ];
+  const handler = request.getMockImplementation()!;
+  request.mockImplementation(async (query: string) => {
+    const result = await handler(query);
+    if (result.issue) result.issue.viewerSubmissions = submissions;
+    if (query.includes("TaskSubmissions")) return { submissions };
+    return result;
+  });
+  await openDelivery();
+  expect(screen.getAllByText(/^Delivery v/).map(node => node.textContent)).toEqual(["Delivery v1"]);
+  const summary = screen.getByText((_, element) => element?.tagName === "SUMMARY" && element.textContent === "Earlier test drafts (3)");
+  expect(summary).toHaveClass("cursor-pointer", "text-sm", "text-[var(--ink-2)]");
+  expect(summary.querySelector(".mono")).toHaveTextContent("3");
+  const details = summary.closest("details")!;
+  expect(details).not.toHaveAttribute("open");
+  expect(within(details).getAllByText("Test draft")).toHaveLength(3);
+  expect(within(details).getByText("Some checks failed")).not.toBeVisible();
 });

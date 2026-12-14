@@ -36,24 +36,21 @@ bun run hardhat verify --network localhost <ESCROW> <TOKEN> <OWNER> <ARBITER> <F
 bun run hardhat verify --network localhost <TOKEN>
 ```
 
-## Mở ra internet (cần bạn làm, tôi chưa làm)
+## Mở ra internet (đã làm)
 
-Các bước này đổi DNS công khai và restart tunnel đang phục vụ demo, nên để bạn chạy.
+Dùng một tunnel riêng `br-explorer`, tách khỏi tunnel `bloody-roar`, nên bật hay tắt explorer không làm đứt demo.
 
-1. Đăng ký hostname: `cloudflared tunnel route dns bloody-roar scan.kihodev.site` (đổi `bloody-roar` đúng tên tunnel nếu khác).
-2. Thêm vào `~/.cloudflared/bloody-roar.yml`, đặt trước dòng `http_status:404`:
-   ```yaml
-   - hostname: scan.kihodev.site
-     service: http://127.0.0.1:8081
-   ```
-3. Restart tunnel (demo gián đoạn vài giây).
-4. Bật frontend theo host công khai (frontend nhúng host lúc chạy, nên phải tạo lại container):
+1. `cloudflared tunnel create br-explorer`, rồi `cloudflared tunnel route dns <uuid> scan.kihodev.site`. Route theo tên ngay sau khi tạo có thể báo `Tunnel not found`, dùng UUID từ `cloudflared tunnel list` thì được.
+2. Config `~/.cloudflared/br-explorer.yml`: ingress `scan.kihodev.site` → `http://127.0.0.1:8081`, dòng cuối `http_status:404`.
+3. Frontend nhúng host công khai:
    ```sh
    EXPLORER_HOST=scan.kihodev.site EXPLORER_PROTOCOL=https EXPLORER_WS_PROTOCOL=wss \
      docker compose -f scripts/demo/explorer/docker-compose.yml up -d frontend
    ```
-   Muốn dùng lại ở localhost thì chạy lại lệnh không có ba biến đó, và mở bằng `http://localhost:8081` (không dùng `127.0.0.1`, host phải khớp `EXPLORER_HOST`).
-5. Gửi dev: `https://scan.kihodev.site`. Trong `DEMO_DEV_GUIDE_2026-12-14.md` mục "Block explorer URL" điền địa chỉ này (đã sửa).
+   Chạy lại không có ba biến đó thì quay về `http://localhost:8081`.
+4. Chạy tunnel: `cloudflared tunnel --config ~/.cloudflared/br-explorer.yml run`.
+
+Địa chỉ: `https://scan.kihodev.site`. Mỗi lần compose `up` lại frontend/backend nhớ truyền ba biến trên, quên là giao diện gọi API về `localhost`.
 
 Rủi ro: explorer công khai không có Basic Auth như web. Nó chỉ hiện dữ liệu chain test (khoá Hardhat vốn công khai), không có secret. Muốn khoá thì đặt Cloudflare Access cho `scan.kihodev.site`.
 
@@ -70,6 +67,4 @@ Sau đó deploy lại contract và chạy lại hai lệnh `verify`.
 
 ## Chưa kiểm tra
 
-- Mở qua `scan.kihodev.site` thật (cần bước tunnel ở trên).
-- Frontend trong trình duyệt: chỉ kiểm tra HTTP 200 và API, chưa render trang bằng Playwright.
 - Hành vi khi Docker Desktop thiếu RAM nếu chạy cùng nhiều container khác.

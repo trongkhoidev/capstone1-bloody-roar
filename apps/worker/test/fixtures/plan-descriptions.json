@@ -1,0 +1,26 @@
+[
+  {
+    "id": "25-lexilearn-grading",
+    "client": {
+      "form": {
+        "description": "Luồng Academic Mock của LexiLearn chấm đáp án và tính overall band qua src/utils/academic.js và src/utils/grading.js. Một block vừa tạo, chưa có answers, làm gradeObjective ném TypeError và người học không xem được kết quả. Khi có đáp án, bài thi vẫn có thể trả sai band ở các mốc thấp và làm tròn overall từ sub-band không hợp lệ.\n\n### Acceptance criteria\n- Block short_answer câu 1 không có answers, người học nhập Paris, phải chấm sai và trả raw 0, total 1, band null.\n- Academic Reading 4, 6, 8, 10, 30 câu đúng lần lượt ra 2.5, 3.0, 3.5, 4.0, 7.0. Listening 10, 11, 30 lần lượt ra 3.5, 4.0, 7.0.\n- Overall chỉ tính từ cả bốn sub-band hợp lệ theo bước 0.5. Bộ 6, 6, 6.5, 6.7 trả null. Bộ 6, 6, 6.5, 6.5 trả 6.5.\n- Cho phép đáp án tương đương Unicode và khác chữ hoa thường. Với max_words=1 và max_numbers=1, Café 42 hợp lệ, Café 42 43 bị từ chối.\n\n### Cách tái hiện\n\nGọi gradeObjective với question_start và question_end đều bằng 1, block_type short_answer, không có answers, user answers {1: \"Paris\"}, skill reading và full false. Source gốc ném TypeError. Sau đó gọi gradingEngine.calculateBand(6, 40, \"reading\"), source gốc trả 3.5 thay vì 3.0."
+      }
+    }
+  },
+  {
+    "id": "26-scrum-poker-roulette",
+    "client": {
+      "form": {
+        "description": "Trong Scrum Poker của uc-seo-tool, host chọn người giải thích ước lượng bằng roulette. Ở bàn 3 người, getSpeakerHops chặn tối thiểu 10 bước bằng Math.max nên ánh đèn có thể rơi vào ghế khác. Ở phòng 15 người, phần roulette có thể kéo dài nhiều giây quá giới hạn.\n\n### Acceptance criteria\n- Với candidate a, b, c và target a, số hop tối thiểu là 10 và candidates[hops % candidates.length] phải là a. Kiểm cho cả 3 target và phòng 2 người.\n- Phòng 15 người, target p14, vẫn dừng đúng ở p14. Tổng getHopTimeline(hops).total không vượt 4500 ms.\n- Timeline bắt đầu tại 0, mốc tăng dần và số interval bằng số hop. Danh sách trống hoặc target vắng trả 0.\n\n### Cách tái hiện\n\nGọi getSpeakerHops([\"a\",\"b\",\"c\"], \"a\"). Source gốc trả 10, mà 10 % 3 = 1 nên sáng ghế b. Tạo 15 candidate p0…p14, chọn p14 rồi gọi getHopTimeline với số hop trả về."
+      }
+    }
+  },
+  {
+    "id": "27-haze-gateway-recovery",
+    "client": {
+      "form": {
+        "description": "Haze kiểm tra activated credential root trong lúc cài sidecar. Một phản hồi HTTP 503 tạm thời từ gateway khiến setup báo root không tồn tại ngay, dù gateway có thể xác nhận root khi thử tiếp. Người vận hành nhận sai hướng xử lý cho sự cố RPC.\n\n### Acceptance criteria\n- HTTP 503 sau đó HTTP 200 với known:true phải hoàn tất sau đúng hai lượt POST.\n- HTTP 200 với known:false kết thúc ngay bằng lỗi root chưa được gateway xác nhận, tổng cộng một lượt POST.\n- Ba phản hồi 503 kết thúc bằng lỗi temporary unavailable, tổng cộng ba lượt POST và dừng. Mọi lượt POST dùng /v1/root-known và giữ nguyên root.\n\n### Cách tái hiện\n\nGọi requireGatewayKnownRoot với fetcher cục bộ lần đầu trả 503, lần sau trả 200 {known:true}. Bản gốc trả lỗi root không tồn tại sau một request. Dùng root giả và domain example.invalid trong test."
+      }
+    }
+  }
+]

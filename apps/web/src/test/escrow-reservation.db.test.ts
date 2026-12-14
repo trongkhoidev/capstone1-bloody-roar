@@ -118,3 +118,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("selectDeveloper under concurren
     expect(issue.status).toBe("AWAITING_FUNDING");
   }, 60_000);
 });
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("selection rejects an approved AI case whose baseline no longer reproduces", () => {
+  it("fails before consulting the escrow token when approval has stale failure evidence", async () => {
+    assertTestDatabase(process.env.TEST_DATABASE_URL);
+    await loadSchema();
+    const client = await prisma.user.create({ data: { walletAddress: randomHex(20), role: "CLIENT" } });
+    const dev = await prisma.user.create({ data: { walletAddress: randomHex(20), role: "DEVELOPER" } });
+    const token = await prisma.token.create({ data: { name: "Stale", symbol: "STL", address: randomHex(20), chainId: 31337, decimals: 6 } });
+    const issue = await prisma.issue.create({ data: { title: "Stale approval", description: "The baseline rerun failed to reproduce", category: "BUG_FIX", clientId: client.id, tokenId: token.id, bountyAmount: "100", requiredSkills: [] } });
+    try {
+      const app = await prisma.application.create({ data: { issueId: issue.id, developerId: dev.id, status: "PENDING" } });
+      await prisma.testCase.create({ data: { issueId: issue.id, title: "Stale case", description: "An approved AI case", given: "fixture", when: "rerun", then: "assertion", source: "AI", testCode: "test()", testFilePath: "__bloodyroar__/stale.test.ts", isApproved: true, expectBaseFail: true, baseStatus: "passed" } });
+      const result = await execute(SELECT, { user: client, db: prisma }, { issueId: issue.id, applicationId: app.id, deliveryDeadline: new Date(Date.now() + 30 * 86400000).toISOString() });
+      expect(result.errors?.[0]?.extensions?.code).toBe("STALE_TEST_EVIDENCE");
+      expect(await prisma.fundingReservation.count({ where: { issueId: issue.id } })).toBe(0);
+    } finally {
+      await prisma.issue.delete({ where: { id: issue.id } });
+      await prisma.token.delete({ where: { id: token.id } });
+      await prisma.user.deleteMany({ where: { id: { in: [client.id, dev.id] } } });
+      await prisma.$disconnect();
+    }
+  });
+});

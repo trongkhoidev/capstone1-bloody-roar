@@ -3,18 +3,22 @@
 import { useToastState } from "@/lib/toast";
 import { uploadFile } from "@/lib/upload";
 import { SkillPicker } from "@/components/ui/skill-picker";
+import { DescriptionMarkdown } from "@/components/ui/description-markdown";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Settings, Rocket, Pencil, Eye, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Settings, Rocket, Pencil, Eye, X, ScanSearch, Sparkles } from "lucide-react";
 import { ISSUE_CATEGORIES, ISSUE_DIFFICULTY, BOUNTY_MIN_AMOUNT, BOUNTY_MAX_AMOUNT } from "@bloody-roar/shared/constants";
-import { graphqlRequest } from "@/lib/graphql-client";
+import { acceptanceCriteria } from "@bloody-roar/shared/testgen/focus";
+import { graphqlRequest, GraphQLRequestError } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { useUiPreferences } from "@/lib/ui-preferences";
+import { SourcePanel, SOURCE_QUERY, type Source } from "@/components/issues/source-panel";
+import { TestCasePanel } from "@/components/issues/test-case-panel";
 
 const TOKENS_QUERY = `query ActiveTokens { tokens { id symbol name decimals chainId } }`;
 const CREATE_ISSUE = `mutation CreateIssue($input: CreateIssueInput!) {
@@ -27,6 +31,14 @@ const MAX_IMAGES = 4;
 const ATTACH_ISSUE_FILE = `mutation AttachIssueFile($issue: ID!, $attachment: ID!) { attachIssueFile(issueId: $issue, attachmentId: $attachment) { id } }`;
 
 type CreateResponse = { createIssue: { id: string; title: string; status: string } };
+const UPDATE_ISSUE = `mutation UpdateIssue($input: UpdateIssueInput!) { updateIssue(input: $input) { id } }`;
+const CHECK_SCOPE = `mutation CheckIssueScope($issueId: String!) { checkIssueScope(issueId: $issueId) { status ambiguities openQuestions difficulty } }`;
+const DRAFT_CRITERIA = `mutation DraftCriteria($issueId: String!, $hint: String) { generateTestCases(issueId: $issueId, hint: $hint) { id } }`;
+const PUBLISH_ISSUE = `mutation PublishIssue($id: ID!) { publishIssue(id: $id) { id } }`;
+type ScopeCheck = { status: "OK" | "AI_UNAVAILABLE"; ambiguities: string[]; openQuestions: string[]; difficulty: string | null };
+export const draftStorageKey = (userId: string) => `bloody-roar:new-bounty:${userId}`;
+const MAX_HINT = 500;
+const STEPS = ["Describe", "Source and criteria", "Review and publish"] as const;
 
 const CATEGORY_NAMES: Record<(typeof ISSUE_CATEGORIES)[number], string> = {
   BUG_FIX: "Bug fix",
@@ -41,6 +53,11 @@ const CATEGORY_NAMES: Record<(typeof ISSUE_CATEGORIES)[number], string> = {
 };
 
 export function CreateIssueForm() {
+  const userId = useAuthStore((state) => state.user?.id);
+  return <IssueWizard key={userId ?? "guest"} />;
+}
+
+function IssueWizard() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
@@ -52,11 +69,12 @@ export function CreateIssueForm() {
   const [tokens, setTokens] = useState<Token[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [criteria, setCriteria] = useState("");
   const [category, setCategory] = useState<(typeof ISSUE_CATEGORIES)[number]>("BUG_FIX");
-  const [amount, setAmount] = useState(100);
+  const [amount, setAmount] = useState("100");
   const [tokenId, setTokenId] = useState("");
   const [skills, setSkills] = useState<string[]>([]);
-  const [difficulty, setDifficulty] = useState<(typeof ISSUE_DIFFICULTY)[number] | "">("Hard");
+  const [difficulty, setDifficulty] = useState<(typeof ISSUE_DIFFICULTY)[number] | "">("");
   const [timeEstimate, setTimeEstimate] = useState("");
   const [deadline, setDeadline] = useState("");
   const [githubRepo, setGithubRepo] = useState("");
@@ -65,20 +83,45 @@ export function CreateIssueForm() {
   const [saving, setSaving] = useState(false);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const [step, setStep] = useState(1);
+  const [savedInput, setSavedInput] = useState<string | null>(null);
+  const [restored, setRestored] = useState(false);
+  const [scope, setScope] = useState<ScopeCheck | null>(null);
+  const [checkingScope, setCheckingScope] = useState(false);
+  const [source, setSource] = useState<Source | null>(null);
+  const [hint, setHint] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  const [draftState, setDraftState] = useState<"idle" | "done" | "unavailable">("idle");
+  const [criteriaKey, setCriteriaKey] = useState(0);
+  const [approvedCount, setApprovedCount] = useState<number | null>(null);
+  const [executable, setExecutable] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
   const previews = useMemo(() => imageFiles.map((file) => URL.createObjectURL(file)), [imageFiles]);
   useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
-  const [error, setError] = useToastState("error");
+  const [, setError] = useToastState("error");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const criteriaLines = criteria.split("\n").map((line) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "")).filter(Boolean);
+  const descriptionHasCriteria = acceptanceCriteria(description).length > 0;
+  const submittedDescription = description.trim() + (criteriaLines.length && !descriptionHasCriteria
+    ? `\n\n## Acceptance criteria\n${criteriaLines.map((line) => `- ${line}`).join("\n")}`
+    : "");
+  const selectedToken = tokens.find((token) => token.id === tokenId);
+  const minDeadline = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const amountValid = /^\d+(?:\.\d+)?$/.test(amount)
+    && Number(amount) >= BOUNTY_MIN_AMOUNT && Number(amount) <= BOUNTY_MAX_AMOUNT
+    && (amount.split(".")[1]?.length ?? 0) <= (selectedToken?.decimals ?? 0);
+  const amountError = `Reward must be between ${BOUNTY_MIN_AMOUNT} and ${BOUNTY_MAX_AMOUNT} with at most ${selectedToken?.decimals ?? 0} decimal places.`;
 
   const validateField = (event: React.SyntheticEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const field = event.currentTarget;
     const messages: Record<string, string> = {
       "issue-title": "Title must contain 10–120 characters.",
       "issue-description": "Scope must contain 30–5000 characters.",
-      "bounty-amount": `Reward must be between ${BOUNTY_MIN_AMOUNT} and ${BOUNTY_MAX_AMOUNT}.`,
+      "bounty-amount": amountError,
       deadline: "Deadline must be tomorrow or later.",
     };
-    setFieldErrors((current) => ({ ...current, [field.id]: field.validity.valid ? "" : messages[field.id] ?? field.validationMessage }));
+    setFieldErrors((current) => ({ ...current, [field.id]: (field.id === "bounty-amount" ? amountValid : field.validity.valid) ? "" : messages[field.id] ?? field.validationMessage }));
   };
 
   useEffect(() => {
@@ -100,63 +143,193 @@ export function CreateIssueForm() {
     };
   }, [setError]);
 
+  const storageKey = user?.id ? draftStorageKey(user.id) : null;
+
+  useEffect(() => {
+    if (!storageKey) return;
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? "null");
+      if (saved && typeof saved === "object") {
+        if (typeof saved.title === "string") setTitle(saved.title);
+        if (typeof saved.description === "string") setDescription(saved.description);
+        if (typeof saved.criteria === "string") setCriteria(saved.criteria);
+        if (ISSUE_CATEGORIES.includes(saved.category)) setCategory(saved.category);
+        if (typeof saved.amount === "string" || typeof saved.amount === "number") setAmount(String(saved.amount));
+        if (Array.isArray(saved.skills)) setSkills(saved.skills.filter((skill: unknown) => typeof skill === "string"));
+        if (saved.difficulty === "" || ISSUE_DIFFICULTY.includes(saved.difficulty)) setDifficulty(saved.difficulty);
+        if (typeof saved.timeEstimate === "string") setTimeEstimate(saved.timeEstimate);
+        if (typeof saved.deadline === "string") setDeadline(saved.deadline);
+        if (typeof saved.githubRepo === "string") setGithubRepo(saved.githubRepo);
+        if (typeof saved.draftId === "string") setCreatedId(saved.draftId);
+        if (typeof saved.savedInput === "string") setSavedInput(saved.savedInput);
+        if (typeof saved.hint === "string") setHint(saved.hint.slice(0, MAX_HINT));
+      }
+    } catch {
+      window.localStorage.removeItem(storageKey);
+    }
+    setRestored(true);
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!restored || !storageKey) return;
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify({ title, description, criteria, category, amount, skills, difficulty, timeEstimate, deadline, githubRepo, draftId: createdId, savedInput, hint }));
+    } catch {
+      return;
+    }
+  }, [restored, storageKey, title, description, criteria, category, amount, skills, difficulty, timeEstimate, deadline, githubRepo, createdId, savedInput, hint]);
+
+  useEffect(() => {
+    if (!createdId) return;
+    let active = true;
+    void graphqlRequest<{ issueSource: Source | null }>(SOURCE_QUERY, { id: createdId })
+      .then((result) => { if (active) setSource((current) => current ?? result.issueSource); })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [createdId]);
+
   const addImages = (files: File[]) => {
     const picked = files.filter((file) => file.type.startsWith("image/") && file.size <= 5 * 1024 * 1024);
     if (picked.length < files.length) setError("Only images up to 5 MB can be attached.");
     setImageFiles((current) => [...current, ...picked].slice(0, MAX_IMAGES));
   };
 
-  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const saveDraft = async () => {
     if (title.trim().length < 10 || title.trim().length > 120) {
       setFieldErrors((current) => ({ ...current, "issue-title": "Title must contain 10–120 characters." }));
       document.getElementById("issue-title")?.focus();
-      return;
+      return null;
     }
     if (description.trim().length < 30) {
       setEditorTab("write");
       setFieldErrors((current) => ({ ...current, "issue-description": "Scope must contain 30–5000 characters." }));
-      return;
+      return null;
     }
+    if (!descriptionHasCriteria && criteriaLines.length > 20) {
+      setFieldErrors((current) => ({ ...current, "issue-criteria": "Enter at most 20 acceptance criteria." }));
+      document.getElementById("issue-criteria")?.focus();
+      return null;
+    }
+    if (submittedDescription.length > 5000) {
+      setFieldErrors((current) => ({ ...current, "issue-criteria": "Description and acceptance criteria must fit within 5000 characters." }));
+      document.getElementById("issue-criteria")?.focus();
+      return null;
+    }
+    if (!amountValid) {
+      setFieldErrors((current) => ({ ...current, "bounty-amount": amountError }));
+      document.getElementById("bounty-amount")?.focus();
+      return null;
+    }
+    const input = {
+      title: title.trim(),
+      description: submittedDescription,
+      category,
+      bountyAmount: amount,
+      tokenId,
+      requiredSkills: skills,
+      ...(difficulty ? { difficulty } : {}),
+      timeEstimate: timeEstimate.trim() || null,
+      expiresAt: deadline ? new Date(`${deadline}T23:59:59`).toISOString() : null,
+      githubRepo: githubRepo.trim() || null,
+    };
+    const serialized = JSON.stringify(input);
+    if (createdId && serialized === savedInput && imageFiles.length === 0) return createdId;
     setError(null);
     setSaving(true);
     try {
-      const input = {
-        title: title.trim(),
-        description: description.trim(),
-        category,
-        bountyAmount: String(amount),
-        tokenId,
-        requiredSkills: skills,
-        ...(difficulty ? { difficulty } : {}),
-        ...(timeEstimate.trim() ? { timeEstimate: timeEstimate.trim() } : {}),
-        ...(deadline ? { expiresAt: new Date(`${deadline}T23:59:59`).toISOString() } : {}),
-        ...(githubRepo.trim() ? { githubRepo: githubRepo.trim() } : {}),
-      };
-      const result = await graphqlRequest<CreateResponse>(CREATE_ISSUE, { input });
-      void queryClient.invalidateQueries({ queryKey: ["marketplace-issues"] });
-      // Images attach after the task exists: each upload is announced without an issue, then linked to it.
-      setCreatedId(result.createIssue.id);
+      const id = createdId
+        ? (await graphqlRequest<{ updateIssue: { id: string } | null }>(UPDATE_ISSUE, { input: { id: createdId, ...input } })).updateIssue?.id
+        : (await graphqlRequest<CreateResponse>(CREATE_ISSUE, { input: { ...input, isDraft: true } })).createIssue.id;
+      if (!id) {
+        setCreatedId(null);
+        setSavedInput(null);
+        setError("This draft no longer exists. Continue again to start a new one.");
+        return null;
+      }
+      setCreatedId(id);
+      setSavedInput(serialized);
       const failed: string[] = [];
       for (const file of imageFiles) {
         try {
           const { attachmentId } = await uploadFile(file, "ISSUE_IMAGE");
-          await graphqlRequest(ATTACH_ISSUE_FILE, { issue: result.createIssue.id, attachment: attachmentId });
+          await graphqlRequest(ATTACH_ISSUE_FILE, { issue: id, attachment: attachmentId });
         } catch {
           failed.push(file.name);
         }
       }
-      if (failed.length) {
-        setError(`Bounty posted, but these images failed to upload: ${failed.join(", ")}. Open the bounty to continue.`);
-        return;
-      }
-      router.push(`/issues/${result.createIssue.id}`);
+      setImageFiles([]);
+      if (failed.length) setError(`Draft saved, but these images failed to upload: ${failed.join(", ")}.`);
+      return id;
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not create the bounty.");
+      if (reason instanceof GraphQLRequestError && ["FORBIDDEN", "NOT_FOUND", "ISSUE_NOT_EDITABLE"].includes(reason.code ?? "")) {
+        setCreatedId(null);
+        setSavedInput(null);
+        setError("This draft can no longer be edited. Continue again to start a new one.");
+        return null;
+      }
+      setError(reason instanceof Error ? reason.message : "Could not save the draft.");
+      return null;
     } finally {
       setSaving(false);
     }
   };
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (await saveDraft()) setStep(2);
+  };
+
+  const checkScope = async () => {
+    const id = await saveDraft();
+    if (!id) return;
+    setCheckingScope(true);
+    setScope(null);
+    try {
+      setScope((await graphqlRequest<{ checkIssueScope: ScopeCheck }>(CHECK_SCOPE, { issueId: id })).checkIssueScope);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not check the scope.");
+    } finally {
+      setCheckingScope(false);
+    }
+  };
+
+  const draftCriteria = async () => {
+    if (!createdId) return;
+    setDrafting(true);
+    setDraftState("idle");
+    setError(null);
+    try {
+      await graphqlRequest(DRAFT_CRITERIA, { issueId: createdId, hint: hint.trim() || null });
+      setDraftState("done");
+      setCriteriaKey((key) => key + 1);
+    } catch (reason) {
+      if (reason instanceof GraphQLRequestError && reason.code === "AI_UNAVAILABLE") setDraftState("unavailable");
+      else if (reason instanceof GraphQLRequestError && reason.code === "BUG_BRIEF_REQUIRED") setError("This bug fix has runnable source. Continue to the next step and fill in the bug brief, and AI will write runnable tests from it.");
+      else setError(reason instanceof Error ? reason.message : "Could not draft criteria.");
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  const publish = async () => {
+    if (!createdId) return;
+    setPublishing(true);
+    setPublishError(null);
+    try {
+      await graphqlRequest(PUBLISH_ISSUE, { id: createdId });
+      if (storageKey) window.localStorage.removeItem(storageKey);
+      void queryClient.invalidateQueries({ queryKey: ["marketplace-issues"] });
+      router.push(`/issues/${createdId}`);
+    } catch (reason) {
+      setPublishError(reason instanceof Error ? reason.message : "Could not publish the bounty.");
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const publishBlocked = !createdId ? "Save the draft in step 1 first." : approvedCount === null ? "Loading acceptance criteria…" : null;
 
   if (authStatus === "restoring") {
     return (
@@ -232,34 +405,30 @@ export function CreateIssueForm() {
           <p className="sub">
             Publishing is free and needs no signature. You sign only when you fund a selected developer.
             By publishing you agree that the developer keeps a non-exclusive licence to reuse their fix.
+            You can add criteria now or after publishing. Approve at least one before you select a developer.
           </p>
         </div>
       </div>
 
-      {/* Stepper Header */}
       <ol className="stepper" aria-label="Steps">
-        <li className="on">
-          <span className="n">1</span>Basics &amp; scope
-        </li>
-        <li className="done">
-          <span className="n">2</span>Criteria &amp; budget
-        </li>
-        <li>
-          <span className="n">3</span>Repository
-        </li>
-        <li>
-          <span className="n">4</span>Review &amp; publish
-        </li>
+        {STEPS.map((label, index) => {
+          const number = index + 1;
+          const reachable = number === 1 || Boolean(createdId);
+          return (
+            <li key={label} className={step === number ? "on" : step > number ? "done" : ""} aria-current={step === number ? "step" : undefined}>
+              <button type="button" disabled={!reachable || step === number || saving} onClick={() => void (step === 1 ? saveDraft().then((id) => { if (id) setStep(number); }) : setStep(number))} style={{ display: "flex", alignItems: "center", gap: 8, background: "none", border: 0, padding: 0, color: "inherit", font: "inherit", cursor: reachable ? "pointer" : "default" }}>
+                <span className="n">{number}</span>{label}
+              </button>
+            </li>
+          );
+        })}
       </ol>
 
-      {error && createdId && <div className="err" role="alert">{error}{createdId && <> <Link href={`/issues/${createdId}`} style={{ textDecoration: "underline" }}>Open bounty</Link></>}</div>}
-
-      <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      {step === 1 && <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         {/* Section 1: Basics */}
         <section className="form">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>1 · Basics</h2>
-            <span className="badge b-open">Step 1</span>
+            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Basics</h2>
           </div>
 
           <div className="field">
@@ -301,8 +470,8 @@ export function CreateIssueForm() {
             </div>
 
             <div className="field">
-              <span className="flab">{t("difficultyLabel")}</span>
-              <div className="seg" role="radiogroup">
+              <span id="difficulty-label" className="flab">{t("difficultyLabel")}</span>
+              <div className="seg seg-difficulty" role="radiogroup" aria-labelledby="difficulty-label">
                 {ISSUE_DIFFICULTY.map((diff) => (
                   <button
                     key={diff}
@@ -310,7 +479,7 @@ export function CreateIssueForm() {
                     role="radio"
                     aria-checked={difficulty === diff}
                     className={difficulty === diff ? "on" : ""}
-                    onClick={() => setDifficulty(diff)}
+                    onClick={() => setDifficulty((current) => current === diff ? "" : diff)}
                   >
                     {diff}
                   </button>
@@ -329,8 +498,7 @@ export function CreateIssueForm() {
         {/* Section 2: Scope & Acceptance Criteria */}
         <section className="form">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>2 · Scope &amp; Criteria</h2>
-            <span className="badge b-prog">In progress</span>
+            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Scope</h2>
           </div>
 
           <div className="field">
@@ -404,11 +572,11 @@ export function CreateIssueForm() {
                     const images = Array.from(e.clipboardData.files).filter((file) => file.type.startsWith("image/"));
                     if (images.length) { e.preventDefault(); addImages(images); }
                   }}
-                  placeholder="## Problem&#10;Describe the vulnerability or feature...&#10;&#10;## Acceptance criteria&#10;- Passes all tests on main&#10;- CEI checks-effects-interactions applied"
+                  placeholder="## Problem&#10;Describe the vulnerability or feature...&#10;&#10;For a bug, include at least one example: calling X with Y should return Z."
                 />
               ) : (
-                <div className="ed-area" style={{ whiteSpace: "pre-wrap", color: "var(--ink-2)" }}>
-                  {description || "No description provided yet."}
+                <div className="ed-area prose-d" data-testid="description-preview" style={{ color: "var(--ink-2)" }}>
+                  <DescriptionMarkdown>{description || "No description provided yet."}</DescriptionMarkdown>
                 </div>
               )}
 
@@ -447,12 +615,18 @@ export function CreateIssueForm() {
         </div>
 
           </div>
+          <div className="field">
+            <label htmlFor="issue-criteria">Acceptance criteria</label>
+            <textarea id="issue-criteria" className="inp" rows={4} value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="One criterion per line, up to 20" disabled={descriptionHasCriteria} aria-describedby={fieldErrors["issue-criteria"] && !descriptionHasCriteria ? "issue-criteria-error" : "issue-criteria-hint"} />
+            <span id="issue-criteria-hint" className={descriptionHasCriteria && criteria.trim() ? "text-xs text-[var(--warn)]" : "hint"}>{descriptionHasCriteria ? criteria.trim() ? "Your description already has an Acceptance criteria section, so the lines below will not be saved. Remove that section to use this box." : "The description's acceptance criteria are used." : "One per line. Each becomes a checklist item developers must meet."}</span>
+            {!descriptionHasCriteria && fieldErrors["issue-criteria"] && <span id="issue-criteria-error" role="alert" className="err">{fieldErrors["issue-criteria"]}</span>}
+          </div>
         </section>
 
         {/* Section 3: Budget & Deadlines */}
         <section className="form">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>3 · Budget &amp; Deadlines</h2>
+            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Budget &amp; deadlines</h2>
           </div>
 
           <div className="two">
@@ -467,7 +641,7 @@ export function CreateIssueForm() {
                 max={BOUNTY_MAX_AMOUNT}
                 step="any"
                 value={amount}
-                onChange={(e) => setAmount(Number(e.target.value))}
+                onChange={(e) => setAmount(e.target.value)}
                 onBlur={validateField}
                 onInvalid={validateField}
               />
@@ -517,7 +691,7 @@ export function CreateIssueForm() {
                 id="deadline"
                 className="inp"
                 type="date"
-                min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)}
+                min={minDeadline}
                 value={deadline}
                 onChange={(e) => setDeadline(e.target.value)}
                 onBlur={validateField}
@@ -540,17 +714,74 @@ export function CreateIssueForm() {
           </div>
         </section>
 
-        {/* Action Buttons */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8 }}>
+        {scope && <section className="form" aria-live="polite">
+          <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Scope check</h2>
+          {scope.status === "AI_UNAVAILABLE" ? <p className="hint">AI is unavailable right now. You can still continue.</p> : <>
+            {scope.difficulty && <p style={{ fontSize: 13 }}>Suggested difficulty: {scope.difficulty}</p>}
+            {scope.ambiguities.length > 0 && <><p style={{ fontSize: 13, fontWeight: 600 }}>Unclear parts</p><ul style={{ paddingLeft: 18, fontSize: 13 }}>{scope.ambiguities.map((item, index) => <li key={index}>{item}</li>)}</ul></>}
+            {scope.openQuestions.length > 0 && <><p style={{ fontSize: 13, fontWeight: 600 }}>Questions a developer may ask</p><ul style={{ paddingLeft: 18, fontSize: 13 }}>{scope.openQuestions.map((item, index) => <li key={index}>{item}</li>)}</ul></>}
+            {scope.ambiguities.length === 0 && scope.openQuestions.length === 0 && <p style={{ fontSize: 13 }}>The scope looks clear.</p>}
+          </>}
+        </section>}
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between", alignItems: "center", paddingTop: 8 }}>
           <Button asChild variant="outline">
             <Link href="/marketplace"><ArrowLeft />{t("cancel")}</Link>
           </Button>
-          <Button type="submit" isLoading={saving} disabled={!tokenId || loadingTokens || Boolean(createdId)}>
-            <Rocket />
-            {t("publishBounty")}
-          </Button>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            <Button type="button" variant="outline" isLoading={checkingScope} disabled={saving || checkingScope || !tokenId} onClick={() => void checkScope()}>
+              <ScanSearch />Check my scope
+            </Button>
+            <Button type="submit" isLoading={saving && !checkingScope} disabled={!tokenId || loadingTokens || saving}>
+              Continue<ArrowRight />
+            </Button>
+          </div>
         </div>
-      </form>
+      </form>}
+
+      {step === 2 && createdId && <>
+        <SourcePanel issueId={createdId} repository={githubRepo.trim() || null} editable onSourceChange={setSource} />
+
+        <section className="form" aria-labelledby="criteria-ai-heading">
+          <h2 id="criteria-ai-heading" style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Draft criteria with AI</h2>
+          <p className="hint">Add a short note if you like. AI drafts acceptance criteria in words, which you review in the next step. For a bug fix with runnable source, the bug brief in the next step chooses the files.</p>
+
+          <div className="field">
+            <label htmlFor="criteria-hint">Note for AI (optional)</label>
+            <textarea id="criteria-hint" className="inp" rows={3} maxLength={MAX_HINT} value={hint} onChange={(e) => setHint(e.target.value)} placeholder="e.g. The fee must round half up to two decimals." style={{ height: "auto", paddingTop: 8 }} />
+            <span className="hint mono">{hint.length} / {MAX_HINT}</span>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+            <Button type="button" variant="outline" isLoading={drafting} disabled={drafting} onClick={() => void draftCriteria()}>
+              <Sparkles />{drafting ? "Drafting…" : "Draft criteria with AI"}
+            </Button>
+            {draftState === "done" && <span role="status" className="badge b-open">Drafts ready to review in the next step</span>}
+            {draftState === "unavailable" && <span role="status" className="badge b-prog">AI unavailable. Add criteria by hand in the next step.</span>}
+          </div>
+        </section>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between" }}>
+          <Button type="button" variant="outline" onClick={() => setStep(1)}><ArrowLeft />Back</Button>
+          <Button type="button" onClick={() => setStep(3)}>Continue<ArrowRight /></Button>
+        </div>
+      </>}
+
+      {step === 3 && createdId && <>
+        <TestCasePanel key={criteriaKey} issueId={createdId} owner issueStatus="OPEN" category={category} source={source} onExecutableChange={setExecutable} onApprovedCountChange={setApprovedCount} />
+
+        {approvedCount !== null && !executable && <div className="banner" role="note">This bounty has no automated checks. Submissions will be reviewed by hand.</div>}
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between", alignItems: "center" }}>
+          <Button type="button" variant="outline" onClick={() => setStep(2)}><ArrowLeft />Back</Button>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "flex-end" }}>
+            {(publishBlocked || publishError) && <span id="publish-reason" role={publishError ? "alert" : "status"} style={{ fontSize: 12.5, color: publishError ? "var(--bad)" : "var(--ink-3)" }}>{publishError ?? publishBlocked}</span>}
+            <Button type="button" isLoading={publishing} disabled={Boolean(publishBlocked) || publishing} aria-describedby={publishBlocked || publishError ? "publish-reason" : undefined} onClick={() => void publish()}>
+              <Rocket />Publish bounty
+            </Button>
+          </div>
+        </div>
+      </>}
     </main>
   </div>
   );

@@ -21,6 +21,9 @@ function issueRow(overrides: Record<string, unknown> = {}) {
     clientId: client.id,
     tokenId: usdc.id,
     token: usdc,
+    title: "Fix the escrow release button",
+    description: "Reproduce the bug on the marketplace page and fix the release flow.",
+    category: "BUG_FIX",
     bountyAmount: new Prisma.Decimal("100"),
     deliveryDeadline: null,
     githubRepo: null,
@@ -171,6 +174,22 @@ function updatedData(db: ReturnType<typeof fakeDb>) {
 }
 
 describe("updateIssue termsVersion (BE-16)", () => {
+  it("clears the repository, duration and deadline when they are sent as null", async () => {
+    const db = fakeDb(issueRow({ githubRepo: "https://github.com/org/repo" }));
+
+    const result = await execute(
+      UPDATE_ISSUE,
+      { user: client, db },
+      { input: { id: "issue-1", title: null, githubRepo: null, timeEstimate: null, expiresAt: null } },
+    );
+
+    expect(result.errors).toBeUndefined();
+    expect(updatedData(db)).toEqual(
+      expect.objectContaining({ githubRepo: null, timeEstimate: null, expiresAt: null, termsVersion: { increment: 1 } }),
+    );
+    expect(updatedData(db)).not.toHaveProperty("title");
+  });
+
   it("bumps termsVersion when the bounty changes", async () => {
     const db = fakeDb();
 
@@ -204,7 +223,7 @@ describe("updateIssue termsVersion (BE-16)", () => {
     expect(updatedData(db)).toEqual(expect.objectContaining({ termsVersion: { increment: 1 } }));
   });
 
-  it("keeps termsVersion when only the title changes", async () => {
+  it("bumps termsVersion when only the title changes", async () => {
     const db = fakeDb();
 
     const result = await execute(
@@ -213,6 +232,20 @@ describe("updateIssue termsVersion (BE-16)", () => {
       { input: { id: "issue-1", title: "A clearer title for the bounty" } },
     );
 
+    expect(result.errors).toBeUndefined();
+    expect(updatedData(db)).toHaveProperty("termsVersion", { increment: 1 });
+  });
+
+  it("bumps termsVersion exactly once when only the description changes", async () => {
+    const db = fakeDb();
+    const result = await execute(UPDATE_ISSUE, { user: client, db }, { input: { id: "issue-1", description: "A revised description with the same bounty amount and deadline." } });
+    expect(result.errors).toBeUndefined();
+    expect(updatedData(db)).toHaveProperty("termsVersion", { increment: 1 });
+  });
+
+  it("keeps termsVersion for identical material values", async () => {
+    const db = fakeDb();
+    const result = await execute(UPDATE_ISSUE, { user: client, db }, { input: { id: "issue-1", title: "Fix the escrow release button", description: "Reproduce the bug on the marketplace page and fix the release flow.", category: "BUG_FIX", bountyAmount: "100" } });
     expect(result.errors).toBeUndefined();
     expect(updatedData(db)).not.toHaveProperty("termsVersion");
   });

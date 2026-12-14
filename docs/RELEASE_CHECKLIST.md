@@ -7,16 +7,19 @@ Người chạy đánh dấu `[x]` từng mục, ghi tên và ngày ở cuối.
 ## 0. Điều kiện trước
 
 - [ ] S-905 (US-58) đã xanh: `bun run lint`, `bun run typecheck`, test web, worker, database, contracts, `bun run test:e2e:local`. **Ngày 2026-11-26: US-58 còn To Do.**
-- [ ] Máy có Docker (WSL Integration bật nếu dùng WSL), Bun, image `bloodyroar-test-runner:2` và `python:3.12-slim`. Xem RUNBOOK, mục "Máy demo", phần "Một lần".
+- [ ] Máy có Docker (WSL Integration bật nếu dùng WSL), Bun, image `bloodyroar-test-runner:4`, `bloodyroar-test-runner-python:4` và `bloodyroar-lint-runner:1`. Xem RUNBOOK, mục "Máy demo", phần "Một lần".
+- [ ] Worker có image `bloodyroar-source-guard:1` và chữ ký ClamAV trong `.data/clamav` (RUNBOOK, mục "Source security guard").
 - [ ] `.env` trỏ Postgres local (`localhost:5433`), **không trỏ Supabase** (G-17). `local-up.sh` seed với `ALLOW_REMOTE_DB=1`, nên kiểm bằng mắt trước khi chạy.
 
 ## 1. Migration
 
 - [ ] `bun run --cwd packages/database db:migrate:prod` rồi `prisma migrate status` báo "up to date" (RUNBOOK, mục "Deploy có migration").
+- [ ] Áp migration `20261211010000_source_security_guard` sau khi guard sẵn sàng.
 - [ ] Có đủ các migration mới:
   - `20261118090000_source_snapshot_file_tree` (S-404, `fileTree`)
   - `20261125120000_attachment_rejected_status` (C-1, `REJECTED`)
   - `20261126031827_user_disputes_lost` (US-50, khi PR #43 đã merge)
+  - `20261212010000_test_run_flags` và `20261212020000_submission_reviews` (US-180/US-181, `test_runs.flags`, bảng `submission_reviews`)
   - Bảng `Report` (C-8): **chưa có trong code ngày 2026-11-26**. Bỏ mục này nếu C-8 chưa merge.
 
 ## 2. Biến môi trường
@@ -27,6 +30,7 @@ Người chạy đánh dấu `[x]` từng mục, ghi tên và ngày ở cuối.
 - [ ] `ALERT_WEBHOOK_URL`: điền nếu có kênh nhận cảnh báo; để trống thì cảnh báo chỉ ghi log.
 - [ ] `INDEXER_REORG_WINDOW`: để mặc định (64).
 - [ ] `AUTH_PRIVATE_KEY` sinh riêng cho máy demo; `ADMIN_WALLETS` là tài khoản Hardhat #1.
+- [ ] Sau khi worker khởi động, chạy truy vấn `SELECT status, "securityStatus", count(*) FROM source_snapshots GROUP BY 1, 2;` và kiểm không còn `PENDING` kéo dài.
 
 ## 3. Khởi động
 

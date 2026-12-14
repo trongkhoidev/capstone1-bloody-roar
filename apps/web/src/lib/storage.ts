@@ -1,5 +1,5 @@
 import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
@@ -59,4 +59,16 @@ export async function getDownloadUrl(key: string, ttlSeconds: number): Promise<s
   const storage = getS3Storage();
   if (storage) return getSignedUrl(storage.client, new GetObjectCommand({ Bucket: storage.bucket, Key: key }), { expiresIn: ttlSeconds });
   return `/api/uploads?key=${encodeURIComponent(key)}`;
+}
+
+export async function readObject(key: string): Promise<Uint8Array> {
+  const storage = getS3Storage();
+  if (storage) {
+    const { Body } = await storage.client.send(new GetObjectCommand({ Bucket: storage.bucket, Key: key }));
+    if (!Body) throw new Error("Stored object is empty");
+    return Body.transformToByteArray();
+  }
+  const local = process.env.NODE_ENV === "production" ? null : localUploadPath(key);
+  if (!local) throw new Error("Invalid storage key");
+  return readFile(local.destination);
 }

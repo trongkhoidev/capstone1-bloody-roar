@@ -60,19 +60,25 @@ function passingRun(db: PrismaClient, input: { submissionId: string; patchSha256
 }
 
 const PATCH_UNAVAILABLE = "Patch or source not available";
+const WORKER_LOST = "worker lost";
+const REPORT_FAILED = "Report failed";
+const AI_NOT_CONFIGURED = "AI review is not configured";
+const AI_UNAVAILABLE = "AI review unavailable";
+const PERMANENT_ERRORS = new Set([PATCH_UNAVAILABLE, "Patch checksum mismatch", "Passing test results for this patch are unavailable"]);
+const MAX_ATTEMPTS = 3;
 
 export const reviewsJob: Job = {
   name: "submission-reviews", everyMs: 5_000,
   async run({ db, config, now, log }) {
     if (!config.testRunnerEnabled) return;
-    await db.submissionReview.updateMany({ where: { status: "RUNNING", startedAt: { lt: new Date(now().getTime() - 10 * 60_000) } }, data: { status: "FAILED", error: "worker lost", finishedAt: now() } });
+    await db.submissionReview.updateMany({ where: { status: "RUNNING", startedAt: { lt: new Date(now().getTime() - 10 * 60_000) } }, data: { status: "FAILED", error: WORKER_LOST, finishedAt: now() } });
     const review = await db.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM submission_reviews WHERE status = 'QUEUED' ORDER BY "createdAt" FOR UPDATE SKIP LOCKED LIMIT 1`;
       const start = { status: "RUNNING" as const, startedAt: now() };
       if (rows[0]) return tx.submissionReview.update({ where: { id: rows[0].id }, data: { ...start, attempts: { increment: 1 } } });
 
-      const [candidate] = await tx.$queryRaw<Array<{ submissionId: string; patchSha256: string; reviewId: string | null }>>`
-        SELECT run."submissionId", run."patchSha256", review.id AS "reviewId"
+      const [candidate] = await tx.$queryRaw<Array<{ submissionId: string; patchSha256: string; reviewId: string | null; attempts: number | null; error: string | null }>>`
+        SELECT run."submissionId", run."patchSha256", review.id AS "reviewId", review.attempts, review.error
         FROM test_runs AS run
         JOIN submissions AS submission ON submission.id = run."submissionId" AND submission."issueId" = run."issueId"
         JOIN issues AS issue ON issue.id = run."issueId" AND issue.status IN ('IN_PROGRESS', 'DISPUTED')
@@ -90,16 +96,19 @@ export const reviewsJob: Job = {
         ) AS patch ON patch.sha256 = run."patchSha256"
         LEFT JOIN submission_reviews AS review ON review."submissionId" = run."submissionId" AND review."patchSha256" = run."patchSha256"
         WHERE run.kind = 'SUBMISSION' AND run.status = 'PASSED' AND run."createdAt" > ${new Date(now().getTime() - 24 * 3_600_000)} AND submission.status <> 'SUPERSEDED'
-          AND (review.id IS NULL OR (review.status = 'FAILED' AND review.error = ${PATCH_UNAVAILABLE} AND source."issueId" IS NOT NULL))
+          AND (review.id IS NULL OR (review.status = 'FAILED' AND (
+            (review.error = ${PATCH_UNAVAILABLE} AND source."issueId" IS NOT NULL)
+            OR (review.error IN (${WORKER_LOST}, ${REPORT_FAILED}) AND review.attempts < ${MAX_ATTEMPTS})
+          )))
         ORDER BY run."createdAt", run.id
         LIMIT 1
         FOR UPDATE OF submission SKIP LOCKED
       `;
       if (!candidate) return null;
-      const { submissionId, patchSha256, reviewId } = candidate;
+      const { submissionId, patchSha256, reviewId, attempts, error } = candidate;
       const claimed = reviewId
         ? await tx.submissionReview.updateMany({
-            where: { id: reviewId, status: "FAILED", error: PATCH_UNAVAILABLE },
+            where: { id: reviewId, status: "FAILED", error, attempts: attempts ?? 0 },
             data: { ...start, attempts: { increment: 1 }, finishedAt: null, error: null },
           })
         : await tx.submissionReview.createMany({ data: [{ submissionId, patchSha256, ...start, attempts: 1 }], skipDuplicates: true });
@@ -126,10 +135,12 @@ export const reviewsJob: Job = {
         return null;
       });
       const ai = await evaluateWithAi({ submissionId: review.submissionId, patch, flags: reviewFlags, lint }, { db, run });
-      await db.submissionReview.updateMany({ where: claimed, data: { status: "DONE", ...(lint ? { lint } : {}), flags: reviewFlags, ...(ai?.ai ? { ai: ai.ai as Prisma.InputJsonValue } : {}), aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: ai?.error ?? null, finishedAt: now() } });
+      const aiError = !ai?.error ? null : ai.error === AI_NOT_CONFIGURED ? AI_NOT_CONFIGURED : AI_UNAVAILABLE;
+      if (aiError === AI_UNAVAILABLE) log.warn({ reviewId: review.id, error: ai?.error }, "AI review unavailable");
+      await db.submissionReview.updateMany({ where: claimed, data: { status: "DONE", ...(lint ? { lint } : {}), flags: reviewFlags, ...(ai?.ai ? { ai: ai.ai as Prisma.InputJsonValue } : {}), aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: aiError, finishedAt: now() } });
     } catch (error) {
       const message = scanAndMask(String(error instanceof Error ? error.message : error)).content.slice(0, 500);
-      const failed = await db.submissionReview.updateMany({ where: claimed, data: { status: "FAILED", error: message, finishedAt: now() } });
+      const failed = await db.submissionReview.updateMany({ where: claimed, data: { status: "FAILED", error: error instanceof Error && PERMANENT_ERRORS.has(error.message) ? error.message : REPORT_FAILED, finishedAt: now() } });
       if (failed.count) log.warn({ reviewId: review.id, error: message }, "Acceptance report failed");
     }
   },

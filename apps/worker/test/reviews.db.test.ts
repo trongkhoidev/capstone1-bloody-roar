@@ -168,7 +168,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     expect(await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } })).toMatchObject({ status: "DONE", lint: null, flags: ["LOOSE_COMPARISON"], ai: null, error: "AI review is not configured" });
   });
 
-  test("a reaped attempt cannot overwrite the worker-lost result", async () => {
+  test("a reaped attempt cannot overwrite the retried result", async () => {
     await queueRun();
     await testRunsJob.run(context());
     readPatch.mockImplementationOnce(async () => {
@@ -177,7 +177,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
       throw new Error("late read failure");
     });
     await reviewsJob.run(context());
-    expect(await prisma.submissionReview.findFirst({ where: { submissionId } })).toMatchObject({ status: "FAILED", error: "worker lost" });
+    expect(await prisma.submissionReview.findFirst({ where: { submissionId } })).toMatchObject({ status: "DONE", attempts: 2 });
   });
 
   test("a passing patch can be reviewed after being selected again", async () => {
@@ -199,5 +199,50 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     await reviewsJob.run(context());
     expect(await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } })).toMatchObject({ status: "FAILED", error: "Patch or source not available" });
     expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED" });
+  });
+
+  test("a report reaped as worker lost is retried and finishes", async () => {
+    await queueRun();
+    await testRunsJob.run(context());
+    const review = await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } });
+    await prisma.submissionReview.update({ where: { id: review.id }, data: { status: "RUNNING", attempts: 1, startedAt: new Date(now.getTime() - 11 * 60_000) } });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ status: "DONE", attempts: 2, error: "AI review is not configured" });
+  });
+
+  test("a transient failure stops being retried after three attempts", async () => {
+    await queueRun();
+    await testRunsJob.run(context());
+    const review = await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } });
+    await prisma.submissionReview.update({ where: { id: review.id }, data: { status: "FAILED", attempts: 3, error: "worker lost", finishedAt: now } });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ status: "FAILED", attempts: 3, error: "worker lost" });
+  });
+
+  test("a permanent failure is not retried", async () => {
+    await queueRun();
+    await testRunsJob.run(context());
+    const review = await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } });
+    await prisma.submissionReview.update({ where: { id: review.id }, data: { status: "FAILED", attempts: 1, error: "Patch checksum mismatch", finishedAt: now } });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ status: "FAILED", attempts: 1, error: "Patch checksum mismatch" });
+  });
+
+  test("a transient failure is not retried once the bounty is no longer active", async () => {
+    await queueRun();
+    await testRunsJob.run(context());
+    const review = await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } });
+    await prisma.submissionReview.update({ where: { id: review.id }, data: { status: "FAILED", attempts: 1, error: "worker lost", finishedAt: now } });
+    await prisma.issue.update({ where: { id: issueId }, data: { status: "CANCELLED" } });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ status: "FAILED", attempts: 1 });
+  });
+
+  test("an unexpected error stores a generic message without host paths", async () => {
+    await queueRun();
+    await testRunsJob.run(context());
+    readPatch.mockRejectedValueOnce(new Error("ENOENT: no such file /data/snapshots/secret/patch"));
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } })).toMatchObject({ status: "FAILED", error: "Report failed" });
   });
 });

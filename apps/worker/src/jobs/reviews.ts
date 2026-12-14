@@ -75,6 +75,7 @@ export const reviewsJob: Job = {
         SELECT run."submissionId", run."patchSha256", review.id AS "reviewId"
         FROM test_runs AS run
         JOIN submissions AS submission ON submission.id = run."submissionId" AND submission."issueId" = run."issueId"
+        JOIN issues AS issue ON issue.id = run."issueId" AND issue.status IN ('IN_PROGRESS', 'DISPUTED')
         LEFT JOIN source_snapshots AS source ON source."issueId" = run."issueId" AND source."storagePath" IS NOT NULL
         JOIN LATERAL (
           SELECT attachment.sha256
@@ -88,7 +89,7 @@ export const reviewsJob: Job = {
           LIMIT 1
         ) AS patch ON patch.sha256 = run."patchSha256"
         LEFT JOIN submission_reviews AS review ON review."submissionId" = run."submissionId" AND review."patchSha256" = run."patchSha256"
-        WHERE run.kind = 'SUBMISSION' AND run.status = 'PASSED' AND submission.status <> 'SUPERSEDED'
+        WHERE run.kind = 'SUBMISSION' AND run.status = 'PASSED' AND run."createdAt" > ${new Date(now().getTime() - 24 * 3_600_000)} AND submission.status <> 'SUPERSEDED'
           AND (review.id IS NULL OR (review.status = 'FAILED' AND review.error = ${PATCH_UNAVAILABLE} AND source."issueId" IS NOT NULL))
         ORDER BY run."createdAt", run.id
         LIMIT 1

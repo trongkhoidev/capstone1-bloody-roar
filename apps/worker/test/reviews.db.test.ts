@@ -33,7 +33,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     const sha = createHash("sha256").update(await Bun.file(snapshotPath).bytes()).digest("hex");
     userId = (await prisma.user.create({ data: { walletAddress: randomUUID() } })).id;
     tokenId = (await prisma.token.create({ data: { name: "Rev", symbol: "REV", address: randomUUID(), chainId: 31337, decimals: 6 } })).id;
-    issueId = (await prisma.issue.create({ data: { title: "Review", description: "test", clientId: userId, developerId: userId, category: "BUG_FIX", bountyAmount: 1, tokenId } })).id;
+    issueId = (await prisma.issue.create({ data: { title: "Review", description: "test", clientId: userId, developerId: userId, category: "BUG_FIX", bountyAmount: 1, tokenId, status: "IN_PROGRESS" } })).id;
     await prisma.sourceSnapshot.create({ data: { issueId, status: "READY", securityStatus: "PASSED", contentHash: "b".repeat(64), securityReport: { version: "a".repeat(64), contentHash: "b".repeat(64), complete: true, findings: [], engines: { gitleaks: "fixture", clamav: "fixture" }, issues: [], scanMs: 1 }, framework: "PYTEST", storagePath: snapshotPath, sha256: sha } });
     const locked = await prisma.testCase.create({ data: { issueId, title: "locked", description: "test", given: "base", when: "patch", then: "pass", isApproved: true, testFilePath: "__bloodyroar__/locked.test.py", testCode: "locked test" } });
     bundleSha256 = testBundleSha256([locked]);
@@ -80,6 +80,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     }
     await reviewsJob.run(context());
     expect(await prisma.submissionReview.findFirst({ where: { submissionId } })).toMatchObject({ patchSha256, attempts: 1, ...(process.env.DOCKER_TESTS ? { status: "DONE" } : {}) });
+  });
+
+  test.each(["COMPLETED", "CANCELLED"] as const)("backfill skips a passing run on a %s bounty", async (status) => {
+    await prisma.testRun.create({ data: { issueId, submissionId, kind: "SUBMISSION", bundleSha256, patchSha256, status: "PASSED", createdAt: now } });
+    await prisma.issue.update({ where: { id: issueId }, data: { status } });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.count({ where: { submissionId } })).toBe(0);
+  });
+
+  test("backfill skips a passing run older than a day and picks a recent one", async () => {
+    await prisma.testRun.create({ data: { issueId, submissionId, kind: "SUBMISSION", bundleSha256, patchSha256, status: "PASSED", createdAt: new Date(now.getTime() - 25 * 3_600_000) } });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.count({ where: { submissionId } })).toBe(0);
+    await prisma.testRun.create({ data: { issueId, submissionId, kind: "SUBMISSION", bundleSha256, patchSha256, status: "PASSED", createdAt: new Date(now.getTime() - 23 * 3_600_000) } });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.count({ where: { submissionId } })).toBe(1);
   });
 
   test("a failing run queues no report", async () => {

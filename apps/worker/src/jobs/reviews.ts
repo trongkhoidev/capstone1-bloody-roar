@@ -96,9 +96,10 @@ export const reviewsJob: Job = {
         ) AS patch ON patch.sha256 = run."patchSha256"
         LEFT JOIN submission_reviews AS review ON review."submissionId" = run."submissionId" AND review."patchSha256" = run."patchSha256"
         WHERE run.kind = 'SUBMISSION' AND run.status = 'PASSED' AND run."createdAt" > ${new Date(now().getTime() - 24 * 3_600_000)} AND submission.status <> 'SUPERSEDED'
-          AND (review.id IS NULL OR (review.status = 'FAILED' AND (
+          AND (review.id IS NULL OR (review.status = 'FAILED' AND review.attempts < ${MAX_ATTEMPTS} AND (
             (review.error = ${PATCH_UNAVAILABLE} AND source."issueId" IS NOT NULL)
-            OR (review.error IN (${WORKER_LOST}, ${REPORT_FAILED}) AND review.attempts < ${MAX_ATTEMPTS})
+            OR review.error = ${WORKER_LOST}
+            OR (review.error = ${REPORT_FAILED} AND review."finishedAt" < ${new Date(now().getTime() - 60_000)})
           )))
         ORDER BY run."createdAt", run.id
         LIMIT 1

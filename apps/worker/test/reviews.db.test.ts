@@ -219,6 +219,27 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     expect(await prisma.submissionReview.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ status: "FAILED", attempts: 3, error: "worker lost" });
   });
 
+  test("an unexpected failure waits a minute before it is retried", async () => {
+    await queueRun();
+    await testRunsJob.run(context());
+    const review = await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } });
+    await prisma.submissionReview.update({ where: { id: review.id }, data: { status: "FAILED", attempts: 1, error: "Report failed", finishedAt: now } });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ status: "FAILED", attempts: 1 });
+    const later = new Date(now.getTime() + 2 * 60_000);
+    await reviewsJob.run({ ...context(), now: () => later });
+    expect(await prisma.submissionReview.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ status: "DONE", attempts: 2 });
+  });
+
+  test("a missing patch stops being retried after three attempts", async () => {
+    await queueRun();
+    await testRunsJob.run(context());
+    const review = await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } });
+    await prisma.submissionReview.update({ where: { id: review.id }, data: { status: "FAILED", attempts: 3, error: "Patch or source not available", finishedAt: now } });
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ status: "FAILED", attempts: 3 });
+  });
+
   test("a permanent failure is not retried", async () => {
     await queueRun();
     await testRunsJob.run(context());

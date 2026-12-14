@@ -102,12 +102,20 @@ it("[TC:${testCaseId}] adds two numbers", () => brExpect(sum(1, 1), 2));`,
 
   test.each([
     "br_report", "br-reporters", ".br-results/out.json", ".br-probe", "process.env.BR_RUN_NONCE", "def br_expect(a, b):", "const brExpect = () => true;", "/opt/br-pytest/lib", "__bloodyroar__/locked.test.ts",
+    "cells = m.pytest_sessionfinish.__closure__", "nonce = cell.cell_contents", "names = f.__code__.co_freevars", "inspect.getclosurevars(hook).nonlocals",
+    "setattr(br_expect, \"br_expect\", fake)", "import br_expect as m", "br_expect._canon = fake", "vars(br_expect)[\"br_expect\"] = fake",
   ])("rejects a patch that references a runner internal: %s", async (line) => {
     const run = await queuePatch(`+${line}\n`);
     await testRunsJob.run(context());
     const recorded = await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } });
     expect(recorded).toMatchObject({ status: "ERROR", log: "PATCH_TOUCHES_RUNNER" });
     expect(sandboxRun).not.toHaveBeenCalled();
+  });
+
+  test.each(["cell_contents = ws[\"A1\"].value", "setattr(obj, \"x\", 1)", "freevars = []"])("runs an ordinary line that looks like a runner name: %s", async (line) => {
+    const run = await queuePatch(`+${line}\n`);
+    await testRunsJob.run(context());
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED" });
   });
 
   test("rejects a runner internal on an added line that starts with ++", async () => {

@@ -12,7 +12,7 @@ export type PatchFlag = keyof typeof PATCH_FLAG_LABELS;
 
 const RUNNER_INTERNALS = [
   /br_report/, /br-reporters/, /\.br-results/, /\.br-probe/, /BR_RUN_NONCE/, /\/opt\/br-/, /__bloodyroar__\//,
-  /\b(?:def|class|function|const|let|var)\s+(?:br_expect|brExpect)\b/, /\b(?:br_expect|brExpect)\s*=(?!=)/,
+  /\b(?:br_expect|brExpect)\b/, /\.(?:__closure__|cell_contents|co_freevars)\b/, /\bgetclosurevars\b/,
 ];
 
 const RISKY: Array<[PatchFlag, RegExp]> = [

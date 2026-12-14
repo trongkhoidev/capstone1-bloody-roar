@@ -130,6 +130,20 @@ it("[TC:${testCaseId}] adds two numbers", () => brExpect(sum(1, 1), 2));`,
     expect(sandboxRun).not.toHaveBeenCalled();
   });
 
+  test("keeps scanning a hunk after a no-newline marker", async () => {
+    const run = await queuePatch("--- a/a.py\n+++ b/a.py\n@@ -1 +1,2 @@\n-a\n\\ No newline at end of file\n+b\n+++ br_report\n");
+    await testRunsJob.run(context());
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "ERROR", log: "PATCH_TOUCHES_RUNNER" });
+    expect(sandboxRun).not.toHaveBeenCalled();
+  });
+
+  test.each(["GIT binary patch\nliteral 15\nWcmeZBEJ@Wc%m4rY\n", "Binary files a/x.bin and b/x.bin differ\n"])("rejects a binary patch: %s", async (body) => {
+    const run = await queuePatch(`diff --git a/x.py b/x.py\nnew file mode 100644\nindex 0000000..1111111\n${body}`);
+    await testRunsJob.run(context());
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "ERROR", log: "PATCH_CONTAINS_BINARY" });
+    expect(sandboxRun).not.toHaveBeenCalled();
+  });
+
   test("ignores runner names in removed and context lines", async () => {
     const run = await queuePatch("@@ -1,2 +1,2 @@\n br_report\n-BR_RUN_NONCE\n+export const ok = 1;\n");
     await testRunsJob.run(context());

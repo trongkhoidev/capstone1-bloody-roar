@@ -34,6 +34,7 @@ export function patchLines(patch: string) {
       lines.push(raw);
       continue;
     }
+    if ((oldLines > 0 || newLines > 0) && raw.startsWith("\\")) { lines.push(null); continue; }
     oldLines = newLines = 0;
     const hunk = raw.match(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/);
     if (hunk) { oldLines = Number(hunk[1] ?? 1); newLines = Number(hunk[2] ?? 1); }

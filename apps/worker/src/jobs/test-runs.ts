@@ -49,7 +49,9 @@ export const testRunsJob: Job = {
         if (!patch || patch.sha256 !== run.patchSha256) throw new Error("No patch file");
         const bytes = await readAttachment(patch.fileUrl);
         if (createHash("sha256").update(bytes).digest("hex") !== run.patchSha256) throw new Error("Patch checksum mismatch");
-        const additions = patchLines(Buffer.from(bytes).toString("utf8"))
+        const lines = patchLines(Buffer.from(bytes).toString("utf8"));
+        if (lines.some((line) => line && /^(?:GIT binary patch|Binary files .* differ)$/.test(line))) throw new Error("PATCH_CONTAINS_BINARY");
+        const additions = lines
           .filter((line): line is string => !!line?.startsWith("+")).map((line) => line.slice(1))
           .filter((line) => sensitiveSourceFile("", line) && /["'][\w+/=-]{16,}["']|[:=]\s*[\w+/=-]{16,}\s*$/.test(line));
         if (additions.length) {
@@ -103,7 +105,7 @@ export const testRunsJob: Job = {
       }
     } catch (error) {
       const message = String(error instanceof Error ? error.message : error);
-      const known = /^(?:Source is not ready|Criteria changed|Source checksum mismatch|Draft changed|No patch file|Patch checksum mismatch|Criteria or source changed|PATCH_CONTAINS_SECRET [\w:-]+|PATCH_TOUCHES_RUNNER)$/.test(message);
+      const known = /^(?:Source is not ready|Criteria changed|Source checksum mismatch|Draft changed|No patch file|Patch checksum mismatch|Criteria or source changed|PATCH_CONTAINS_SECRET [\w:-]+|PATCH_TOUCHES_RUNNER|PATCH_CONTAINS_BINARY)$/.test(message);
       if (!known) log.warn({ runId: run.id, error: scanAndMask(message).content.slice(0, 4000) }, "Test run failed");
       await db.testRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: "ERROR", log: known ? message : "The test run could not finish. Try again.", finishedAt: now() } });
     } finally { await rm(temp, { recursive: true, force: true }); }

@@ -8,11 +8,13 @@ Người chạy đánh dấu `[x]` từng mục, ghi tên và ngày ở cuối.
 
 - [ ] S-905 (US-58) đã xanh: `bun run lint`, `bun run typecheck`, test web, worker, database, contracts, `bun run test:e2e:local`. **Ngày 2026-11-26: US-58 còn To Do.**
 - [ ] Máy có Docker (WSL Integration bật nếu dùng WSL), Bun, image `bloodyroar-test-runner:4` và `bloodyroar-test-runner-python:4`. Xem RUNBOOK, mục "Máy demo", phần "Một lần".
+- [ ] Worker có image `bloodyroar-source-guard:1` và chữ ký ClamAV trong `.data/clamav` (RUNBOOK, mục "Source security guard").
 - [ ] `.env` trỏ Postgres local (`localhost:5433`), **không trỏ Supabase** (G-17). `local-up.sh` seed với `ALLOW_REMOTE_DB=1`, nên kiểm bằng mắt trước khi chạy.
 
 ## 1. Migration
 
 - [ ] `bun run --cwd packages/database db:migrate:prod` rồi `prisma migrate status` báo "up to date" (RUNBOOK, mục "Deploy có migration").
+- [ ] Áp migration `20261211010000_source_security_guard` sau khi guard sẵn sàng.
 - [ ] Có đủ các migration mới:
   - `20261118090000_source_snapshot_file_tree` (S-404, `fileTree`)
   - `20261125120000_attachment_rejected_status` (C-1, `REJECTED`)
@@ -27,6 +29,7 @@ Người chạy đánh dấu `[x]` từng mục, ghi tên và ngày ở cuối.
 - [ ] `ALERT_WEBHOOK_URL`: điền nếu có kênh nhận cảnh báo; để trống thì cảnh báo chỉ ghi log.
 - [ ] `INDEXER_REORG_WINDOW`: để mặc định (64).
 - [ ] `AUTH_PRIVATE_KEY` sinh riêng cho máy demo; `ADMIN_WALLETS` là tài khoản Hardhat #1.
+- [ ] Sau khi worker khởi động, chạy truy vấn `SELECT status, "securityStatus", count(*) FROM source_snapshots GROUP BY 1, 2;` và kiểm không còn `PENDING` kéo dài.
 
 ## 3. Khởi động
 

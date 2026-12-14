@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
@@ -57,14 +57,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("so
     await sourceSnapshotJob.run(ctx);
     const source = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { issueId } });
     expect(source.status, source.error ?? "").toBe("READY");
-    completeAI.mockResolvedValueOnce({ text: JSON.stringify({ testCases: [
+    const checks = [
       { name: "bug", expression: "sum(2,3)", expected: "5", expectBaseFail: true },
       { name: "zero", expression: "sum(0,0)", expected: "0", expectBaseFail: false },
       { name: "export", expression: "typeof sum", expected: '\"function\"', expectBaseFail: false },
-    ].map((c) => ({ title: `Check ${c.name}`, description: "Verify addition behavior", given: "a sum function", when: "adding two numbers", then: "the result is correct", priority: "NORMAL", expectBaseFail: c.expectBaseFail, testFilePath: `__bloodyroar__/${c.name}.test.ts`, testCode: `import {test} from "vitest"; import { brExpect } from "/br-reporters/br_expect.mjs"; import {sum} from "../sum"; test("[TC:{{ID}}] ${c.name}",()=>brExpect(${c.expression}, ${c.expected}));` })) }) });
+    ];
+    completeAI.mockResolvedValueOnce({ text: JSON.stringify({ testCases: checks.map((c) => ({ title: `Criterion ${c.name}`, description: "Verify addition behavior", given: "a sum function", when: "adding two numbers", then: "the result is correct", priority: "NORMAL" })) }) });
     expect((await call(`mutation($id: String!) { generateTestCases(issueId: $id) { id } }`, client, { id: issueId })).errors).toBeUndefined();
-    expect(completeAI.mock.calls[0]?.[0].messages[1].content).toContain("sum.ts");
-    const cases = await prisma.testCase.findMany({ where: { issueId } });
+    expect(completeAI.mock.calls[0]?.[0].messages[1].content).not.toContain(fixture["sum.ts"]);
+    const drafts = await prisma.testCase.findMany({ where: { issueId } });
+    expect(drafts).toHaveLength(3);
+    expect(drafts.every((c) => c.testCode === null)).toBe(true);
+    expect(await prisma.testRun.count({ where: { issueId } })).toBe(0);
+    const cases = await Promise.all(checks.map((c) => {
+      const id = randomUUID();
+      return prisma.testCase.create({ data: {
+        id, issueId, title: `Check ${c.name}`, description: "Verify addition behavior", given: "a sum function", when: "adding two numbers", then: "the result is correct",
+        expectBaseFail: c.expectBaseFail, testFilePath: `__bloodyroar__/${c.name}.test.ts`,
+        testCode: `import {test} from "vitest"; import { brExpect } from "/br-reporters/br_expect.mjs"; import {sum} from "../sum"; test("[TC:${id}] ${c.name}",()=>brExpect(${c.expression}, ${c.expected}));`,
+      } });
+    }));
     expect(cases.every((c) => c.testCode?.includes(`[TC:${c.id}]`))).toBe(true);
     const wrong = await prisma.testCase.create({ data: {
       issueId, title: "Missing module", description: "An import error is not a regression",

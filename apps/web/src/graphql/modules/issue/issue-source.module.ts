@@ -6,7 +6,7 @@ import { validSourceRef, validSourceRepo, retryableSource } from "@bloody-roar/s
 import { builder } from "../../builder";
 import { requireAuth } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
-import { lockCriteriaIssue } from "../ai/ai.module";
+import { lockCriteriaIssue, lockSourceIssue } from "../ai/ai.module";
 
 const SourceFileRef = builder.objectRef<{ path: string; size: number }>("SourceFile").implement({
   fields: (t) => ({ path: t.exposeString("path"), size: t.exposeInt("size") }),
@@ -121,8 +121,7 @@ builder.mutationField("retryIssueSource", (t) => t.prismaField({
   resolve: async (query, _, { issueId, id, attempt }, ctx) => {
     const user = requireAuth(ctx);
     return ctx.db.$transaction(async (tx) => {
-      await lockCriteriaIssue(tx, issueId, user.id);
-      const source = await tx.sourceSnapshot.findUnique({ where: { issueId } });
+      const source = await lockSourceIssue(tx, issueId, user.id);
       if (source?.id !== id) throw gqlError("Source has changed. Refresh its status.", "CONFLICT");
       if (source.attempt === attempt + 1 && source.attempts > 0 && ["PENDING", "PROCESSING"].includes(source.status))
         return tx.sourceSnapshot.findUniqueOrThrow({ ...query, where: { id } });
@@ -141,8 +140,7 @@ builder.mutationField("acknowledgeSourceWarnings", (t) => t.prismaField({
   resolve: async (query, _, args, ctx) => {
     const user = requireAuth(ctx), issueId = String(args.issueId);
     return ctx.db.$transaction(async tx => {
-      await lockCriteriaIssue(tx, issueId, user.id);
-      const source = await tx.sourceSnapshot.findUnique({ where: { issueId } });
+      const source = await lockSourceIssue(tx, issueId, user.id);
       const report = source?.securityReport as SecurityReport | null;
       if (!source || source.attempt !== args.attempt || source.securityStatus !== "WARNING" || source.status !== "FAILED" || !report?.complete || report.version !== args.version || !source.contentHash || source.contentHash !== report.contentHash || !source.storagePath)
         throw gqlError("Source report changed or cannot be acknowledged", "CONFLICT");

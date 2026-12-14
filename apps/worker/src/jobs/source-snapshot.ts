@@ -175,7 +175,7 @@ export const sourceSnapshotJob: Job = {
       let commitSha: string | null = null;
       await chmod(temp, 0o777);
       await mkdir(work);
-      if (snapshot.acknowledgement && snapshot.storagePath && snapshot.sha256) {
+      if (snapshot.storagePath && snapshot.sha256) {
         const bytes = await readFile(snapshot.storagePath);
         if (createHash("sha256").update(bytes).digest("hex") !== snapshot.sha256) throw new Error("Source checksum mismatch");
         await extractArchive(snapshot.storagePath, work);

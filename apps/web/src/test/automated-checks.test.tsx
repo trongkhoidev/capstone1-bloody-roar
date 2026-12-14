@@ -253,6 +253,25 @@ it("re-reads without screenshots when the owner says to ignore them and asks onc
   expect(request.mock.calls.filter(([query]) => String(query).includes("AnalyzeBugForTests"))[1]![1]).toMatchObject({ expectedResult: "fee(100) should return 2.5", ignoreImages: true });
 });
 
+it("keeps ignoring the screenshot through a clarification round", async () => {
+  const replies = [
+    { session: "s1", calls: [call], images: { count: 1, status: "READ" }, imageQuestion: "Same bug?" },
+    { session: "s1", calls: [], questions: [{ id: "Q1", text: "What amount shows the bug?" }], images: { count: 0, status: "IGNORED" } },
+    { session: "s1", calls: [{ ...call, expected: "2.5" }], images: { count: 0, status: "IGNORED" } },
+  ];
+  mock({ override: { AnalyzeBugForTests: () => ({ analyzeBugForTests: JSON.stringify(replies.shift()) }) } });
+  const dialog = await generate();
+  fireEvent.click(within(dialog).getByRole("radio", { name: "No, ignore the screenshot" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Write tests" }));
+  const clarify = await screen.findByRole("dialog", { name: "AI needs one more detail" });
+  fireEvent.change(within(clarify).getByLabelText("Your answer to question 1"), { target: { value: "100 USDC" } });
+  fireEvent.click(within(clarify).getByRole("button", { name: "Continue" }));
+  await screen.findByRole("dialog", { name: /quick question/ });
+  expect(analyses()).toHaveLength(3);
+  expect(analyses()[1]).toMatchObject({ ignoreImages: true });
+  expect(analyses()[2]).toMatchObject({ ignoreImages: true, session: "s1" });
+});
+
 it("keeps waiting past three minutes while the runner works through the calls one by one", async () => {
   const start = Date.now();
   let reads = 0;

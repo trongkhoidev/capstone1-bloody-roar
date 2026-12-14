@@ -69,6 +69,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
   const [clarify, setClarify] = useState<AiQuestion[]>([]);
   const [answers, setAnswers] = useState<ClientAnswer[]>([]);
   const [session, setSession] = useState<string | null>(null);
+  const [ignoreImages, setIgnoreImages] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [legacyDraft, setLegacyDraft] = useState<LegacyDraft | null>(null);
   const [recovering, setRecovering] = useState(false);
@@ -174,12 +175,15 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     }
     stuck("PROBES_FAILED", failures);
   };
-  const analyze = (text: string, given = answers, ignoreImages = false) => work((signal) => pass(signal, text, given, session, { ignoreImages }));
-  const generateFresh = () => { setAnswers([]); setSession(null); void work((signal) => pass(signal, expected.trim(), [], null, {})); };
+  const analyze = (text: string, given = answers, ignoreImages = false) => {
+    setIgnoreImages(ignoreImages);
+    return work((signal) => pass(signal, text, given, session, { ignoreImages }));
+  };
+  const generateFresh = () => { setAnswers([]); setSession(null); setIgnoreImages(false); void work((signal) => pass(signal, expected.trim(), [], null, {})); };
   const answerClarify = (pairs: ClientAnswer[]) => {
     const given = [...answers, ...pairs].slice(-9);
     setAnswers(given);
-    void work((signal) => pass(signal, expected.trim(), given, session, {}));
+    void work((signal) => pass(signal, expected.trim(), given, session, { ignoreImages }));
   };
   const recover = () => work(async (signal) => {
     const example = stored?.examples.find((e) => e.id === recoveryId);

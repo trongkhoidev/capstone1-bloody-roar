@@ -251,7 +251,7 @@ export function UserMenu() {
             <div className="mt-2 flex items-center justify-between text-xs pt-2 border-t border-[var(--line)]">
               <span className="text-[var(--ink-3)]">{t("reputation")}:</span>
               <span className="font-semibold text-[var(--ink)] flex items-center gap-1">
-                <span className="text-[var(--gold)]">⭐</span> {user.reputationScore.toFixed(1)} / 6
+                <span className="text-[var(--gold)]">⭐</span> {user.reputationScore.toFixed(1)} / 5
               </span>
             </div>
             <div className="mt-1 flex items-center justify-between text-xs">

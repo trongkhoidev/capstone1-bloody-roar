@@ -166,6 +166,27 @@ test("lists the chosen files and their folders before the rest, at most 200", ()
 test("reads acceptance criteria under an English or Vietnamese heading and stops at the next heading", () => {
   expect(acceptanceCriteria("Bug.\n\n### Yêu cầu nghiệm thu\n\n- Áp event theo thứ tự.\n* Event trùng áp một lần.\n1. Thiếu version ném `GapError`.\n\n### Cách tái hiện\n\n- not a criterion")).toEqual(["Áp event theo thứ tự.", "Event trùng áp một lần.", "Thiếu version ném `GapError`."]);
   expect(acceptanceCriteria("## Acceptance criteria\n- one\n- two")).toEqual(["one", "two"]);
+  expect(acceptanceCriteria("**Acceptance criteria**\n- bold item")).toEqual(["bold item"]);
+  expect(acceptanceCriteria("**Acceptance criteria:**\n- inner colon")).toEqual(["inner colon"]);
+  expect(acceptanceCriteria("**Acceptance criteria**:\n- outer colon")).toEqual(["outer colon"]);
+  expect(acceptanceCriteria("Acceptance criteria:\n- colon item")).toEqual(["colon item"]);
+  expect(acceptanceCriteria("**Yêu cầu nghiệm thu**\n- vi item")).toEqual(["vi item"]);
+  expect(acceptanceCriteria("Tiêu chí nghiệm thu:\n- vi colon item")).toEqual(["vi colon item"]);
+  expect(acceptanceCriteria("This sentence mentions acceptance criteria: but is not a heading.\n- ignored")).toEqual([]);
+  expect(acceptanceCriteria("**Acceptance criteria**\n- included\n**Out of scope**\n- excluded")).toEqual(["included"]);
+  expect(acceptanceCriteria("Acceptance criteria:\n- included\nOut of scope:\n- excluded")).toEqual(["included"]);
+  expect(acceptanceCriteria("## Acceptance criteria\nThe fix is done when:\n- totals match\n- no double charge")).toEqual(["totals match", "no double charge"]);
+  expect(acceptanceCriteria("## Acceptance criteria\n**Must**\n- first")).toEqual(["first"]);
+  expect(acceptanceCriteria("## Acceptance criteria\n- A\nEdge cases:\n- B\n**Security**\n- C\n## Out of scope\n- D")).toEqual(["A", "B", "C"]);
+  expect(acceptanceCriteria("Acceptance criteria:\nTBD with the team.\nSteps to reproduce:\n1. open cart\n2. click pay")).toEqual([]);
+  expect(acceptanceCriteria("**Acceptance criteria**\n- a\n  wrapped detail\n- b\n\nNotes\n- unrelated")).toEqual(["a", "b"]);
+  expect(acceptanceCriteria("**Acceptance criteria**\nThe fix is done when:\n- totals match\n- no double charge")).toEqual(["totals match", "no double charge"]);
+  expect(acceptanceCriteria("**Acceptance criteria**\nTBD\n\nSteps to reproduce\n1. open cart\n2. pay")).toEqual([]);
+  expect(acceptanceCriteria("**Acceptance criteria**\n- Login works with\nemail and password\n- Logout works")).toEqual(["Login works with", "Logout works"]);
+  expect(acceptanceCriteria("Acceptance criteria:\n- a\nNote: b is optional\n- b")).toEqual(["a", "b"]);
+  expect(acceptanceCriteria("Acceptance criteria:\n- a\n\n- b")).toEqual(["a", "b"]);
+  expect(acceptanceCriteria("Fix checkout.\n\n## Acceptance criteria\nSee below\n\n## Acceptance criteria\n- Decline expired card")).toEqual(["Decline expired card"]);
+  expect(acceptanceCriteria("## Acceptance criteria\n- Login works\n  Example:\n  - user a@b\n- Logout works")).toEqual(["Login works", "user a@b", "Logout works"]);
   expect(acceptanceCriteria("## Requirements\n- Python 3.11\n\n## Acceptance criteria\n- fee(199) is 5")).toEqual(["fee(199) is 5"]);
   expect(acceptanceCriteria("## Requirements\n- Python 3.11")).toEqual([]);
   expect(acceptanceCriteria("No criteria here.\n- a list without a heading")).toEqual([]);

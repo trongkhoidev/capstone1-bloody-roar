@@ -121,4 +121,44 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Source inventory on the test da
       await prisma.issue.deleteMany({ where: { id: fresh } });
     }
   });
+  it.each(["COMPLETED", "CANCELLED"] as const)("rejects pinned source retries for %s bounties", async (status) => {
+    const issue = await prisma.issue.create({ data: { title: "Closed source", description: "Pinned recovery", category: "BUG_FIX", status, clientId: owner.id, tokenId, bountyAmount: 1 } });
+    const source = await prisma.sourceSnapshot.create({ data: { issueId: issue.id, status: "FAILED", securityStatus: "INCOMPLETE", errorCode: "SECURITY_INCOMPLETE", storagePath: "/tmp/pinned.tar.gz", sha256: "c".repeat(64) } });
+    const retry = `mutation($issueId:String!,$id:String!,$attempt:Int!){ retryIssueSource(issueId:$issueId,id:$id,attempt:$attempt){ status } }`;
+    const result = await execute(retry, { user: owner, db: prisma }, { issueId: issue.id, id: source.id, attempt: source.attempt });
+    const saved = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { id: source.id } });
+    await prisma.issue.delete({ where: { id: issue.id } });
+    expect(result.errors?.[0]?.extensions?.code).toBe("ISSUE_NOT_EDITABLE");
+    expect(saved).toEqual(source);
+  });
+  it("lets only the owner retry and acknowledge pinned source after assignment while replacements stay locked", async () => {
+    const issue = await prisma.issue.create({ data: { title: "Assigned source", description: "Pinned recovery", category: "BUG_FIX", status: "IN_PROGRESS", clientId: owner.id, tokenId, bountyAmount: 1 } });
+    const report = { complete: true, version: "a".repeat(64), contentHash: "b".repeat(64), findings: [], engines: {}, issues: [], scanMs: 1 };
+    const source = await prisma.sourceSnapshot.create({ data: { issueId: issue.id, status: "FAILED", securityStatus: "INCOMPLETE", errorCode: "SECURITY_INCOMPLETE", attempts: 0, storagePath: "/tmp/pinned.tar.gz", sha256: "c".repeat(64) } });
+    const retry = `mutation($issueId:String!,$id:String!,$attempt:Int!){ retryIssueSource(issueId:$issueId,id:$id,attempt:$attempt){ status } }`;
+    const ack = `mutation($issueId:ID!,$attempt:Int!,$version:String!){ acknowledgeSourceWarnings(issueId:$issueId,attempt:$attempt,version:$version){ status } }`;
+    const replace = `mutation($issueId:ID!){ setIssueSource(issueId:$issueId,repoUrl:"https://github.com/example/replacement"){ status } }`;
+    const ctx = { user: owner, db: prisma }, outsider = { user: { ...owner, id: "outsider" }, db: prisma };
+    try {
+      const args = { issueId: issue.id, id: source.id, attempt: source.attempt };
+      expect((await execute(retry, outsider, args)).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+      const retried = await execute(retry, ctx, args);
+      expect(retried.errors).toBeUndefined();
+      expect(retried.data?.retryIssueSource).toEqual({ status: "PENDING" });
+      expect((await execute(replace, ctx, args)).errors?.[0]?.extensions?.code).toBe("ISSUE_NOT_EDITABLE");
+      await prisma.sourceSnapshot.update({ where: { id: source.id }, data: { status: "FAILED", securityStatus: "WARNING", securityReport: report, contentHash: report.contentHash } });
+      const warningArgs = { issueId: issue.id, attempt: source.attempt + 1, version: report.version };
+      expect((await execute(ack, outsider, warningArgs)).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+      const acknowledged = await execute(ack, ctx, warningArgs);
+      expect(acknowledged.errors).toBeUndefined();
+      expect(acknowledged.data?.acknowledgeSourceWarnings).toEqual({ status: "PENDING" });
+      expect((await execute(replace, ctx, args)).errors?.[0]?.extensions?.code).toBe("ISSUE_NOT_EDITABLE");
+      expect(await prisma.issue.findUniqueOrThrow({ where: { id: issue.id } })).toMatchObject({ termsVersion: issue.termsVersion });
+      await prisma.sourceSnapshot.update({ where: { id: source.id }, data: { status: "FAILED", sha256: null } });
+      expect((await execute(retry, ctx, { ...args, attempt: warningArgs.attempt })).errors?.[0]?.extensions?.code).toBe("ISSUE_NOT_EDITABLE");
+      expect((await execute(ack, ctx, warningArgs)).errors?.[0]?.extensions?.code).toBe("ISSUE_NOT_EDITABLE");
+    } finally {
+      await prisma.issue.delete({ where: { id: issue.id } });
+    }
+  });
 });

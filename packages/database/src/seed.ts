@@ -198,7 +198,7 @@ Convert the Figma design to a pixel-perfect, responsive pricing page.
       category: IssueCategory.AUDIT,
       status: IssueStatus.OPEN,
       bountyAmount: 1250,
-      requiredSkills: ["Solidity", "Security", "EIP-712"],
+      requiredSkills: ["Solidity", "Smart contract security", "EIP-712"],
       difficulty: "Hard",
       timeEstimate: "4-6 days",
       viewCount: 286,

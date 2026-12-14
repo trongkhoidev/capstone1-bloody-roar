@@ -94,17 +94,25 @@ export async function rankFocusFiles(paths: string[], hints: string[], read: (fi
   return chosen;
 }
 
-const HEADING = /^#{1,6}\s*(?:yêu cầu nghiệm thu|tiêu chí nghiệm thu|acceptance criteria)\b.*$/im;
+const HEADING = /^(?:#{1,6}\s*(?:yêu cầu nghiệm thu|tiêu chí nghiệm thu|acceptance criteria)\b.*|\*\*(?:yêu cầu nghiệm thu|tiêu chí nghiệm thu|acceptance criteria):?\*\*:?\s*|(?:yêu cầu nghiệm thu|tiêu chí nghiệm thu|acceptance criteria):\s*)$/gim;
 
 export function acceptanceCriteria(description: string): string[] {
-  const heading = HEADING.exec(description);
-  if (!heading) return [];
-  const after = description.slice(heading.index + heading[0].length).split("\n");
-  const items: string[] = [];
-  for (const line of after) {
-    if (/^#{1,6}\s/.test(line)) break;
-    const item = /^\s*(?:[-*+]|\d+[.)])\s+(.+)$/.exec(line);
-    if (item) items.push(item[1]!.trim().slice(0, 300));
+  for (const heading of description.matchAll(HEADING)) {
+    const items: string[] = [];
+    let lead = 0, gap = false;
+    for (const line of description.slice(heading.index + heading[0].length).split("\n")) {
+      const item = /^\s*(?:[-*+]|\d+[.)])\s+(.+)$/.exec(line);
+      if (item) {
+        items.push(item[1]!.trim().slice(0, 300));
+        gap = false;
+        continue;
+      }
+      if (/^#{1,6}\s/.test(line)) break;
+      if (heading[0].startsWith("#")) continue;
+      if (!line.trim()) { gap = true; continue; }
+      if (items.length ? gap || /^(?:\*\*[^*]+\*\*|[^\s:][^:\n]{0,79}:)\s*$/.test(line) : lead++) break;
+    }
+    if (items.length) return items.slice(0, 20);
   }
-  return items.slice(0, 20);
+  return [];
 }

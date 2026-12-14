@@ -38,7 +38,8 @@ export function observeSourceSecurity(db: Pick<PrismaClient, "sourceSnapshot">, 
   const previous = parseSecurityReport(source.securityReport);
   return async report => {
     const decision = securityDecision(report.findings, report.complete);
-    const quarantine = decision === "BLOCKED" || decision === "INCOMPLETE" || decision === "WARNING" && report.version !== previous?.version;
+    if (decision === "INCOMPLETE") return;
+    const quarantine = decision === "BLOCKED" || decision === "WARNING" && report.version !== previous?.version;
     const saved = await db.sourceSnapshot.updateMany({ where: { id: source.id, attempt: source.attempt, sha256: source.sha256, storagePath: source.storagePath, status: "READY" }, data: {
       securityStatus: decision, securityReport: report as unknown as Prisma.InputJsonValue, contentHash: report.contentHash || null,
       ...(decision === "PASSED" || quarantine ? { acknowledgement: null, acknowledgedBy: null, acknowledgedAt: null } : {}),

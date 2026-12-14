@@ -1,5 +1,7 @@
 import { AssertionError } from "node:assert";
 
+const stringify = JSON.stringify;
+
 function canon(value, path) {
   if (value === null) return ["z"];
   const kind = typeof value;
@@ -14,10 +16,10 @@ function canon(value, path) {
   throw new AssertionError({ message: `Unsupported value of type ${kind} at ${path || "result"}`, actual: kind, expected: "plain value", operator: "brExpect" });
 }
 
-const show = (value) => typeof value === "bigint" ? `${value}n` : typeof value === "number" ? String(value) : JSON.stringify(value);
+const show = (value) => typeof value === "bigint" ? `${value}n` : typeof value === "number" ? String(value) : stringify(value);
 
 export function brExpect(actual, expected) {
-  const left = JSON.stringify(canon(actual, ""));
-  const right = JSON.stringify(canon(expected, ""));
+  const left = stringify(canon(actual, ""));
+  const right = stringify(canon(expected, ""));
   if (left !== right) throw new AssertionError({ message: `expected ${show(actual)} to deeply equal ${show(expected)}`, actual: left, expected: right, operator: "brExpect" });
 }

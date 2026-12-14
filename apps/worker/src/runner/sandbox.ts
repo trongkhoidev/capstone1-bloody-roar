@@ -271,7 +271,7 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
         const name = entry.slice(entry.indexOf("\t", entry.indexOf("\t") + 1) + 1);
         const paths = name ? [name] : [fields[++i] ?? "", fields[++i] ?? ""];
         // Vitest 2.1.9 also loads workspace files with --config, so patches must not change them.
-        if (paths.some((p) => /^(?:conftest\.py|pytest\.ini|sitecustomize\.py|usercustomize\.py|vitest\.config\..+|vite\.config\..+|vitest\.workspace\..+)$/.test(path.posix.basename(p)))) {
+        if (paths.some((p) => /^(?:conftest\.py|pytest\.ini|sitecustomize\.py|usercustomize\.py|vitest\.config\..+|vite\.config\..+|vitest\.workspace\..+|br_(?:expect|report)\..+)$/.test(path.posix.basename(p)) || p.split("/").includes("br-reporters"))) {
           log += "PATCH_TOUCHES_RUNNER_CONFIG"; return finish("error");
         }
       }
@@ -324,7 +324,7 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
       await rm(path.join(work, testConfig), { recursive: true, force: true });
       const load = projectConfig ? `(await import(${JSON.stringify("./" + projectConfig)})).default` : "{}";
       for (const name of await readdir(work)) if (/^vitest\.(?:workspace|projects)\./.test(name)) await rm(path.join(work, name), { recursive: true, force: true });
-      await writeFile(path.join(work, testConfig), `import RunReporter from "/br-reporters/vitest.mjs"; import { readFileSync, closeSync } from "node:fs"; let nonce = ""; try { nonce = readFileSync(3, "utf8").trim(); closeSync(3); } catch {} const reporter = new RunReporter(nonce); export default async (env) => { const project = ${load}; const config = (await (typeof project === "function" ? project(env) : project)) ?? {}; const test = config.test ?? {}; return { resolve: config.resolve, test: { alias: test.alias, environment: ["node", "jsdom", "happy-dom"].includes(test.environment) ? test.environment : "node", reporters: [reporter], include: ${JSON.stringify(input.files.map((f) => f.path))} } }; };`);
+      await writeFile(path.join(work, testConfig), `import RunReporter from "/br-reporters/vitest.mjs"; import { readFileSync, closeSync } from "node:fs"; let nonce = ""; try { nonce = readFileSync(3, "utf8").trim(); closeSync(3); } catch {} const reporter = new RunReporter(nonce); export default async (env) => { const project = ${load}; const config = (await (typeof project === "function" ? project(env) : project)) ?? {}; const test = config.test ?? {}; return { resolve: config.resolve, test: { alias: test.alias, environment: ["node", "jsdom", "happy-dom"].includes(test.environment) ? test.environment : "node", reporters: [reporter], setupFiles: ["/br-reporters/br_expect.mjs"], include: ${JSON.stringify(input.files.map((f) => f.path))} } }; };`);
     } else {
       testConfig = ".br-pytest.ini";
       await rm(path.join(work, testConfig), { recursive: true, force: true });
@@ -336,7 +336,9 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
     timings.importCollectionExecutionMs = performance.now() - executionStart;
     log = (log + result.log).slice(-20_000);
     if (result.timedOut) return finish("timeout");
-    const text = reportText.trim().split("\n").pop() ?? "";
+    const lines = reportText.trim().split("\n");
+    const text = lines[0] ?? "";
+    if (lines.length > 1) { log = (log + "\nMultiple test reports").slice(-20_000); return finish("error"); }
     if (!text) { log = (log + "\nNo test report: the test process exited early").slice(-20_000); return finish("error"); }
     if (reportText.length > 2_000_000) throw new Error("Invalid or oversized test report");
     const results = readRunReport(text, nonce, input.files, result.code);

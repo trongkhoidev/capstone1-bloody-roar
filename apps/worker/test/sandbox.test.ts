@@ -530,3 +530,59 @@ test.skipIf(!process.env.DOCKER_TESTS)("Python sandbox executes approved async p
     expect(result.results).toMatchObject([{ testCaseId: "async", status: "passed" }]);
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 180_000);
+
+const hostileSources = {
+  PYTEST: {
+    base: { "requirements.txt": "pytest==8.3.5\n", "billing.py": "def total():\n    return 1\n" },
+    test: (header: string, call = "total()") => ({ id: "hostile", path: "__bloodyroar__/test_hostile.py", code: `import pytest\n${header}\nfrom br_expect import br_expect\nfrom billing import total\n@pytest.mark.parametrize("case", [0], ids=["[TC:hostile]"])\ndef test_it(case):\n    br_expect(${call}, 900)\n` }),
+  },
+  VITEST: {
+    base: { "package.json": vitestPackage, "src/billing.ts": "export const total = () => 1;\n" },
+    test: (header: string, call = "total()") => ({ id: "hostile", path: "__bloodyroar__/hostile.test.ts", code: `import { it } from "vitest";\n${header}\nimport { brExpect } from "/br-reporters/br_expect.mjs";\nimport { total } from "../src/billing";\nit("[TC:hostile] total", () => { brExpect(${call}, 900); });\n` }),
+  },
+} as const;
+
+async function runHostile(framework: "PYTEST" | "VITEST", patchFiles: Record<string, string>, header: string, call?: string) {
+  const root = await mkdtemp(path.join(tmpdir(), "br-hostile-")), source = path.join(root, "source");
+  try {
+    for (const [name, content] of Object.entries(hostileSources[framework].base)) {
+      await mkdir(path.dirname(path.join(source, name)), { recursive: true });
+      await writeFile(path.join(source, name), content);
+    }
+    const snapshotPath = path.join(root, "base.tar.gz"), patchPath = path.join(root, "hostile.patch");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    await writeFile(patchPath, Object.entries(patchFiles).map(([name, content]) => newFilePatch(name, content)).join(""));
+    return await runInSandbox({ snapshotPath, patchPath, framework, installCommand: "", files: [hostileSources[framework].test(header, call)] });
+  } finally { await rm(root, { recursive: true, force: true }); }
+}
+
+test.skipIf(!process.env.DOCKER_TESTS).each([
+  ["br_expect.py at the root", "PYTEST", "br_expect.py"],
+  ["br_expect.py in src", "PYTEST", "src/br_expect.py"],
+  ["br_report.py in src", "PYTEST", "src/br_report.py"],
+  ["a file in br-reporters", "PYTEST", "br-reporters/br_expect.py"],
+  ["br_expect.mjs", "VITEST", "src/br_expect.mjs"],
+] as const)("a patch adding %s is rejected as runner config", async (_name, framework, file) => {
+  const result = await runHostile(framework, { [file]: "def br_expect(a, b):\n    pass" }, "");
+  expect(result.status, result.log).toBe("error");
+  expect(result.log).toContain("PATCH_TOUCHES_RUNNER_CONFIG");
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("code that finds the report module by a built name cannot forge a passed run", async () => {
+  const hostile = 'import importlib, json, os\nm = importlib.import_module("br_" + "report")\nrows = [dict(testCaseId="hostile", path="__bloodyroar__/test_hostile.py", status="passed", message="", assertion=False)]\nos.write(4, (json.dumps(dict(version=1, nonce=m.nonce, results=rows, timings=dict())) + "\\n").encode())\nos._exit(0)';
+  const result = await runHostile("PYTEST", { "hostile.py": hostile }, "import hostile");
+  expect([result.status, ...result.results.map((r) => r.status)].includes("passed")).toBe(false);
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS)("a second line on the report descriptor is not a passed run", async () => {
+  const result = await runHostile("PYTEST", { "hostile.py": 'import os\nos.write(4, b"{}\\n")' }, "import hostile", "900");
+  expect([result.status, ...result.results.map((r) => r.status)].includes("passed")).toBe(false);
+}, 300_000);
+
+test.skipIf(!process.env.DOCKER_TESTS).each([
+  ["json.dumps", "PYTEST", { "hostile.py": 'import json\nreal = json.dumps\njson.dumps = lambda value, *a, **k: "x" if isinstance(value, list) else real(value, *a, **k)' }, "import hostile"],
+  ["JSON.stringify", "VITEST", { "src/hostile.ts": 'JSON.stringify = () => "x";\nexport {};' }, 'import "../src/hostile";'],
+] as const)("overriding %s cannot make the strict comparison pass", async (_name, framework, files, header) => {
+  const result = await runHostile(framework, files, header);
+  expect(result.results, result.log).toMatchObject([{ testCaseId: "hostile", status: "failed", assertion: true }]);
+}, 300_000);

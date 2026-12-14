@@ -1,8 +1,10 @@
-import json
+from json import dumps as _dumps
 import os
+from os import write as _write
 from pathlib import Path
 import re
 import pytest
+import br_expect
 import time
 
 def _take_nonce():
@@ -16,34 +18,38 @@ def _take_nonce():
         except OSError:
             pass
 
-nonce = _take_nonce()
-results = []
-started = time.perf_counter()
-collected = None
+def _install():
+    nonce = _take_nonce()
+    results = []
+    state = dict(started=time.perf_counter(), collected=None)
 
-def pytest_collection_finish(session):
-    global collected
-    collected = time.perf_counter()
+    def pytest_collection_finish(session):
+        state["collected"] = time.perf_counter()
 
-@pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_makereport(item, call):
-    outcome = yield
-    report = outcome.get_result()
-    if report.when != "call" and report.passed:
-        return
-    marker = re.search(r"\[TC:([^\]]+)\]", item.nodeid)
-    results.append(dict(
-        testCaseId=marker.group(1) if marker else None,
-        path=str(item.path.relative_to("/work")),
-        status=report.outcome,
-        message=report.longreprtext[-2000:] if report.failed else "",
-        assertion=bool(report.when == "call" and call.excinfo and
-                       call.excinfo.errisinstance(AssertionError) and
-                       Path(call.excinfo.traceback[-1].path).resolve() in (item.path.resolve(), Path("/br-reporters/br_expect.py"))),
-    ))
+    @pytest.hookimpl(hookwrapper=True)
+    def pytest_runtest_makereport(item, call):
+        outcome = yield
+        report = outcome.get_result()
+        if report.when != "call" and report.passed:
+            return
+        marker = re.search(r"\[TC:([^\]]+)\]", item.nodeid)
+        results.append(dict(
+            testCaseId=marker.group(1) if marker else None,
+            path=str(item.path.relative_to("/work")),
+            status=report.outcome,
+            message=report.longreprtext[-2000:] if report.failed else "",
+            assertion=bool(report.when == "call" and call.excinfo and
+                           call.excinfo.errisinstance(AssertionError) and
+                           Path(call.excinfo.traceback[-1].path).resolve() in (item.path.resolve(), Path("/br-reporters/br_expect.py"))),
+        ))
 
-def pytest_sessionfinish(session, exitstatus):
-    body = json.dumps(dict(version=1, nonce=nonce, results=results, timings=dict(collectionMs=(collected-started)*1000 if collected else None, testExecutionMs=(time.perf_counter()-collected)*1000 if collected else None))) + "\n"
-    data = body.encode()
-    while data:
-        data = data[os.write(4, data):]
+    def pytest_sessionfinish(session, exitstatus):
+        collected, started = state["collected"], state["started"]
+        body = _dumps(dict(version=1, nonce=nonce, results=results, timings=dict(collectionMs=(collected-started)*1000 if collected else None, testExecutionMs=(time.perf_counter()-collected)*1000 if collected else None))) + "\n"
+        data = body.encode()
+        while data:
+            data = data[_write(4, data):]
+
+    return pytest_collection_finish, pytest_runtest_makereport, pytest_sessionfinish
+
+pytest_collection_finish, pytest_runtest_makereport, pytest_sessionfinish = _install()

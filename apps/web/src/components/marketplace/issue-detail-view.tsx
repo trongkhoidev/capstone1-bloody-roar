@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import Link from "next/link";
 import { DescriptionMarkdown } from "@/components/ui/description-markdown";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat } from "@/lib/chat-access";
 import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, ShieldCheck, Users, ExternalLink, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, Package, Lock, X, UserCheck, UserX, PackageCheck, Send, PencilLine, HandCoins, FileUp, Star, ClipboardCheck, Undo2, Flag, Handshake, CircleCheck, TriangleAlert, Gavel, Split, Wallet, type LucideIcon } from "lucide-react";
@@ -182,6 +182,9 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [commitSha, setCommitSha] = useState("");
   const [reviewNotes, setReviewNotes] = useState("");
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const checksParam = searchParams.get("checks");
   const setupFocus = useRef(false);
   const [scopeRequest, setScopeRequest] = useState(0);
   useEffect(() => {
@@ -192,7 +195,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     setupFocus.current = true;
     params.delete("setup");
     window.history.replaceState(window.history.state, "", `${window.location.pathname}${params.size ? `?${params}` : ""}`);
-  }, [issueId]);
+  }, [issueId, tabParam]);
   const [discussionFocus, setDiscussionFocus] = useState<{ commentId?: string; notificationIds?: string[] } | null>(null);
   const [discussionCount, setDiscussionCount] = useState<number>();
   const bountyMenu = useRef<HTMLDetailsElement>(null);
@@ -396,6 +399,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     }
   }, [discussion, issueId]);
   useEffect(() => {
+    if (checksParam !== "open" || activeTab !== "overview" || checkCounts === null) return;
+    requestAnimationFrame(() => document.getElementById("test-case-heading")?.focus());
+    const url = new URL(window.location.href);
+    url.searchParams.delete("checks");
+    window.history.replaceState(window.history.state, "", url);
+  }, [checksParam, activeTab, checkCounts]);
+  useEffect(() => {
     if (isEditing && activeTab === "overview") {
       editHeading.current?.focus();
     }
@@ -406,6 +416,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     if (tab !== "overview" && discussion) return router.replace(`/issues/${issueId}?tab=${tab}`, { scroll: false });
     const url = new URL(window.location.href);
     url.searchParams.set("tab", tab);
+    url.searchParams.delete("checks");
     window.history.replaceState(window.history.state, "", url);
   };
   const openChecks = (target?: "source" | "criteria") => {

@@ -12,6 +12,7 @@ import { createLogger } from "../lib/logger";
 import { tokenFromCookieHeader, verifyJWT } from "../lib/auth";
 import { accessibleConversation, workConversation } from "../lib/conversations";
 import { saveConversationMessage, enforceMessageRate } from "../lib/chat-messages";
+import { visibleContent } from "../lib/chat-secret";
 import { canReadConversation } from "../lib/chat-access";
 
 const log = createLogger("socket.io");
@@ -32,6 +33,7 @@ type EvictableSocket = {
 };
 type RoomServer = {
   in(room: string): { fetchSockets(): Promise<EvictableSocket[]> };
+  to(room: string): { emit(event: "conversation:changed"): unknown };
 };
 
 const roomNames = (room: ChatRoom) => room.kind === "ISSUE_WORK" ? [`conv:${room.id}`, `task:${room.issueId}`] : [`conv:${room.id}`];
@@ -64,6 +66,7 @@ export async function evictIssueChat(io: RoomServer, issueId: string): Promise<v
     include: { issue: true, application: true, participants: true },
   });
   if (room) await evictUnauthorized(io, room, roomNames(room));
+  for (const { id } of await prisma.conversation.findMany({ where: { issueId }, select: { id: true } })) io.to(`conv:${id}`).emit("conversation:changed");
 }
 
 export function notifyIssueAccessChanged(issueId: string): void {
@@ -81,7 +84,7 @@ export function toMessagePayload(
   const attachment = message.attachments[0];
   return {
     id: message.id,
-    content: message.content,
+    content: visibleContent(message),
     type: message.type,
     senderId: sender.id,
     senderName: sender.name || "Anonymous",
@@ -93,6 +96,8 @@ export function toMessagePayload(
     ...(attachment?.fileUrl ? { fileUrl: attachment.fileUrl } : {}),
     ...(attachment?.fileName ? { fileName: attachment.fileName } : {}),
     ...(attachment ? { fileSize: attachment.fileSize, fileMime: attachment.fileMime } : {}),
+    ...(message.pinnedById ? { pinnedById: message.pinnedById } : {}),
+    ...(message.isDeleted ? { isDeleted: true } : {}),
     ...(message.replyToId ? { replyToId: message.replyToId } : {}),
     createdAt: message.createdAt.toISOString(),
   };
@@ -181,7 +186,7 @@ export function registerSocketHandlers(
         log.error({ error }, "Failed to process message");
         const code = error && typeof error === "object" && "extensions" in error ? (error.extensions as { code?: string }).code : null;
         if (code === "FORBIDDEN") return callback?.(data.conversationId ? "You cannot send messages in this conversation" : "You cannot send messages in this task");
-        callback?.(error instanceof Error && ["RATE_LIMITED", "NOT_FOUND"].includes(code ?? "") ? error.message : "Failed to send message");
+        callback?.(error instanceof Error && ["RATE_LIMITED", "NOT_FOUND", "SECRET_UNAVAILABLE"].includes(code ?? "") ? error.message : "Failed to send message");
       }
     });
 

@@ -2,6 +2,7 @@ import { builder } from "../../builder";
 import { GraphQLError } from "graphql";
 import { auditHash } from "../../../ai/hash";
 import { accessibleConversation, workConversation } from "../../../lib/conversations";
+import { canWriteConversation, type ChatActor } from "../../../lib/chat-access";
 import { gqlError, parseOrThrow } from "../../errors";
 import { rateLimit } from "../../../lib/rate-limit";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import { Prisma, ReportReason, ReportStatus } from "@bloody-roar/database";
 import { UserRef } from "../user/user.module";
 import { requireAuth, type GraphQLContext } from "../../context";
 import { guardMessage } from "../../../ai/guard/service";
+import { openSecret, visibleContent } from "../../../lib/chat-secret";
 import { getSocketIO, broadcastMessageModified } from "../../../socket/handlers";
 import { createLogger } from "../../../lib/logger";
 
@@ -17,7 +19,7 @@ const log = createLogger("chat");
 // D-4 GraphQL Setup
 
 export const MessageTypeEnum = builder.enumType("MessageTypeEnum", {
-  values: ["TEXT", "FILE", "SYSTEM"] as const,
+  values: ["TEXT", "FILE", "SYSTEM", "SECRET"] as const,
 });
 
 export const ReportReasonEnum = builder.enumType(ReportReason, { name: "ReportReason" });
@@ -47,7 +49,7 @@ export const MessageRef = builder.prismaObject("Message", {
   include: MESSAGE_INCLUDE,
   fields: (t) => ({
     id: t.exposeID("id"),
-    content: t.exposeString("content"),
+    content: t.string({ resolve: visibleContent }),
     type: t.expose("type", { type: MessageTypeEnum }),
     wasModified: t.exposeBoolean("wasModified"),
     issueId: t.exposeString("issueId"),
@@ -60,6 +62,8 @@ export const MessageRef = builder.prismaObject("Message", {
       resolve: (msg) => msg.editedAt?.toISOString() ?? null,
     }),
     isDeleted: t.exposeBoolean("isDeleted"),
+    pinnedById: t.exposeString("pinnedById", { nullable: true }),
+    pinnedAt: t.string({ nullable: true, resolve: (msg) => msg.pinnedAt?.toISOString() ?? null }),
     createdAt: t.string({
       resolve: (msg) => msg.createdAt.toISOString(),
     }),
@@ -201,6 +205,21 @@ builder.queryFields((t) => ({
       };
     },
   }),
+  pinnedMessages: t.field({
+    type: [MessageRef],
+    args: { conversationId: t.arg.id({ required: true }) },
+    resolve: async (_root, args, ctx) => {
+      const conversation = await accessibleConversation(ctx.db, String(args.conversationId), requireAuth(ctx));
+      return ctx.db.message.findMany({ where: { conversationId: conversation.id, isDeleted: false, pinnedById: { not: null } }, orderBy: { pinnedAt: "desc" }, take: 100, include: MESSAGE_INCLUDE });
+    },
+  }),
+  canPinMessages: t.boolean({
+    args: { conversationId: t.arg.id({ required: true }) },
+    resolve: async (_root, args, ctx) => {
+      const user = requireAuth(ctx);
+      return canPinIn(await accessibleConversation(ctx.db, String(args.conversationId), user), user);
+    },
+  }),
 }));
 
 const EditMessageSchema = z.object({ content: z.string().trim().min(1).max(4000) });
@@ -233,6 +252,25 @@ async function updateOwnWritableMessage(ctx: GraphQLContext, id: string, data: P
   });
 }
 
+function canPinIn(room: Awaited<ReturnType<typeof accessibleConversation>>, user: ChatActor & { isBanned?: boolean }) {
+  return !user.isBanned && room.issue?.status !== "DISPUTED" && canWriteConversation(room, room.issue, room.application, user, room.participants.some((p) => p.userId === user.id));
+}
+
+async function setPinned(ctx: GraphQLContext, id: string, pinned: boolean) {
+  const user = requireAuth(ctx);
+  const updated = await ctx.db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT i.id FROM issues i JOIN messages m ON m."issueId" = i.id WHERE m.id = ${id} FOR UPDATE OF i`;
+    await tx.$queryRaw`SELECT a.id FROM applications a JOIN conversations c ON c."applicationId" = a.id JOIN messages m ON m."conversationId" = c.id WHERE m.id = ${id} FOR SHARE OF a`;
+    const message = await tx.message.findUnique({ where: { id } });
+    if (!message || message.isDeleted || !message.conversationId) throw gqlError("Message not found", "NOT_FOUND");
+    if (message.type === "SYSTEM") throw gqlError("System messages cannot be pinned", "FORBIDDEN");
+    if (!canPinIn(await accessibleConversation(tx, message.conversationId, user), user)) throw gqlError("Pins are closed in this room", "FORBIDDEN");
+    return tx.message.update({ where: { id }, data: pinned ? { pinnedById: user.id, pinnedAt: new Date() } : { pinnedById: null, pinnedAt: null }, include: MESSAGE_INCLUDE });
+  });
+  broadcastModified(updated);
+  return updated;
+}
+
 // Live clients refresh the message; a deleted one arrives with empty content.
 function broadcastModified(message: MessageNode) {
   try {
@@ -243,6 +281,27 @@ function broadcastModified(message: MessageNode) {
 }
 
 builder.mutationFields((t) => ({
+  revealSecretMessage: t.string({
+    args: { id: t.arg.id({ required: true }) },
+    resolve: async (_root, args, ctx) => {
+      const user = requireAuth(ctx);
+      const message = await ctx.db.message.findUnique({ where: { id: String(args.id) } });
+      if (!message || message.isDeleted || message.type !== "SECRET") throw gqlError("Message not found", "NOT_FOUND");
+      const room = await accessibleConversation(ctx.db, message.conversationId, user);
+      if (user.role === "ADMIN" || !room.participants.some((p) => p.userId === user.id && p.role !== "ADMIN")) throw gqlError("You cannot access this conversation", "FORBIDDEN");
+      return openSecret(message.content);
+    },
+  }),
+  pinMessage: t.field({
+    type: MessageRef,
+    args: { messageId: t.arg.id({ required: true }) },
+    resolve: (_root, args, ctx) => setPinned(ctx, String(args.messageId), true),
+  }),
+  unpinMessage: t.field({
+    type: MessageRef,
+    args: { messageId: t.arg.id({ required: true }) },
+    resolve: (_root, args, ctx) => setPinned(ctx, String(args.messageId), false),
+  }),
   editMessage: t.field({
     type: MessageRef,
     args: {
@@ -251,6 +310,7 @@ builder.mutationFields((t) => ({
     },
     resolve: async (_root, args, ctx) => {
       const message = await findOwnWritableMessage(ctx, String(args.id));
+      if (message.type === "SECRET") throw gqlError("Secret messages cannot be edited", "FORBIDDEN");
       const limit = rateLimit(`chat:${message.senderId}`, { limit: 10, windowMs: 10_000 });
       if (!limit.ok) throw gqlError("Sending too fast, try again later", "RATE_LIMITED");
       const { content } = parseOrThrow(EditMessageSchema, { content: args.content });
@@ -294,7 +354,7 @@ builder.mutationFields((t) => ({
     args: { id: t.arg.id({ required: true }) },
     resolve: async (_root, args, ctx) => {
       const message = await findOwnWritableMessage(ctx, String(args.id));
-      const updated = await updateOwnWritableMessage(ctx, message.id, { isDeleted: true, deletedAt: new Date(), content: "", wasModified: false, originalHash: null });
+      const updated = await updateOwnWritableMessage(ctx, message.id, { isDeleted: true, deletedAt: new Date(), content: "", wasModified: false, originalHash: null, pinnedBy: { disconnect: true }, pinnedAt: null });
       broadcastModified(updated);
       return true;
     },

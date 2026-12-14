@@ -76,6 +76,15 @@ describe("developer submission steps (US-39)", () => {
     expect(prepare).toBeEnabled();
   });
 
+  it("gives the test panel and the report their own keys on each draft save", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const form = await openDelivery();
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    expect(error.mock.calls.flat().join(" ")).not.toContain("same key");
+    error.mockRestore();
+  });
+
   it("locks Prepare again when the draft is edited after a pass", async () => {
     const form = await openDelivery();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });

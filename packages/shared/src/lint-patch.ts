@@ -2,11 +2,11 @@ export type LintFinding = { file: string; line: number; rule: string; message: s
 
 const GIT_ESCAPES: Record<string, string> = { '"': '"', "\\": "\\", a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
 
-function patchPath(value: string) {
+export function patchPath(value: string) {
   const path = value.split("\t")[0]!;
   const unquoted = path.startsWith('"') && path.endsWith('"')
     ? path.slice(1, -1).replace(/(?:\\[0-3][0-7]{2})+|\\(["\\abfnrtv])/g, (match, escape?: string) =>
-        escape ? GIT_ESCAPES[escape]! : Buffer.from(match.slice(1).split("\\").map((byte) => parseInt(byte, 8))).toString("utf8"))
+        escape ? GIT_ESCAPES[escape]! : new TextDecoder().decode(Uint8Array.from(match.slice(1).split("\\"), (byte) => parseInt(byte, 8))))
     : path;
   return unquoted.replace(/^b\//, "");
 }
@@ -19,7 +19,7 @@ export function addedLines(patch: string, hunkOffset?: (section: number, hunk: n
     if (oldLines > 0 || newLines > 0) {
       if (raw.startsWith("+")) { current?.add(next++); newLines--; }
       else if (raw.startsWith("-")) oldLines--;
-      else if (raw.startsWith(" ")) { next++; oldLines--; newLines--; }
+      else if (raw === "" || raw.startsWith(" ")) { next++; oldLines--; newLines--; }
       continue;
     }
     if (raw.startsWith("diff --git ")) {

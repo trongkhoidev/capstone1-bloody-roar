@@ -55,3 +55,24 @@ test("matches findings for paths Git quotes with UTF-8 octal bytes", () => {
   const finding = { file: "src/café.py", line: 2, rule: "F401", message: "unused import", severity: "warning" as const };
   expect(onlyAddedLines([finding], addedLines(patch))).toEqual([finding]);
 });
+
+test("counts an empty line inside a hunk as context", () => {
+  const lines = addedLines(`diff --git a/a.py b/a.py
+--- a/a.py
++++ b/a.py
+@@ -1,3 +1,4 @@
+ x = 1
+
++y = 2
+ z = 3
+diff --git a/b.py b/b.py
+--- a/b.py
++++ b/b.py
+@@ -1 +1,2 @@
+ a = 1
++b = 2
+`);
+  expect([...lines.keys()]).toEqual(["a.py", "b.py"]);
+  expect([...lines.get("a.py")!]).toEqual([3]);
+  expect([...lines.get("b.py")!]).toEqual([2]);
+});

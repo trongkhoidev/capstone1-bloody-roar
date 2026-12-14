@@ -1,19 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReviewOutput } from "@bloody-roar/shared/ai/review";
+import { patchPath } from "@bloody-roar/shared/lint-patch";
 
 type Evidence = ReviewOutput["criteria"][number]["evidence"][number];
 type Snippet = { line: number; text: string }[];
 const CONTEXT_LINES = 2;
-const GIT_ESCAPES: Record<string, string> = { '"': '"', "\\": "\\", a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
-
-function newFilePath(header: string) {
-  const path = header.slice(4).split("\t", 1)[0]!;
-  const decoded = path.startsWith('"') && path.endsWith('"')
-    ? path.slice(1, -1).replace(/(?:\\[0-3][0-7]{2})+|\\(["\\abfnrtv])/g, (match, escape?: string) =>
-        escape ? GIT_ESCAPES[escape]! : new TextDecoder().decode(Uint8Array.from(match.slice(1).split("\\"), (byte) => parseInt(byte, 8))))
-    : path;
-  return decoded === "/dev/null" ? null : decoded.replace(/^b\//, "");
-}
 
 function patchSnippet(patch: string, file: string, line: number): Snippet | null {
   let path: string | null = null;
@@ -44,7 +35,8 @@ function patchSnippet(patch: string, file: string, line: number): Snippet | null
 
     if (raw.startsWith("diff --git ")) path = null;
     if (raw.startsWith("--- ") && lines[index + 1]?.startsWith("+++ ")) {
-      path = newFilePath(lines[++index]!);
+      const name = patchPath(lines[++index]!.slice(4));
+      path = name === "/dev/null" ? null : name;
       continue;
     }
     if (!path) continue;

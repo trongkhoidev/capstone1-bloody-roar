@@ -29,7 +29,7 @@ builder.queryField("submissionReview", (t) => t.prismaField({
     const submission = await ctx.db.submission.findUnique({ where: { id }, include: { issue: { select: { clientId: true, developerId: true } } } });
     if (!submission) return null;
     const isDeveloper = submission.developerId === user.id, isClient = submission.issue.clientId === user.id;
-    if (user.role !== "ADMIN" && !isDeveloper && !(isClient && submission.status !== "DRAFT")) throw gqlError("The report is private to task participants", "FORBIDDEN");
+    if (user.role !== "ADMIN" && !isDeveloper && !(isClient && submission.status !== "DRAFT" && !(submission.status === "SUPERSEDED" && !submission.onChainEventId))) throw gqlError("The report is private to task participants", "FORBIDDEN");
     const patch = await submissionPatch(ctx.db, submission);
     if (!patch?.sha256) return null;
     return ctx.db.submissionReview.findUnique({ ...query, where: { submissionId_patchSha256: { submissionId: submission.id, patchSha256: patch.sha256 } } });

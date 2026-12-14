@@ -149,6 +149,14 @@ describe("AcceptanceReport", () => {
     expect(snippet.querySelector("strong")).toBeNull();
   });
 
+  it("keeps the hunk open across a blank context line", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(patch.replace(" surrounding line\n", "\n"))));
+    await show(evidenceReview());
+    fireEvent.click(screen.getByRole("button", { name: "src/fee.ts:12" }));
+    const snippet = await screen.findByLabelText("Patch evidence for src/fee.ts:12");
+    expect(snippet.querySelector("mark")).toHaveTextContent(markup);
+  });
+
   it.each([
     ["an absent patch", 12, null, "No submitted patch is available for this evidence."],
     ["a missing line number", null, patchUrl, "This evidence has no line number."],

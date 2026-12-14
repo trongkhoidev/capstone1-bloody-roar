@@ -24,7 +24,7 @@ function patchSnippet(patch: string, file: string, line: number): Snippet | null
     const raw = lines[index]!;
     if (hunk) {
       if (raw === "\\ No newline at end of file") continue;
-      const prefix = raw[0];
+      const prefix = raw === "" ? " " : raw[0];
       if (prefix === " " || prefix === "+" || prefix === "-") {
         if (prefix !== "+") hunk.oldRemaining--;
         if (prefix !== "-") {

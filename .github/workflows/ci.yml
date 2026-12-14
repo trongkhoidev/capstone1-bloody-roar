@@ -143,9 +143,13 @@ jobs:
           path: tests/e2e/.run/*.log
           include-hidden-files: true
 
-  worker:
+  worker-shard:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:16-alpine
@@ -167,6 +171,11 @@ jobs:
       TEST_DATABASE_URL: postgresql://postgres@localhost:5432/bloody_roar_worker_test?schema=public
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: apps/worker/.bun-test-timings
+          key: worker-test-timings-${{ github.run_id }}
+          restore-keys: worker-test-timings-
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.0"
@@ -196,10 +205,42 @@ jobs:
           cat hardhat-reorg.log
           exit 1
       - name: Worker database tests
+        working-directory: apps/worker
         env:
           RPC_URL: http://127.0.0.1:8546
           DOCKER_TESTS: "1"
-        run: bun run --cwd apps/worker test
+        run: |
+          bun run test --shard=${{ matrix.shard }}/4 --update-timings \
+            --timings=.bun-test-timings/next/${{ matrix.shard }}.json \
+            $(ls .bun-test-timings/*.json 2>/dev/null | sed 's/^/--timings=/')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worker-timings-${{ matrix.shard }}
+          path: apps/worker/.bun-test-timings/next/${{ matrix.shard }}.json
+          overwrite: true
+
+  worker:
+    needs: worker-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.worker-shard.result }}" = success
+
+  worker-timings:
+    needs: worker-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: worker-timings-*
+          path: apps/worker/.bun-test-timings
+          merge-multiple: true
+      - uses: actions/cache/save@v4
+        with:
+          path: apps/worker/.bun-test-timings
+          key: worker-test-timings-${{ github.run_id }}
 
   database:
     runs-on: ubuntu-latest

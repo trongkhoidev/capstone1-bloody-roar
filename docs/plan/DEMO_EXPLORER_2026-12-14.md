@@ -49,10 +49,10 @@ Các bước này đổi DNS công khai và restart tunnel đang phục vụ dem
 3. Restart tunnel (demo gián đoạn vài giây).
 4. Bật frontend theo host công khai (frontend nhúng host lúc chạy, nên phải tạo lại container):
    ```sh
-   EXPLORER_HOST=scan.kihodev.site EXPLORER_PROTOCOL=https \
+   EXPLORER_HOST=scan.kihodev.site EXPLORER_PROTOCOL=https EXPLORER_WS_PROTOCOL=wss \
      docker compose -f scripts/demo/explorer/docker-compose.yml up -d frontend
    ```
-   Muốn dùng lại ở localhost thì chạy lại lệnh không có hai biến đó.
+   Muốn dùng lại ở localhost thì chạy lại lệnh không có ba biến đó, và mở bằng `http://localhost:8081` (không dùng `127.0.0.1`, host phải khớp `EXPLORER_HOST`).
 5. Gửi dev: `https://scan.kihodev.site`. Trong `DEMO_DEV_GUIDE_2026-12-14.md` mục "Block explorer URL" điền địa chỉ này (đã sửa).
 
 Rủi ro: explorer công khai không có Basic Auth như web. Nó chỉ hiện dữ liệu chain test (khoá Hardhat vốn công khai), không có secret. Muốn khoá thì đặt Cloudflare Access cho `scan.kihodev.site`.

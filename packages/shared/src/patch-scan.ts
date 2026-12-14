@@ -24,11 +24,29 @@ const RISKY: Array<[PatchFlag, RegExp]> = [
   ["GLOBAL_TEST_FUNCTION", /\bglobalThis\.(?:expect|describe|it)\s*=(?!=)/],
 ];
 
+export function patchLines(patch: string) {
+  const lines: Array<string | null> = [];
+  let oldLines = 0, newLines = 0;
+  for (const raw of patch.split(/\r?\n/)) {
+    if ((oldLines > 0 || newLines > 0) && (raw === "" || /^[+\- ]/.test(raw))) {
+      if (raw[0] !== "+") oldLines--;
+      if (raw[0] !== "-") newLines--;
+      lines.push(raw);
+      continue;
+    }
+    oldLines = newLines = 0;
+    const hunk = raw.match(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/);
+    if (hunk) { oldLines = Number(hunk[1] ?? 1); newLines = Number(hunk[2] ?? 1); }
+    lines.push(hunk || /^(?:@@|\+\+\+ |--- |diff )/.test(raw) ? null : raw);
+  }
+  return lines;
+}
+
 export function scanPatch(patch: string) {
   const flags = new Set<PatchFlag>();
   let blocked = false, guardIndent = -1;
-  for (const raw of patch.split(/\r?\n/)) {
-    if (/^(?:@@|\+\+\+ |--- |diff )/.test(raw)) { guardIndent = -1; continue; }
+  for (const raw of patchLines(patch)) {
+    if (raw === null) { guardIndent = -1; continue; }
     if (raw.startsWith("-")) continue;
     const added = raw.startsWith("+"), line = raw.slice(1), indent = line.length - line.trimStart().length;
     if (guardIndent >= 0 && line.trim() && indent <= guardIndent) guardIndent = -1;

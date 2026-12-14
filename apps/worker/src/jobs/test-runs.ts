@@ -9,7 +9,7 @@ import { executableCases, submissionPatch, testBundleSha256 } from "@bloody-roar
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
 import { classifyFailure } from "@bloody-roar/shared/test-verdict";
 import { usesStrictHelper } from "@bloody-roar/shared/testgen";
-import { scanPatch } from "@bloody-roar/shared/patch-scan";
+import { patchLines, scanPatch } from "@bloody-roar/shared/patch-scan";
 import { sensitiveSourceFile } from "@bloody-roar/shared/source-privacy";
 import { readAttachment } from "../storage";
 import { dependencyCacheDir, runInSandbox } from "../runner/sandbox";
@@ -49,8 +49,8 @@ export const testRunsJob: Job = {
         if (!patch || patch.sha256 !== run.patchSha256) throw new Error("No patch file");
         const bytes = await readAttachment(patch.fileUrl);
         if (createHash("sha256").update(bytes).digest("hex") !== run.patchSha256) throw new Error("Patch checksum mismatch");
-        const additions = Buffer.from(bytes).toString("utf8").split(/\r?\n/)
-          .filter((line) => line.startsWith("+") && !line.startsWith("+++ ")).map((line) => line.slice(1))
+        const additions = patchLines(Buffer.from(bytes).toString("utf8"))
+          .filter((line): line is string => !!line?.startsWith("+")).map((line) => line.slice(1))
           .filter((line) => sensitiveSourceFile("", line) && /["'][\w+/=-]{16,}["']|[:=]\s*[\w+/=-]{16,}\s*$/.test(line));
         if (additions.length) {
           log.warn({ runId: run.id, code: "PATCH_CONTAINS_SECRET", pattern: "source-privacy:credential-assignment" }, "patch rejected");

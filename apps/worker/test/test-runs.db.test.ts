@@ -110,6 +110,26 @@ it("[TC:${testCaseId}] adds two numbers", () => brExpect(sum(1, 1), 2));`,
     expect(sandboxRun).not.toHaveBeenCalled();
   });
 
+  test("rejects a runner internal on an added line that starts with ++", async () => {
+    const run = await queuePatch("--- a/a.py\n+++ b/a.py\n@@ -0,0 +1 @@\n+++ __import__('br_report')\n");
+    await testRunsJob.run(context());
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "ERROR", log: "PATCH_TOUCHES_RUNNER" });
+    expect(sandboxRun).not.toHaveBeenCalled();
+  });
+
+  test("flags a risky API on an added line that starts with ++", async () => {
+    const run = await queuePatch("--- a/a.py\n+++ b/a.py\n@@ -0,0 +1 @@\n+++ os._exit(0)\n");
+    await testRunsJob.run(context());
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED", flags: ["FORCED_EXIT"] });
+  });
+
+  test("rejects a secret on an added line that starts with ++", async () => {
+    const run = await queuePatch(`--- a/a.py\n+++ b/a.py\n@@ -0,0 +1 @@\n+++ API_KEY="sk-${"fake-secret-for-test".repeat(3)}"\n`);
+    await testRunsJob.run(context());
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "ERROR", log: "PATCH_CONTAINS_SECRET source-privacy:credential-assignment" });
+    expect(sandboxRun).not.toHaveBeenCalled();
+  });
+
   test("ignores runner names in removed and context lines", async () => {
     const run = await queuePatch("@@ -1,2 +1,2 @@\n br_report\n-BR_RUN_NONCE\n+export const ok = 1;\n");
     await testRunsJob.run(context());

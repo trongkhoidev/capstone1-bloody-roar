@@ -10,7 +10,7 @@ import { lintPatch } from "../runner/lint";
 import { readAttachment } from "../storage";
 import type { Job } from "../runtime/scheduler";
 
-export type ReviewInput = { submissionId: string; patch: string; flags: string[]; lint: { tool: string | null; version: string; findings: LintFinding[] } };
+export type ReviewInput = { submissionId: string; patch: string; flags: string[]; lint: { tool: string | null; version: string; findings: LintFinding[] } | null };
 export type ReviewAi = { ai: unknown; aiModel: string | null; aiProvider: string | null; error?: string };
 type ReviewDeps = { db: PrismaClient; run: Pick<TestRun, "status" | "results">; fetcher?: typeof fetch };
 
@@ -29,7 +29,7 @@ export async function evaluateWithAi(input: ReviewInput, { db, run, fetcher }: R
     criteria: mask(JSON.stringify(criteria)),
     tests: mask(JSON.stringify(cases.map(({ id, title, given, when, then, criterionRef, testFilePath, testCode }) => ({ id, title, given, when, then, criterionRef, testFilePath, testCode })))),
     results: mask(JSON.stringify({ status: run.status, results: run.results })),
-    lint: JSON.stringify(input.lint.findings.map((finding) => ({ ...finding, file: mask(finding.file), message: mask(finding.message) }))),
+    lint: JSON.stringify(input.lint?.findings.map((finding) => ({ ...finding, file: mask(finding.file), message: mask(finding.message) })) ?? "Lint unavailable"),
     flags: JSON.stringify(input.flags),
     patch: mask(input.patch),
   });
@@ -120,9 +120,12 @@ export const reviewsJob: Job = {
       const cases = await db.testCase.findMany({ where: { issueId: submission.issueId, isApproved: true, testCode: { not: null } } });
       if (testBundleSha256(cases) === run.bundleSha256 && cases.some((item) => item.testCode && item.testFilePath && !usesStrictHelper(item.testCode, item.testFilePath))) flags.add("LOOSE_COMPARISON");
       const reviewFlags = [...flags];
-      const lint = await lintPatch({ snapshotPath: source.storagePath, patch });
+      const lint = await lintPatch({ snapshotPath: source.storagePath, patch }).catch((error: unknown) => {
+        log.warn({ reviewId: review.id, error: scanAndMask(String(error instanceof Error ? error.message : error)).content.slice(0, 500) }, "Lint unavailable");
+        return null;
+      });
       const ai = await evaluateWithAi({ submissionId: review.submissionId, patch, flags: reviewFlags, lint }, { db, run });
-      await db.submissionReview.updateMany({ where: claimed, data: { status: "DONE", lint, flags: reviewFlags, ...(ai?.ai ? { ai: ai.ai as Prisma.InputJsonValue } : {}), aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: ai?.error ?? null, finishedAt: now() } });
+      await db.submissionReview.updateMany({ where: claimed, data: { status: "DONE", ...(lint ? { lint } : {}), flags: reviewFlags, ...(ai?.ai ? { ai: ai.ai as Prisma.InputJsonValue } : {}), aiModel: ai?.aiModel ?? null, aiProvider: ai?.aiProvider ?? null, error: ai?.error ?? null, finishedAt: now() } });
     } catch (error) {
       const message = scanAndMask(String(error instanceof Error ? error.message : error)).content.slice(0, 500);
       const failed = await db.submissionReview.updateMany({ where: claimed, data: { status: "FAILED", error: message, finishedAt: now() } });

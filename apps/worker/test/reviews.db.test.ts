@@ -143,6 +143,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     }
   }, 180_000);
 
+  test("a lint failure still finishes the report with flags and lint unavailable", async () => {
+    await queueRun();
+    await testRunsJob.run(context());
+    const source = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { issueId } });
+    await writeFile(source.storagePath!, "not an archive");
+    await reviewsJob.run(context());
+    expect(await prisma.submissionReview.findFirstOrThrow({ where: { submissionId } })).toMatchObject({ status: "DONE", lint: null, flags: ["LOOSE_COMPARISON"], ai: null, error: "AI review is not configured" });
+  });
+
   test("a reaped attempt cannot overwrite the worker-lost result", async () => {
     await queueRun();
     await testRunsJob.run(context());
@@ -165,7 +174,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("acceptance report", () => {
     expect(await prisma.submissionReview.findUnique({ where: { id: previous.id } })).toMatchObject({ status: "FAILED", attempts: 1 });
     await prisma.submission.update({ where: { id: submissionId }, data: { manifest: submission.manifest as object } });
     await reviewsJob.run(context());
-    expect(await prisma.submissionReview.findMany({ where: { submissionId } })).toMatchObject([{ id: previous.id, attempts: 2, ...(process.env.DOCKER_TESTS ? { status: "DONE" } : {}) }]);
+    expect(await prisma.submissionReview.findMany({ where: { submissionId } })).toMatchObject([{ id: previous.id, attempts: 2, status: "DONE" }]);
   });
 
   test("a report whose patch changed ends FAILED and never touches the test run", async () => {

@@ -61,6 +61,7 @@ function fakeDb(
   options: { issue?: Record<string, unknown>; criteria?: typeof criteria } = {},
 ) {
   const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([{ isBanned: false }, { isBanned: false }]),
     conversation: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: "room-1" }) },
     conversationParticipant: { deleteMany: vi.fn(), upsert: vi.fn() },
     issue: {

@@ -26,7 +26,7 @@ const audio = (initial: "running" | "suspended" = "running") => {
     close() { this.state = "closed"; return Promise.resolve(); }
   }
   vi.stubGlobal("AudioContext", FakeAudioContext);
-  return { starts, open: () => contexts.filter((context) => context.state !== "closed").length };
+  return { starts, open: () => contexts.filter((context) => context.state !== "closed").length, suspendAll: () => contexts.forEach((context) => { context.state = "suspended"; }) };
 };
 const roomSocket = () => {
   const roomHandlers = new Map<string, Handler>();
@@ -127,6 +127,19 @@ describe("call tones", () => {
       vi.advanceTimersByTime(1);
     });
     expect(sound.starts).toHaveLength(8);
+  });
+
+  it("schedules nothing while the audio is suspended mid-ring", () => {
+    vi.useFakeTimers();
+    const sound = audio();
+    render(<IncomingCall />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    expect(sound.starts).toHaveLength(4);
+    sound.suspendAll();
+    act(() => {
+      vi.advanceTimersByTime(6200);
+    });
+    expect(sound.starts).toHaveLength(4);
   });
 
   it("still shows the call when the browser cannot create audio", () => {

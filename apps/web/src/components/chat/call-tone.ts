@@ -17,6 +17,7 @@ export function useCallTone(tone: keyof typeof TONES | null) {
       return;
     }
     const play = () => {
+      if (context.state !== "running") return;
       for (let burst = 0; burst < bursts; burst++) {
         const at = context.currentTime + burst * (on + gap);
         for (const frequency of frequencies) {

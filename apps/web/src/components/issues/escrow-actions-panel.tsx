@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { CircleCheck, FileUp, Gavel, Handshake, Split, TriangleAlert, Undo2, Wallet, type LucideIcon } from "lucide-react";
+import { PLATFORM_FEE_BPS } from "@bloody-roar/shared/constants";
+import { formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
 import { FormField } from "@/components/ui/form-field";
 
 export type CapabilityFlag = "canRevokeSettlement" | "canAcceptSettlement" | "canChallengeRuling" | "canFinalizeRuling" | "canFinalizeArbiterTimeoutSplit" | "canClaimMissedDeliveryRefund" | "canClaimReviewTimeout" | "canProposeSettlement";
@@ -19,15 +21,29 @@ export const ESCROW_ACTIONS: EscrowAction[] = [
   { action: "proposeSettlement", flag: "canProposeSettlement", label: "Propose settlement", icon: Handshake, mutation: "mutation($issue: ID!, $bps: Int!) { prepareProposeSettlement(issueId: $issue, clientBps: $bps) { intentId method contractAddress data value } }", field: "prepareProposeSettlement", needsPercent: true },
 ];
 
+export const percentToBps = (text: string) => /^\d{1,3}(\.\d{1,2})?$/.test(text.trim()) && Number(text) <= 100 ? Math.round(Number(text) * 100) : null;
+
+type Settlement = { principalRaw: bigint; decimals: number; symbol: string; clientBps: number | null };
+function SettlementSplit({ settlement, bps }: { settlement: Settlement; bps: number }) {
+  const split = splitPayout(settlement.principalRaw, PLATFORM_FEE_BPS, bps);
+  const amount = (raw: bigint) => `${formatTokenAmount(raw, settlement.decimals)} ${settlement.symbol}`;
+  return (
+    <span role="group" aria-label="Proposed split" className="mut" style={{ fontSize: 12 }}>
+      Client {amount(split.client)} · Developer {amount(split.developer)} · Platform {amount(split.fee)}
+    </span>
+  );
+}
+
 export const visibleEscrowActions = (capabilities: Partial<Record<CapabilityFlag, boolean>> | null | undefined, available: ActionEntry[] | undefined) =>
   ESCROW_ACTIONS.filter((action) => capabilities?.[action.flag] && available?.some((item) => item.action === action.action));
 
-export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWorking, onRun, onSubmitEvidence }: {
+export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWorking, settlement, onRun, onSubmitEvidence }: {
   actions: EscrowAction[];
   available: ActionEntry[] | undefined;
   canSubmitEvidence: boolean;
   isWorking: boolean;
-  onRun: (action: EscrowAction, percent?: string) => void;
+  settlement: Settlement;
+  onRun: (action: EscrowAction, bps?: number) => void;
   onSubmitEvidence: (statement: string) => Promise<boolean>;
 }) {
   const [percent, setPercent] = useState("50");
@@ -38,11 +54,13 @@ export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWo
       <div className="card-b" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {actions.map((action) => {
           const reason = available?.find((item) => item.action === action.action)?.reasonDisabled ?? null;
-          const disabled = isWorking || Boolean(reason);
+          const bps = action.needsPercent ? percentToBps(percent) : action.action === "acceptSettlement" ? settlement.clientBps : null;
+          const disabled = isWorking || Boolean(reason) || ((action.needsPercent || action.action === "acceptSettlement") && bps === null);
           return (
             <div key={action.flag} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              {action.needsPercent && <input className="inp" type="number" min={0} max={100} step="0.01" style={{ height: 32, width: 90, fontSize: 12 }} value={percent} onChange={(e) => setPercent(e.target.value)} aria-label="Client share (%)" />}
-              <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => onRun(action, action.needsPercent ? percent : undefined)}><action.icon aria-hidden="true" />{action.label}</button>
+              {action.needsPercent && <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>Client share (%)<input className="inp" type="number" min={0} max={100} step="0.01" required style={{ height: 32, width: 90, fontSize: 12 }} value={percent} onChange={(e) => setPercent(e.target.value)} /></label>}
+              <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => onRun(action, action.needsPercent ? bps ?? undefined : undefined)}><action.icon aria-hidden="true" />{action.label}</button>
+              {bps !== null && <SettlementSplit settlement={settlement} bps={bps} />}
               {reason && <span className="mut" style={{ fontSize: 12 }}>{reason}</span>}
             </div>
           );

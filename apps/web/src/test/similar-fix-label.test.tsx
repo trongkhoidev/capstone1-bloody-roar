@@ -25,7 +25,7 @@ function mockIssue(similarFixIssueId: string | null, extra: Record<string, unkno
       attachments: [], viewerCapabilities: { canApply: true, similarFixIssueId }, escrow: null, ...extra,
     } };
     if (query.includes("mutation Apply")) return { applyToIssue: { id: "app", status: "PENDING" } };
-    if (query.includes("TaskTestCases")) return { testCases: [] };
+    if (query.includes("TaskTestCases")) return { testCases: [{ id: "case", title: "Login works", description: "Verify login", given: "a user", when: "logging in", bddThen: "succeeds", isEdgeCase: false, priority: "NORMAL", isApproved: true, testCode: "test()", testFilePath: "__bloodyroar__/login.test.ts", baseStatus: "failed", expectBaseFail: true }] };
     if (query.includes("UnreadMessages")) return { unreadMessageCount: 0 };
     return {};
   });

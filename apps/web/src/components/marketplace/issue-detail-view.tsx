@@ -684,8 +684,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       setReservationId(result.selectDeveloper.id);
       setReservedRaw(result.selectDeveloper.amountRaw);
       setFundBy(result.selectDeveloper.expiresAt);
-      setNotice("Developer selected. Fund the escrow to start the work.");
       await load("applications");
+      await fundEscrow();
     } catch (reason) { setError(errorMessage(reason, "Could not select developer. Please try again.")); }
     finally { setIsWorking(false); }
   };
@@ -1047,30 +1047,6 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
                   {checksBlock}
                   <IssueComments key={user?.id ?? "guest"} issueId={issue.id} ownerId={issue.clientId} focus={discussionFocus} refreshKey={unreadDiscussionIds.join(",")} onCountChange={setDiscussionCount} onViewed={markDiscussionRead} />
-                  {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
-                    <ApplicantsPanel
-                      notice={issue.status === "OPEN" && checkCounts?.approved === 0 ? (
-                        <p className="mut" style={{ margin: "0 0 12px", fontSize: 12 }}>
-                            No approved checks yet. Submissions will be reviewed manually.{" "}
-                            <button type="button" className="text-[var(--link)] underline" onClick={() => openChecks(sourceReady ? "criteria" : "source")}>Set up checks</button>
-                          </p>
-                      ) : null}
-                      applications={applications}
-                      issueOpen={issue.status === "OPEN"}
-                      canSelect={Boolean(issue.viewerCapabilities?.canSelect)}
-                      isWorking={isWorking}
-                      deliveryDeadline={deliveryDeadline}
-                      onDeadlineChange={setDeliveryDeadline}
-                      onCancelReservation={canFundEscrow ? () => void cancelFunding() : null}
-                      onMessage={openApplicationChat}
-                      onSelect={(id) => void assign(id)}
-                      onReject={(id) => void reject(id)}
-                      bounty={issue.bountyAmount}
-                      reusePrice={reusePrice}
-                      reuseDeposit={reuseDeposit}
-                      symbol={issue.token.symbol}
-                    />
-                  )}
                 </>
               )}
 
@@ -1511,6 +1487,31 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <p className="mut" style={{ margin: 0, fontSize: 13 }}>{nextStepText}</p>
                   </div>
                 </section>
+              )}
+
+              {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
+                <ApplicantsPanel
+                  notice={issue.status === "OPEN" && checkCounts?.approved === 0 ? (
+                    <p className="mut" style={{ margin: "0 0 12px", fontSize: 12 }}>
+                        No approved checks yet. Submissions will be reviewed manually.{" "}
+                        <button type="button" className="text-[var(--link)] underline" onClick={() => openChecks(sourceReady ? "criteria" : "source")}>Set up checks</button>
+                      </p>
+                  ) : null}
+                  applications={applications}
+                  issueOpen={issue.status === "OPEN"}
+                  canSelect={Boolean(issue.viewerCapabilities?.canSelect)}
+                  isWorking={isWorking}
+                  deliveryDeadline={deliveryDeadline}
+                  onDeadlineChange={setDeliveryDeadline}
+                  onCancelReservation={canFundEscrow ? () => void cancelFunding() : null}
+                  onMessage={openApplicationChat}
+                  onSelect={(id) => void assign(id)}
+                  onReject={(id) => void reject(id)}
+                  bounty={issue.bountyAmount}
+                  reusePrice={reusePrice}
+                  reuseDeposit={reuseDeposit}
+                  symbol={issue.token.symbol}
+                />
               )}
 
               {/* Members Panel */}

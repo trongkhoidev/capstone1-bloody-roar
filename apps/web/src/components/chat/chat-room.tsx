@@ -331,7 +331,8 @@ export function ChatRoom({
         }
         setConnection("ready");
         void loadPins();
-        if (joined) { void loadLatest(false); setContextVersion((version) => version + 1); }
+        void loadLatest(false);
+        if (joined) setContextVersion((version) => version + 1);
         joined = true;
         if (kind === "ISSUE_WORK") client.emit("task:join", issueId, () => undefined);
       });

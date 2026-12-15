@@ -35,7 +35,7 @@ export function canReadConversation(conv: ConversationState, issue: ChatIssueSta
 }
 export function canWriteConversation(conv: ConversationState, issue: ChatIssueState, application: ApplicationState | null, actor: ChatActor, isParticipant: boolean): boolean {
   if (actor.role === "ADMIN" || !canReadConversation(conv, issue, application, actor, isParticipant)) return false;
-  return conv.kind === "ISSUE_WORK" ? canWriteIssueChat(workIssue(conv, issue), actor) : issue.status === "OPEN" && application?.status === "PENDING";
+  return conv.kind === "ISSUE_WORK" ? canWriteIssueChat(workIssue(conv, issue), actor) && (conv.participants?.some((p) => p.role === "DEVELOPER") ?? true) : issue.status === "OPEN" && application?.status === "PENDING";
 }
 
 type ReadOnlyState = { kind: "ISSUE_WORK" | "APPLICATION"; issueStatus: string; applicationStatus?: string | null; isAdmin?: boolean };

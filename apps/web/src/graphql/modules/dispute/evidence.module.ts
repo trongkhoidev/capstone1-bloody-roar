@@ -58,9 +58,9 @@ builder.mutationField("createEvidenceManifest", (t) => t.field({
     let chatRange: EvidenceManifest["chatRange"] = null;
     if (args.chatRange) {
       const fromMessageId = String(args.chatRange.fromMessageId), toMessageId = String(args.chatRange.toMessageId);
-      const [from, to] = await Promise.all([ctx.db.message.findFirst({ where: { id: fromMessageId, issueId: projection.issueId!, conversation: { kind: "ISSUE_WORK" } } }), ctx.db.message.findFirst({ where: { id: toMessageId, issueId: projection.issueId!, conversation: { kind: "ISSUE_WORK" } } })]);
-      if (!from || !to || from.createdAt > to.createdAt) throw gqlError("Invalid chat range", "BAD_USER_INPUT");
-      const messages = await ctx.db.message.findMany({ where: { issueId: projection.issueId!, conversation: { kind: "ISSUE_WORK" }, isDeleted: false, createdAt: { gte: from.createdAt, lte: to.createdAt } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, senderId: true, type: true, content: true, createdAt: true } });
+      const [from, to] = await Promise.all([ctx.db.message.findFirst({ where: { id: fromMessageId, issueId: projection.issueId!, conversation: { kind: "ISSUE_WORK", participants: { some: { userId: user.id } } } } }), ctx.db.message.findFirst({ where: { id: toMessageId, issueId: projection.issueId!, conversation: { kind: "ISSUE_WORK", participants: { some: { userId: user.id } } } } })]);
+      if (!from || !to || from.conversationId !== to.conversationId || from.createdAt > to.createdAt) throw gqlError("Invalid chat range", "BAD_USER_INPUT");
+      const messages = await ctx.db.message.findMany({ where: { conversationId: from.conversationId, isDeleted: false, createdAt: { gte: from.createdAt, lte: to.createdAt } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, senderId: true, type: true, content: true, createdAt: true } });
       const transcript = messages.map(({ id, senderId, createdAt, ...message }) => ({ id, senderId, content: visibleContent(message), createdAt: createdAt.toISOString() }));
       chatRange = { fromMessageId, toMessageId, transcriptSha256: sha256(canonicalJson(transcript)) };
     }

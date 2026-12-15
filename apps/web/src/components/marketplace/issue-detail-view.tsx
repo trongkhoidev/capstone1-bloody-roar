@@ -894,10 +894,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               <span className={`badge ${statusInfo.badge}`}>{statusInfo.label}</span>
             </div>
             <div className="dh-meta">
-              <span>Client <b>{issue.client.name || "Client"}</b></span>
+              <span>Client <Link href={`/users/${issue.client.id}`} className="hover:underline"><b>{issue.client.name || "Client"}</b></Link></span>
               <span>
                 {issue.developer ? (
-                  <>Developer <b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b></>
+                  <>Developer <Link href={`/users/${issue.developer.id}`} className="hover:underline"><b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b></Link></>
                 ) : (
                   "Accepting applications"
                 )}
@@ -1650,7 +1650,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       >
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            <b>{app.developer.name || app.developer.walletAddress.slice(0, 10)}</b>
+                            <Link href={`/users/${app.developer.id}`} className="hover:underline"><b>{app.developer.name || app.developer.walletAddress.slice(0, 10)}</b></Link>
                             {app.developer.isGithubVerified && <ShieldCheck className="ico" style={{ color: "var(--ok)", width: 15, height: 15 }} />}
                             <span className="mono" style={{ fontSize: 12, color: "var(--ink-3)" }}>
                               {app.developer.reputationScore} rep
@@ -1710,7 +1710,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   <div className="mem">
                     <span className="av av1">{(issue.client.name || "CL").slice(0, 2).toUpperCase()}</span>
                     <span style={{ fontSize: 13 }}>
-                      <b>{issue.client.name || "Client"}</b>{" "}
+                      <Link href={`/users/${issue.client.id}`} className="hover:underline"><b>{issue.client.name || "Client"}</b></Link>{" "}
                       <span style={{ color: "var(--ink-3)" }}>· client</span>
                     </span>
                   </div>
@@ -1719,7 +1719,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <div className="mem">
                       <span className="av av2">{(issue.developer.name || issue.developer.walletAddress.slice(2, 4)).slice(0, 2).toUpperCase()}</span>
                       <span style={{ fontSize: 13 }}>
-                        <b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b>{" "}
+                        <Link href={`/users/${issue.developer.id}`} className="hover:underline"><b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b></Link>{" "}
                         <span style={{ color: "var(--ink-3)" }}>· developer</span>
                       </span>
                     </div>

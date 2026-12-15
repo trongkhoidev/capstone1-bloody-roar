@@ -11,7 +11,7 @@ echo "$(date '+%F %T') deploying $new"
 git reset -q --hard "$new"
 bun install --frozen-lockfile
 bun run db:generate
-bun run build
+bun --env-file=.env run build
 launchctl kickstart -k "gui/$(id -u)/dev.bloodyroar.demo.web"
 launchctl kickstart -k "gui/$(id -u)/dev.bloodyroar.demo.worker"
 echo "$(date '+%F %T') done"

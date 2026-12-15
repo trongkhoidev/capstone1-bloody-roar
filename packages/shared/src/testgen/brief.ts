@@ -42,7 +42,7 @@ export type ProbeTarget = z.infer<typeof ProbeTarget>;
 export { isScenario, targetLabel, targetFiles, MAX_EXAMPLES } from "./target";
 import { MAX_EXAMPLES } from "./target";
 
-export const CaseId = z.string().regex(/^(?:EX-[1-5]|SC-[1-9]\d?)$/);
+export const CaseId = z.string().regex(/^(?:EX-[1-8]|SC-[1-9]\d?)$/);
 
 export const OracleConfirmation = z.object({
   actual: z.string().min(1).max(500), expected: z.string().min(1).max(500), contract: z.string().trim().min(10).max(500),
@@ -54,7 +54,7 @@ export const BugBriefV2 = z.object({
   description: z.string().trim().min(1).max(4000),
   expectedResult: z.string().trim().min(1).max(2000).optional(),
   examples: z.array(z.object({
-    id: z.string().regex(/^EX-[1-5]$/),
+    id: z.string().regex(/^EX-[1-8]$/),
     kind: z.enum(["bug", "guard"]),
     call: ProbeTarget,
     probeId: z.string().min(1),

@@ -6,6 +6,7 @@ import { Mic, MicOff, Phone, PhoneOff } from "lucide-react";
 import type { CallSignal } from "@bloody-roar/shared/types";
 import { Button } from "@/components/ui/button";
 import { useToastState } from "@/lib/toast";
+import { useCallTone } from "./call-tone";
 
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
 const ICE_SERVERS = ((): RTCIceServer[] => {
@@ -40,6 +41,7 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
   const mutedRef = useRef(false);
   const answering = useRef(false);
   const ringingCall = useRef("");
+  useCallTone(state === "ringing" ? "ring" : state === "calling" ? "ringback" : null);
 
   const cleanup = useCallback(() => {
     session.current += 1;

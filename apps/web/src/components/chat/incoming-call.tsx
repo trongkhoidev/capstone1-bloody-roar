@@ -7,6 +7,7 @@ import { Phone, PhoneOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { ACCEPT_WINDOW_MS, callRooms } from "./voice-call";
+import { useCallTone } from "./call-tone";
 
 type Ringing = { conversationId: string; callerName: string; callId: string };
 
@@ -45,6 +46,7 @@ export function IncomingCall() {
       callRooms.accept = null;
     };
   }, [userId]);
+  useCallTone(ringing ? "ring" : null);
 
   if (!ringing) return null;
   const accept = () => {

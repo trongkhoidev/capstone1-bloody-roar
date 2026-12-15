@@ -1,0 +1,144 @@
+import React from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Socket } from "socket.io-client";
+
+type Handler = (data: unknown) => void;
+const { handlers } = vi.hoisted(() => ({ handlers: new Map<string, Handler>() }));
+vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: (event: string, handler: Handler) => handlers.set(event, handler), off: vi.fn(), disconnect: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: { user: { id: string } }) => unknown) => selector({ user: { id: "dev" } }) }));
+
+import { IncomingCall } from "../components/chat/incoming-call";
+import { VoiceCall, callRooms } from "../components/chat/voice-call";
+
+const audio = (initial: "running" | "suspended" = "running") => {
+  const starts: number[] = [];
+  const contexts: { state: string }[] = [];
+  class FakeAudioContext {
+    state: string = initial;
+    currentTime = 0;
+    destination = {};
+    constructor() { contexts.push(this); }
+    createOscillator() { return { frequency: { value: 0 }, connect: <T,>(node: T) => node, start: (at: number) => starts.push(at), stop: vi.fn() }; }
+    createGain() { return { gain: { value: 0 }, connect: vi.fn() }; }
+    resume() { this.state = "running"; return Promise.resolve(); }
+    close() { this.state = "closed"; return Promise.resolve(); }
+  }
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  return { starts, open: () => contexts.filter((context) => context.state !== "closed").length };
+};
+const roomSocket = () => {
+  const roomHandlers = new Map<string, Handler>();
+  const socket = { emit: vi.fn(), on: (event: string, handler: Handler) => roomHandlers.set(event, handler), off: vi.fn() } as unknown as Socket;
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => new Promise(() => undefined) } });
+  return { socket, roomHandlers };
+};
+const incoming = { conversationId: "conv", callerName: "Client Co", callId: "call-1" };
+
+afterEach(() => { cleanup(); handlers.clear(); vi.unstubAllGlobals(); vi.useRealTimers(); callRooms.mounted.clear(); callRooms.accept = null; callRooms.ringing.clear(); });
+
+describe("call tones", () => {
+  it("rings the callee every 3 seconds on any page until the caller hangs up", () => {
+    vi.useFakeTimers();
+    const sound = audio();
+    render(<IncomingCall />);
+    expect(sound.open()).toBe(0);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    expect(sound.starts).toHaveLength(4);
+    act(() => {
+      vi.advanceTimersByTime(2999);
+    });
+    expect(sound.starts).toHaveLength(4);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(sound.starts).toHaveLength(8);
+    act(() => handlers.get("call:ended")?.({ conversationId: "conv" }));
+    expect(sound.open()).toBe(0);
+  });
+
+  it("stops ringing on accept and on disconnect", () => {
+    const sound = audio();
+    render(<IncomingCall />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    fireEvent.click(screen.getByRole("button", { name: /Accept/ }));
+    expect(sound.open()).toBe(0);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    expect(sound.open()).toBe(1);
+    act(() => handlers.get("disconnect")?.(undefined));
+    expect(sound.open()).toBe(0);
+  });
+
+  it("hands the ring from the banner to the room without playing twice", () => {
+    const sound = audio();
+    const { socket } = roomSocket();
+    render(<IncomingCall />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    expect(sound.open()).toBe(1);
+    render(<VoiceCall socket={socket} conversationId="conv" />);
+    expect(sound.open()).toBe(1);
+  });
+
+  it("rings in the room and stops on decline; the caller hears ringback every 4 seconds until it ends", () => {
+    vi.useFakeTimers();
+    const sound = audio();
+    const { socket, roomHandlers } = roomSocket();
+    const view = render(<VoiceCall socket={socket} conversationId="conv" />);
+    act(() => roomHandlers.get("call:incoming")?.(incoming));
+    expect(sound.open()).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: /Decline/ }));
+    expect(sound.open()).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: /Call/ }));
+    const ringback = sound.starts.length;
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(sound.starts.length - ringback).toBe(1);
+    act(() => roomHandlers.get("call:ended")?.({ conversationId: "conv" }));
+    expect(sound.open()).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: /Call/ }));
+    view.unmount();
+    expect(sound.open()).toBe(0);
+  });
+
+  it("schedules nothing while autoplay is blocked, then rings once per cycle from the first unlock", async () => {
+    vi.useFakeTimers();
+    const sound = audio("suspended");
+    render(<IncomingCall />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    act(() => {
+      vi.advanceTimersByTime(2900);
+    });
+    expect(sound.starts).toHaveLength(0);
+    await act(async () => {
+      fireEvent.keyDown(window);
+      fireEvent.pointerDown(window);
+    });
+    expect(sound.starts).toHaveLength(4);
+    await act(async () => {
+      fireEvent.pointerDown(window);
+    });
+    act(() => {
+      vi.advanceTimersByTime(2999);
+    });
+    expect(sound.starts).toHaveLength(4);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(sound.starts).toHaveLength(8);
+  });
+
+  it("still shows the call when the browser cannot create audio", () => {
+    vi.stubGlobal("AudioContext", class { constructor() { throw new Error("no audio device"); } });
+    render(<IncomingCall />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Client Co is calling");
+  });
+
+  it("stays silent where the browser has no Web Audio", () => {
+    render(<IncomingCall />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+});

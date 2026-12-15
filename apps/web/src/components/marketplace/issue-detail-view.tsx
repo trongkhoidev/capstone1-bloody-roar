@@ -676,8 +676,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       setReservationId(result.selectDeveloper.id);
       setReservedRaw(result.selectDeveloper.amountRaw);
       setFundBy(result.selectDeveloper.expiresAt);
-      setNotice("Developer selected. Fund the escrow to start the work.");
       await load("applications");
+      await fundEscrow();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not select developer."); }
     finally { setIsWorking(false); }
   };
@@ -1121,108 +1121,6 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
                   {checksBlock}
                   <IssueComments key={user?.id ?? "guest"} issueId={issue.id} ownerId={issue.clientId} focus={discussionFocus} refreshKey={unreadDiscussionIds.join(",")} onCountChange={setDiscussionCount} onViewed={markDiscussionRead} />
-                  {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
-                    <section className="card">
-                      <div className="card-h">
-                        <h2>Review Applicants</h2>
-                        <span className="badge b-open" style={{ marginLeft: "auto" }}>
-                          {applications.filter((a) => a.status === "PENDING").length} pending
-                        </span>
-                      </div>
-                      <div className="card-b">
-                        {issue.status === "OPEN" && checkCounts?.approved === 0 && (
-                          <p className="mut" style={{ margin: "0 0 12px", fontSize: 12 }}>
-                            No approved checks yet. Submissions will be reviewed manually.{" "}
-                            <button type="button" className="text-[var(--link)] underline" onClick={() => openChecks(sourceReady ? "criteria" : "source")}>Set up checks</button>
-                          </p>
-                        )}
-                        {issue.status === "OPEN" && (
-                          <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, marginBottom: 12 }}>
-                            Delivery deadline
-                            <input
-                              type="date"
-                              className="inp"
-                              style={{ height: 32, fontSize: 12 }}
-                              value={deliveryDeadline}
-                              min={new Date().toISOString().slice(0, 10)}
-                              onChange={(e) => setDeliveryDeadline(e.target.value)}
-                            />
-                          </label>
-                        )}
-                        {canFundEscrow && (
-                          <button type="button" className="btn btn-o btn-sm" style={{ marginBottom: 12 }} disabled={isWorking} onClick={() => void cancelFunding()}><X aria-hidden="true" />
-                            Cancel reservation
-                          </button>
-                        )}
-                        {applications.map((app) => (
-                          <div
-                            key={app.id}
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              gap: 12,
-                              padding: "12px 14px",
-                              border: "1px solid var(--line)",
-                              borderRadius: 6,
-                              background: "var(--surface-2)",
-                              alignItems: "center",
-                              flexWrap: "wrap",
-                            }}
-                          >
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                <b>{app.developer.name || app.developer.walletAddress.slice(0, 10)}</b>
-                                {app.developer.isGithubVerified && <ShieldCheck className="ico" style={{ color: "var(--ok)", width: 15, height: 15 }} />}
-                                <span className="mono" style={{ fontSize: 12, color: "var(--ink-3)" }}>
-                                  {app.developer.reputationScore} rep
-                                  {!!app.developer.disputesLost && ` · ${app.developer.disputesLost} dispute${app.developer.disputesLost === 1 ? "" : "s"} lost`}
-                                </span>
-                                {app.status === "REJECTED" && (
-                                  <span className="badge b-closed" style={{ fontSize: 11 }}>Rejected</span>
-                                )}
-                                {app.status === "WITHDRAWN" && (
-                                  <span className="badge b-closed" style={{ fontSize: 11 }}>Withdrawn</span>
-                                )}
-                              </div>
-                              <p style={{ margin: "4px 0 0 0", fontSize: 13, color: "var(--ink-2)" }}>
-                                {app.message || "No cover letter provided."}
-                              </p>
-                              {app.reuseOfIssueId && (
-                                <p data-testid="reuse-price" style={{ margin: "4px 0 0 0", fontSize: 12, color: "var(--ink-2)" }}>
-                                  Reuses their fix of <Link href={`/issues/${app.reuseOfIssueId}`}>a similar issue</Link>. Bounty{" "}
-                                  <b className="mono">{issue.bountyAmount} {issue.token.symbol}</b>, reuse price{" "}
-                                  <b className="mono">{reusePrice} {issue.token.symbol}</b>, you deposit{" "}
-                                  <b className="mono">{reuseDeposit} {issue.token.symbol}</b> with the fee.
-                                </p>
-                              )}
-                            </div>
-                            <Button type="button" variant="outline" size="sm" onClick={() => { void graphqlRequest<{ openApplicationChat: string }>(`mutation OpenChat($id: ID!) { openApplicationChat(applicationId: $id) }`, { id: app.id }).then((r) => router.push(`/messages?c=${r.openApplicationChat}`)).catch((e) => setError(e.message)); }}><MessageSquare />Message</Button>
-                            {app.status === "PENDING" && issue.status === "OPEN" && issue.viewerCapabilities?.canSelect && (
-                              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                                <button
-                                  type="button"
-                                  className="btn btn-p btn-sm"
-                                  disabled={isWorking}
-                                  onClick={() => void assign(app.id)}
-                                ><UserCheck aria-hidden="true" />
-                                  Select developer
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-o btn-sm"
-                                  style={{ color: "var(--err, #ef4444)", borderColor: "var(--err, #ef4444)" }}
-                                  disabled={isWorking}
-                                  onClick={() => void reject(app.id)}
-                                ><UserX aria-hidden="true" />
-                                  Reject
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </section>
-                  )}
                 </>
               )}
 
@@ -1698,6 +1596,109 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   <div className="card-b">
                     <p style={{ margin: "0 0 6px", fontSize: 13, fontWeight: 600 }}>Next step</p>
                     <p className="mut" style={{ margin: 0, fontSize: 13 }}>{nextStepText}</p>
+                  </div>
+                </section>
+              )}
+
+              {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
+                <section className="card">
+                  <div className="card-h">
+                    <h2>Review Applicants</h2>
+                    <span className="badge b-open" style={{ marginLeft: "auto" }}>
+                      {applications.filter((a) => a.status === "PENDING").length} pending
+                    </span>
+                  </div>
+                  <div className="card-b">
+                    {issue.status === "OPEN" && checkCounts?.approved === 0 && (
+                      <p className="mut" style={{ margin: "0 0 12px", fontSize: 12 }}>
+                        No approved checks yet. Submissions will be reviewed manually.{" "}
+                        <button type="button" className="text-[var(--link)] underline" onClick={() => openChecks(sourceReady ? "criteria" : "source")}>Set up checks</button>
+                      </p>
+                    )}
+                    {issue.status === "OPEN" && (
+                      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, marginBottom: 12 }}>
+                        Delivery deadline
+                        <input
+                          type="date"
+                          className="inp"
+                          style={{ height: 32, fontSize: 12 }}
+                          value={deliveryDeadline}
+                          min={new Date().toISOString().slice(0, 10)}
+                          onChange={(e) => setDeliveryDeadline(e.target.value)}
+                        />
+                      </label>
+                    )}
+                    {canFundEscrow && (
+                      <button type="button" className="btn btn-o btn-sm" style={{ marginBottom: 12 }} disabled={isWorking} onClick={() => void cancelFunding()}><X aria-hidden="true" />
+                        Cancel reservation
+                      </button>
+                    )}
+                    {applications.map((app) => (
+                      <div
+                        key={app.id}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          gap: 12,
+                          padding: "12px 14px",
+                          border: "1px solid var(--line)",
+                          borderRadius: 6,
+                          background: "var(--surface-2)",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <b>{app.developer.name || app.developer.walletAddress.slice(0, 10)}</b>
+                            {app.developer.isGithubVerified && <ShieldCheck className="ico" style={{ color: "var(--ok)", width: 15, height: 15 }} />}
+                            <span className="mono" style={{ fontSize: 12, color: "var(--ink-3)" }}>
+                              {app.developer.reputationScore} rep
+                              {!!app.developer.disputesLost && ` · ${app.developer.disputesLost} dispute${app.developer.disputesLost === 1 ? "" : "s"} lost`}
+                            </span>
+                            {app.status === "REJECTED" && (
+                              <span className="badge b-closed" style={{ fontSize: 11 }}>Rejected</span>
+                            )}
+                            {app.status === "WITHDRAWN" && (
+                              <span className="badge b-closed" style={{ fontSize: 11 }}>Withdrawn</span>
+                            )}
+                          </div>
+                          <p style={{ margin: "4px 0 0 0", fontSize: 13, color: "var(--ink-2)" }}>
+                            {app.message || "No cover letter provided."}
+                          </p>
+                          {app.reuseOfIssueId && (
+                            <p data-testid="reuse-price" style={{ margin: "4px 0 0 0", fontSize: 12, color: "var(--ink-2)" }}>
+                              Reuses their fix of <Link href={`/issues/${app.reuseOfIssueId}`}>a similar issue</Link>. Bounty{" "}
+                              <b className="mono">{issue.bountyAmount} {issue.token.symbol}</b>, reuse price{" "}
+                              <b className="mono">{reusePrice} {issue.token.symbol}</b>, you deposit{" "}
+                              <b className="mono">{reuseDeposit} {issue.token.symbol}</b> with the fee.
+                            </p>
+                          )}
+                        </div>
+                        <Button type="button" variant="outline" size="sm" onClick={() => { void graphqlRequest<{ openApplicationChat: string }>(`mutation OpenChat($id: ID!) { openApplicationChat(applicationId: $id) }`, { id: app.id }).then((r) => router.push(`/messages?c=${r.openApplicationChat}`)).catch((e) => setError(e.message)); }}><MessageSquare />Message</Button>
+                        {app.status === "PENDING" && issue.status === "OPEN" && issue.viewerCapabilities?.canSelect && (
+                          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                            <button
+                              type="button"
+                              className="btn btn-p btn-sm"
+                              disabled={isWorking}
+                              onClick={() => void assign(app.id)}
+                            ><UserCheck aria-hidden="true" />
+                              Select developer
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-o btn-sm"
+                              style={{ color: "var(--err, #ef4444)", borderColor: "var(--err, #ef4444)" }}
+                              disabled={isWorking}
+                              onClick={() => void reject(app.id)}
+                            ><UserX aria-hidden="true" />
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 </section>
               )}

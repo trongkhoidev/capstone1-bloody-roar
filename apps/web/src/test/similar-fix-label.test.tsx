@@ -1,5 +1,5 @@
 import React from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IssueDetailView } from "../components/marketplace/issue-detail-view";
@@ -137,6 +137,7 @@ it("updates the escrow total when selecting a reuse application and cancelling i
   expect(screen.getByRole("img", { name: /client pays 110$/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Select developer" }));
   await screen.findByRole("button", { name: "Cancel reservation" });
+  await waitFor(() => expect(request.mock.calls.some(([query]) => String(query).includes("query Reservation"))).toBe(true));
   expect(screen.getByRole("img", { name: /client pays 55$/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Cancel reservation" }));
   await screen.findByRole("button", { name: "Select developer" });

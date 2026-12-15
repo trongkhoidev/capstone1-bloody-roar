@@ -46,8 +46,8 @@ export function chatReadOnlyReason({ kind, issueStatus, applicationStatus, isAdm
     if (issueStatus === "CANCELLED") return "The client cancelled this bounty, so this conversation is closed.";
     if (issueStatus !== "OPEN") return "A developer was selected, so applications are closed. The work continues in the bounty room.";
   }
-  if (issueStatus === "COMPLETED") return "This bounty is complete. The room is kept as a read-only record.";
-  if (issueStatus === "CANCELLED") return "This bounty was cancelled. The room is kept as a read-only record.";
+  if (issueStatus === "COMPLETED") return "Read-only now. The bounty is complete, or a dispute is under review.";
+  if (issueStatus === "CANCELLED") return "Read-only now. This bounty was cancelled, and the room is kept as a record.";
   if (isAdmin) return "Admins can read this room during a dispute but cannot post.";
   return "You can read this room but cannot post in it.";
 }

@@ -14,6 +14,17 @@ describe("errorMessage", () => {
     expect(errorMessage(gql("DELIVERY_DEADLINE_INVALID", "The delivery deadline must be more than 72 hours away and within 180 days"), "Could not select developer.")).toBe("The delivery deadline must be more than 72 hours away and within 180 days");
   });
 
+  it("keeps the server's reason for codes the server raises for several reasons", () => {
+    const cases: Array<[string, string]> = [
+      ["ISSUE_NOT_OPEN", "This bounty no longer accepts applications"],
+      ["APPLICATION_NOT_WITHDRAWABLE", "This application was just processed and cannot be withdrawn"],
+      ["INVALID_ATTACHMENT", "This file was just attached elsewhere"],
+      ["FORBIDDEN", "Only the assigned developer can create a draft"],
+      ["NOT_FOUND", "Bounty not found"],
+    ];
+    for (const [code, message] of cases) expect(errorMessage(gql(code, message), "Could not save.")).toBe(message);
+  });
+
   it("keeps a specific input error and the first field error behind a bare one", () => {
     expect(errorMessage(gql("BAD_USER_INPUT", "Provide a valid HTTPS evidence link"), "Could not save.")).toBe("Provide a valid HTTPS evidence link");
     const fieldError = new GraphQLRequestError({ message: "Invalid input", extensions: { code: "BAD_USER_INPUT", details: { formErrors: [], fieldErrors: { deliveryDeadline: ["The delivery deadline must be in the future and within 180 days"] } } } } as never);

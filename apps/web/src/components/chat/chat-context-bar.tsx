@@ -20,9 +20,9 @@ function outcomeParts({ status, viewer, delivered, deliveryDeadline, reviewDeadl
 export const idleOutcome = (props: Props) => outcomeParts(props)?.join("") ?? null;
 
 export function ChatContextBar(props: Props) {
-  const { delivered, reviewDeadline } = props;
+  const { status, delivered, reviewDeadline } = props;
   const outcome = outcomeParts(props);
-  const showReview = delivered && reviewDeadline;
+  const showReview = status === "IN_PROGRESS" && delivered && reviewDeadline;
   if (!showReview && !outcome) return null;
   return (
     <div data-testid="chat-context-bar" className="flex flex-col gap-1 border-b border-[color:var(--line)] bg-[color:var(--surface-2)] px-4 py-2.5 text-xs sm:px-5">

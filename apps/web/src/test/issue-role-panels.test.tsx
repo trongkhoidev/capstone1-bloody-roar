@@ -16,8 +16,8 @@ const base = { status: "IN_PROGRESS", deliveryDeadline, reviewDeadline, payout, 
 
 describe("chat read-only reason", () => {
   it("names why a work room is closed", () => {
-    expect(chatReadOnlyReason({ kind: "ISSUE_WORK", issueStatus: "COMPLETED" })).toBe("This bounty is complete. The room is kept as a read-only record.");
-    expect(chatReadOnlyReason({ kind: "ISSUE_WORK", issueStatus: "CANCELLED" })).toBe("This bounty was cancelled. The room is kept as a read-only record.");
+    expect(chatReadOnlyReason({ kind: "ISSUE_WORK", issueStatus: "COMPLETED" })).toBe("Read-only now. The bounty is complete, or a dispute is under review.");
+    expect(chatReadOnlyReason({ kind: "ISSUE_WORK", issueStatus: "CANCELLED" })).toBe("Read-only now. This bounty was cancelled, and the room is kept as a record.");
     expect(chatReadOnlyReason({ kind: "ISSUE_WORK", issueStatus: "DISPUTED", isAdmin: true })).toBe("Admins can read this room during a dispute but cannot post.");
   });
 
@@ -54,6 +54,14 @@ describe("what happens if nobody acts", () => {
     expect(bar.textContent).toContain("Review ends");
     expect(bar.textContent).toContain("If you do nothing, the developer can claim 100 mUSDC");
     expect(screen.getByText("100 mUSDC")).toHaveClass("mono");
+  });
+
+  it("drops the review deadline once the bounty is no longer in progress", () => {
+    for (const status of ["COMPLETED", "DISPUTED", "CANCELLED"]) {
+      const { unmount } = render(<ChatContextBar {...base} status={status} viewer="client" delivered />);
+      expect(screen.queryByTestId("chat-context-bar")).toBeNull();
+      unmount();
+    }
   });
 
   it("renders nothing when there is no review window or outcome to show", () => {

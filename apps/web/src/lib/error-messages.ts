@@ -2,16 +2,12 @@ import { GraphQLRequestError } from "@/lib/graphql-client";
 
 const MESSAGES: Record<string, string> = {
   UNAUTHORIZED: "Your session has ended. Connect your wallet again.",
-  FORBIDDEN: "You don't have permission to do this.",
-  NOT_FOUND: "This item no longer exists. Refresh the page.",
   ACCOUNT_SUSPENDED: "This account is suspended and cannot do this.",
   RATE_LIMITED: "Too many attempts. Wait a moment and try again.",
   ADMIN_NOT_ALLOWED: "Admin accounts cannot apply to bounties.",
   SELF_APPLICATION: "You cannot apply to your own bounty.",
   ALREADY_APPLIED: "You already applied to this bounty.",
   APPLICATION_NOT_REJECTABLE: "Only pending applications can be declined.",
-  APPLICATION_NOT_WITHDRAWABLE: "The client is funding this application, so it can't be withdrawn now.",
-  ISSUE_NOT_OPEN: "Another developer was just selected for this bounty.",
   ISSUE_ALREADY_RESERVED: "This bounty is already waiting for a deposit to another developer.",
   ISSUE_NOT_EDITABLE: "A developer is already working on this bounty, so it can't be edited.",
   ISSUE_NOT_CANCELLABLE: "Only open bounties can be cancelled. A funded bounty ends through the escrow.",
@@ -51,7 +47,6 @@ const MESSAGES: Record<string, string> = {
   INVALID_PULL_REQUEST_URL: "Enter a valid GitHub pull request link.",
   PULL_REQUEST_REPOSITORY_MISMATCH: "The pull request must be in this bounty's repository.",
   TOO_MANY_ATTACHMENTS: "You can attach up to 4 images.",
-  INVALID_ATTACHMENT: "Finish uploading the file first.",
 };
 
 const WALLET_REJECTED = /user (rejected|denied|cancel)|rejected the request|request rejected/i;

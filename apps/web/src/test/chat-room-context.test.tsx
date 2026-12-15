@@ -166,8 +166,9 @@ describe("chat room context and prompts (US-172)", () => {
   });
 
   it("shows the page's read-only reason when the page itself locks the room", async () => {
-    await open({ readOnly: true, readOnlyReason: "This bounty is complete. The room is kept as a read-only record." });
-    expect(await screen.findByText("This bounty is complete. The room is kept as a read-only record.")).toBeInTheDocument();
+    canWrite = false;
+    await open({ readOnly: true, readOnlyReason: "Read-only now. The bounty is complete, or a dispute is under review." });
+    expect(await screen.findByText("Read-only now. The bounty is complete, or a dispute is under review.")).toBeInTheDocument();
   });
 
   it("keeps the criteria count but drops the link when the bounty page is hidden from you", async () => {

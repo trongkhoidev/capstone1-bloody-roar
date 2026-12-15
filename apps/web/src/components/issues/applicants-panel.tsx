@@ -8,11 +8,12 @@ import type { IssueItem } from "@/components/marketplace/issue-card";
 
 export type Application = { id: string; status: string; message?: string | null; createdAt: string; reuseOfIssueId?: string | null; developer: IssueItem["client"] & { skills?: string[]; disputesLost?: number } };
 
-export function ApplicantsPanel({ notice, applications, issueOpen, canSelect, isWorking, deliveryDeadline, onDeadlineChange, onCancelReservation, onMessage, onSelect, onReject, bounty, reusePrice, reuseDeposit, symbol }: {
+export function ApplicantsPanel({ notice, applications, issueOpen, canSelect, selectBlocked, isWorking, deliveryDeadline, onDeadlineChange, onCancelReservation, onMessage, onSelect, onReject, bounty, reusePrice, reuseDeposit, symbol }: {
   notice?: React.ReactNode;
   applications: Application[];
   issueOpen: boolean;
   canSelect: boolean;
+  selectBlocked?: boolean;
   isWorking: boolean;
   deliveryDeadline: string;
   onDeadlineChange: (value: string) => void;
@@ -85,7 +86,7 @@ export function ApplicantsPanel({ notice, applications, issueOpen, canSelect, is
                 </p>
               )}
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {selectable && (
+                {selectable && !selectBlocked && (
                   <button type="button" className="btn btn-p btn-sm" style={wide} disabled={isWorking} onClick={() => onSelect(app.id)}><UserCheck aria-hidden="true" />Select developer</button>
                 )}
                 <div style={{ display: "grid", gridTemplateColumns: selectable ? "1fr 1fr" : "1fr", gap: 8 }}>

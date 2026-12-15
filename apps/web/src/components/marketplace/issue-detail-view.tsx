@@ -790,7 +790,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     : <>{sourcePanel}{testCasePanel}</>;
   const sourceReady = testSource?.status === "READY";
   const drafts = checkCounts?.drafts ?? 0;
-  const nextStepText = checkCounts?.approved ? "Wait for applicants, then select a developer."
+  const selectBlocker = issue.status !== "OPEN" || checkCounts === null ? null
+    : !checkCounts.approved ? "No approved checks yet."
+    : testSource && testSource.status !== "FAILED" && !requiresTests ? "No approved test with code yet." : null;
+  const nextStepText = checkCounts?.approved ? (selectBlocker ? "Approve a test with code, then select a developer." : "Wait for applicants, then select a developer.")
     : drafts ? "Review and approve the tests."
     : setupHint ? setupHint
     : !sourceReady && issue.category === "BUG_FIX" ? "Add your source code so submissions can be tested automatically."
@@ -1491,15 +1494,16 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
               {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
                 <ApplicantsPanel
-                  notice={issue.status === "OPEN" && checkCounts?.approved === 0 ? (
+                  notice={selectBlocker ? (
                     <p className="mut" style={{ margin: "0 0 12px", fontSize: 12 }}>
-                        No approved checks yet. Submissions will be reviewed manually.{" "}
+                        {selectBlocker} Approve one before selecting a developer.{" "}
                         <button type="button" className="text-[var(--link)] underline" onClick={() => openChecks(sourceReady ? "criteria" : "source")}>Set up checks</button>
                       </p>
                   ) : null}
                   applications={applications}
                   issueOpen={issue.status === "OPEN"}
                   canSelect={Boolean(issue.viewerCapabilities?.canSelect)}
+                  selectBlocked={Boolean(selectBlocker)}
                   isWorking={isWorking}
                   deliveryDeadline={deliveryDeadline}
                   onDeadlineChange={setDeliveryDeadline}

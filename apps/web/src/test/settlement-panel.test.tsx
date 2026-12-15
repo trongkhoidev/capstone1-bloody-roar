@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { EscrowActionsPanel, ESCROW_ACTIONS, percentToBps } from "../components/issues/escrow-actions-panel";
 
 const settlement = (clientBps: number | null) => ({ principalRaw: 100_000_000n, decimals: 6, symbol: "USDC", clientBps });
@@ -37,6 +37,17 @@ describe("settlement panel (US-202)", () => {
     expect(screen.getByRole("group", { name: "Proposed split" }).textContent).toContain("Client 55 USDC");
     fireEvent.click(button);
     expect(onRun).toHaveBeenCalledWith(action("proposeSettlement"), 5000);
+  });
+
+  it("passes the displayed proposal to Accept and explains why Accept waits for it", () => {
+    const onRun = vi.fn();
+    panel("acceptSettlement", 3000, onRun);
+    fireEvent.click(screen.getByRole("button", { name: "Accept settlement" }));
+    expect(onRun).toHaveBeenCalledWith(action("acceptSettlement"), 3000);
+    cleanup();
+    panel("acceptSettlement", null);
+    expect((screen.getByRole("button", { name: "Accept settlement" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Loading proposal…")).toBeTruthy();
   });
 
   it("converts percent text to basis points only when it is valid", () => {

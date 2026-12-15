@@ -565,6 +565,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const runEscrowAction = async (action: EscrowAction, bps?: number) => {
     setIsWorking(true); setError(null); setNotice(null);
     try {
+      if (action.action === "acceptSettlement") {
+        const latest = (await graphqlRequest<{ issue: Pick<IssueDetail, "escrow"> | null }>(ACTIONS_QUERY, { id: issueId })).issue?.escrow?.settlementClientBps ?? null;
+        if (latest !== bps) {
+          setIssue((current) => current?.escrow ? { ...current, escrow: { ...current.escrow, settlementClientBps: latest } } : current);
+          setError("The proposal changed since you opened this page. Check the new split and accept again.");
+          return;
+        }
+      }
       const variables: Record<string, unknown> = action.needsPercent
         ? { issue: issueId, bps }
         : { issue: issueId };

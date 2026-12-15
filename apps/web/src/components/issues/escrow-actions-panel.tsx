@@ -53,13 +53,14 @@ export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWo
       <div className="card-h"><h2>Escrow actions</h2></div>
       <div className="card-b" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {actions.map((action) => {
-          const reason = available?.find((item) => item.action === action.action)?.reasonDisabled ?? null;
-          const bps = action.needsPercent ? percentToBps(percent) : action.action === "acceptSettlement" ? settlement.clientBps : null;
+          const accepting = action.action === "acceptSettlement";
+          const bps = action.needsPercent ? percentToBps(percent) : accepting ? settlement.clientBps : null;
+          const reason = available?.find((item) => item.action === action.action)?.reasonDisabled ?? (accepting && bps === null ? "Loading proposal…" : null);
           const disabled = isWorking || Boolean(reason) || ((action.needsPercent || action.action === "acceptSettlement") && bps === null);
           return (
             <div key={action.flag} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               {action.needsPercent && <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>Client share (%)<input className="inp" type="number" min={0} max={100} step="0.01" required style={{ height: 32, width: 90, fontSize: 12 }} value={percent} onChange={(e) => setPercent(e.target.value)} /></label>}
-              <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => onRun(action, action.needsPercent ? bps ?? undefined : undefined)}><action.icon aria-hidden="true" />{action.label}</button>
+              <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => onRun(action, bps ?? undefined)}><action.icon aria-hidden="true" />{action.label}</button>
               {bps !== null && <SettlementSplit settlement={settlement} bps={bps} />}
               {reason && <span className="mut" style={{ fontSize: 12 }}>{reason}</span>}
             </div>

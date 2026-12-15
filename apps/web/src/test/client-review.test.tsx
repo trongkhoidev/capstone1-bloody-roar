@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IssueDetailView } from "../components/marketplace/issue-detail-view";
 import { GraphQLRequestError } from "../lib/graphql-client";
+import { useToastStore } from "../lib/toast";
 
 const { request, send, session, socketHandlers } = vi.hoisted(() => ({
   request: vi.fn(),
@@ -237,6 +238,27 @@ describe("client review of deliveries (US-38)", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm dispute" })); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Freeze and raise dispute" })); });
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops Accept settlement when the proposal changed since the page loaded (US-202)", async () => {
+    let proposal = 5000;
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      if (query.includes("prepareAcceptSettlement")) return { prepareAcceptSettlement: { ...prepared, method: "acceptSettlement" } };
+      const result = await base(query, variables);
+      if (!query.includes("query IssueDetail") && !query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, status: "DISPUTED", viewerCapabilities: { canAcceptSettlement: true }, escrow: { amountRaw: "100000000", settlementClientBps: proposal, availableActions: [{ action: "acceptSettlement", reasonDisabled: null }] } } };
+    });
+    await openDeliveries();
+    const accept = await screen.findByRole("button", { name: "Accept settlement" });
+    expect(screen.getByRole("group", { name: "Proposed split" }).textContent).toContain("Client 55 USDC");
+    proposal = 0;
+    await act(async () => { fireEvent.click(accept); });
+    expect(request.mock.calls.some(([query]) => String(query).includes("prepareAcceptSettlement"))).toBe(false);
+    expect(useToastStore.getState().items.some((item) => item.kind === "error" && item.message.startsWith("The proposal changed"))).toBe(true);
+    expect(screen.getByRole("group", { name: "Proposed split" }).textContent).toContain("Client 0 USDC");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Accept settlement" })); });
+    expect(request.mock.calls.some(([query]) => String(query).includes("prepareAcceptSettlement"))).toBe(true);
   });
 
   it("says that requested changes stay off-chain", async () => {

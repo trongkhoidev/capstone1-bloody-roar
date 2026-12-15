@@ -114,7 +114,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "S3 storage is not configured" }, { status: 503 });
   }
 
-  const origin = new URL(request.url).origin;
+  const origin = process.env.NEXT_PUBLIC_APP_URL ?? new URL(request.url).origin;
   const fileUrl = `${origin}/api/uploads?key=${encodeURIComponent(key)}`;
   const attachment = await prisma.$transaction(async (tx) => purpose === "CHAT" && !(await chatQuotaAllows(tx, user.id, fileSize)) ? null : tx.attachment.create({
     data: {

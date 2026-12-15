@@ -256,7 +256,7 @@ export const sourceSnapshotJob: Job = {
         ? "Could not prepare this repository. Check the repository and version." : clientSnapshotError(message);
       const archivePath = message.match(/^Archive contains a link or special file: ['"]([^'"]{1,100})['"]/)?.[1] ?? "[archive]";
       const saved = await db.sourceSnapshot.updateMany({ where: currentJob, data: { status: "FAILED", commitSha, securityStatus: unsafe ? "BLOCKED" : "INCOMPLETE", securityReport: unsafe ? { version: randomUUID(), contentHash: "", complete: false, findings: [{ kind: "unsafe_archive", severity: "CRITICAL", confidence: "HIGH", path: archivePath, rule: "archive-structure", engine: "br-extractor", message: errorText, action: "Replace the link with a regular file or provide a corrected archive.", evidence: "[redacted]" }], engines: { extractor: "br-archive-1" }, issues: ["Archive extraction stopped before malware scanning."], scanMs: 0 } : Prisma.DbNull, acknowledgement: null, acknowledgedBy: null, acknowledgedAt: null, processingToken: null, error: errorText, errorCode } });
-      if (saved.count) log?.warn({ ...timing, processingMs: now().getTime() - started, errorCode }, "Source snapshot failed");
+      if (saved.count) log?.warn({ ...timing, processingMs: now().getTime() - started, errorCode, reason: message.slice(0, 300) }, "Source snapshot failed");
     }
     finally { await rm(temp, { recursive: true, force: true }); }
   },

@@ -2416,7 +2416,11 @@ select.inp {
 
 .profile-cover {
   height: 112px;
-  background-color: var(--surface);
+  background: var(--surface) url("/brand/profile-cover.png") center / cover no-repeat;
+}
+
+.dark .profile-cover {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9);
 }
 
 .profile-empty {

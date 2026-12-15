@@ -1179,6 +1179,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     onOpenNewVersion={openNewVersion}
                     review={isClient && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canRelease && actionOf("releaseFunds") ? {
                       isWorking,
+                      reviewDeadline: issue.escrow?.deliveryHash ? issue.escrow.reviewDeadline ?? null : null,
                       releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? null,
                       notes: reviewNotes,
                       onNotesChange: setReviewNotes,

@@ -15,6 +15,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
   onOpenNewVersion: () => void;
   review: null | {
     isWorking: boolean;
+    reviewDeadline: string | null;
     releaseReason: string | null;
     notes: string;
     onNotesChange: (value: string) => void;
@@ -25,6 +26,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
   const isTestDraft = (sub: Submission) => !sub.onChain && (sub.status === "DRAFT" || sub.status === "SUPERSEDED");
   const deliveries = submissions.filter((sub) => !isTestDraft(sub));
   const testDrafts = submissions.filter(isTestDraft);
+  const reviewClosed = Boolean(review?.reviewDeadline && Date.parse(review.reviewDeadline) <= Date.now());
   const renderSubmission = (sub: Submission, version?: number) => (
             <div key={sub.id} style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 14, background: "var(--surface)", display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -60,7 +62,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                     <textarea className="inp" rows={3} maxLength={2000} value={review.notes} onChange={(e) => review.onNotesChange(e.target.value)} placeholder="e.g. Looks good, but please add a test for the zero-balance case." />
                   </FormField>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking} onClick={() => review.onRequestChanges(sub)}><PencilLine aria-hidden="true" />Request changes</button>
+                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking || reviewClosed} onClick={() => review.onRequestChanges(sub)}><PencilLine aria-hidden="true" />Request changes</button>
                     <button
                       type="button"
                       className="btn btn-ok btn-sm"
@@ -72,7 +74,9 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                     </button>
                     {review.releaseReason && <p className="mut" style={{ fontSize: 12 }}>{review.releaseReason}</p>}
                   </div>
-                  <p className="mut" style={{ margin: 0, fontSize: 12 }}>Change requests are saved on Bloody-Roar only. Nothing is sent on-chain.</p>
+                  {reviewClosed
+                    ? <p className="mut" style={{ margin: 0, fontSize: 12 }}>The review window has closed. Request changes no longer applies.</p>
+                    : review.reviewDeadline && <p role="note" style={{ margin: 0, fontSize: 12, color: "var(--warn)" }}>Requesting changes does not stop the review timer. To hold payment, open a Dispute before {new Date(review.reviewDeadline).toLocaleString()}.</p>}
                 </div>
               )}
             </div>

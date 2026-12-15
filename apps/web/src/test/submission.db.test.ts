@@ -77,6 +77,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Submission on the test database
     await listener.connect(); listener.on("notification", (msg) => projectionEvents.push(msg.payload ?? "")); await listener.query(`LISTEN ${PROJECTION_CHANGED_CHANNEL}`);
     expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id })).errors).toBeUndefined();
     expect(await prisma.notification.count({ where: { userId: developer.id, type: "CHANGES_REQUESTED", data: { path: ["issueId"], equals: issueId } } })).toBe(1);
+    expect(await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).toMatchObject({ status: "IN_PROGRESS" });
+    expect(await prisma.submission.findUniqueOrThrow({ where: { id: initial.id } })).toMatchObject({ changesRequested: true, reviewNotes: "please revise" });
     expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id })).errors).toBeUndefined();
     await new Promise((resolve) => setTimeout(resolve, 200)); await listener.end();
     expect(projectionEvents.filter((payload) => payload.includes(issueId))).toEqual([]);
@@ -88,6 +90,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Submission on the test database
     expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id, notes: "also fix the tests" })).errors).toBeUndefined();
     expect((await prisma.message.findMany({ where: { issueId, type: "SYSTEM" }, select: { clientMessageId: true } })).map((m) => m.clientMessageId).sort())
       .toEqual([`changes:${initial.id}:${sha("also fix the tests")}:sys`, `changes:${initial.id}:${sha("please revise")}:sys`].sort());
+    const { reviewDeadline } = await prisma.escrowProjection.findUniqueOrThrow({ where: { escrowIdHash } });
+    await prisma.escrowProjection.update({ where: { escrowIdHash }, data: { reviewDeadline: new Date(Date.now() - 1000) } });
+    expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id, notes: "too late" })).errors?.[0]?.extensions?.code).toBe("REVIEW_WINDOW_CLOSED");
+    await prisma.escrowProjection.update({ where: { escrowIdHash }, data: { reviewDeadline } });
   }, 60_000);
   it("preserves every prepared hash when edit and prepare race", async () => {
     const created = await execute(CREATE, { user: developer, db: prisma }, { issue: issueId, text: "parallel original" });

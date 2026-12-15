@@ -2,7 +2,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Socket } from "socket.io-client";
-import { VoiceCall } from "../components/chat/voice-call";
+import { VoiceCall, callRooms } from "../components/chat/voice-call";
 import { useToastStore } from "../lib/toast";
 
 type Handler = (data: unknown) => void;
@@ -21,7 +21,7 @@ const microphone = () => {
   return { stop, track, stream, grant: (value: MediaStream) => grant(value) };
 };
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); callRooms.ringing.clear(); });
 
 describe("voice call", () => {
   it("releases the microphone granted after the user left the room", async () => {

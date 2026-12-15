@@ -18,7 +18,7 @@ const ICE_SERVERS = ((): RTCIceServer[] => {
     return DEFAULT_ICE_SERVERS;
   }
 })();
-export const callRooms = { mounted: new Set<string>(), accept: null as { conversationId: string; callId: string; until: number } | null, ringing: new Map<string, { callerName: string; callId: string }>() };
+export const callRooms = { mounted: new Set<string>(), accept: null as { conversationId: string; callId: string; until: number } | null, ringing: new Map<string, { callerName: string; callId: string; rang: { at?: number } }>() };
 export const ACCEPT_WINDOW_MS = 45_000;
 const ENDED_REASON = { declined: "The other party declined the call.", "no-answer": "No answer." };
 type CallState = "idle" | "calling" | "ringing" | "connecting" | "live";
@@ -29,6 +29,8 @@ const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(
 export function VoiceCall({ socket, conversationId }: { socket: Socket; conversationId: string }) {
   const [state, setState] = useState<CallState>("idle");
   const [caller, setCaller] = useState("");
+  const [rang, setRang] = useState<{ at?: number }>();
+  const [invited, setInvited] = useState(false);
   const [muted, setMuted] = useState(false);
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(0);
@@ -41,7 +43,7 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
   const mutedRef = useRef(false);
   const answering = useRef(false);
   const ringingCall = useRef("");
-  useCallTone(state === "ringing" ? "ring" : state === "calling" ? "ringback" : null);
+  useCallTone(state === "ringing" ? "ring" : state === "calling" && invited ? "ringback" : null, state === "ringing" ? rang : undefined);
 
   const cleanup = useCallback(() => {
     session.current += 1;
@@ -52,11 +54,13 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
     call.current = null;
     if (audio.current) audio.current.srcObject = null;
     setState("idle");
+    setInvited(false);
     mutedRef.current = false;
     setMuted(false);
   }, []);
 
   const hangUp = useCallback((event: "call:end" | "call:decline") => {
+    callRooms.ringing.delete(conversationId);
     socket.emit(event, conversationId);
     cleanup();
   }, [socket, conversationId, cleanup]);
@@ -110,7 +114,8 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
     const started = session.current;
     if (!await openLine()) return session.current === started ? cleanup() : undefined;
     socket.emit("call:invite", conversationId, (error?: string) => {
-      if (!error || session.current !== started) return;
+      if (session.current !== started) return;
+      if (!error) return setInvited(true);
       setError(error);
       cleanup();
     });
@@ -136,6 +141,7 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
     const ringingFrom = callRooms.ringing.get(conversationId);
     if (ringingFrom !== undefined) {
       setCaller(ringingFrom.callerName);
+      setRang(ringingFrom.rang);
       ringingCall.current = ringingFrom.callId;
       setState("ringing");
       window.dispatchEvent(new CustomEvent("voice-call:claimed", { detail: conversationId }));
@@ -151,6 +157,7 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
     return () => {
       callRooms.mounted.delete(conversationId);
       window.removeEventListener("voice-call:accept", answer);
+      window.dispatchEvent(new CustomEvent("voice-call:released", { detail: conversationId }));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId]);
@@ -169,6 +176,10 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
       ringingCall.current = data.callId;
       if (outgoing.current) cleanup();
       setCaller(data.callerName);
+      const known = callRooms.ringing.get(conversationId);
+      const pending = known && known.callId === data.callId ? known : { callerName: data.callerName, callId: data.callId, rang: {} };
+      callRooms.ringing.set(conversationId, pending);
+      setRang(pending.rang);
       setState("ringing");
     };
     const onAccepted = (data: { conversationId: string }) => {
@@ -196,6 +207,7 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
     const onEnded = (data: { conversationId: string; reason?: keyof typeof ENDED_REASON }) => {
       if (!mine(data)) return;
       if (outgoing.current && data.reason) setInfo(ENDED_REASON[data.reason]);
+      callRooms.ringing.delete(conversationId);
       cleanup();
     };
     socket.on("call:incoming", onIncoming);

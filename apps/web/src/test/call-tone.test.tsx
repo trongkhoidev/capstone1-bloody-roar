@@ -22,16 +22,18 @@ const audio = (initial: "running" | "suspended" = "running") => {
     constructor() { contexts.push(this); }
     createOscillator() { return { frequency: { value: 0 }, connect: <T,>(node: T) => node, start: (at: number) => starts.push(at), stop: vi.fn() }; }
     createGain() { return { gain: { value: 0 }, connect: vi.fn() }; }
-    resume() { this.state = "running"; return Promise.resolve(); }
+    resume() { this.state = "running"; initial = "running"; return Promise.resolve(); }
     close() { this.state = "closed"; return Promise.resolve(); }
   }
   vi.stubGlobal("AudioContext", FakeAudioContext);
   return { starts, open: () => contexts.filter((context) => context.state !== "closed").length, suspendAll: () => contexts.forEach((context) => { context.state = "suspended"; }) };
 };
-const roomSocket = () => {
+const roomSocket = (grant = false) => {
   const roomHandlers = new Map<string, Handler>();
   const socket = { emit: vi.fn(), on: (event: string, handler: Handler) => roomHandlers.set(event, handler), off: vi.fn() } as unknown as Socket;
-  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => new Promise(() => undefined) } });
+  const stream = { getTracks: () => [], getAudioTracks: () => [] };
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => grant ? Promise.resolve(stream) : new Promise(() => undefined) } });
+  vi.stubGlobal("RTCPeerConnection", class { addTrack() {} close() {} });
   return { socket, roomHandlers };
 };
 const incoming = { conversationId: "conv", callerName: "Client Co", callId: "call-1" };
@@ -80,16 +82,19 @@ describe("call tones", () => {
     expect(sound.open()).toBe(1);
   });
 
-  it("rings in the room and stops on decline; the caller hears ringback every 4 seconds until it ends", () => {
+  it("rings in the room and stops on decline; the caller hears ringback every 4 seconds until it ends", async () => {
     vi.useFakeTimers();
     const sound = audio();
-    const { socket, roomHandlers } = roomSocket();
+    const { socket, roomHandlers } = roomSocket(true);
     const view = render(<VoiceCall socket={socket} conversationId="conv" />);
     act(() => roomHandlers.get("call:incoming")?.(incoming));
     expect(sound.open()).toBe(1);
     fireEvent.click(screen.getByRole("button", { name: /Decline/ }));
     expect(sound.open()).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: /Call/ }));
+    await act(async () => undefined);
+    const invited = (socket.emit as ReturnType<typeof vi.fn>).mock.calls.find(([event]) => event === "call:invite")?.[2] as () => void;
+    act(() => invited());
     const ringback = sound.starts.length;
     act(() => {
       vi.advanceTimersByTime(4000);
@@ -100,6 +105,113 @@ describe("call tones", () => {
     fireEvent.click(screen.getByRole("button", { name: /Call/ }));
     view.unmount();
     expect(sound.open()).toBe(0);
+  });
+
+  it("keeps ringing on the banner when the callee leaves the room without answering", () => {
+    const sound = audio();
+    const { socket } = roomSocket();
+    render(<IncomingCall />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    const room = render(<VoiceCall socket={socket} conversationId="conv" />);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    room.unmount();
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Client Co is calling");
+    expect(sound.open()).toBe(1);
+  });
+
+  it("plays no ringback until the server has sent the invite", async () => {
+    const sound = audio();
+    const { socket } = roomSocket();
+    render(<VoiceCall socket={socket} conversationId="conv" />);
+    fireEvent.click(screen.getByRole("button", { name: /Call/ }));
+    await act(async () => undefined);
+    expect(screen.getByRole("timer")).toHaveTextContent("Calling…");
+    expect(sound.starts).toHaveLength(0);
+  });
+
+  it("keeps the 3 second ring rhythm when the callee opens the room from the banner", () => {
+    vi.useFakeTimers();
+    const sound = audio();
+    const { socket } = roomSocket();
+    render(<IncomingCall />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    act(() => {
+      vi.advanceTimersByTime(1400);
+    });
+    render(<VoiceCall socket={socket} conversationId="conv" />);
+    expect(sound.starts).toHaveLength(4);
+    act(() => {
+      vi.advanceTimersByTime(1599);
+    });
+    expect(sound.starts).toHaveLength(4);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(sound.starts).toHaveLength(8);
+  });
+
+  it("rings at once in the room even when the call arrived a moment before", () => {
+    vi.useFakeTimers();
+    const sound = audio();
+    const { socket, roomHandlers } = roomSocket();
+    render(<IncomingCall />);
+    render(<VoiceCall socket={socket} conversationId="conv" />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    act(() => {
+      vi.advanceTimersByTime(5);
+    });
+    act(() => roomHandlers.get("call:incoming")?.(incoming));
+    expect(sound.starts).toHaveLength(4);
+  });
+
+  it("keeps the rhythm from the first real ring after autoplay is unlocked", async () => {
+    vi.useFakeTimers();
+    const sound = audio("suspended");
+    const { socket } = roomSocket();
+    render(<IncomingCall />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    act(() => {
+      vi.advanceTimersByTime(2400);
+    });
+    await act(async () => {
+      fireEvent.pointerDown(window);
+    });
+    expect(sound.starts).toHaveLength(4);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    render(<VoiceCall socket={socket} conversationId="conv" />);
+    act(() => {
+      vi.advanceTimersByTime(2799);
+    });
+    expect(sound.starts).toHaveLength(4);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(sound.starts).toHaveLength(8);
+  });
+
+  it("keeps the rhythm when the room socket hears the call before the banner and the callee then leaves", () => {
+    vi.useFakeTimers();
+    const sound = audio();
+    const { socket, roomHandlers } = roomSocket();
+    render(<IncomingCall />);
+    const room = render(<VoiceCall socket={socket} conversationId="conv" />);
+    act(() => roomHandlers.get("call:incoming")?.(incoming));
+    act(() => handlers.get("call:incoming")?.(incoming));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    room.unmount();
+    expect(sound.starts).toHaveLength(4);
+    act(() => {
+      vi.advanceTimersByTime(1999);
+    });
+    expect(sound.starts).toHaveLength(4);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(sound.starts).toHaveLength(8);
   });
 
   it("schedules nothing while autoplay is blocked, then rings once per cycle from the first unlock", async () => {

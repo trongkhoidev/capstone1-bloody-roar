@@ -6,7 +6,7 @@ const TONES = {
 };
 const UNLOCK_EVENTS = ["pointerdown", "keydown"] as const;
 
-export function useCallTone(tone: keyof typeof TONES | null) {
+export function useCallTone(tone: keyof typeof TONES | null, rang?: { at?: number }) {
   useEffect(() => {
     if (!tone || typeof AudioContext === "undefined") return;
     const { frequencies, on, gap, bursts, every } = TONES[tone];
@@ -18,6 +18,7 @@ export function useCallTone(tone: keyof typeof TONES | null) {
     }
     const play = () => {
       if (context.state !== "running") return;
+      if (rang) rang.at ??= Date.now();
       for (let burst = 0; burst < bursts; burst++) {
         const at = context.currentTime + burst * (on + gap);
         for (const frequency of frequencies) {
@@ -31,12 +32,17 @@ export function useCallTone(tone: keyof typeof TONES | null) {
         }
       }
     };
-    let timer: ReturnType<typeof setInterval> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
+    const tick = () => {
+      play();
+      timer = setTimeout(tick, every);
+    };
     const start = () => {
       if (stopped || timer) return;
-      play();
-      timer = setInterval(play, every);
+      const wait = rang?.at === undefined ? 0 : (every - ((Date.now() - rang.at) % every)) % every;
+      if (wait > 0) timer = setTimeout(tick, wait);
+      else tick();
     };
     const listen = () => { if (!stopped) for (const event of UNLOCK_EVENTS) window.addEventListener(event, unlock); };
     const unlock = () => {
@@ -47,9 +53,9 @@ export function useCallTone(tone: keyof typeof TONES | null) {
     else listen();
     return () => {
       stopped = true;
-      clearInterval(timer);
+      clearTimeout(timer);
       for (const event of UNLOCK_EVENTS) window.removeEventListener(event, unlock);
       void context.close();
     };
-  }, [tone]);
+  }, [tone, rang]);
 }

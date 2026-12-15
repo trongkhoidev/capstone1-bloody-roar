@@ -9,7 +9,7 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { ACCEPT_WINDOW_MS, callRooms } from "./voice-call";
 import { useCallTone } from "./call-tone";
 
-type Ringing = { conversationId: string; callerName: string; callId: string };
+type Ringing = { conversationId: string; callerName: string; callId: string; rang: { at?: number } };
 
 export function IncomingCall() {
   const userId = useAuthStore((state) => state.user?.id);
@@ -21,9 +21,11 @@ export function IncomingCall() {
     if (!userId) return;
     const client = io({ withCredentials: true });
     socket.current = client;
-    client.on("call:incoming", (data: Ringing) => {
-      callRooms.ringing.set(data.conversationId, { callerName: data.callerName, callId: data.callId });
-      if (!callRooms.mounted.has(data.conversationId)) setRinging(data);
+    client.on("call:incoming", (data: Omit<Ringing, "rang">) => {
+      const known = callRooms.ringing.get(data.conversationId);
+      const rang = known && known.callId === data.callId ? known.rang : {};
+      callRooms.ringing.set(data.conversationId, { callerName: data.callerName, callId: data.callId, rang });
+      if (!callRooms.mounted.has(data.conversationId)) setRinging({ ...data, rang });
     });
     client.on("call:ended", (data: { conversationId: string }) => {
       if (callRooms.accept?.conversationId === data.conversationId) callRooms.accept = null;
@@ -36,9 +38,16 @@ export function IncomingCall() {
       setRinging(null);
     });
     const claimed = (event: Event) => setRinging((current) => current?.conversationId === (event as CustomEvent<string>).detail ? null : current);
+    const released = (event: Event) => {
+      const conversationId = (event as CustomEvent<string>).detail;
+      const pending = callRooms.ringing.get(conversationId);
+      if (pending) setRinging({ conversationId, ...pending });
+    };
     window.addEventListener("voice-call:claimed", claimed);
+    window.addEventListener("voice-call:released", released);
     return () => {
       window.removeEventListener("voice-call:claimed", claimed);
+      window.removeEventListener("voice-call:released", released);
       client.disconnect();
       socket.current = null;
       setRinging(null);
@@ -46,7 +55,7 @@ export function IncomingCall() {
       callRooms.accept = null;
     };
   }, [userId]);
-  useCallTone(ringing ? "ring" : null);
+  useCallTone(ringing ? "ring" : null, ringing?.rang);
 
   if (!ringing) return null;
   const accept = () => {

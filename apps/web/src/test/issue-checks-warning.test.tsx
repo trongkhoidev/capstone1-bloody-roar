@@ -4,14 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IssueDetailView } from "../components/marketplace/issue-detail-view";
 
-const { request, replace, session, uploadFile, source } = vi.hoisted(() => ({ request: vi.fn(), replace: vi.fn(), uploadFile: vi.fn(), source: { current: null as { status: string } | null }, session: { user: { id: "client", role: "CLIENT", walletAddress: "0x1111111111111111111111111111111111111111" } } }));
+const { request, replace, session, uploadFile, source } = vi.hoisted(() => ({ request: vi.fn(), replace: vi.fn(), uploadFile: vi.fn(), source: { current: null as { status: string; framework?: string | null } | null }, session: { user: { id: "client", role: "CLIENT", walletAddress: "0x1111111111111111111111111111111111111111" } } }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace }), usePathname: () => "/issues/issue", useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("../lib/upload", () => ({ uploadFile }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
 vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light", t: (key: string) => key === "comments" ? "Discussion" : key }) }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), disconnect: vi.fn() }) }));
-vi.mock("../components/issues/source-panel", () => ({ SourcePanel: ({ onSourceChange }: { onSourceChange?: (value: { status: string } | null) => void }) => { React.useEffect(() => { if (source.current) onSourceChange?.(source.current); }, [onSourceChange]); return <input aria-label="Repository URL" />; } }));
+vi.mock("../components/issues/source-panel", () => ({ SourcePanel: ({ onSourceChange }: { onSourceChange?: (value: { status: string; framework?: string | null } | null) => void }) => { React.useEffect(() => { if (source.current) onSourceChange?.(source.current); }, [onSourceChange]); return <input aria-label="Repository URL" />; } }));
 vi.mock("../components/issues/test-run-panel", () => ({ TestRunPanel: () => null }));
 vi.mock("../components/chat/chat-room", () => ({ IssueChatRoom: () => null }));
 
@@ -444,7 +444,7 @@ describe("set up checks for the bounty owner", () => {
   });
 
   it("blocks developer selection on a source-backed bounty until an approved check has test code", async () => {
-    source.current = { status: "READY" };
+    source.current = { status: "READY", framework: "VITEST" };
     cases = [{ ...criterion, isApproved: true, testCode: null as unknown as string, testFilePath: null as unknown as string }];
     withApplicant();
     await showIssue();
@@ -454,8 +454,17 @@ describe("set up checks for the bounty owner", () => {
     expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("Approve a test with code, then select a developer.");
   });
 
+  it("allows developer selection on text-only checks when the source has no supported test framework", async () => {
+    source.current = { status: "READY", framework: null };
+    cases = [{ ...criterion, isApproved: true, testCode: null as unknown as string, testFilePath: null as unknown as string }];
+    withApplicant();
+    await showIssue();
+    const applicants = (await screen.findByRole("heading", { name: "Review Applicants" })).closest("section")!;
+    await waitFor(() => expect(within(applicants).getByRole("button", { name: "Select developer" })).toBeVisible());
+  });
+
   it("allows developer selection once an approved check has test code", async () => {
-    source.current = { status: "READY" };
+    source.current = { status: "READY", framework: "VITEST" };
     noChecks = false;
     cases = [{ ...criterion, isApproved: true }];
     withApplicant();

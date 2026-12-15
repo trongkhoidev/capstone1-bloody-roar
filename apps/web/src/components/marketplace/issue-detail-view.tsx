@@ -767,7 +767,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const canFundEscrow = isClient && Boolean(reservationId && issue.viewerCapabilities?.canFund);
   const canReviewDelivery = isClient && issue.status === "IN_PROGRESS" && submissions.some((submission) => submission.status === "SUBMITTED" || submission.status === "UNDER_REVIEW");
   const unreadDiscussionIds = unreadDiscussion?.unreadNotificationIds ?? [];
-  const sourcePanel = <SourcePanel key={issue.id} issueId={issue.id} repository={issue.githubRepo ?? null} editable={canEditBounty} bare={canEditBounty} onSourceChange={setTestSource} />;
+  const sourcePanel = <SourcePanel key={issue.id} issueId={issue.id} repository={issue.githubRepo ?? null} editable={canEditBounty} autoPrepare={issue.category === "BUG_FIX" && issue.status === "OPEN"} bare={canEditBounty} onSourceChange={setTestSource} />;
   const testCasePanel = <TestCasePanel key={`criteria:${issue.id}:${issue.category}`} issueId={issue.id} owner={isClient} issueStatus={issue.status} category={issue.category} source={testSource}
     issue={{ description: issue.description, imageCount: issue.attachments?.filter((attachment) => attachment.fileMime.startsWith("image/")).length ?? 0, skills: issue.requiredSkills }}
     sourceSlot={canEditBounty ? sourcePanel : undefined} scopeRequest={scopeRequest} onExecutableChange={onExecutableChange} onApprovedCountChange={onCheckCounts} onNextStep={setSetupHint} />;

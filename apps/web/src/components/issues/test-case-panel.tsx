@@ -340,6 +340,10 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
     if (failed.length) setError(`Could not approve: ${failed.join(", ")}. Review those tests and try again.`);
   };
 
+  const textOnlyOpen = owner && issueStatus === "OPEN" && !verifiedFlow;
+  const draftButton = () => <Button size="sm" variant="outline" disabled={generating} onClick={(event) => { if (testCases.some((item) => item.source === "AI" && !item.isApproved)) { confirmTrigger.current = event.currentTarget; setConfirm({ kind: "regenerate" }); } else void generate(); }}><Sparkles className="mr-2 h-4 w-4" />{generating ? "Generating…" : t(testCases.length ? "regenerateTextCriteria" : "draftTextCriteria")}</Button>;
+  const lockedReason = () => !source ? t("stepNoSource") : source.status === "FAILED" ? t("stepFixSource") : source.status !== "READY" ? t("stepWaitSource") : t("sourceFramework");
+
   if (loading) return <section className="h-24 animate-pulse rounded-xl bg-[hsl(var(--muted))]" aria-label="Loading acceptance criteria" />;
   if (!owner && testCases.length === 0 && !loadFailed) return null;
 
@@ -348,7 +352,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 id="test-case-heading" tabIndex={-1} className="font-semibold">{category === "BUG_FIX" ? "Automated checks" : "Acceptance criteria"}</h2><p className="mt-1 text-xs leading-5 text-[hsl(var(--foreground-muted))]">{category === "BUG_FIX" ? "Runs on every submission before you pay." : "Specific checks help both sides agree on what counts as complete."}</p></div>
         <div className="flex flex-wrap gap-2">
-          {owner && issueStatus === "OPEN" && !verifiedFlow && <Button size="sm" variant="outline" disabled={generating} onClick={(event) => { if (testCases.some((item) => item.source === "AI" && !item.isApproved)) { confirmTrigger.current = event.currentTarget; setConfirm({ kind: "regenerate" }); } else void generate(); }}><Sparkles className="mr-2 h-4 w-4" />{generating ? "Generating…" : t(testCases.length ? "regenerateTextCriteria" : "draftTextCriteria")}</Button>}
+          {textOnlyOpen && category !== "BUG_FIX" && draftButton()}
         </div>
       </div>
       {confirm && <div role="group" aria-label={confirm.kind === "regenerate" ? "Confirm regeneration" : "Confirm deletion"} onKeyDownCapture={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeConfirm(); } }} className="mt-3 rounded-lg border border-[var(--warn)] bg-[var(--warn-bg)] p-3 text-sm text-[var(--ink)]">
@@ -356,15 +360,16 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         <div className="mt-2 flex gap-2"><Button type="button" variant="outline" ref={cancelConfirm} onClick={closeConfirm}>Cancel</Button><Button type="button" variant={confirm.kind === "delete" ? "destructive" : "outline"} onClick={() => { const target = confirm; setConfirm(null); if (target.kind === "regenerate") void generate(); else { void remove(target.id); document.getElementById("test-case-heading")?.focus(); } }}>{confirm.kind === "regenerate" ? "Confirm regenerate" : "Confirm delete"}</Button></div>
       </div>}
       {owner && issueStatus === "OPEN" && category === "BUG_FIX" && <ol className="mt-3 flex flex-wrap gap-2" aria-label="Setup steps">
-        {["Add source", "Describe the expected result", "Approve tests"].map((label, i) => <li key={label} aria-current={i === stepAt ? "step" : undefined} className={`flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3 text-[13px] ${i === stepAt ? "bg-[var(--sunk)] font-semibold text-[var(--ink)]" : i < stepAt ? "text-[var(--ok)]" : "text-[var(--ink-3)]"}`}>
+        {["Source", "Confirm", "Approve"].map((label, i) => <li key={label} aria-current={i === stepAt ? "step" : undefined} className={`flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3 text-[13px] ${i === stepAt ? "bg-[var(--sunk)] font-semibold text-[var(--ink)]" : i < stepAt ? "text-[var(--ok)]" : "text-[var(--ink-3)]"}`}>
           <span className={`mono inline-flex h-[22px] w-[22px] items-center justify-center rounded-full text-xs ${i === stepAt ? "bg-[var(--cta)] text-[var(--cta-ink)]" : i < stepAt ? "bg-[var(--ok-bg)]" : "border border-[var(--line-2)]"}`}>{i < stepAt ? "✓" : i + 1}</span>{label}
         </li>)}
       </ol>}
+      {owner && issueStatus === "OPEN" && category === "BUG_FIX" && stepAt === 0 && <p role="status" className="mt-2 text-sm text-[var(--ink-2)]">{lockedReason()}</p>}
       {sourceSlot && (source?.status === "READY" ? <details className="mt-4 rounded-lg bg-[var(--ok-bg)] text-sm text-[var(--ok)]">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-3.5 [&::-webkit-details-marker]:hidden"><Check aria-hidden className="h-4 w-4" /><span><b>Source is ready</b>{source.framework && ` · ${source.framework.toLowerCase()}`} · <span className="mono">{source.fileTree?.length ?? 0}</span> files</span><span className="ml-auto underline">Replace</span></summary>
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-3.5 [&::-webkit-details-marker]:hidden"><Check aria-hidden className="h-4 w-4" /><span><b>Source is ready</b>{source.framework && ` · ${source.framework.toLowerCase()}`} · {plural(source.fileTree?.length ?? 0, "file")}</span><span className="ml-auto underline">Replace</span></summary>
         <div className="border-t border-[var(--line)] bg-[var(--surface)] p-3.5 text-[var(--ink)]">{sourceSlot}</div>
       </details> : <div data-setup="source" className="mt-4">{sourceSlot}</div>)}
-      {owner && issueStatus === "OPEN" && !verifiedFlow && <p className="mt-2 text-xs text-[var(--ink-3)]">{t("textOnlyExplanation")}</p>}
+      {textOnlyOpen && category !== "BUG_FIX" && <p className="mt-2 text-xs text-[var(--ink-3)]">{t("textOnlyExplanation")}</p>}
       {canCheckScope && scope && <div className="space-y-1 p-4 text-xs" aria-live="polite">
         {scope.status === "AI_UNAVAILABLE" ? <p>AI is unavailable, try again later</p> : <>
           {scope.difficulty && <p>Difficulty: {scope.difficulty}</p>}
@@ -377,9 +382,9 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
 
       {verifiedFlow && runLoaded && !activeRun && !loadingVerifiedCases && !stage && <div className="mt-5">
         <h3 className="mb-1 text-[15px] font-semibold">Generate and verify executable tests</h3>
-        <p className="mb-3 text-[13px] text-[var(--ink-2)]">Confirm the expected result and examples. AI will write tests and run them on this source before you approve them.</p>
+        <p className="mb-3 text-[13px] text-[var(--ink-2)]">AI reads your bounty, runs your code and lists the tests it will write. You confirm the list, then approve the tests.</p>
         <ExpectedResultStep key={`${savedBrief && "version" in savedBrief ? savedBrief.expectedResult ?? "" : legacyBrief?.expected ?? ""}:${focus?.index ?? ""}`} issueId={issueId} issue={issue ?? { description: "", imageCount: 0, skills: [] }} fileCount={source.fileTree?.length ?? 0}
-          stored={savedBrief && "version" in savedBrief ? savedBrief : null} legacy={legacyBrief} needsInfo={runNeedsInfo} recoveryId={recoveryId} focus={focus} onConfirmed={onBriefConfirmed} onStatus={onNextStep}
+          stored={savedBrief && "version" in savedBrief ? savedBrief : null} legacy={legacyBrief} needsInfo={runNeedsInfo} recoveryId={recoveryId} focus={focus} autoStart={source.id ? `${source.id}:${source.attempt ?? 0}` : undefined} onConfirmed={onBriefConfirmed} onStatus={onNextStep}
           onCancelFocus={() => { setFocus(null); setEditingChecks(false); }}
           onManual={() => setManualOpen(true)} onUseSaved={canGenerate && savedBrief && !generating ? () => void generate() : undefined} />
       </div>}
@@ -454,7 +459,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         : <p role="status" className="mt-3 text-sm text-[var(--ink-3)]">Loading verified tests…</p>)}
       {!hideCriteria && showList && <>
 
-      {owner && issueStatus === "OPEN" && (!verifiedFlow || manualOpen) && <details className="group mt-4 rounded-lg border border-[hsl(var(--border))]" open={verifiedFlow || testCases.length === 0}>
+      {owner && issueStatus === "OPEN" && (!verifiedFlow ? category !== "BUG_FIX" : manualOpen) && <details className="group mt-4 rounded-lg border border-[hsl(var(--border))]" open={verifiedFlow}>
         <summary className="cursor-pointer select-none px-3.5 py-2.5 text-sm font-medium">+ Add a criterion</summary>
         <form className="space-y-3 border-t border-[hsl(var(--border))] p-3.5" onSubmit={(event) => { event.preventDefault(); void create(); }}>
           <label className="block text-xs font-medium">Title<input className={`${fieldClass} mt-1`} aria-label="New criterion title" placeholder="e.g. Wallet connects on mobile" required minLength={4} maxLength={160} value={manual.title} onChange={(event) => setManual({ ...manual, title: event.target.value })} /></label>
@@ -464,7 +469,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         </form>
       </details>}
       {owner && issueStatus === "OPEN" && testCases.some((c) => c.testCode) && <Button type="button" variant="outline" className="mt-3" onClick={() => void rerun()}><Play />Run base check again</Button>}
-      {testCases.length === 0 && !loadFailed ? verifiedFlow ? null : <p className="mt-4 rounded-lg bg-[hsl(var(--background-secondary))] p-4 text-sm text-[hsl(var(--foreground-muted))]">No acceptance criteria have been added yet.</p> : testCases.length > 0 ? <div className="mt-4 divide-y divide-[hsl(var(--border))]">
+      {testCases.length === 0 && !loadFailed ? verifiedFlow || category === "BUG_FIX" ? null : <p className="mt-4 rounded-lg bg-[hsl(var(--background-secondary))] p-4 text-sm text-[hsl(var(--foreground-muted))]">No acceptance criteria have been added yet.</p> : testCases.length > 0 ? <div className="mt-4 divide-y divide-[hsl(var(--border))]">
         {shown.map((testCase, position) => {
           const editing = editingId === testCase.id && draft;
           const validation = readGenerationJson<{ evidence?: string; rerun?: string }>(testCase.validation);
@@ -504,6 +509,13 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
       {run?.status === "DONE" && completedRunId && <p className="mt-4 border-t border-[var(--line)] pt-3 text-xs text-[var(--ink-3)]">AI tests were run on your current code and checked against your brief. You approve the final set.</p>}
       {owner && !completedRunId && testCases.some((item) => item.source === "AI") && <p className="mt-4 border-t border-[hsl(var(--border))] pt-3 text-[10px] leading-4 text-[hsl(var(--foreground-subtle))]">AI-generated drafts are suggestions, not verified tests. Review and approve them before sharing as agreed scope.</p>}
       </>}
+      {textOnlyOpen && category === "BUG_FIX" && <details className="mt-5 text-sm">
+        <summary className="min-h-11 cursor-pointer py-2.5 text-[var(--ink-2)]">Only need written acceptance criteria? Draft them without running code</summary>
+        <div className="space-y-2 pb-2">
+          <p className="text-xs text-[var(--ink-3)]">Developers will get no executable tests, only written criteria that people review by hand.</p>
+          {draftButton()}
+        </div>
+      </details>}
     </section>
   );
 }

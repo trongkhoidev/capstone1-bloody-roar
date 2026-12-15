@@ -312,7 +312,47 @@ it("keeps the panel on screen while criteria reload after the source changes", a
 it("keeps a bug bounty at source setup when a ready snapshot has no test framework", async () => {
   request.mockResolvedValue({ testCases: [] });
   render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={{ status: "READY", framework: null, repoUrl: null, ref: null, commitSha: null, error: null }} />);
-  expect(await screen.findByRole("button", { name: "Draft text criteria" })).toBeVisible();
-  expect(screen.getByText(/Executable tests require a ready source with a supported Vitest or pytest manifest/)).toBeVisible();
-  expect(screen.getByText("Add source").closest("li")).toHaveAttribute("aria-current", "step");
+  expect(await screen.findByRole("status")).toHaveTextContent(/Automated tests need a supported Vitest or Python manifest/);
+  expect(screen.getByRole("button", { name: "Draft text criteria" })).not.toBeVisible();
+  expect(screen.getByText("Source").closest("li")).toHaveAttribute("aria-current", "step");
+});
+
+describe("BUG_FIX setup flow", () => {
+  const src = (over: Record<string, unknown>) => ({ status: "FAILED", framework: null, repoUrl: null, ref: null, commitSha: null, error: null, ...over });
+  const draft = { id: "d", title: "Draft", description: "", given: "", when: "", bddThen: "", isEdgeCase: false, priority: "NORMAL", source: "AI", isApproved: false, testCode: null };
+  const open = (source: ReturnType<typeof src> | undefined, category = "BUG_FIX") => {
+    request.mockImplementation(async (query: string) => {
+      if (query.includes("TaskTestCases")) return { testCases: [] };
+      if (query.includes("GenerateTestCases")) return { generateTestCases: [draft] };
+      throw new Error(`Unexpected query: ${query}`);
+    });
+    render(<TestCasePanel issueId="issue1" owner issueStatus="OPEN" category={category} {...(source ? { source } : {})} />);
+  };
+
+  it("hides text-only criteria behind a details block for BUG_FIX", async () => {
+    open(src({}));
+    await screen.findByRole("list", { name: "Setup steps" });
+    expect(screen.getByRole("button", { name: "Draft text criteria" })).not.toBeVisible();
+    expect(screen.queryByText(/AI drafts suggestions from the description/)).toBeNull();
+    fireEvent.click(screen.getByText("Only need written acceptance criteria? Draft them without running code"));
+    expect(screen.getByText(/developers will get no executable tests/i)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Draft text criteria" }));
+    await waitFor(() => expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(true));
+  });
+
+  it("keeps the header button for other categories", async () => {
+    open(undefined, "FEATURE");
+    expect(await screen.findByRole("button", { name: "Draft text criteria" })).toBeVisible();
+    expect(screen.queryByText("Only need written acceptance criteria? Draft them without running code")).toBeNull();
+  });
+
+  it.each([
+    ["no source", undefined, "Add a zip or GitHub repo to continue."],
+    ["preparing", src({ status: "PROCESSING" }), "Waiting for the source check."],
+    ["failed", src({}), "Fix the source to continue."],
+    ["no framework", src({ status: "READY" }), "Automated tests need a supported Vitest or Python manifest. Source upload and security checks do not require one."],
+  ])("tells the owner why the next step is locked: %s", async (_name, source, text) => {
+    open(source);
+    expect(await screen.findByRole("status")).toHaveTextContent(text);
+  });
 });

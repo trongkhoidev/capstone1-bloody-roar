@@ -76,6 +76,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     for (const text of ["Checkout fee is wrong", "rounded down to a whole number", "TypeScript", expectedResult, "Math.floor"]) expect(sent).toContain(text);
   });
 
+  it("passes display-only suspect and fields through even when expected is dropped", async () => {
+    visionKeys(false);
+    reply({ calls: [
+      { ...call, expected: "2.5", quote: "not in the client's words", suspect: "You said fee(100) returns 2 instead of 2.5", fields: ["accepted", "score"] },
+      { ...call, args: ["9"], suspect: "x".repeat(400), fields: Array.from({ length: 11 }, (_, i) => `f${i}`) },
+    ] });
+    const result = await data(await analyze());
+    expect(result.calls).toEqual([{ ...call, suspect: "You said fee(100) returns 2 instead of 2.5", fields: ["accepted", "score"] }, { ...call, args: ["9"] }]);
+    expect(result.failures ?? []).toHaveLength(0);
+  });
+
   it("lets the model infer expected from prose but still demands the client's own words as quote", async () => {
     visionKeys(false);
     const prose = "Off-topic transcripts must be rejected, even when the score is borderline";

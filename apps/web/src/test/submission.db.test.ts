@@ -6,7 +6,8 @@ import { PROJECTION_CHANGED_CHANNEL, prisma } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { computeDeliveryHash, type DeliveryManifest } from "@bloody-roar/shared/escrow";
 import { execute, loadSchema } from "./graphql-execute";
-vi.mock("../lib/escrow/chain-time", () => ({ readChainTime: async () => new Date() }));
+const chain = vi.hoisted(() => ({ down: false }));
+vi.mock("../lib/escrow/chain-time", () => ({ readChainTime: async () => { if (chain.down) throw new Error("rpc down"); return new Date(); } }));
 const randomHex = (n: number) => `0x${randomBytes(n).toString("hex")}`;
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const CREATE = `mutation($issue: ID!, $id: ID, $text: String!) { createSubmissionDraft(issueId: $issue, submissionId: $id, description: $text) { id status deliveryHash } }`;
@@ -93,6 +94,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Submission on the test database
     const { reviewDeadline } = await prisma.escrowProjection.findUniqueOrThrow({ where: { escrowIdHash } });
     await prisma.escrowProjection.update({ where: { escrowIdHash }, data: { reviewDeadline: new Date(Date.now() - 1000) } });
     expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id, notes: "too late" })).errors?.[0]?.extensions?.code).toBe("REVIEW_WINDOW_CLOSED");
+    chain.down = true;
+    try {
+      await prisma.escrowProjection.update({ where: { escrowIdHash }, data: { reviewDeadline: new Date(Date.now() + 2 * 3_600_000) } });
+      expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id, notes: "rpc down, deadline far" })).errors).toBeUndefined();
+      await prisma.escrowProjection.update({ where: { escrowIdHash }, data: { reviewDeadline: new Date(Date.now() + 10 * 60_000) } });
+      expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id, notes: "rpc down, deadline near" })).errors?.[0]?.extensions?.code).toBe("ESCROW_RPC_UNAVAILABLE");
+    } finally { chain.down = false; }
     await prisma.escrowProjection.update({ where: { escrowIdHash }, data: { reviewDeadline } });
   }, 60_000);
   it("preserves every prepared hash when edit and prepare race", async () => {

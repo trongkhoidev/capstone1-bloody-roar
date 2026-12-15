@@ -143,6 +143,12 @@ builder.mutationField("requestChanges", (t) => t.field({
   resolve: async (_root, args, ctx) => {
     const user = requireAuth(ctx);
     const notes = parseOrThrow(z.string().trim().min(1).max(2000), args.notes);
+    const target = await ctx.db.submission.findUnique({ where: { id: String(args.submissionId) }, select: { issueId: true } });
+    const window = target && await ctx.db.escrowProjection.findUnique({ where: { issueId: target.issueId }, select: { chainId: true, reviewDeadline: true } });
+    const chainNow = window ? await readChainTime(window.chainId, { timeout: 2500, retryCount: 0 }).catch(() => {
+      if (window.reviewDeadline.getTime() - Date.now() > 3_600_000) return new Date();
+      throw gqlError("Could not confirm the review deadline. Try again in a moment.", "ESCROW_RPC_UNAVAILABLE");
+    }) : new Date();
     for (let attempt = 0; ; attempt++) {
       try {
         const { changed, message } = await ctx.db.$transaction(async (tx) => {
@@ -156,7 +162,7 @@ builder.mutationField("requestChanges", (t) => t.field({
           if (!projection || projection.phase !== EscrowPhase.FUNDED || projection.client.toLowerCase() !== user.walletAddress.toLowerCase() ||
               submission.status !== SubmissionStatus.SUBMITTED || !submission.deliveryHash || projection.deliveryHash?.toLowerCase() !== submission.deliveryHash.toLowerCase())
             throw gqlError("The submission is no longer awaiting review", "SUBMISSION_NOT_REVIEWABLE");
-          if (await readChainTime(projection.chainId) >= projection.reviewDeadline) throw gqlError("The review window has closed", "REVIEW_WINDOW_CLOSED");
+          if (chainNow >= projection.reviewDeadline) throw gqlError("The review window has closed", "REVIEW_WINDOW_CLOSED");
           const notesHash = createHash("sha256").update(notes).digest("hex");
           const changed = await tx.submission.update({ where: { id: submission.id }, data: { changesRequested: true, reviewNotes: notes, reviewedAt: new Date() }, include: SUBMISSION_INCLUDE });
           const notification = await createNotificationIdempotent(tx, { userId: submission.developerId, type: "CHANGES_REQUESTED", title: "The client requested changes",

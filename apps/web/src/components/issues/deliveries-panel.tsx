@@ -17,6 +17,8 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
   review: null | {
     isWorking: boolean;
     reviewDeadline: string | null;
+    reviewClosesAt?: number | null;
+    requestChangesClosed?: boolean;
     releaseReason: string | null;
     notes: string;
     onNotesChange: (value: string) => void;
@@ -27,7 +29,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
   const isTestDraft = (sub: Submission) => !sub.onChain && (sub.status === "DRAFT" || sub.status === "SUPERSEDED");
   const deliveries = submissions.filter((sub) => !isTestDraft(sub));
   const testDrafts = submissions.filter(isTestDraft);
-  const deadline = review?.reviewDeadline ? Date.parse(review.reviewDeadline) : null;
+  const deadline = review?.reviewDeadline ? review.reviewClosesAt ?? Date.parse(review.reviewDeadline) : null;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (deadline === null || deadline <= Date.now()) return;
@@ -70,7 +72,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                     <textarea className="inp" rows={3} maxLength={2000} value={review.notes} onChange={(e) => review.onNotesChange(e.target.value)} placeholder="e.g. Looks good, but please add a test for the zero-balance case." />
                   </FormField>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking || reviewClosed} onClick={() => review.onRequestChanges(sub)}><PencilLine aria-hidden="true" />Request changes</button>
+                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking || reviewClosed || Boolean(review.requestChangesClosed)} onClick={() => review.onRequestChanges(sub)}><PencilLine aria-hidden="true" />Request changes</button>
                     <button
                       type="button"
                       className="btn btn-ok btn-sm"

@@ -76,7 +76,7 @@ const ACTIONS_QUERY = `
   query IssueActions($id: ID!) {
     issue(id: $id) {
       viewerCapabilities { canApply canSelect canFund canSubmit canRelease canRequestChanges canDispute canProposeSettlement canRevokeSettlement canAcceptSettlement canSubmitEvidence canChallengeRuling canFinalizeRuling canFinalizeArbiterTimeoutSplit canClaimMissedDeliveryRefund canClaimReviewTimeout similarFixIssueId canDeclineReuseOffer reuseOfferUntil }
-      escrow { availableActions { action reasonDisabled } }
+      escrow { chainTime availableActions { action reasonDisabled } }
     }
   }
 `;
@@ -114,7 +114,7 @@ type DetailTab = (typeof DETAIL_TABS)[number];
 type ReservationRow = { id: string; status: string; chainId: number; contractAddress: string; tokenAddress: string; escrowKey: string; termsHash: string; amountRaw: string; deliveryDeadline: string; clientWallet: string; developerWallet: string };
 
 type ViewerCapabilities = { canApply?: boolean; canSelect: boolean; canFund: boolean; canSubmit: boolean; canRelease: boolean; canRequestChanges: boolean; canDispute: boolean; canProposeSettlement: boolean; canRevokeSettlement: boolean; canAcceptSettlement: boolean; canSubmitEvidence: boolean; canChallengeRuling: boolean; canFinalizeRuling: boolean; canFinalizeArbiterTimeoutSplit: boolean; canClaimMissedDeliveryRefund: boolean; canClaimReviewTimeout: boolean; similarFixIssueId?: string | null; canDeclineReuseOffer?: boolean; reuseOfferUntil?: string | null };
-type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
+type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; chainOffsetMs?: number | null; chainTime?: string | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
 
 type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" | "bountyDecimals"> & {
   bountyAmount: { formatted: string; raw: string; decimals: number };
@@ -269,7 +269,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       setIssue((current) => current?.id === issueId ? {
         ...current,
         viewerCapabilities: actions.viewerCapabilities ?? null,
-        escrow: current.escrow ? { ...current.escrow, availableActions: actions.escrow?.availableActions ?? [] } : null,
+        escrow: current.escrow ? { ...current.escrow, chainOffsetMs: actions.escrow?.chainTime ? Date.parse(actions.escrow.chainTime) - Date.now() : null, availableActions: actions.escrow?.availableActions ?? [] } : null,
       } : current);
     } catch {
       if (isCurrent() && actionRequest.current === request) setActionsUnavailable(true);
@@ -1180,6 +1180,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     review={isClient && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canRelease && actionOf("releaseFunds") ? {
                       isWorking,
                       reviewDeadline: issue.escrow?.deliveryHash ? issue.escrow.reviewDeadline ?? null : null,
+                      reviewClosesAt: issue.escrow?.reviewDeadline && issue.escrow.chainOffsetMs != null ? Date.parse(issue.escrow.reviewDeadline) - issue.escrow.chainOffsetMs : null,
+                      requestChangesClosed: issue.viewerCapabilities?.canRequestChanges === false,
                       releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? null,
                       notes: reviewNotes,
                       onNotesChange: setReviewNotes,

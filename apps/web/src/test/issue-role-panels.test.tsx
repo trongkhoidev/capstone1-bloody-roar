@@ -105,6 +105,15 @@ describe("role panels", () => {
     expect(screen.getByText("The review window has closed. Request changes no longer applies.")).toBeTruthy();
   });
 
+  it("follows the chain clock and the server flag rather than the browser clock (US-203)", () => {
+    const deadline = new Date(Date.now() + 3_600_000).toISOString();
+    const { unmount } = render(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={{ ...review, releaseReason: null, reviewDeadline: deadline, reviewClosesAt: Date.now() - 1000 }} />);
+    expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", true);
+    unmount();
+    render(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={{ ...review, releaseReason: null, reviewDeadline: deadline, requestChangesClosed: true }} />);
+    expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", true);
+  });
+
   it("locks Request changes by itself when the review deadline passes while the page is open (US-203)", () => {
     vi.useFakeTimers();
     try {

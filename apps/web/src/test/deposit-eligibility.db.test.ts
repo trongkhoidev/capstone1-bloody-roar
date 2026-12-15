@@ -68,6 +68,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("deposit eligibility after a ban
     expect(await state(s)).toEqual({ reservation: "CANCELLED", issue: "CANCELLED", application: "REJECTED" });
   }, 30_000);
 
+  it("ends consistent when the client and the developer are banned at the same time", async () => {
+    for (let round = 0; round < 5; round++) {
+      const s = await awaitingFunding();
+      const results = await Promise.all([s.client, s.developer].map((target) => execute(BAN, { user: admin, db: prisma }, { id: target.id })));
+      expect(results.map((result) => result.errors)).toEqual([undefined, undefined]);
+      expect(await state(s)).toEqual({ reservation: "CANCELLED", issue: "CANCELLED", application: "REJECTED" });
+    }
+  }, 60_000);
+
   it("refuses to prepare a deposit while either party is suspended", async () => {
     const s = await awaitingFunding();
     await prisma.user.update({ where: { id: s.developer.id }, data: { isBanned: true } });

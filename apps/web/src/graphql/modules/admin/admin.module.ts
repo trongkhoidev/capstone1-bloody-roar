@@ -367,10 +367,10 @@ builder.mutationField("banUser", (t) =>
           data: { revokedAt: new Date() },
         });
         // Cancel the banned user's unfunded reservations and open tasks, then reject pending applications on them and the user's own.
-        const held = await tx.fundingReservation.findMany({
-          where: { status: ReservationStatus.AWAITING_FUNDING, OR: [{ clientId: target.id }, { developerId: target.id }] },
-          select: { id: true, issueId: true, clientId: true },
-        });
+        const pending = { status: ReservationStatus.AWAITING_FUNDING, OR: [{ clientId: target.id }, { developerId: target.id }] };
+        const lockIds = [...new Set((await tx.fundingReservation.findMany({ where: pending, select: { issueId: true } })).map((reservation) => reservation.issueId))].sort();
+        for (const issueId of lockIds) await tx.$queryRaw`SELECT id FROM issues WHERE id = ${issueId} FOR UPDATE`;
+        const held = await tx.fundingReservation.findMany({ where: pending, select: { id: true, issueId: true, clientId: true } });
         await tx.fundingReservation.updateMany({
           where: { id: { in: held.map((reservation) => reservation.id) }, status: ReservationStatus.AWAITING_FUNDING },
           data: { status: ReservationStatus.CANCELLED },
@@ -390,7 +390,7 @@ builder.mutationField("banUser", (t) =>
           select: { issueId: true },
         });
         await tx.issue.updateMany({
-          where: { id: { in: openIssueIds } },
+          where: { id: { in: openIssueIds }, status: { in: [IssueStatus.OPEN, IssueStatus.AWAITING_FUNDING] } },
           data: { status: IssueStatus.CANCELLED },
         });
         await tx.application.updateMany({

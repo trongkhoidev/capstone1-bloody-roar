@@ -1,6 +1,7 @@
 import {
   ApplicationStatus,
   IssueStatus,
+  ReservationStatus,
   UserRole,
   type AdminLog,
   type Prisma,
@@ -365,9 +366,22 @@ builder.mutationField("banUser", (t) =>
           where: { userId: target.id, revokedAt: null },
           data: { revokedAt: new Date() },
         });
-        // Cancel the banned client's open tasks, then reject pending applications on them and the user's own.
+        // Cancel the banned user's unfunded reservations and open tasks, then reject pending applications on them and the user's own.
+        const pending = { status: ReservationStatus.AWAITING_FUNDING, OR: [{ clientId: target.id }, { developerId: target.id }] };
+        const lockIds = [...new Set((await tx.fundingReservation.findMany({ where: pending, select: { issueId: true } })).map((reservation) => reservation.issueId))].sort();
+        for (const issueId of lockIds) await tx.$queryRaw`SELECT id FROM issues WHERE id = ${issueId} FOR UPDATE`;
+        const held = await tx.fundingReservation.findMany({ where: pending, select: { id: true, issueId: true, clientId: true } });
+        await tx.fundingReservation.updateMany({
+          where: { id: { in: held.map((reservation) => reservation.id) }, status: ReservationStatus.AWAITING_FUNDING },
+          data: { status: ReservationStatus.CANCELLED },
+        });
+        const reopened = held.filter((reservation) => reservation.clientId !== target.id).map((reservation) => reservation.issueId);
+        await tx.issue.updateMany({
+          where: { id: { in: reopened }, status: IssueStatus.AWAITING_FUNDING },
+          data: { status: IssueStatus.OPEN },
+        });
         const openIssues = await tx.issue.findMany({
-          where: { clientId: target.id, status: IssueStatus.OPEN },
+          where: { clientId: target.id, status: { in: [IssueStatus.OPEN, IssueStatus.AWAITING_FUNDING] } },
           select: { id: true },
         });
         const openIssueIds = openIssues.map((issue) => issue.id);
@@ -376,7 +390,7 @@ builder.mutationField("banUser", (t) =>
           select: { issueId: true },
         });
         await tx.issue.updateMany({
-          where: { id: { in: openIssueIds } },
+          where: { id: { in: openIssueIds }, status: { in: [IssueStatus.OPEN, IssueStatus.AWAITING_FUNDING] } },
           data: { status: IssueStatus.CANCELLED },
         });
         await tx.application.updateMany({
@@ -395,7 +409,7 @@ builder.mutationField("banUser", (t) =>
             details: { reason: input.reason },
           },
         });
-        return { user, changedIssueIds: [...new Set([...openIssueIds, ...applied.map((application) => application.issueId)])] };
+        return { user, changedIssueIds: [...new Set([...openIssueIds, ...reopened, ...applied.map((application) => application.issueId)])] };
       });
       changedIssueIds.forEach(notifyIssueAccessChanged);
       try {

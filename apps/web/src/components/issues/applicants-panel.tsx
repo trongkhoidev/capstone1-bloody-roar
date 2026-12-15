@@ -59,7 +59,7 @@ export function ApplicantsPanel({ notice, applications, issueOpen, canSelect, is
           >
             <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                <b>{app.developer.name || app.developer.walletAddress.slice(0, 10)}</b>
+                <Link href={`/users/${app.developer.id}`} className="hover:underline"><b>{app.developer.name || app.developer.walletAddress.slice(0, 10)}</b></Link>
                 {app.developer.isGithubVerified && <ShieldCheck className="ico" style={{ color: "var(--ok)", width: 15, height: 15 }} />}
                 <span className="mono" style={{ fontSize: 12, color: "var(--ink-3)" }}>
                   {app.developer.reputationScore} rep

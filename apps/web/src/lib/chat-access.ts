@@ -30,7 +30,8 @@ function workIssue(conv: ConversationState, issue: ChatIssueState): ChatIssueSta
 }
 type ApplicationState = { status: string; developerId: string };
 export function canReadConversation(conv: ConversationState, issue: ChatIssueState, application: ApplicationState | null, actor: ChatActor, isParticipant: boolean): boolean {
-  if (conv.kind === "ISSUE_WORK") return (isParticipant || actor.role === "ADMIN") && canReadIssueChat(workIssue(conv, issue), actor);
+  if (conv.kind === "ISSUE_WORK") return (isParticipant || actor.role === "ADMIN") && (canReadIssueChat(workIssue(conv, issue), actor) ||
+    (isParticipant && issue.clientId === actor.id && READABLE_WORK_STATES.has(issue.status) && !conv.participants?.some((p) => p.role === "DEVELOPER")));
   return conv.kind === "APPLICATION" && isParticipant && Boolean(application && (issue.clientId === actor.id || application.developerId === actor.id));
 }
 export function canWriteConversation(conv: ConversationState, issue: ChatIssueState, application: ApplicationState | null, actor: ChatActor, isParticipant: boolean): boolean {

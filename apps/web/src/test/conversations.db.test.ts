@@ -95,6 +95,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("private application conversatio
       expect((await call(`mutation($id: ID!) { sendMessage(conversationId: $id, content: "old room") { id } }`, client, { id: roomA.id })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
       expect((clientView.data?.messages as { edges: Array<{ node: { id: string } }> }).edges.map((e) => e.node.id)).toContain(secretId);
       expect((await call(messages, b, { id: roomB.id })).data?.messages).toEqual({ edges: [] });
+      await prisma.issue.update({ where: { id: issue.id }, data: { status: "AWAITING_FUNDING", developerId: null } });
+      expect((await call(messages, client, { id: roomA.id })).errors).toBeUndefined();
+      for (const outsider of [a, b]) expect((await call(messages, outsider, { id: roomA.id })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
     } finally { vi.unstubAllEnvs(); await prisma.issue.delete({ where: { id: issue.id } }); }
   }, 60_000);
 

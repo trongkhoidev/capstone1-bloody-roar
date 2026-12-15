@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { prisma } from "@bloody-roar/database";
+import { prisma, ensureWorkConversation } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { execute, loadSchema } from "./graphql-execute";
 const mock = vi.hoisted(() => ({ completeAI: vi.fn() }));
@@ -40,6 +40,31 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("dispute AI locking on test data
     expect((await run(admin)).errors?.[0]?.extensions?.code).toBe("DISPUTE_ALREADY_CHANGING");
     expect(await prisma.aILog.count({ where: { disputeId } })).toBe(1);
   }, 60_000);
+  it("sends only the current developer's work room to the analysis (US-201)", async () => {
+    const [a, b] = await Promise.all([0, 1].map(() => prisma.user.create({ data: { walletAddress: hex(20), role: "DEVELOPER" } })));
+    const issue = await prisma.issue.create({ data: { title: "Reassigned dispute", description: "Developer changed before the dispute", category: "BUG_FIX", status: "DISPUTED", bountyAmount: "100", tokenId, clientId: client.id, developerId: a!.id, requiredSkills: [] } });
+    try {
+      const ensure = (developerId: string) => prisma.$transaction((tx) => ensureWorkConversation(tx, { id: issue.id, clientId: client.id, developerId }));
+      const oldRoom = await ensure(a!.id);
+      await prisma.message.create({ data: { conversationId: oldRoom.id, issueId: issue.id, senderId: client.id, content: "old developer chat" } });
+      await prisma.issue.update({ where: { id: issue.id }, data: { developerId: b!.id } });
+      const room = await ensure(b!.id);
+      await prisma.message.create({ data: { conversationId: room.id, issueId: issue.id, senderId: client.id, content: "current developer chat" } });
+      await prisma.dispute.create({ data: { issueId: issue.id, raisedById: client.id, reason: "Evidence is disputed" } });
+      mock.completeAI.mockClear();
+      mock.completeAI.mockResolvedValue({ text: report, model: "mock", provider: "mock", status: "SUCCESS" });
+      expect((await execute(query, { user: admin, db: prisma }, { issue: issue.id })).errors).toBeUndefined();
+      const prompt = JSON.stringify(mock.completeAI.mock.calls);
+      expect(prompt).toContain("current developer chat");
+      expect(prompt).not.toContain("old developer chat");
+    } finally {
+      await prisma.aILog.deleteMany({ where: { disputeId: { in: (await prisma.dispute.findMany({ where: { issueId: issue.id }, select: { id: true } })).map((d) => d.id) } } });
+      await prisma.dispute.deleteMany({ where: { issueId: issue.id } });
+      await prisma.issue.delete({ where: { id: issue.id } });
+      await prisma.user.deleteMany({ where: { id: { in: [a!.id, b!.id] } } });
+    }
+  }, 60_000);
+
   it("does not let an expired run overwrite a newer result", async () => {
     await prisma.dispute.update({ where: { id: disputeId }, data: { aiStatus: "FAILED", aiStartedAt: null } });
     let release!: (value: unknown) => void;

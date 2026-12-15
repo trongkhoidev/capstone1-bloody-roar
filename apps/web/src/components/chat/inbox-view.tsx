@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, ArrowLeft } from "lucide-react";
+import { ChevronDown, ArrowLeft, Trash2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { io } from "socket.io-client";
 import { graphqlRequest } from "@/lib/graphql-client";
@@ -40,6 +40,15 @@ export function InboxView() {
   useEffect(() => { setSelected(params.get("c")); }, [params]);
   const active = rows.find((r) => r.id === selected);
   const open = (id: string | null) => { setSelected(id); window.history.replaceState(null, "", id ? `/messages?c=${encodeURIComponent(id)}` : "/messages"); };
+  const remove = async (row: Conversation) => {
+    if (!window.confirm("Delete this conversation? The history is removed for you only; the other person keeps it.")) return;
+    try {
+      await graphqlRequest(`mutation ClearConversation($id: ID!) { clearConversation(conversationId: $id) }`, { id: row.id });
+      if (selected === row.id) open(null);
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not delete the conversation"); }
+  };
+  const nameOf = (row: Conversation) => row.counterpart?.name || row.counterpart?.walletAddress.slice(0, 10) || "Participant";
   if (!user) return <main className="mx-auto max-w-4xl px-4 py-16"><AuthRequiredPanel title="Your conversations" description="Connect your wallet to read messages from clients and applicants." actionLabel="Connect wallet" /></main>;
   return <main className={`br mx-auto max-w-6xl px-4 py-8 ${theme === "dark" ? "dark" : ""}`}>
     <h1 className="mb-5 text-2xl font-bold">Messages</h1>
@@ -47,11 +56,11 @@ export function InboxView() {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[320px_minmax(0,1fr)]">
       <aside className={`rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 ${selected ? "hidden md:block" : ""}`}>
         <label className="mb-4 flex gap-2 text-sm"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />Unread only</label>
-        {rows.filter((r) => !unreadOnly || r.unreadCount > 0).map((row) => <button data-testid={`conversation-${row.id}`} key={row.id} onClick={() => open(row.id)} className={`mb-2 block w-full rounded-lg border p-3 text-left ${selected === row.id ? "border-[var(--link)] bg-[var(--tag-bg)]" : "border-[var(--line)]"}`}>
-          <span className="flex justify-between gap-2 text-sm font-semibold"><span>{row.counterpart?.name || row.counterpart?.walletAddress.slice(0, 10) || "Participant"}</span>{row.unreadCount > 0 && <span aria-label={`${row.unreadCount} unread messages`}>{row.unreadCount}</span>}</span>
+        {rows.filter((r) => !unreadOnly || r.unreadCount > 0).map((row) => <div key={row.id} className="group relative mb-2"><button data-testid={`conversation-${row.id}`} onClick={() => open(row.id)} className={`block w-full rounded-lg border p-3 pr-10 text-left ${selected === row.id ? "border-[var(--link)] bg-[var(--tag-bg)]" : "border-[var(--line)]"}`}>
+          <span className="flex justify-between gap-2 text-sm font-semibold"><span>{nameOf(row)}</span>{row.unreadCount > 0 && <span aria-label={`${row.unreadCount} unread messages`}>{row.unreadCount}</span>}</span>
           <span className="mt-1 block truncate text-xs text-[var(--ink-3)]">{row.issue.title}</span><span className="mt-2 block truncate text-sm">{row.lastMessage?.type === "SECRET" ? "Secret" : row.lastMessage?.content || "No messages yet"}</span>
           {row.lastMessageAt && <time className="mt-1 block text-xs text-[var(--ink-3)]" dateTime={row.lastMessageAt}>{new Date(row.lastMessageAt).toLocaleString()}</time>}
-        </button>)}
+        </button><button type="button" aria-label={`Delete conversation with ${nameOf(row)}`} title="Delete conversation" onClick={() => void remove(row)} className="absolute right-2 top-2 rounded p-1.5 text-[var(--ink-3)] opacity-0 hover:bg-[var(--tag-bg)] hover:text-[color:var(--bad)] focus:opacity-100 group-hover:opacity-100"><Trash2 className="h-4 w-4" /></button></div>)}
         {!rows.length && <p className="text-sm text-[var(--ink-3)]">No conversations yet. Open a chat from an application or assigned task.</p>}
         {more && <Button variant="outline" onClick={() => void load(rows.at(-1)?.id)}><ChevronDown />Load more</Button>}
       </aside>

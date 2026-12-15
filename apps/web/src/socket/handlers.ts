@@ -120,6 +120,7 @@ export function toMessagePayload(
     ...(attachment ? { fileSize: attachment.fileSize, fileMime: attachment.fileMime } : {}),
     ...(message.pinnedById ? { pinnedById: message.pinnedById } : {}),
     ...(message.isDeleted ? { isDeleted: true } : {}),
+    ...(message.editedAt ? { editedAt: message.editedAt.toISOString() } : {}),
     ...(message.replyToId ? { replyToId: message.replyToId } : {}),
     createdAt: message.createdAt.toISOString(),
   };

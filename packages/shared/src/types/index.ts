@@ -109,6 +109,7 @@ export interface ChatMessagePayload {
   fileMime?: string;
   pinnedById?: string;
   isDeleted?: boolean;
+  editedAt?: string;
   replyToId?: string;
   createdAt: string;
 }

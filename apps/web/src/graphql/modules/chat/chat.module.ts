@@ -162,13 +162,15 @@ builder.queryFields((t) => ({
         : args.issueId ? await ctx.db.$transaction((tx) => workConversation(tx, args.issueId!, ctx.user!)) : null;
       if (!conversation) throw gqlError("conversationId is required", "BAD_USER_INPUT");
       const conversationId = conversation.id;
+      const clearedAt = conversation.participants.find((p) => p.userId === ctx.user!.id)?.clearedAt;
+      const visible = { conversationId, ...(clearedAt ? { createdAt: { gt: clearedAt } } : {}) };
 
       const q = parseOrThrow(MessagesQuerySchema, { first: args.first, after: args.after });
       const take = q.first ?? 50;
       const cursorId = q.after ? decodeCursor(q.after) : null;
       if (cursorId) {
         const cursorMessage = await ctx.db.message.findFirst({
-          where: { id: cursorId, conversationId, isDeleted: false },
+          where: { id: cursorId, ...visible },
           select: { id: true },
         });
         if (!cursorMessage)
@@ -178,7 +180,7 @@ builder.queryFields((t) => ({
       }
 
       const rows = await ctx.db.message.findMany({
-        where: { conversationId, isDeleted: false },
+        where: visible,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: take + 1,
         ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
@@ -209,8 +211,10 @@ builder.queryFields((t) => ({
     type: [MessageRef],
     args: { conversationId: t.arg.id({ required: true }) },
     resolve: async (_root, args, ctx) => {
-      const conversation = await accessibleConversation(ctx.db, String(args.conversationId), requireAuth(ctx));
-      return ctx.db.message.findMany({ where: { conversationId: conversation.id, isDeleted: false, pinnedById: { not: null } }, orderBy: { pinnedAt: "desc" }, take: 100, include: MESSAGE_INCLUDE });
+      const user = requireAuth(ctx);
+      const conversation = await accessibleConversation(ctx.db, String(args.conversationId), user);
+      const clearedAt = conversation.participants.find((p) => p.userId === user.id)?.clearedAt;
+      return ctx.db.message.findMany({ where: { conversationId: conversation.id, isDeleted: false, pinnedById: { not: null }, ...(clearedAt ? { createdAt: { gt: clearedAt } } : {}) }, orderBy: { pinnedAt: "desc" }, take: 100, include: MESSAGE_INCLUDE });
     },
   }),
   canPinMessages: t.boolean({

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { MessageSquare, ShieldCheck, UserCheck, UserX, X } from "lucide-react";
+import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import type { IssueItem } from "@/components/marketplace/issue-card";
 
@@ -35,12 +36,12 @@ export function ApplicantsPanel({ notice, applications, issueOpen, canSelect, is
       <div className="card-b">
         {notice}
         {issueOpen && (
-          <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, marginBottom: 12, flexWrap: "wrap" }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, fontWeight: 600, color: "var(--ink-2)", marginBottom: 14 }}>
             Delivery deadline
             <input
               type="date"
               className="inp"
-              style={{ height: 32, fontSize: 12 }}
+              style={{ height: 36, fontSize: 13, width: "100%" }}
               value={deliveryDeadline}
               min={new Date().toISOString().slice(0, 10)}
               onChange={(e) => onDeadlineChange(e.target.value)}
@@ -52,53 +53,51 @@ export function ApplicantsPanel({ notice, applications, issueOpen, canSelect, is
             Cancel reservation
           </button>
         )}
-        {applications.map((app) => (
-          <div
-            key={app.id}
-            style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "12px 14px", border: "1px solid var(--line)", borderRadius: 6, background: "var(--surface-2)", alignItems: "center", flexWrap: "wrap" }}
-          >
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                <Link href={`/users/${app.developer.id}`} className="hover:underline"><b>{app.developer.name || app.developer.walletAddress.slice(0, 10)}</b></Link>
-                {app.developer.isGithubVerified && <ShieldCheck className="ico" style={{ color: "var(--ok)", width: 15, height: 15 }} />}
-                <span className="mono" style={{ fontSize: 12, color: "var(--ink-3)" }}>
-                  {app.developer.reputationScore} rep
-                  {!!app.developer.disputesLost && ` · ${app.developer.disputesLost} dispute${app.developer.disputesLost === 1 ? "" : "s"} lost`}
-                </span>
+        {applications.map((app) => {
+          const selectable = app.status === "PENDING" && issueOpen && canSelect;
+          const wide = { width: "100%", justifyContent: "center" } as const;
+          return (
+            <div key={app.id} style={{ display: "flex", flexDirection: "column", gap: 12, padding: 14, border: "1px solid var(--line)", borderRadius: 10, background: "var(--surface-2)", marginBottom: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                <Avatar user={app.developer} size={36} />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                    <Link href={`/users/${app.developer.id}`} className="hover:underline" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b>{app.developer.name || app.developer.walletAddress.slice(0, 10)}</b></Link>
+                    {app.developer.isGithubVerified && <ShieldCheck className="ico" aria-label="GitHub verified" style={{ color: "var(--ok)", width: 15, height: 15, flexShrink: 0 }} />}
+                  </div>
+                  <span className="mono" style={{ fontSize: 12, color: "var(--ink-3)" }}>
+                    {app.developer.reputationScore} rep
+                    {!!app.developer.disputesLost && ` · ${app.developer.disputesLost} dispute${app.developer.disputesLost === 1 ? "" : "s"} lost`}
+                  </span>
+                </div>
                 {app.status === "REJECTED" && <span className="badge b-closed" style={{ fontSize: 11 }}>Rejected</span>}
                 {app.status === "WITHDRAWN" && <span className="badge b-closed" style={{ fontSize: 11 }}>Withdrawn</span>}
               </div>
-              <p style={{ margin: "4px 0 0 0", fontSize: 13, color: "var(--ink-2)" }}>
+              <p style={{ margin: 0, padding: "8px 10px", fontSize: 13, lineHeight: 1.5, color: app.message ? "var(--ink-2)" : "var(--ink-3)", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, overflowWrap: "anywhere" }}>
                 {app.message || "No cover letter provided."}
               </p>
               {app.reuseOfIssueId && (
-                <p data-testid="reuse-price" style={{ margin: "4px 0 0 0", fontSize: 12, color: "var(--ink-2)" }}>
+                <p data-testid="reuse-price" style={{ margin: 0, fontSize: 12, color: "var(--ink-2)" }}>
                   Reuses their fix of <Link href={`/issues/${app.reuseOfIssueId}`}>a similar issue</Link>. Bounty{" "}
                   <b className="mono">{bounty} {symbol}</b>, reuse price{" "}
                   <b className="mono">{reusePrice} {symbol}</b>, you deposit{" "}
                   <b className="mono">{reuseDeposit} {symbol}</b> with the fee.
                 </p>
               )}
-            </div>
-            <Button type="button" variant="outline" size="sm" onClick={() => onMessage(app.id)}><MessageSquare />Message</Button>
-            {app.status === "PENDING" && issueOpen && canSelect && (
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <button type="button" className="btn btn-p btn-sm" disabled={isWorking} onClick={() => onSelect(app.id)}><UserCheck aria-hidden="true" />
-                  Select developer
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-o btn-sm"
-                  style={{ color: "var(--bad)", borderColor: "var(--bad)" }}
-                  disabled={isWorking}
-                  onClick={() => onReject(app.id)}
-                ><UserX aria-hidden="true" />
-                  Reject
-                </button>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {selectable && (
+                  <button type="button" className="btn btn-p btn-sm" style={wide} disabled={isWorking} onClick={() => onSelect(app.id)}><UserCheck aria-hidden="true" />Select developer</button>
+                )}
+                <div style={{ display: "grid", gridTemplateColumns: selectable ? "1fr 1fr" : "1fr", gap: 8 }}>
+                  <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => onMessage(app.id)}><MessageSquare />Message</Button>
+                  {selectable && (
+                    <button type="button" className="btn btn-o btn-sm" style={{ ...wide, color: "var(--bad)", borderColor: "var(--bad)" }} disabled={isWorking} onClick={() => onReject(app.id)}><UserX aria-hidden="true" />Reject</button>
+                  )}
+                </div>
               </div>
-            )}
-          </div>
-        ))}
+            </div>
+          );
+        })}
       </div>
     </section>
   );

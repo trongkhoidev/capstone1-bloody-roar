@@ -2413,3 +2413,23 @@ select.inp {
 @media (max-width: 639px) {
   .top .tb-r > .btn { display: none; }
 }
+
+.profile-cover {
+  height: 112px;
+  background-color: var(--ink);
+  background-image: radial-gradient(var(--ink-3) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.dark .profile-cover {
+  background-color: var(--sunk);
+  background-image: radial-gradient(var(--line-2) 1px, transparent 1px);
+}
+
+.profile-empty {
+  border: 1px dashed var(--line-2);
+  border-radius: 8px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--ink-2);
+}

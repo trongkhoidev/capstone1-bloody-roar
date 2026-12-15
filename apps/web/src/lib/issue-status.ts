@@ -12,3 +12,10 @@ export const ISSUE_STATUS: Record<IssueStatusKey, { label: string; badge: string
 
 export const issueStatus = (status: string) =>
   ISSUE_STATUS[status as IssueStatusKey] ?? { label: status.replaceAll("_", " ").toLowerCase(), badge: "b-mut", variant: "secondary" as const };
+
+export const APPLICATION_STATUS: Record<string, { label: string; badge: string }> = {
+  PENDING: { label: "Pending", badge: "b-prog" },
+  ACCEPTED: { label: "Accepted", badge: "b-open" },
+  REJECTED: { label: "Not selected", badge: "b-mut" },
+  WITHDRAWN: { label: "Withdrawn", badge: "b-mut" },
+};

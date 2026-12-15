@@ -103,7 +103,7 @@ export function toMessagePayload(
   message: StoredMessage,
   sender: { id: string; name: string | null; avatar: string | null },
 ): ChatMessagePayload {
-  const attachment = message.attachments[0];
+  const attachment = message.isDeleted ? undefined : message.attachments[0];
   return {
     id: message.id,
     content: visibleContent(message),
@@ -120,6 +120,7 @@ export function toMessagePayload(
     ...(attachment ? { fileSize: attachment.fileSize, fileMime: attachment.fileMime } : {}),
     ...(message.pinnedById ? { pinnedById: message.pinnedById } : {}),
     ...(message.isDeleted ? { isDeleted: true } : {}),
+    ...(message.editedAt ? { editedAt: message.editedAt.toISOString() } : {}),
     ...(message.replyToId ? { replyToId: message.replyToId } : {}),
     createdAt: message.createdAt.toISOString(),
   };
@@ -330,7 +331,18 @@ export function disconnectUserSockets(userId: string): void {
 export async function broadcastConversationMessage(io: Server<ClientToServerEvents, ServerToClientEvents>, result: Awaited<ReturnType<typeof saveConversationMessage>>) {
   const { room } = result;
   await evictUnauthorized(io, room, roomNames(room));
-  io.to(`conv:${room.id}`).emit("message:new", toMessagePayload(result.message, result.message.sender));
+  const payload = toMessagePayload(result.message, result.message.sender);
+  const clearedBefore = (at: Date) => new Set(room.participants.filter((p) => p.clearedAt && at <= p.clearedAt).map((p) => p.userId));
+  const hidden = clearedBefore(result.message.createdAt);
+  const parent = result.message.replyToId ? await prisma.message.findFirst({ where: { id: result.message.replyToId, conversationId: room.id }, include: { sender: true } }) : null;
+  if (!parent) io.to(`conv:${room.id}`).except([...hidden].map((id) => `user:${id}`)).emit("message:new", payload);
+  else {
+    const replyQuote = { senderId: parent.senderId, senderName: parent.sender.name, content: parent.isDeleted ? "" : visibleContent(parent), type: parent.type, isDeleted: parent.isDeleted };
+    const cleared = clearedBefore(parent.createdAt);
+    for (const socket of await io.in(`conv:${room.id}`).fetchSockets()) {
+      if (!hidden.has(socket.data.user?.id)) socket.emit("message:new", cleared.has(socket.data.user?.id) ? payload : { ...payload, replyQuote });
+    }
+  }
   if (!result.duplicate) for (const member of result.room.participants.filter((p) => p.userId !== result.message.senderId)) {
     io.to(`user:${member.userId}`).emit("inbox:update", { conversationId: result.room.id, lastMessageAt: result.message.createdAt.toISOString(), unreadDelta: 1 });
   }
@@ -344,5 +356,8 @@ export async function broadcastMessageModified(io: Server<ClientToServerEvents, 
   });
   if (!room) return;
   await evictUnauthorized(io, room, roomNames(room));
-  io.to(`conv:${room.id}`).emit("message:modified", toMessagePayload(message, message.sender));
+  const cleared = room.participants.filter((p) => p.clearedAt && message.createdAt <= p.clearedAt).map((p) => `user:${p.userId}`);
+  io.to(`conv:${room.id}`).except(cleared).emit("message:modified", toMessagePayload(message, message.sender));
+  const inbox = room.participants.map((p) => `user:${p.userId}`).filter((name) => !cleared.includes(name));
+  if (inbox.length) io.to(inbox).emit("inbox:update", { conversationId: room.id, lastMessageAt: (room.lastMessageAt ?? message.createdAt).toISOString(), unreadDelta: 0 });
 }

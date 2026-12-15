@@ -54,6 +54,7 @@ export type ServerToClientEvents = {
   "message:new": (data: ChatMessagePayload) => void;
   "message:modified": (data: ChatMessagePayload) => void; // AI Guard modified
   "conversation:changed": () => void;
+  "conversation:cleared": (data: { conversationId: string; clearedAt: string }) => void;
 
   // Notifications
   "notification:new": (data: NotificationPayload) => void;
@@ -109,7 +110,9 @@ export interface ChatMessagePayload {
   fileMime?: string;
   pinnedById?: string;
   isDeleted?: boolean;
+  editedAt?: string;
   replyToId?: string;
+  replyQuote?: { senderId: string; senderName: string | null; content: string; type: string; isDeleted: boolean };
   createdAt: string;
 }
 

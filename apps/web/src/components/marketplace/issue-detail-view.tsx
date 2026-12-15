@@ -792,7 +792,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const drafts = checkCounts?.drafts ?? 0;
   const selectBlocker = issue.status !== "OPEN" || checkCounts === null ? null
     : !checkCounts.approved ? "No approved checks yet."
-    : testSource && testSource.status !== "FAILED" && !requiresTests ? "No approved test with code yet." : null;
+    : testSource && testSource.status !== "FAILED" && !(sourceReady && !testSource.framework) && !requiresTests ? "No approved test with code yet." : null;
   const nextStepText = checkCounts?.approved ? (selectBlocker ? "Approve a test with code, then select a developer." : "Wait for applicants, then select a developer.")
     : drafts ? "Review and approve the tests."
     : setupHint ? setupHint

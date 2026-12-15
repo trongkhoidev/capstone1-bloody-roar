@@ -197,6 +197,7 @@ export function ChatRoom({
   readOnlyReason,
   kind,
   header,
+  onConversationChanged,
 }: {
   issueId: string;
   conversationId: string;
@@ -205,6 +206,7 @@ export function ChatRoom({
   readOnlyReason?: string;
   kind?: "ISSUE_WORK" | "APPLICATION";
   header?: React.ReactNode;
+  onConversationChanged?: () => void;
 }) {
   const user = useAuthStore((state) => state.user);
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -360,7 +362,7 @@ export function ChatRoom({
     });
 
     if (kind === "ISSUE_WORK") client.on("escrow:invalidate", () => { if (active) { void loadLatest(); void loadPins(); } });
-    client.on("conversation:changed", () => { if (active) { setContextVersion((version) => version + 1); void loadPins(); } });
+    client.on("conversation:changed", () => { if (active) { setContextVersion((version) => version + 1); void loadPins(); onConversationChanged?.(); } });
     void loadLatest();
 
     return () => {
@@ -369,7 +371,7 @@ export function ChatRoom({
       if (client.connected) client.emit("conversation:leave", conversationId);
       client.disconnect();
     };
-  }, [issueId, conversationId, kind, user, setError]);
+  }, [issueId, conversationId, kind, user, setError, onConversationChanged]);
 
   useLayoutEffect(() => {
     const container = scrollContainerRef.current;
@@ -636,6 +638,9 @@ export function ChatRoom({
 export function IssueChatRoom({ issueId, ...props }: { issueId: string; issueTitle?: string; readOnly?: boolean; readOnlyReason?: string; header?: React.ReactNode }) {
   const [id, setId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { let active = true; setId(null); setError(null); void graphqlRequest<{ workConversation: string }>(`mutation WorkRoom($issue: ID!) { workConversation(issueId: $issue) }`, { issue: issueId }).then((r) => { if (active) setId(r.workConversation); }).catch((e) => { if (active) setError(e.message); }); return () => { active = false; }; }, [issueId]);
-  return id ? <ChatRoom key={id} issueId={issueId} conversationId={id} kind="ISSUE_WORK" {...props} /> : <p role={error ? "alert" : "status"}>{error ?? "Loading conversation…"}</p>;
+  const [version, setVersion] = useState(0);
+  const refresh = useCallback(() => setVersion((v) => v + 1), []);
+  useEffect(() => { setId(null); setError(null); }, [issueId]);
+  useEffect(() => { let active = true; void graphqlRequest<{ workConversation: string }>(`mutation WorkRoom($issue: ID!) { workConversation(issueId: $issue) }`, { issue: issueId }).then((r) => { if (active) setId(r.workConversation); }).catch((e) => { if (active && version === 0) setError(e.message); }); return () => { active = false; }; }, [issueId, version]);
+  return id ? <ChatRoom key={id} issueId={issueId} conversationId={id} kind="ISSUE_WORK" onConversationChanged={refresh} {...props} /> : <p role={error ? "alert" : "status"}>{error ?? "Loading conversation…"}</p>;
 }

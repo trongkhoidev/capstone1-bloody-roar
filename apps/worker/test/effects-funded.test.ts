@@ -51,7 +51,7 @@ function setup(options: { applicationStatus: string; reservationStatus: string; 
     },
     escrowProjection: { create: async ({ data }: { data: unknown }) => projections.push(data) },
     transactionIntent: { updateMany: async () => ({ count: 1 }) },
-    conversation: { findFirst: async () => ({ id: "conversation", participants: [] }), update: async () => ({}) },
+    conversation: { findFirst: async () => ({ id: "conversation", participants: [], _count: { messages: 0 } }), update: async () => ({}) },
     conversationParticipant: { deleteMany: async () => ({ count: 0 }), upsert: async () => ({}) },
     message: { createMany: async () => ({ count: 1 }), findFirstOrThrow: async () => ({ createdAt: new Date() }) },
     notification: {

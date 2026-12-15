@@ -3,8 +3,9 @@ import type { Prisma } from "@prisma/client";
 // Call while holding the issue row lock, so retries and developer selection share one room.
 export async function ensureWorkConversation(tx: Prisma.TransactionClient, issue: { id: string; clientId: string; developerId: string | null }) {
   if (!issue.developerId) throw new Error("No developer assigned to this task");
-  const latest = await tx.conversation.findFirst({ where: { issueId: issue.id, kind: "ISSUE_WORK" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], include: { participants: { where: { role: "DEVELOPER" } } } });
-  const conversation = latest && latest.participants.every((p) => p.userId === issue.developerId) ? latest :
+  const latest = await tx.conversation.findFirst({ where: { issueId: issue.id, kind: "ISSUE_WORK" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], include: { participants: { where: { role: "DEVELOPER" } }, _count: { select: { messages: true } } } });
+  const reusable = latest && (latest.participants.length ? latest.participants.every((p) => p.userId === issue.developerId) : !latest._count.messages);
+  const conversation = reusable ? latest :
     await tx.conversation.create({ data: { issueId: issue.id, kind: "ISSUE_WORK" } });
   await tx.conversationParticipant.deleteMany({ where: { conversation: { issueId: issue.id, kind: "ISSUE_WORK" }, role: "DEVELOPER", userId: { not: issue.developerId } } });
   for (const [userId, role] of [[issue.clientId, "CLIENT"], [issue.developerId, "DEVELOPER"]] as const) {

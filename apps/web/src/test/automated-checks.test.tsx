@@ -425,6 +425,18 @@ it("offers to fix the current results when a run cannot reproduce the ones in a 
   expect(within(dialog).getByLabelText("Your code returns now")).toHaveValue("2");
 });
 
+it("folds the acceptance criteria table once every requirement has a test", async () => {
+  const described = { ...issue, description: "Fee bug.\n\n### Acceptance criteria\n\n- fee(100) returns 2.5" };
+  const covered = { ...brief, examples: [{ ...brief.examples[0]!, criterion: 1 }] };
+  mock({ run: { id: "r", status: "DONE", stage: null, repairAttempt: null, error: null, examples: "[]", needsInfo: "[]" }, cases: [{ ...testCase, isApproved: true }], stored: covered });
+  cleanupPanel();
+  render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={described} />);
+  const table = await screen.findByRole("region", { name: "Acceptance criteria" });
+  expect(within(table).getByText("1/1 covered")).toBeVisible();
+  expect(within(table).getByText("Every requirement has a test")).toBeVisible();
+  expect(within(table).getByText("fee(100) returns 2.5")).not.toBeVisible();
+});
+
 it("shows which acceptance criteria have a test and adds tests for one that has none", async () => {
   const described = { ...issue, description: "Fee bug.\n\n### Acceptance criteria\n\n- fee(100) returns 2.5\n- fee(0) returns 0" };
   const covered = { ...brief, examples: [{ ...brief.examples[0]!, criterion: 1 }] };
@@ -435,7 +447,8 @@ it("shows which acceptance criteria have a test and adds tests for one that has 
   render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={described} />);
   const table = await screen.findByRole("region", { name: "Acceptance criteria" });
   const rows = within(table).getAllByRole("listitem");
-  expect(within(rows[0]!).getByLabelText("Mapped test, behavior review pending")).toBeInTheDocument();
+  expect(within(table).getByText("1/2 covered")).toBeVisible();
+  expect(within(rows[0]!).getByLabelText("Has a test")).toBeInTheDocument();
   expect(within(rows[0]!).getByText("EX-1")).toBeVisible();
   expect(within(rows[1]!).getByLabelText("No test yet")).toBeInTheDocument();
   fireEvent.click(within(rows[1]!).getByRole("button", { name: "Add tests" }));

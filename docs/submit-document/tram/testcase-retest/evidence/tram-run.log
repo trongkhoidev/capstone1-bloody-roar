@@ -1,0 +1,9 @@
+Test database: bloody_roar_retest_test
+Resetting test database: bloody_roar_retest_test
+bun test v1.4.2 (744846f84)
+
+ 3 pass
+ 0 fail
+ 84 expect() calls
+Ran 3 tests across 1 file. [89.83s]
+Tram retest passed

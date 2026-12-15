@@ -36,7 +36,7 @@ export type Source = {
 };
 type Props = { issueId: string; repository?: string | null; editable: boolean; bare?: boolean; autoPrepare?: boolean; onSourceChange?: (source: Source | null) => void };
 const fields = "securityStatus securityReport acknowledgement id attempt requestedAt updatedAt affectedTestCount affectedDraftCount affectedRunCount canRetry errorCode status framework repoUrl ref commitSha error downloadUrl archiveName fileTree { path }";
-const query = `query Source($id: ID!) { issueSource(issueId: $id) { ${fields} } }`;
+export const SOURCE_QUERY = `query Source($id: ID!) { issueSource(issueId: $id) { ${fields} } }`;
 const prepare = `mutation SetSource($id: ID!, $repo: String, $ref: String, $files: [ID!], $expectedId: ID, $expectedAttempt: Int, $expectNone: Boolean) {
   setIssueSource(issueId: $id, repoUrl: $repo, ref: $ref, attachmentIds: $files, expectedId: $expectedId, expectedAttempt: $expectedAttempt, expectNone: $expectNone) { ${fields} }
 }`;
@@ -85,7 +85,7 @@ function ScopedSourcePanel({ issueId, repository, editable, bare, autoPrepare, o
     const controller = new AbortController();
     reading.current = controller;
     try {
-      const result = await graphqlRequest<{ issueSource: Source | null }>(query, { id: issueId }, controller.signal);
+      const result = await graphqlRequest<{ issueSource: Source | null }>(SOURCE_QUERY, { id: issueId }, controller.signal);
       if (current() && !controller.signal.aborted) {
         setSource(result.issueSource);
         setLoaded(true);

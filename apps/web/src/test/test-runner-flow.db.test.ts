@@ -74,7 +74,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("so
       return prisma.testCase.create({ data: {
         id, issueId, title: `Check ${c.name}`, description: "Verify addition behavior", given: "a sum function", when: "adding two numbers", then: "the result is correct",
         expectBaseFail: c.expectBaseFail, testFilePath: `__bloodyroar__/${c.name}.test.ts`,
-        testCode: `import {test,expect} from "vitest"; import {sum} from "../sum"; test("[TC:${id}] ${c.name}",()=>expect(${c.expression}).toBe(${c.expected}));`,
+        testCode: `import {test} from "vitest"; import { brExpect } from "/br-reporters/br_expect.mjs"; import {sum} from "../sum"; test("[TC:${id}] ${c.name}",()=>brExpect(${c.expression}, ${c.expected}));`,
       } });
     }));
     expect(cases.every((c) => c.testCode?.includes(`[TC:${c.id}]`))).toBe(true);
@@ -112,6 +112,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("so
     await testRunsJob.run(ctx);
     const passed = await prisma.testRun.findFirstOrThrow({ where: { submissionId: draft } });
     expect(passed.status, passed.log ?? "").toBe("PASSED");
+    const report = 'query($id: ID!) { submissionReview(submissionId: $id) { patchSha256 patchUrl status } }';
+    expect((await call(report, developer, { id: "invalid" })).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+    expect((await call(report, developer, { id: draft })).data?.submissionReview).toMatchObject({ patchSha256: delivery.sha256, patchUrl: `/api/uploads?key=${encodeURIComponent(`${developer.id}/fix.patch`)}`, status: "QUEUED" });
+    await prisma.submission.update({ where: { id: draft }, data: { status: "SUPERSEDED" } });
+    expect((await call(report, client, { id: draft })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+    await prisma.submission.update({ where: { id: draft }, data: { status: "DRAFT" } });
+    const otherPatch = await prisma.attachment.create({ data: { issueId, uploaderId: developer.id, purpose: "DELIVERY", status: "ATTACHED", fileName: "next.patch", fileMime: "text/x-diff", fileSize: Buffer.byteLength(patch), sha256: "a".repeat(64), fileUrl: `http://localhost/api/uploads?key=${encodeURIComponent(`${developer.id}/next.patch`)}` } });
+    const save = 'mutation($issue: ID!, $draft: ID!, $files: [ID!]) { createSubmissionDraft(issueId: $issue, submissionId: $draft, attachmentIds: $files) { id } }';
+    expect((await call(save, developer, { issue: issueId, draft, files: [otherPatch.id] })).errors).toBeUndefined();
+    expect((await call(report, developer, { id: draft })).data?.submissionReview).toBeNull();
+    expect((await call(save, developer, { issue: issueId, draft, files: [delivery.id] })).errors).toBeUndefined();
     expect((await call(prepare, developer, { id: draft })).errors).toBeUndefined();
     await prisma.testRun.update({ where: { id: passed.id }, data: { status: "FAILED" } });
     expect((await call(prepare, developer, { id: draft })).errors?.[0]?.extensions?.code).toBe("TESTS_NOT_PASSED");

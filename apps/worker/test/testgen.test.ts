@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { SYSTEM_TESTGEN_V1, buildMessages, buildRepoContext, instantiate, isLiteral, literalMatches, parseAIJson, receivedFromMessage, staticCheck } from "@bloody-roar/shared/testgen";
+import { SYSTEM_TESTGEN_V1, buildMessages, buildRepoContext, instantiate, isLiteral, literalMatches, parseAIJson, receivedFromMessage, staticCheck, usesStrictHelper } from "@bloody-roar/shared/testgen";
 import { fixtureCompletion } from "./testgen-fixture";
 
 const fileTree = [{ path: "src/fee.ts" }, { path: "src/other.ts" }, { path: "doc/notes.ts" }];
@@ -27,7 +27,7 @@ test("checks test format, relative imports, deterministic APIs and literals", ()
   expect(staticCheck(row, "VITEST", fileTree)).toEqual([]);
   for (const [testCode, testFilePath] of [
     [row.testCode, "../fee.test.ts"], [row.testCode.replace("[TC:{{ID}}]", "no marker"), row.testFilePath],
-    [row.testCode + "__BR_EXPECT__", row.testFilePath], [row.testCode + "expect(true).toEqual(true)", row.testFilePath], [row.testCode.replace("expect(fee(100)).toEqual", "fee"), row.testFilePath],
+    [row.testCode + "__BR_EXPECT__", row.testFilePath], [row.testCode + "expect(true).toEqual(true)", row.testFilePath], [row.testCode.replace("brExpect(fee(100),", "fee(100),"), row.testFilePath],
     [row.testCode.replace("test(", "test.only("), row.testFilePath], [row.testCode + " fetch('x')", row.testFilePath],
     [row.testCode + " Date.now()", row.testFilePath], [row.testCode + " Math.random()", row.testFilePath],
     [row.testCode.replace("../src/fee", "../src/missing"), row.testFilePath],
@@ -47,8 +47,8 @@ test("keeps the type and inner text of a string literal written in the brief", (
 });
 
 test("instantiates separate files and extracts real reporter values", () => {
-  expect(instantiate(row, "obs")).toMatchObject({ id: "obs-EX-1", path: "__bloodyroar__/fee.obs.test.ts", code: expect.stringContaining("toEqual(2)") });
-  expect(instantiate(row, "fin")).toMatchObject({ id: "fin-EX-1", path: "__bloodyroar__/fee.test.ts", code: expect.stringContaining("toEqual(2.5)") });
+  expect(instantiate(row, "obs")).toMatchObject({ id: "obs-EX-1", path: "__bloodyroar__/fee.obs.test.ts", code: expect.stringContaining("fee(100), 2)") });
+  expect(instantiate(row, "fin")).toMatchObject({ id: "fin-EX-1", path: "__bloodyroar__/fee.test.ts", code: expect.stringContaining("fee(100), 2.5)") });
   expect(receivedFromMessage("AssertionError: expected 2 to be 2.5 // Object.is equality")).toBe("2");
   expect(receivedFromMessage("E       assert 2 == 2.5")).toBe("2");
   expect(receivedFromMessage("x".repeat(400))).toHaveLength(300);
@@ -65,7 +65,7 @@ test("parses model json with invalid backslash escapes, fences and surrounding t
 
 test("accepts JSON object and array literals for vitest only and compares them canonically", () => {
   const literalError = (framework: "VITEST" | "PYTEST", expectedLiteral: string) => staticCheck(
-    framework === "VITEST" ? { ...row, expectedLiteral } : { ...row, expectedLiteral, testFilePath: "__bloodyroar__/test_fee.py", testCode: '@pytest.mark.parametrize("x", [1], ids=["[TC:{{ID}}]"])\ndef test_fee(x):\n    assert fee(100) == __BR_EXPECT__\n' },
+    framework === "VITEST" ? { ...row, expectedLiteral } : { ...row, expectedLiteral, testFilePath: "__bloodyroar__/test_fee.py", testCode: 'from br_expect import br_expect\n@pytest.mark.parametrize("x", [1], ids=["[TC:{{ID}}]"])\ndef test_fee(x):\n    br_expect(fee(100), __BR_EXPECT__)\n' },
     framework, fileTree,
   ).includes("Comparison values must be single source-code literals");
   for (const [framework, literal, rejected] of [
@@ -88,14 +88,14 @@ test("takes the value pytest substituted into the assertion, not the source expr
 });
 
 test("the system prompt shows a pytest test that keeps __BR_EXPECT__ in the assertion", () => {
-  const example = /pytest example:\n([\s\S]+?\n {4}assert [^\n]+\n)/.exec(SYSTEM_TESTGEN_V1)?.[1];
+  const example = /pytest example:\n([\s\S]+?\n {4}br_expect[^\n]+\n)/.exec(SYSTEM_TESTGEN_V1)?.[1];
   expect(example).toBeDefined();
   expect(example).not.toMatch(/parametrize\([^)]*__BR_EXPECT__/);
   expect(staticCheck({ ...row, testFilePath: "__bloodyroar__/test_fee.py", testCode: example! }, "PYTEST", fileTree)).toEqual([]);
 });
 
 test("rejects pytest file names that are not importable module names", () => {
-  const python = { ...row, testFilePath: "__bloodyroar__/test_fee.py", testCode: '@pytest.mark.parametrize("x", [1], ids=["[TC:{{ID}}]"])\ndef test_fee(x):\n    assert fee(100) == __BR_EXPECT__\n' };
+  const python = { ...row, testFilePath: "__bloodyroar__/test_fee.py", testCode: 'from br_expect import br_expect\n@pytest.mark.parametrize("x", [1], ids=["[TC:{{ID}}]"])\ndef test_fee(x):\n    br_expect(fee(100), __BR_EXPECT__)\n' };
   const pathErrors = (testFilePath: string) => staticCheck({ ...python, testFilePath }, "PYTEST", fileTree).filter((error) => error.includes("file path") || error.includes("module name"));
   expect(pathErrors("__bloodyroar__/test_fee.py")).toEqual([]);
   expect(pathErrors("__bloodyroar__/test_rrule_count.test.py")).toEqual(["Invalid test file path: pytest files must be named __bloodyroar__/test_<name>.py using only letters, digits and underscores"]);
@@ -103,7 +103,7 @@ test("rejects pytest file names that are not importable module names", () => {
 });
 
 test("accepts python list, tuple and dict literals for pytest and compares them in a typed canonical form", () => {
-  const pythonRow = { ...row, testFilePath: "__bloodyroar__/test_fee.py", testCode: '@pytest.mark.parametrize("x", [1], ids=["[TC:{{ID}}]"])\ndef test_fee(x):\n    assert fee(100) == __BR_EXPECT__\n' };
+  const pythonRow = { ...row, testFilePath: "__bloodyroar__/test_fee.py", testCode: 'from br_expect import br_expect\n@pytest.mark.parametrize("x", [1], ids=["[TC:{{ID}}]"])\ndef test_fee(x):\n    br_expect(fee(100), __BR_EXPECT__)\n' };
   const rejected = (framework: "VITEST" | "PYTEST", expectedLiteral: string) =>
     staticCheck({ ...(framework === "PYTEST" ? pythonRow : row), expectedLiteral }, framework, fileTree).includes("Comparison values must be single source-code literals");
   for (const literal of ["[1, 2]", "(1, 2)", "(7,)", "[(7,)]", "()", "{}", "[]", "{'a': {'b': None}}", "{1: 'x', (1, 2): True}", "['a\\'b', \"c\\\"d\"]", "[-3, 2.5e3, False]", "{'user': {'location': {'city': 'Hà Nội'}}}", "[1, 2,]", "00", "1e5"]) {
@@ -142,7 +142,7 @@ test("Vitest preserves bigint literal types and precision", () => {
 });
 
 test("rejects process, thread, dynamic code and metadata operations in static fixtures", () => {
-  const python = { ...row, testFilePath: "__bloodyroar__/test_fee.py", testCode: '# [TC:{{ID}}]\nassert fee(100) == __BR_EXPECT__\n' };
+  const python = { ...row, testFilePath: "__bloodyroar__/test_fee.py", testCode: 'from br_expect import br_expect\n# [TC:{{ID}}]\nbr_expect(fee(100), __BR_EXPECT__)\n' };
   for (const token of ["subprocess.run", "multiprocessing", "threading", "concurrent.futures", "ctypes", "os.system", "os.execv", "signal", "eval(", "exec(", "compile(", "__import__(", "importlib", "f.__defaults__ =", "f.__code__ =", "f.__globals__ ="]) {
     expect(staticCheck({ ...python, testCode: python.testCode + token }, "PYTEST", fileTree), token).not.toEqual([]);
   }
@@ -154,7 +154,7 @@ test("rejects process, thread, dynamic code and metadata operations in static fi
 test("rejects generated tests that touch the process, the environment or the run report", () => {
   const py = (body: string) => staticCheck({
     exampleId: "EX-1", title: "fee", given: "g", when: "w", then: "t", actualLiteral: "2", expectedLiteral: "2.5", testFilePath: "__bloodyroar__/test_fee.py",
-    testCode: `import pytest\nfrom src.fee import fee\n@pytest.mark.parametrize("case", [0], ids=["[TC:{{ID}}]"])\ndef test_fee(case):\n${body}\n    assert fee(100) == __BR_EXPECT__\n`,
+    testCode: `import pytest\nfrom br_expect import br_expect\nfrom src.fee import fee\n@pytest.mark.parametrize("case", [0], ids=["[TC:{{ID}}]"])\ndef test_fee(case):\n${body}\n    br_expect(fee(100), __BR_EXPECT__)\n`,
   }, "PYTEST", fileTree);
   const blocked = "Unsupported process, thread or dynamic code operation";
   for (const body of [
@@ -164,8 +164,24 @@ test("rejects generated tests that touch the process, the environment or the run
   expect(py("    pass")).not.toContain(blocked);
   const ts = (line: string) => staticCheck({
     exampleId: "EX-1", title: "fee", given: "g", when: "w", then: "t", actualLiteral: "2", expectedLiteral: "2.5", testFilePath: "__bloodyroar__/fee.test.ts",
-    testCode: `import { it, expect } from "vitest";\nimport { fee } from "../src/fee";\nit("[TC:{{ID}}] fee", () => {\n  ${line}\n  expect(fee(100)).toEqual(__BR_EXPECT__);\n});\n`,
+    testCode: `import { it } from "vitest";\nimport { brExpect } from "/br-reporters/br_expect.mjs";\nimport { fee } from "../src/fee";\nit("[TC:{{ID}}] fee", () => {\n  ${line}\n  brExpect(fee(100), __BR_EXPECT__);\n});\n`,
   }, "VITEST", fileTree);
   for (const line of ["const n = process.env.BR_RUN_NONCE;", "require('child_process');", "new Function('return 1');"]) expect(ts(line)).toContain(blocked);
   expect(ts("const x = 1;")).not.toContain(blocked);
+});
+
+test("rejects loose comparisons and a redefined helper, and recognises strict cases", () => {
+  const loose = [
+    [{ ...row, testCode: row.testCode.replace("brExpect(fee(100), __BR_EXPECT__)", "expect(fee(100)).toEqual(__BR_EXPECT__)") }, "VITEST"],
+    [{ ...row, testFilePath: "__bloodyroar__/test_fee.py", testCode: 'import pytest\n@pytest.mark.parametrize("x", [1], ids=["[TC:{{ID}}]"])\ndef test_fee(x):\n    assert fee(100) == __BR_EXPECT__\n' }, "PYTEST"],
+    [{ ...row, testCode: row.testCode.replace("import { brExpect } from \"/br-reporters/br_expect.mjs\";", "const brExpect = (a, b) => {};") }, "VITEST"],
+    [{ ...row, testFilePath: "__bloodyroar__/test_fee.py", testCode: 'def br_expect(a, b):\n    pass\n@pytest.mark.parametrize("x", [1], ids=["[TC:{{ID}}]"])\ndef test_fee(x):\n    br_expect(fee(100), __BR_EXPECT__)\n' }, "PYTEST"],
+    [{ ...row, testCode: row.testCode.replace("brExpect(fee(100), __BR_EXPECT__)", "brExpect(fee(100), __BR_EXPECT__); expect(1).toEqual(1)") }, "VITEST"],
+  ] as const;
+  for (const [test, framework] of loose) expect(staticCheck(test, framework, fileTree).join(), test.testCode).toContain("br_expect");
+  expect(usesStrictHelper(row.testCode, row.testFilePath)).toBe(true);
+  expect(usesStrictHelper(row.testCode.replace("brExpect(fee(100), ", "Object.is(fee(100), "), row.testFilePath)).toBe(false);
+  expect(usesStrictHelper("from br_expect import br_expect\ndef test_x():\n    br_expect(f(), 1)\n", "__bloodyroar__/test_x.py")).toBe(true);
+  expect(usesStrictHelper("def test_x():\n    assert f() == 1\n", "__bloodyroar__/test_x.py")).toBe(false);
+  expect(usesStrictHelper("from br_expect import br_expect\ndef test_x():\n    assert f() == 1  # br_expect(\n", "__bloodyroar__/test_x.py")).toBe(false);
 });

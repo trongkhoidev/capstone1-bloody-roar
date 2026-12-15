@@ -46,6 +46,7 @@ beforeEach(() => {
     if (query.includes("query Reservation")) return { reservation };
     if (query.includes("mutation FundingIntent")) return { submitFundingIntent: { id: "reservation" } };
     if (query.includes("mutation PrepareDeposit")) return { prepareEscrowDeposit: { steps: [step("approve", "approve"), step("deposit", "deposit")] } };
+    if (query.includes("query ReleaseCriteria")) return { testCases: [] };
     if (query.includes("mutation PrepareRelease")) return { prepareReleaseFunds: step("release", "releaseFunds") };
     if (query.includes("TaskSubmissions")) return { submissions: [submission] };
     if (query.includes("MyTransactions")) return { myTransactions: transactions };

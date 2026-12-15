@@ -8,7 +8,7 @@ import { requireAdmin, requireAuth, type GraphQLContext } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
 import { completeAI, isAIConfigured, parseAIJson } from "../../../ai/model-router";
 import { scanAndMask } from "../../../ai/guard/scanner";
-import { isLiteral, CoveragePlan, canonicalLiteral, coverageReport, planContentHash, planTexts, reviewPlan, BugBrief, ClarifyQuestions, DraftBrief, StoredBugBrief, briefHash, buildClarifyMessages, checkCallBrief, hasStableEvidence, testApprovalEligible, rebuildBudgetTest, checkBrief, cleanQuestions, sourceFilePaths, ScenarioTarget, ProbeTarget, targetLabel, canonicalTarget, rankFocusFiles, listedFiles, acceptanceCriteria, targetFiles, PYTHON_STDLIB } from "@bloody-roar/shared/testgen";
+import { isLiteral, CoveragePlan, canonicalLiteral, coverageReport, planContentHash, planTexts, reviewPlan, BugBrief, ClarifyQuestions, DraftBrief, StoredBugBrief, briefHash, buildClarifyMessages, checkCallBrief, hasStableEvidence, testApprovalEligible, rebuildBudgetTest, checkBrief, cleanQuestions, sourceFilePaths, ScenarioTarget, ProbeTarget, targetLabel, canonicalTarget, rankFocusFiles, listedFiles, acceptanceCriteria, targetFiles, PYTHON_STDLIB, usesStrictHelper } from "@bloody-roar/shared/testgen";
 import { baseVerified } from "@bloody-roar/shared/test-verdict";
 import { MAX_EXAMPLES, completionOutputFailure } from "@bloody-roar/shared/testgen";
 import { validTestPath } from "@bloody-roar/shared/test-runner";
@@ -17,6 +17,7 @@ import { aiRateLimit } from "../../../lib/rate-limit";
 import { focusedSourceContext, sourceFileReader } from "../../../lib/source-archive";
 import { openTestgenSession, testgenSessionRounds, spendTestgenSession } from "../../../lib/testgen-session";
 import { readObject } from "../../../lib/storage";
+import { notifyIssueAccessChanged } from "../../../socket/handlers";
 
 const TestCasePriorityEnum = builder.enumType(TestCasePriority, { name: "TestCasePriority" });
 const TestCaseSourceEnum = builder.enumType(TestCaseSource, { name: "TestCaseSource" });
@@ -48,6 +49,7 @@ export const TestCaseRef = builder.objectRef<GraphQLTestCase>("TestCase").implem
       return Boolean(rebuildBudgetTest(test, issue));
     } }),
     approvalEligible: t.boolean({ resolve: (test, _args, ctx) => approvalEligible(ctx.db, test) }),
+    looseComparison: t.boolean({ resolve: (test) => Boolean(test.testCode && test.testFilePath && !usesStrictHelper(test.testCode, test.testFilePath)) }),
     isApproved: t.exposeBoolean("isApproved"),
     testCode: t.exposeString("testCode", { nullable: true }),
     testFilePath: t.exposeString("testFilePath", { nullable: true }),
@@ -824,6 +826,10 @@ builder.mutationField("updateTestCase", (t) =>
           const kind = !codeChanged && testCase.expectBaseFail ? testCase.baseFailureKind : null;
           throw gqlError(kind ? `This test must fail on the base source because of an assertion, not because of ${kind}. Fix the test and re-run the base check.` : "Verify this test on the base source before approving it", "TEST_NOT_VERIFIED");
         }
+        const nextCode = input.testCode ?? testCase.testCode, nextPath = input.testFilePath ?? testCase.testFilePath;
+        if (nextCode && nextPath && (input.testCode !== undefined || input.testFilePath !== undefined || input.isApproved && !testCase.isApproved) && !usesStrictHelper(nextCode, nextPath)) {
+          throw gqlError("Compare results with br_expect (pytest) or brExpect (vitest) so the check cannot be satisfied by an always-equal result.", "TEST_NEEDS_STRICT_HELPER");
+        }
         if (input.isApproved && testCase.generationRunId && (editsCriteria || !await approvalEligible(tx, testCase))) {
           throw gqlError("Regenerate tests on the current source and bug brief to obtain stable evidence before approving.", "TEST_NOT_VERIFIED");
         }
@@ -838,6 +844,7 @@ builder.mutationField("updateTestCase", (t) =>
         if (codeChanged && updated.testCode) await queueBaseCheck(tx, initial.issueId);
         return updated;
       });
+      notifyIssueAccessChanged(updatedTestCase.issueId);
       return toGraphqlTestCase(updatedTestCase);
     },
   }),
@@ -886,7 +893,7 @@ builder.mutationField("deleteTestCase", (t) =>
     args: { id: t.arg.id({ required: true }) },
     resolve: async (_root, args, ctx) => {
       const user = requireAuth(ctx);
-      return ctx.db.$transaction(async (tx) => {
+      const issueId = await ctx.db.$transaction(async (tx) => {
         const initial = await tx.testCase.findUnique({ where: { id: String(args.id) }, select: { issueId: true } });
         if (!initial) throw gqlError("Acceptance criterion not found", "NOT_FOUND");
         await lockCriteriaIssue(tx, initial.issueId, user.id);
@@ -894,8 +901,10 @@ builder.mutationField("deleteTestCase", (t) =>
         if (!testCase || testCase.issueId !== initial.issueId) throw gqlError("Acceptance criterion not found", "NOT_FOUND");
         await tx.testCase.delete({ where: { id: testCase.id } });
         if (testCase.isApproved) await tx.issue.update({ where: { id: initial.issueId }, data: { termsVersion: { increment: 1 } } });
-        return true;
+        return initial.issueId;
       });
+      notifyIssueAccessChanged(issueId);
+      return true;
     },
   }),
 );

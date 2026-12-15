@@ -43,6 +43,8 @@ async function gql(cookie: string | null, query: string, variables?: Record<stri
 
 async function page(path: string, cookie: string | null) {
   const res = await fetch(`${base}${path}`, { redirect: "manual", headers: cookie ? { Cookie: cookie } : {} });
+  const streamed = res.status === 200 ? (await res.text()).match(/NEXT_REDIRECT;[a-z]+;([^;]+);(\d{3});/) : null;
+  if (streamed) return { status: Number(streamed[2]), location: streamed[1]! };
   const location = res.headers.get("location") ?? "";
   return { status: res.status, location: location.replace(base, "") };
 }
@@ -86,7 +88,7 @@ async function run() {
       title: "Smoke test bounty — safe to delete",
       description: "Created by scripts/smoke-roles.ts to verify role permissions on this deployment.",
       category: "BUG_FIX",
-      bountyAmount: 25,
+      bountyAmount: "25",
       tokenId,
     };
     const mutation = "mutation($input: CreateIssueInput!) { createIssue(input: $input) { id } }";

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 import { PLATFORM_FEE_BPS } from "@bloody-roar/shared/constants";
 import { depositTotal, formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
 import { chatReadOnlyReason } from "../lib/chat-access";
@@ -103,6 +103,17 @@ describe("role panels", () => {
     rerender(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={{ ...review, releaseReason: null, reviewDeadline: "2020-01-01T00:00:00.000Z" }} />);
     expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", true);
     expect(screen.getByText("The review window has closed. Request changes no longer applies.")).toBeTruthy();
+  });
+
+  it("locks Request changes by itself when the review deadline passes while the page is open (US-203)", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-15T00:00:00.000Z"));
+      render(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={{ ...review, releaseReason: null, reviewDeadline: "2026-12-15T00:00:05.000Z" }} />);
+      expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", false);
+      act(() => { vi.advanceTimersByTime(6000); });
+      expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", true);
+    } finally { vi.useRealTimers(); }
   });
 
   it("lists only escrow actions the server both allows for the viewer and reports for the task", () => {

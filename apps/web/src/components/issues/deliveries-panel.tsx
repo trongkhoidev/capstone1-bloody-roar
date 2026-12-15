@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { ExternalLink, HandCoins, PencilLine } from "lucide-react";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { AcceptanceReport } from "@/components/issues/acceptance-report";
@@ -26,7 +27,14 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
   const isTestDraft = (sub: Submission) => !sub.onChain && (sub.status === "DRAFT" || sub.status === "SUPERSEDED");
   const deliveries = submissions.filter((sub) => !isTestDraft(sub));
   const testDrafts = submissions.filter(isTestDraft);
-  const reviewClosed = Boolean(review?.reviewDeadline && Date.parse(review.reviewDeadline) <= Date.now());
+  const deadline = review?.reviewDeadline ? Date.parse(review.reviewDeadline) : null;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (deadline === null || deadline <= Date.now()) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(deadline - Date.now() + 1, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [deadline, now]);
+  const reviewClosed = deadline !== null && deadline <= now;
   const renderSubmission = (sub: Submission, version?: number) => (
             <div key={sub.id} style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 14, background: "var(--surface)", display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -76,7 +84,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                   </div>
                   {reviewClosed
                     ? <p className="mut" style={{ margin: 0, fontSize: 12 }}>The review window has closed. Request changes no longer applies.</p>
-                    : review.reviewDeadline && <p role="note" style={{ margin: 0, fontSize: 12, color: "var(--warn)" }}>Requesting changes does not stop the review timer. To hold payment, open a Dispute before {new Date(review.reviewDeadline).toLocaleString()}.</p>}
+                    : <p role="note" style={{ margin: 0, fontSize: 12, color: "var(--warn)" }}>Requesting changes does not stop the review timer. To hold payment, open a Dispute before {review.reviewDeadline ? new Date(review.reviewDeadline).toLocaleString() : "the review deadline"}.</p>}
                 </div>
               )}
             </div>

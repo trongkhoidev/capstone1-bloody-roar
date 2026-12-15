@@ -239,8 +239,8 @@ describe("client review of deliveries (US-38)", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("says that requested changes stay off-chain", async () => {
+  it("warns that requested changes do not stop the review timer", async () => {
     await openDeliveries();
-    expect(screen.getByText("Change requests are saved on Bloody-Roar only. Nothing is sent on-chain.")).toBeInTheDocument();
+    expect(screen.getByText("Requesting changes does not stop the review timer. To hold payment, open a Dispute before the review deadline.")).toBeInTheDocument();
   });
 });

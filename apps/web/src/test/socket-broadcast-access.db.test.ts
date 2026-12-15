@@ -20,6 +20,8 @@ type Bridge = {
   handleNotification: (io: Server, channel: string, rawPayload: string) => Promise<void>;
 };
 
+vi.mock("../lib/escrow/chain-time", () => ({ readChainTime: async () => new Date() }));
+
 const address = () => `0x${randomBytes(20).toString("hex")}`;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

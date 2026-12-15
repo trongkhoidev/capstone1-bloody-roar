@@ -18,7 +18,8 @@ const openIssue = { id: "issue-1", clientId: "client-owner", title: "Fix the esc
 
 function fakeDb(issue: Record<string, unknown> = openIssue) {
   const tx = {
-    issue: { findUnique: vi.fn().mockResolvedValue(issue) },
+    issue: { findUnique: vi.fn().mockResolvedValue(issue), count: vi.fn().mockResolvedValue(0), create: vi.fn().mockResolvedValue({ id: "issue-new", clientId: "client-1" }) },
+    $executeRaw: vi.fn().mockResolvedValue(1),
     issueSimilarity: { findFirst: vi.fn().mockResolvedValue(null) },
     application: {
       findUnique: vi.fn().mockResolvedValue(null),
@@ -30,7 +31,7 @@ function fakeDb(issue: Record<string, unknown> = openIssue) {
   return {
     issue: {
       findUnique: vi.fn().mockResolvedValue(issue),
-      create: vi.fn().mockResolvedValue({ id: "issue-new", clientId: "client-1" }),
+      create: tx.issue.create,
     },
     token: {
       findUnique: vi.fn().mockResolvedValue({ id: "token-1", symbol: "USDC", decimals: 6, isActive: true, chainId: ACTIVE_CHAIN_ID }),

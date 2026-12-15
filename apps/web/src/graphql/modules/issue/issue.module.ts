@@ -637,10 +637,16 @@ builder.mutationField("createIssue", (t) =>
       const bountyRaw = parseTokenAmountInput(input.bountyAmount, token);
       assertBountyRange(bountyRaw, token);
 
-      const created = await ctx.db.issue.create({
+      const description = (await guardMessage(input.description)).content;
+      const created = await ctx.db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`issue-create:${user.id}`}))`;
+        const recent = await tx.issue.count({ where: { clientId: user.id, createdAt: { gte: new Date(Date.now() - 86_400_000) } } });
+        const limit = Number(process.env.ISSUE_DAILY_LIMIT ?? 5);
+        if (recent >= limit) throw gqlError(`You can post up to ${limit} bounties a day. Try again tomorrow.`, "RATE_LIMITED");
+        return tx.issue.create({
         data: {
           title: input.title,
-          description: (await guardMessage(input.description)).content,
+          description,
           category: input.category,
           bountyAmount: formatTokenAmount(bountyRaw, token.decimals),
           tokenId: input.tokenId,
@@ -656,6 +662,7 @@ builder.mutationField("createIssue", (t) =>
           publishedAt: input.isDraft ? null : new Date(),
         },
         include: ISSUE_INCLUDE,
+      });
       });
       if (!created.isDraft) detectSimilarIssuesInBackground(ctx.db, created.id, user);
       return created;

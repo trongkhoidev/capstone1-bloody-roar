@@ -54,7 +54,7 @@ async function command(name: string, args: string[], env: Record<string, string 
 let summary = "Harness did not finish";
 try {
   for (const port of [rpcPort, 4011, 4012, 4019]) await assertPortFree(port);
-  const env = { ...process.env, DATABASE_URL: databaseUrl, DIRECT_URL: databaseUrl, TEST_DATABASE_URL: databaseUrl,
+  const env = { ...process.env, ISSUE_DAILY_LIMIT: "100000", DATABASE_URL: databaseUrl, DIRECT_URL: databaseUrl, TEST_DATABASE_URL: databaseUrl,
     RPC_URL: `http://127.0.0.1:${rpcPort}`, LOCAL_RPC_URL: `http://127.0.0.1:${rpcPort}`, CHAIN_ID: "31337", FINALITY: "latest", AI_BASE_URL: "http://127.0.0.1:4019",
     AI_EXTERNAL_GUARD: "false", WARM_ROUTES: "0", NEXT_DIST_DIR: ".next-e2e", NEXT_PUBLIC_APP_URL: "http://localhost:4012", WORKER_PORT: "4011", PORT: "4012", NODE_ENV: "development",
     GITHUB_WEBHOOK_SECRET: "harness-webhook-secret", NEXT_PUBLIC_CHAIN_ID: "31337" };
@@ -87,10 +87,12 @@ try {
   const required = Array.from({ length: 31 }, (_, i) => i + 1);
   const missing = required.filter((n) => !files.some((file) => file.startsWith(`e${String(n).padStart(2, "0")}-`)));
   if (missing.length) throw new Error(`Missing G1 scenarios: ${missing.map((n) => `E${n}`).join(", ")}`);
-  if (!(await Bun.file("apps/web/ui-e2e/e32-ui-flow.test.ts").exists())) throw new Error("Missing E32 UI scenario");
+  for (const file of ["e32-ui-flow.test.ts", "e34-inbox.test.ts"]) {
+    if (!(await Bun.file(`apps/web/ui-e2e/${file}`).exists())) throw new Error(`Missing UI scenario: ${file}`);
+  }
   const uiFiles = [...new Bun.Glob("*.test.ts").scanSync("apps/web/ui-e2e")].sort();
   const ui = Bun.spawn(["bun", "test", ...uiFiles.map((file) => `./ui-e2e/${file}`)], { cwd: "apps/web", env: { ...env, NODE_ENV: "test" }, stdout: "inherit", stderr: "inherit" });
-  if (await ui.exited !== 0) throw new Error("E32 UI tests failed");
+  if (await ui.exited !== 0) throw new Error("E32/E34 UI tests failed");
   const sourceSecurity = Bun.spawn(["bun", "x", "playwright", "test", "--config", "ui-e2e/source-security.config.ts"], { cwd: "apps/web", env: { ...env, NODE_ENV: "test" }, stdout: "inherit", stderr: "inherit" });
   if (await sourceSecurity.exited !== 0) throw new Error("Source security UI tests failed");
   summary = process.env.E2E_UI_ONLY === "1" ? "UI scenarios passed (E32, E34)" : "E2E scenarios passed (E1–E34)";

@@ -1,0 +1,147 @@
+erDiagram
+  User {
+    String id PK
+    String walletAddress UK
+    String email UK "nullable"
+    String githubUsername UK "nullable"
+    String githubId UK "nullable"
+    UserRole role
+    String[] skills
+    Boolean isGithubVerified
+    Float reputationScore
+    Int completedTaskCount
+    Boolean isBanned
+    String name "nullable"
+    more fields "+13 more, see Appendix A"
+  }
+  Session {
+    String id PK
+    String userId FK "ref User"
+    String refreshHash UK
+    String nonce UK "nullable"
+    DateTime expiresAt
+    String userAgent "nullable"
+    String ip "nullable"
+    DateTime revokedAt "nullable"
+    DateTime createdAt
+  }
+  AuthChallenge {
+    String id PK
+    String nonceHash UK
+    String walletAddress
+    String domain
+    String uri
+    Int chainId
+    DateTime expiresAt
+    DateTime consumedAt "nullable"
+    DateTime createdAt
+  }
+  Attestation {
+    String id PK
+    String developerId FK "ref User"
+    String attestationUid UK
+    AttestationType type
+    String schemaUid
+    Json data
+    Int chainId
+    String attester
+    String issueId "nullable"
+    String reviewId "nullable"
+    DateTime revokedAt "nullable"
+    DateTime createdAt
+  }
+  Review {
+    String id PK
+    String issueId FK, UK "ref Issue"
+    String clientId FK "ref User"
+    String developerId FK "ref User"
+    Int rating
+    String comment "nullable"
+    DateTime createdAt
+  }
+  Location {
+    String id PK
+    String city
+    String country
+    String countryCode
+  }
+  Skill {
+    String id PK
+    String name UK
+    String slug UK
+    String category
+    DateTime createdAt
+  }
+  Issue {
+    String id PK
+  }
+  IssueSimilarity {
+    String id PK
+  }
+  Application {
+    String id PK
+  }
+  Message {
+    String id PK
+  }
+  Attachment {
+    String id PK
+  }
+  Dispute {
+    String id PK
+  }
+  Submission {
+    String id PK
+  }
+  IssueComment {
+    String id PK
+  }
+  Notification {
+    String id PK
+  }
+  IssueView {
+    String id PK
+  }
+  ConversationParticipant {
+    String conversationId PK, FK "ref Conversation"
+    String userId PK, FK "ref User"
+  }
+  FundingReservation {
+    String id PK
+  }
+  TransactionIntent {
+    String id PK
+  }
+  RulingDraft {
+    String id PK
+  }
+  EvidenceManifest {
+    String id PK
+  }
+  User ||--o{ Session : "userId"
+  User ||--o{ Issue : "clientId"
+  User |o--o{ Issue : "developerId"
+  User ||--o{ IssueSimilarity : "developerId"
+  User ||--o{ Application : "developerId"
+  User ||--o{ Message : "senderId"
+  User ||--o{ Attachment : "uploaderId"
+  User ||--o{ Dispute : "raisedById"
+  User |o--o{ Dispute : "resolvedById"
+  User ||--o{ Submission : "developerId"
+  Issue ||--o| Review : "issueId"
+  User ||--o{ Review : "clientId"
+  User ||--o{ Review : "developerId"
+  User ||--o{ IssueComment : "userId"
+  User ||--o{ Attestation : "developerId"
+  User ||--o{ Notification : "userId"
+  User ||--o{ IssueView : "userId"
+  User ||--o{ ConversationParticipant : "userId"
+  User ||..o{ FundingReservation : "clientId"
+  User ||..o{ FundingReservation : "developerId"
+  User ||..o{ TransactionIntent : "userId"
+  User ||..o{ RulingDraft : "draftedById"
+  User ||..o{ EvidenceManifest : "submittedById"
+  classDef ge8f0fe fill:#e8f0fe,stroke:#455
+  class User,Session,AuthChallenge,Attestation,Review,Location,Skill ge8f0fe
+  classDef ext fill:#f2f2f2,stroke:#999
+  class Issue,IssueSimilarity,Application,Message,Attachment,Dispute,Submission,IssueComment,Notification,IssueView,ConversationParticipant,FundingReservation,TransactionIntent,RulingDraft,EvidenceManifest ext

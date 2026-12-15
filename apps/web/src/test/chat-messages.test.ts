@@ -127,3 +127,13 @@ describe("unreadMessageCount (BE-59d)", () => {
     expect(db.message.count).not.toHaveBeenCalled();
   });
 });
+
+describe("MessageInputSchema length (US-192)", () => {
+  const base = { conversationId: "conv", issueId: "issue" };
+  it("measures a text message after trimming, a secret as typed", async () => {
+    const { MessageInputSchema } = await import("../lib/chat-messages");
+    expect(MessageInputSchema.safeParse({ ...base, content: ` ${"a".repeat(4000)}` }).success).toBe(true);
+    expect(MessageInputSchema.safeParse({ ...base, content: "a".repeat(4001) }).success).toBe(false);
+    expect(MessageInputSchema.safeParse({ ...base, type: "SECRET", content: ` ${"a".repeat(4000)}` }).success).toBe(false);
+  });
+});

@@ -1,0 +1,27 @@
+$ bun run tests/e2e/run-local.ts
+Test database: bloody_roar_retest_test
+Resetting test database: bloody_roar_retest_test
+bun test v1.4.2 (744846f84)
+
+tests\e2e\e04-selection.test.ts:
+prisma:error 
+Invalid `tx.fundingReservation.create()` invocation in
+I:\CAP\wt-retest\apps\web\src\graphql\modules\escrow\select.module.ts:194:61
+
+  191 const bountyRaw = parseTokenAmount(issue.bountyAmount.toFixed(), issue.token.decimals);
+  192 const amountRaw = application.reuseOfIssueId ? bpsOf(bountyRaw, REUSE_PRICE_BPS) : bountyRaw;
+  193 
+→ 194 const reservation = await tx.fundingReservation.create(
+Unique constraint failed on the fields: (`escrowKey`)
+
+ 50 pass
+ 0 fail
+ 277 expect() calls
+Ran 50 tests across 37 files. [584.28s]
+bun test v1.4.2 (744846f84)
+
+ 3 pass
+ 0 fail
+ 6 expect() calls
+Ran 3 tests across 2 files. [54.04s]
+E2E scenarios passed (E1–E34)

@@ -8,7 +8,7 @@ for (const width of [390, 1280]) test(`security lifecycle and draft input at ${w
   await page.route("**/api/graphql", async route => {
     const { query, variables } = route.request().postDataJSON();
     if (query.includes("acknowledgeSourceWarnings")) { expect(variables.version).toBe("bound-report"); acknowledged = true; status = "PENDING"; }
-    await route.fulfill({ json: { data: { [query.includes("acknowledgeSourceWarnings") ? "acknowledgeSourceWarnings" : "issueSource"]: { ...snapshot, status, securityStatus, canRetry: securityStatus === "INCOMPLETE", securityReport: securityStatus === "WARNING" ? JSON.stringify(report) : null } } } });
+    await route.fulfill({ json: { data: { [query.includes("acknowledgeSourceWarnings") ? "acknowledgeSourceWarnings" : "issueSource"]: { ...snapshot, status, securityStatus, canRetry: securityStatus === "INCOMPLETE", errorCode: status === "FAILED" && securityStatus !== "WARNING" ? `SECURITY_${securityStatus}` : null, securityReport: securityStatus === "WARNING" ? JSON.stringify(report) : null } } } });
   });
   await page.goto("/ui-e2e/source-security.html");
   await expect(page.getByText("Checking source — you can continue editing the bounty")).toBeVisible();
@@ -29,7 +29,7 @@ for (const width of [390, 1280]) test(`security lifecycle and draft input at ${w
     await expect(page.getByText(state === "BLOCKED" ? "Source blocked — replace the source" : "Security checks incomplete")).toBeVisible();
     await expect(page.getByRole("button", { name: "I understand — share this source" })).toHaveCount(0);
   }
-  await expect(page.getByRole("button", { name: "Retry preparation" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeEnabled();
   await expect(page.getByLabel("Bounty scope")).toHaveValue("Keep this draft while checking source");
   const { default: axe } = await import("axe-core");
   await page.evaluate(axe.source);

@@ -1,0 +1,2 @@
+FROM python:3.12-slim
+RUN python -I -m pip install --no-cache-dir --only-binary=:all: --target /opt/br-pytest pytest==8.3.5 pytest-asyncio==0.25.3 pytest-mock==3.14.0

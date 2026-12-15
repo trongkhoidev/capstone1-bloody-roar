@@ -1,11 +1,11 @@
 "use client";
-import { literalType, literalTypesDiffer } from "@bloody-roar/shared/testgen/literal";
+import { literalType, literalTypesDiffer, pythonLiteral } from "@bloody-roar/shared/testgen/literal";
 
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, Check, Loader2, Sparkles } from "lucide-react";
 import type { BugBrief, BugBriefV2, ProbeTarget } from "@bloody-roar/shared/testgen";
-import { isScenario, targetLabel } from "@bloody-roar/shared/testgen/target";
+import { MAX_EXAMPLES, isScenario, targetLabel } from "@bloody-roar/shared/testgen/target";
 import { Button } from "@/components/ui/button";
 import { graphqlRequest } from "@/lib/graphql-client";
 
@@ -19,7 +19,7 @@ const DRAFT = "mutation DraftBugBrief($issueId:String!,$expectedResult:String!,$
 const SAVE_LEGACY = "mutation SaveIssueBrief($issueId:String!,$brief:String!){saveIssueBrief(issueId:$issueId,brief:$brief){errors warnings briefHash}}";
 
 type Probe = { id: string; call: string; status: string; actual: string | null; error: string | null };
-type Suggested = ProbeTarget & { expected?: string; quote?: string; criterion?: number };
+type Suggested = ProbeTarget & { expected?: string; quote?: string; criterion?: number; suspect?: string; fields?: string[] };
 type AiQuestion = { id: string; text: string; options?: string[] };
 type Analysis = { setup?: { capability: string; action: string }; framework?: "VITEST" | "PYTEST"; session?: string; round?: number; calls: Suggested[]; failures?: Failure[]; files?: string[]; criteria?: string[]; questions?: AiQuestion[]; reason?: string; images: { count: number; status: "NONE" | "READ" | "UNAVAILABLE" | "IGNORED" }; imageQuestion?: string };
 type ClientAnswer = { question: string; answer: string };
@@ -27,7 +27,7 @@ type Failure = { label: string; error: string };
 type Outcome = { reason: string; files: string[]; failures: Failure[]; tried: string; images?: Analysis["images"]["status"] };
 type LegacyDraft = { actual: string; expected: string; steps: string[]; examples: Array<{ id: string; input: string; expected: string; actual: string; criterion?: number | undefined }>; focusFiles: string[]; files: string[] };
 export type NeedsInfo = { exampleId: string; received: string; clientActual?: string };
-export type Question = { framework?: "VITEST" | "PYTEST" | undefined; probe: Probe; call: ProbeTarget; suggested?: string | undefined; source: string; criterion?: number | undefined };
+export type Question = { framework?: "VITEST" | "PYTEST" | undefined; probe: Probe; call: ProbeTarget; suggested?: string | undefined; source: string; criterion?: number | undefined; suspect?: string | undefined; fields?: string[] | undefined; quote?: string | undefined };
 type Answer = { pick: "suggested" | "keep" | "skip" | "other"; text: string; literal: string | null; confirmed: boolean; contract?: string };
 type ImageAnswer = { pick: "same" | "ignore" | "other"; text: string };
 export type IssueSummary = { description: string; imageCount: number; skills: string[] };
@@ -53,16 +53,21 @@ const REASONS: Record<string, { title: string; body: string }> = {
   PROBES_FAILED: { title: "AI's checks could not run on your code", body: "AI wrote checks, but none of them ran on your current code." },
   PROBES_REJECTED: { title: "AI's checks did not follow the rules for your code", body: "AI wrote checks twice, and each time we had to reject them before running." },
 };
-const argType = (arg: string) => /^["']/.test(arg) ? "string" : /^-?\d+n$/.test(arg) ? "bigint" : /^(?:true|false|True|False)$/.test(arg) ? "boolean" : /^(?:null|None)$/.test(arg) ? "null" : /^[[(]/.test(arg) ? "array" : arg.startsWith("{") ? "object" : "number";
+const pyText = (node: unknown): string => {
+  const [tag, ...rest] = node as [string, ...unknown[]];
+  const list = (items: unknown[]) => items.map(pyText).join(", ");
+  return tag === "s" ? `'${String(rest[0]).replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'` : tag === "b" ? (rest[0] ? "True" : "False") : tag === "z" ? "None"
+    : tag === "l" ? `[${list(rest)}]` : tag === "t" ? `(${list(rest)}${rest.length === 1 ? "," : ""})` : tag === "d" ? `{${rest.map((entry) => (entry as unknown[]).map(pyText).join(": ")).join(", ")}}` : String(rest[0]);
+};
 const targetFramework = (call: ProbeTarget) => (isScenario(call) ? call.imports.some((item) => /\.py$/.test(item.file)) : /\.py$/.test(call.file)) ? "PYTEST" : "VITEST";
 const storageKey = (issueId: string) => `br:testgen:${issueId}`;
 
-export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, needsInfo, recoveryId, focus, onConfirmed, onManual, onUseSaved, onStatus, onCancelFocus }: {
+export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, needsInfo, recoveryId, focus, autoStart, onConfirmed, onManual, onUseSaved, onStatus, onCancelFocus }: {
   issueId: string; issue: IssueSummary; fileCount: number; stored: BugBriefV2 | null; legacy?: BugBrief | null; needsInfo?: NeedsInfo[]; recoveryId?: string | undefined;
   focus?: { index: number; text: string } | null; onConfirmed: () => Promise<void>; onManual: () => void; onUseSaved?: (() => void) | undefined;
-  onStatus?: ((text: string | null) => void) | undefined; onCancelFocus?: () => void;
+  onStatus?: ((text: string | null) => void) | undefined; onCancelFocus?: () => void; autoStart?: string | undefined;
 }) {
-  const [expected, setExpected] = useState(focus ? `Requirement ${focus.index}: ${focus.text}` : stored?.expectedResult ?? legacy?.expected ?? "");
+  const [expected, setExpected] = useState(focus ? `Requirement ${focus.index}: ${focus.text}` : stored?.expectedResult || legacy?.expected || issue.description.slice(0, 2000));
   const [phase, setPhase] = useState<Phase>("idle");
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -79,7 +84,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   const kept = focus && stored ? stored.examples : [];
-  const room = 5 - kept.length;
+  const room = MAX_EXAMPLES - kept.length;
   const legacyNeedsInfo = legacy && needsInfo?.length ? needsInfo : null;
 
   useEffect(() => {
@@ -161,12 +166,12 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     setPhase("measuring"); setStartedAt(Date.now());
     const probes = await measure(result.calls.map((call): ProbeTarget => isScenario(call) ? { title: call.title, imports: call.imports, body: call.body } : { file: call.file, export: call.export, args: call.args }), false, signal, next);
     if (signal.aborted) return;
-    const asked = probes.flatMap((probe, i) => measured(probe) && probes.findIndex((p) => p.id === probe.id) === i ? [{ probe, call: JSON.parse(probe.call) as ProbeTarget, suggested: result.calls[i]?.expected, source: quoted(result.calls[i]?.quote), criterion: result.calls[i]?.criterion, framework: result.framework }] : []);
+    const asked = probes.flatMap((probe, i) => measured(probe) && probes.findIndex((p) => p.id === probe.id) === i ? [{ probe, call: JSON.parse(probe.call) as ProbeTarget, suggested: result.calls[i]?.expected, source: quoted(result.calls[i]?.quote), criterion: result.calls[i]?.criterion, suspect: result.calls[i]?.suspect, fields: result.calls[i]?.fields, quote: result.calls[i]?.quote, framework: result.framework }] : []);
     const failures = [...(result.failures ?? []), ...probes.filter((probe) => !measured(probe)).map((probe) => ({ label: targetLabel(JSON.parse(probe.call) as ProbeTarget), error: probe.error ?? "PROBE_FAILED" }))];
     setAnalysis({ ...result, failures });
     if (asked.length) {
       if (room < 1) return stuck("FULL");
-      setQuestions(asked.slice(0, Math.min(room, result.imageQuestion ? 2 : 3)));
+      setQuestions(asked.slice(0, room));
       setPhase("asking");
       return;
     }
@@ -180,6 +185,17 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     return work((signal) => pass(signal, text, given, session, { ignoreImages }));
   };
   const generateFresh = () => { setAnswers([]); setSession(null); setIgnoreImages(false); void work((signal) => pass(signal, expected.trim(), [], null, {})); };
+  const start = useRef(generateFresh);
+  start.current = generateFresh;
+  const started = useRef(false);
+  useEffect(() => {
+    if (!autoStart || started.current || focus || recoveryId || legacyNeedsInfo || stored || legacy || !expected.trim()) return;
+    const key = `br:testgen:auto:${issueId}:${autoStart}`;
+    if (window.localStorage.getItem(key) || window.localStorage.getItem(storageKey(issueId))) return;
+    started.current = true;
+    window.localStorage.setItem(key, "1");
+    start.current();
+  }, [autoStart, issueId, focus, recoveryId, legacyNeedsInfo, stored, legacy, expected]);
   const answerClarify = (pairs: ClientAnswer[]) => {
     const given = [...answers, ...pairs].slice(-9);
     setAnswers(given);
@@ -232,7 +248,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       });
       const base = recovering && stored ? stored.examples.filter((e) => e.id !== recoveryId) : kept;
       const previous = base.map(({ kind, call, probeId, expected: value, criterion, oracleConfirmation }) => ({ kind, call, probeId, expected: value, ...(oracleConfirmation ? { oracleConfirmation } : {}), ...(criterion ? { criterion } : {}) }));
-      const examples = [...previous, ...chosen].slice(0, 5).map((example, i) => ({ id: `EX-${i + 1}`, ...example }));
+      const examples = [...previous, ...chosen].slice(0, MAX_EXAMPLES).map((example, i) => ({ id: `EX-${i + 1}`, ...example }));
       const expectedResult = (focus ? stored?.expectedResult : expected.trim()) || stored?.expectedResult || expected.trim();
       const { confirmBugBriefV2: result } = await graphqlRequest<{ confirmBugBriefV2: { errors: string[]; warnings: string[]; briefHash: string | null } }>(CONFIRM, {
         issueId, description: (issue.description.trim() || stored?.description || expected).slice(0, 4000), examples: JSON.stringify(examples), expectedResult: expectedResult || null,
@@ -278,8 +294,8 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
 
   const ready = expected.trim().length > 0 && expected.length <= 2000;
   const unchanged = !!outcome && outcome.tried === fingerprint(expected, answers);
-  const blocked = !ready ? "Write what should happen first." : room < 1 ? "This bounty already has 5 examples, the most one bounty can hold." : unchanged ? "Add details to the expected result to try again." : "";
-  const info = outcome ? outcome.reason === "FULL" ? { title: "No room for more examples", body: "This bounty already has 5 examples, the most one bounty can hold." } : REASONS[outcome.reason] ?? REASONS.NEEDS_SETUP! : null;
+  const blocked = !ready ? "Write what should happen first." : room < 1 ? `This bounty already has ${MAX_EXAMPLES} examples, the most one bounty can hold.` : unchanged ? "Add details to the expected result to try again." : "";
+  const info = outcome ? outcome.reason === "FULL" ? { title: "No room for more examples", body: `This bounty already has ${MAX_EXAMPLES} examples, the most one bounty can hold.` } : REASONS[outcome.reason] ?? REASONS.NEEDS_SETUP! : null;
   return <div className="space-y-[18px]">
     {focus && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface-2)] px-4 py-3 text-sm">
       <p>Adding tests for requirement {focus.index}: <span className="text-[var(--ink-2)]">{focus.text}</span></p>
@@ -294,11 +310,12 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       <ul className="mono list-disc pl-5 text-xs">{legacyNeedsInfo.map((item) => <li key={item.exampleId}>{item.exampleId}: your code returns {item.received || "something else"}{item.clientActual ? `, the brief says ${item.clientActual}` : ""}</li>)}</ul>
       <Button type="button" className="h-11" onClick={fixLegacy}>Fix current results</Button>
     </div> : null}
-    <div>
+    <details open={!!outcome || !expected.trim()} className="rounded-lg border border-[var(--line)] px-4 py-2">
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">Add details for AI (optional)</summary>
       <label htmlFor="expected-result" className="block text-[15px] font-semibold">What should happen instead?</label>
-      <p className="mb-2 text-sm text-[var(--ink-2)]">Write the correct results. Concrete values give the most accurate tests.</p>
-      <textarea id="expected-result" rows={4} maxLength={2000} className={`${field} py-3 leading-6`} placeholder="e.g. fee(100) returns 2.5, not 2." value={expected} onChange={(e) => setExpected(e.target.value)} />
-    </div>
+      <p className="mb-2 text-sm text-[var(--ink-2)]">AI starts from your bounty description. Add concrete values here if it missed something.</p>
+      <textarea id="expected-result" rows={4} maxLength={2000} className={`${field} mb-2 py-3 leading-6`} placeholder="e.g. fee(100) returns 2.5, not 2." value={expected} onChange={(e) => setExpected(e.target.value)} />
+    </details>
     {answers.length > 0 && <div className="rounded-lg bg-[var(--surface-2)] px-4 py-3.5 text-sm">
       <p className="mb-1.5 font-semibold">Your answers to AI</p>
       <ul className="space-y-1 text-[var(--ink-2)]">{answers.map((a, i) => <li key={i}><span className="text-[var(--ink-3)]">{a.question}</span> {a.answer}</li>)}</ul>
@@ -310,7 +327,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
         {issue.imageCount > 0 && <li>{plural(issue.imageCount, "screenshot")} in the description</li>}
         {issue.skills.length > 0 && <li>Skills: {issue.skills.join(", ")}</li>}
         <li>Your source code ({plural(fileCount, "file")})</li>
-        <li>Your expected result</li>
+        <li>Acceptance criteria and your details</li>
       </ul>
     </div>
     {outcome && info && phase === "idle" && <section role="status" aria-labelledby="testgen-outcome" className="space-y-3 rounded-lg border border-[var(--warn)] bg-[var(--warn-bg)] p-4 text-sm">
@@ -333,12 +350,14 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     {message && phase === "idle" && <p role="alert" className="text-sm text-[var(--bad)]">{message}</p>}
     {!recoveryId && !legacyNeedsInfo && phase === "idle" && <div className="flex flex-wrap items-center gap-4">
       <Button type="button" variant={outcome ? "outline" : "default"} className="h-11 px-5" disabled={!!blocked} aria-describedby="generate-hint" onClick={generateFresh}><Sparkles className="mr-2 h-4 w-4" />Generate tests</Button>
-      <span id="generate-hint" className="text-sm text-[var(--ink-3)]">{blocked || "About 1 minute. AI may ask up to 3 questions."}</span>
+      <span id="generate-hint" className="text-sm text-[var(--ink-3)]">{blocked || "About 1 minute. AI reads your bounty and runs your code; you only confirm the list."}</span>
       {onUseSaved && !focus && <Button type="button" variant="link" className="h-11 px-0" onClick={onUseSaved}>Use the saved brief</Button>}
     </div>}
     {phase === "clarifying" && <ClarifyDialog questions={clarify} round={answers.length ? 2 : 1} onClose={() => { setPhase("idle"); setClarify([]); }} onSubmit={answerClarify} />}
-    {(phase === "asking" || (phase === "saving" && !legacyDraft)) && <ConfirmTestsDialog questions={questions} imageQuestion={recovering ? undefined : analysis?.imageQuestion} busy={phase === "saving"} error={message}
+    {(phase === "asking" || (phase === "saving" && !legacyDraft)) && <ExamplesTable questions={questions} imageQuestion={recovering ? undefined : analysis?.imageQuestion} busy={phase === "saving"} error={message}
       onClose={() => { controller.current?.abort(); setPhase("idle"); setMessage(""); }} onSubmit={submit} failures={analysis?.failures}
+      hasBug={(recovering && stored ? stored.examples.filter((e) => e.id !== recoveryId) : kept).some((e) => e.kind === "bug")}
+      criteria={analysis?.criteria} onMissing={recovering ? undefined : (text) => answerClarify([{ question: "What did AI miss?", answer: text }])}
       normalize={(call, text) => graphqlRequest<{ normalizeExpected: string }>(NORMALIZE, { issueId, call: JSON.stringify(call), text }).then((r) => r.normalizeExpected)} />}
     {legacyDraft && (phase === "legacy" || phase === "saving") && <LegacyBriefDialog draft={legacyDraft} busy={phase === "saving"} error={message}
       onClose={() => { setPhase("idle"); setLegacyDraft(null); setMessage(""); }} onSubmit={saveLegacy} />}
@@ -447,95 +466,109 @@ export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { d
   </Dialog.Portal></Dialog.Root>;
 }
 
-export function ConfirmTestsDialog({ questions, imageQuestion, busy, error, onClose, onSubmit, normalize, failures = [] }: {
-  failures?: Failure[] | undefined; questions: Question[]; imageQuestion?: string | undefined; busy: boolean; error: string;
-  onClose: () => void; onSubmit: (answers: Answer[], image: ImageAnswer | null) => void; normalize: (call: ProbeTarget, text: string) => Promise<string>;
+export function ExamplesTable({ questions, imageQuestion, busy, error, onClose, onSubmit, normalize, onMissing, hasBug = false, criteria = [], failures = [] }: {
+  hasBug?: boolean; failures?: Failure[] | undefined; questions: Question[]; imageQuestion?: string | undefined; busy: boolean; error: string; criteria?: string[] | undefined;
+  onClose: () => void; onSubmit: (answers: Answer[], image: ImageAnswer | null) => void; normalize: (call: ProbeTarget, text: string) => Promise<string>; onMissing?: ((text: string) => void) | undefined;
 }) {
-  const [answers, setAnswers] = useState<Answer[]>(() => questions.map((q) => ({ pick: q.suggested ? "suggested" : "other", text: "", literal: null, confirmed: false })));
+  const framework = (q: Question) => q.framework ?? targetFramework(q.call);
+  const same = (a: string, b: string, q: Question) => framework(q) === "PYTEST" ? pythonLiteral(a, true) !== null && pythonLiteral(a, true) === pythonLiteral(b, true) : a.trim() === b.trim();
+  const base = (q: Question): Answer["pick"] => !q.suggested ? "keep" : same(q.suggested, q.probe.actual ?? "", q) ? "keep" : "suggested";
+  const [answers, setAnswers] = useState<Answer[]>(() => questions.map((q) => ({ pick: q.suggested ? base(q) : "skip", text: q.suggested ?? q.probe.actual ?? "", literal: null, confirmed: false, ...(q.quote && q.quote.trim().length >= 10 ? { contract: q.quote.trim() } : {}) })));
   const [image, setImage] = useState<ImageAnswer | null>(imageQuestion ? { pick: "same", text: "" } : null);
   const [checking, setChecking] = useState<number | null>(null);
   const [checkError, setCheckError] = useState<Record<number, string>>({});
-  const first = useRef<HTMLInputElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
+  const [editing, setEditing] = useState<Record<number, boolean>>({});
+  const [missing, setMissing] = useState<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   const set = (i: number, change: Partial<Answer>) => setAnswers((old) => old.map((a, j) => j === i ? { ...a, ...change } : a));
   const check = async (i: number) => {
     setChecking(i);
     setCheckError((old) => ({ ...old, [i]: "" }));
     const text = answers[i]!.text;
     await normalize(questions[i]!.call, text)
-      .then((literal) => setAnswers((old) => old.map((a, j) => j === i && a.text === text ? { ...a, literal, confirmed: false } : a)))
+      .then((literal) => setAnswers((old) => old.map((a, j) => j === i && a.text === text ? { ...a, literal, confirmed: true } : a)))
       .catch((e: unknown) => setCheckError((old) => ({ ...old, [i]: e instanceof Error ? e.message : "Could not check this value." })));
     setChecking(null);
   };
-  const framework = (q: Question) => q.framework ?? targetFramework(q.call);
   const typeOf = (value: string, q: Question) => literalType(value, framework(q));
   const article = (type: string) => /^[aeiou]/i.test(type) ? "an" : "a";
   const selected = (a: Answer, q: Question) => a.pick === "suggested" ? q.suggested : a.pick === "other" ? a.literal : null;
   const mismatched = (a: Answer, q: Question) => !!selected(a, q) && literalTypesDiffer(q.probe.actual!, selected(a, q)!, framework(q));
+  const wrong = (a: Answer) => a.pick === "suggested" || a.pick === "other";
+  const returned = (q: Question, value = q.probe.actual ?? "") => {
+    const py = framework(q) === "PYTEST";
+    const parsed = !q.fields ? null : py ? pythonLiteral(value) : value;
+    const values: unknown = parsed ? (() => { try { return JSON.parse(parsed); } catch { return null; } })() : null;
+    const items = Array.isArray(values) ? py ? ["l", "t"].includes(values[0]) ? values.slice(1) : null : values : null;
+    return items && items.length === q.fields!.length ? q.fields!.map((name, i) => `${name}=${py ? pyText(items[i]) : JSON.stringify(items[i])}`).join(", ") : value;
+  };
   const reanalyze = image?.pick === "ignore" || image?.pick === "other";
+  const name = (q: Question) => targetLabel(q.call);
   const reason = image?.pick === "other" && !image.text.trim() ? "Tell us what the screenshot shows."
     : reanalyze ? ""
-    : answers.some((a, i) => mismatched(a, questions[i]!) && (a.contract?.trim().length ?? 0) < 10) ? "Explain why the result should change type in at least 10 characters."
-    : answers.map((a, i) => a.pick !== "other" ? "" : !a.text.trim() ? `Type your answer to question ${i + 1}.` : !a.literal || !a.confirmed ? `Confirm the value we will check for question ${i + 1}.` : "").find(Boolean)
-    ?? (!answers.some((a) => a.pick === "suggested" || a.pick === "other") ? "Choose an expected result for at least one question." : "");
-  const fn = questions[0]?.call;
-  const count = questions.length + (imageQuestion ? 1 : 0);
-  const option = (on: boolean) => `flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 text-sm ${on ? "border-[var(--ink)] bg-[var(--surface-2)]" : "border-[var(--line)] bg-[var(--surface)]"}`;
+    : answers.map((a, i) => a.pick !== "other" ? "" : !a.text.trim() ? `Type the right result for ${name(questions[i]!)}.` : !a.confirmed ? `Checking the value for ${name(questions[i]!)}.` : "").find(Boolean)
+    ?? (answers.some((a, i) => mismatched(a, questions[i]!) && (a.contract?.trim().length ?? 0) < 10) ? "Explain why the result should change type in at least 10 characters."
+    : !hasBug && !answers.some(wrong) ? "Mark at least one result as wrong: use Edit to set the right result." : "");
+  const count = answers.filter((a) => a.pick !== "skip").length;
+  const covered = [...new Set(questions.flatMap((q, i) => answers[i]!.pick !== "skip" && q.criterion ? [q.criterion] : []))].sort((a, b) => a - b);
+  const uncovered = criteria.map((_, i) => i + 1).filter((n) => !covered.includes(n));
+  const sure = questions.flatMap((q, i) => q.suggested ? [i] : []);
+  const unsure = questions.flatMap((q, i) => q.suggested ? [] : [i]);
+  const row = (i: number) => {
+    const q = questions[i]!, a = answers[i]!;
+    const on = a.pick !== "skip";
+    const value = a.pick === "other" ? a.literal ?? a.text : a.pick === "suggested" ? q.suggested! : null;
+    return <li key={q.probe.id} className="flex items-start gap-3 border-t border-[var(--line)] py-3">
+      <input type="checkbox" aria-label={name(q)} checked={on} disabled={busy} onChange={(e) => set(i, { pick: !e.target.checked ? "skip" : a.literal ? "other" : q.suggested ? base(q) : "keep" })} className="mt-1 h-[18px] w-[18px] shrink-0 accent-[var(--ink)]" />
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="text-sm font-semibold">{name(q)}</p>
+        <p className="mono break-all text-xs text-[var(--ink-2)]">{value !== null
+          ? <>now <span className="text-[var(--bad)]">{returned(q)}</span> → should be <span className="text-[var(--ok)]">{returned(q, value)}</span></>
+          : <>returns <span>{returned(q)}</span>{on ? " · keep it this way" : ""}</>}</p>
+        {!isScenario(q.call) && q.call.args.length > 0 && <p className="mono break-all text-xs text-[var(--ink-3)]">Input: {q.call.args.join(", ")}</p>}
+        <p className="text-xs text-[var(--ink-3)]">{q.suspect || (q.suggested ? `From your words: ${q.source}` : "AI could not tell from your bounty what this should return.")}</p>
+        {editing[i] && <div className="space-y-1 pt-1">
+          <input type="text" aria-label={`Right result for ${name(q)}`} aria-describedby={checkError[i] ? `check-error-${i}` : undefined} maxLength={500} disabled={busy} placeholder={q.probe.actual ?? ""} value={a.text}
+            onChange={(e) => set(i, { text: e.target.value, pick: e.target.value === q.suggested ? base(q) : "other", literal: null, confirmed: false })}
+            onBlur={() => { if (a.pick === "other" && a.text.trim() && !a.literal && checking !== i) void check(i); }} className={`${field} h-11`} />
+          {checkError[i] ? <p id={`check-error-${i}`} role="alert" className="text-xs text-[var(--bad)]">{checkError[i]}</p>
+            : <p className="text-xs text-[var(--ink-3)]">Write it the way you would say it; we turn it into a value.</p>}
+        </div>}
+        {mismatched(a, q) && <label className="block pt-1 text-xs">Your code returns {article(typeOf(q.probe.actual!, q))} {typeOf(q.probe.actual!, q)}; you expect {article(typeOf(selected(a, q)!, q))} {typeOf(selected(a, q)!, q)}. Why should it change type?
+          <textarea aria-label={`Return contract for ${name(q)}`} maxLength={500} value={a.contract ?? ""} onChange={(e) => set(i, { contract: e.target.value })} className={`${field} mt-1 py-2`} /></label>}
+      </div>
+      {!editing[i] && <Button type="button" variant="link" className="h-11 shrink-0 px-0" disabled={busy} aria-label={`Edit ${name(q)}`} onClick={() => { setEditing((old) => ({ ...old, [i]: true })); if (!on) set(i, { pick: "other", literal: null, confirmed: false }); }}>Edit</Button>}
+    </li>;
+  };
 
-  return <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}><Dialog.Portal>
-    <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80" />
-    <Dialog.Content aria-describedby={undefined} onOpenAutoFocus={(event) => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; if (first.current) { event.preventDefault(); first.current.focus(); } }} onCloseAutoFocus={(event) => { if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus(); } }} onPointerDownOutside={(event) => event.preventDefault()} className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-3rem)] max-w-[620px] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] shadow-xl">
-      <div className="border-b border-[var(--line)] px-6 py-5">
-        <Dialog.Title className="text-[17px] font-semibold">{count === 1 ? "1 quick question" : `${count} quick questions`} before we write tests</Dialog.Title>
-        {fn && <p className="mt-1 text-sm text-[var(--ink-2)]">{isScenario(fn) ? <>We ran {questions.length === 1 ? "this scenario" : "these scenarios"} on your code.</> : <>We ran <span className="mono">{fn.export}</span> in {fn.file} on your code.</>} Answers are pre-filled from your description and expected result.</p>}
-      </div>
-      <div className="px-6 py-2">
-        {failures.length > 0 && <div role="status" className="my-3 rounded-md bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]"><p>We could not run some checks on your code. The requirements they cover still need a test.</p><ul>{failures.map((f, i) => <li key={i}><span className="mono text-xs">{f.label}</span>: {probeError(f.error)}</li>)}</ul></div>}
-        {questions.map((q, i) => {
-          const a = answers[i]!;
-          const name = `question-${i}`;
-          const choices: Array<[Answer["pick"], string, string]> = [
-            ...(q.suggested ? [["suggested", q.suggested, q.source] as [Answer["pick"], string, string]] : []),
-            ["keep", "Keep current result", "current result"], ["skip", "Not sure, skip", ""], ["other", "Other, type your own answer", ""],
-          ];
-          return <fieldset key={q.probe.id} className={`py-4 ${i ? "border-t border-[var(--line)]" : ""}`}>
-            <legend className="text-sm font-semibold"><span className="mono mr-1.5 text-[var(--ink-3)]">{i + 1}</span>{q.suggested ? `Is ${q.suggested} the right result here?` : `What should ${targetLabel(q.call)} return?`}</legend>
-            <p className="mono my-2.5 rounded-md bg-[var(--surface-2)] px-2.5 py-2 text-xs text-[var(--ink-2)]">{targetLabel(q.call)} → now returns {q.probe.actual}</p>
-            {mismatched(a, q) && <p className="mb-2 text-xs text-[var(--ink-3)]">Your code returns {article(typeOf(q.probe.actual!, q))} {typeOf(q.probe.actual!, q)}. You expect {article(typeOf(selected(a, q)!, q))} {typeOf(selected(a, q)!, q)}.</p>}
-            {mismatched(a, q) && <label className="mb-3 block text-sm">Why should the result change type? (at least 10 characters)<textarea aria-label={`Return contract for question ${i + 1}`} maxLength={500} value={a.contract ?? ""} onChange={(e) => set(i, { contract: e.target.value })} className={`${field} mt-1 py-2`} /></label>}
-            {!isScenario(q.call) && q.call.args.length > 0 && <p className="mono mb-2.5 break-all text-xs text-[var(--ink-3)]">Arguments: {q.call.args.map((arg) => `${arg} (${argType(arg)})`).join(", ")}</p>}
-            <div className="flex flex-col gap-1.5">{choices.map(([pick, label, source], oi) => <label key={pick} className={option(a.pick === pick)}>
-              <input ref={i === 0 && oi === 0 ? first : undefined} type="radio" name={name} checked={a.pick === pick} onChange={() => set(i, { pick })} className="h-4 w-4 accent-[var(--ink)]" />
-              {label}{source && <span className="ml-auto text-[11px] text-[var(--ink-3)]">{source}</span>}
-            </label>)}</div>
-            {a.pick === "other" && <div className="ml-6 mt-2 space-y-2">
-              <div className="flex gap-2">
-                <input type="text" aria-label={`Your answer to question ${i + 1}`} maxLength={500} placeholder="e.g. 2.5" value={a.text} onChange={(e) => set(i, { text: e.target.value, literal: null, confirmed: false })} className={`${field} h-11 flex-1`} />
-                <Button type="button" variant="outline" className="h-11" disabled={!a.text.trim() || checking === i} onClick={() => void check(i)}>Check this value</Button>
-              </div>
-              {checkError[i] && <p role="alert" className="text-xs text-[var(--bad)]">{checkError[i]}</p>}
-              {a.literal && <div className="space-y-1 text-sm">
-                <p className="mono">We will check: {a.literal}</p>
-                <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={a.confirmed} onChange={(e) => set(i, { confirmed: e.target.checked })} className="h-4 w-4 accent-[var(--ink)]" />Use this value</label>
-              </div>}
-            </div>}
-          </fieldset>;
-        })}
-        {imageQuestion && image && <fieldset className="border-t border-[var(--line)] py-4">
-          <legend className="text-sm font-semibold"><span className="mono mr-1.5 text-[var(--ink-3)]">{questions.length + 1}</span>{imageQuestion}</legend>
-          <div className="mt-2.5 flex flex-col gap-1.5">{([["same", "Yes, same bug", "from screenshot"], ["ignore", "No, ignore the screenshot", ""], ["other", "Other, type your own answer", ""]] as const).map(([pick, label, source]) => <label key={pick} className={option(image.pick === pick)}>
-            <input type="radio" name="image-question" checked={image.pick === pick} onChange={() => setImage({ ...image, pick })} className="h-4 w-4 accent-[var(--ink)]" />
-            {label}{source && <span className="ml-auto text-[11px] text-[var(--ink-3)]">{source}</span>}
-          </label>)}</div>
-          {image.pick === "other" && <input type="text" aria-label="Your answer about the screenshot" maxLength={500} placeholder="Tell us what the screenshot shows" value={image.text} onChange={(e) => setImage({ ...image, text: e.target.value })} className={`${field} ml-6 mt-2 h-11 w-[calc(100%-1.5rem)]`} />}
-        </fieldset>}
-      </div>
-      {error && <p role="alert" className="px-6 pb-2 text-sm text-[var(--bad)]">{error}</p>}
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--line)] px-6 py-4">
-        {reason && <p id="write-tests-reason" className="mr-auto text-sm text-[var(--ink-3)]">{reason}</p>}
-        <Button type="button" variant="outline" className="h-11" onClick={onClose}>Edit expected result</Button>
-        <Button type="button" className="h-11 px-5" disabled={busy || !!reason} aria-describedby={reason ? "write-tests-reason" : undefined} onClick={() => onSubmit(answers, image)}>{busy ? "Saving…" : "Write tests"}</Button>
-      </div>
-    </Dialog.Content>
-  </Dialog.Portal></Dialog.Root>;
+  return <section aria-labelledby="examples-title" className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-5 py-4">
+    <h3 id="examples-title" ref={heading} tabIndex={-1} className="text-[15px] font-semibold outline-none">AI will write a test for each of these</h3>
+    <p className="text-sm text-[var(--ink-2)]">Untick anything that is wrong, or edit the value. Each test runs on your code before you approve it.</p>
+    {failures.length > 0 && <div role="status" className="rounded-md bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]"><p>We could not run some checks on your code. The requirements they cover still need a test.</p><ul>{failures.map((f, i) => <li key={i}><span className="mono text-xs">{f.label}</span>: {probeError(f.error)}</li>)}</ul></div>}
+    {imageQuestion && image && <fieldset className="py-2">
+      <legend className="text-sm font-semibold">{imageQuestion}</legend>
+      <div className="mt-2 flex flex-wrap gap-2">{([["same", "Yes, same bug"], ["ignore", "No, ignore the screenshot"], ["other", "Something else"]] as const).map(([pick, label]) => <label key={pick} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm ${image.pick === pick ? "border-[var(--ink)] bg-[var(--surface-2)]" : "border-[var(--line)]"}`}>
+        <input type="radio" name="image-question" checked={image.pick === pick} onChange={() => setImage({ ...image, pick })} className="h-4 w-4 accent-[var(--ink)]" />{label}
+      </label>)}</div>
+      {image.pick === "other" && <input type="text" aria-label="Your answer about the screenshot" maxLength={500} placeholder="Tell us what the screenshot shows" value={image.text} onChange={(e) => setImage({ ...image, text: e.target.value })} className={`${field} mt-2 h-11`} />}
+    </fieldset>}
+    {sure.length > 0 && <ul aria-label="Tests AI will write">{sure.map(row)}</ul>}
+    {unsure.length > 0 && <details open={!sure.length} className="border-t border-[var(--line)] pt-2">
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm text-[var(--ink-2)]">AI isn&apos;t sure about {plural(unsure.length, "case")}. Tick one if its current result is right, or Edit it.</summary>
+      <ul aria-label="Cases AI is not sure about">{unsure.map(row)}</ul>
+    </details>}
+    {criteria.length > 0 && <p className="border-t border-[var(--line)] pt-3 text-sm text-[var(--ink-2)]">{covered.length ? `Covers acceptance criteria ${covered.join(", ")} of ${criteria.length}.` : "No acceptance criterion is covered yet."}{uncovered.length > 0 && ` Not covered: ${uncovered.join(", ")}. Use "Something is missing" to ask AI for more.`}</p>}
+    {missing !== null && onMissing && <div className="space-y-2 border-t border-[var(--line)] pt-3">
+      <label className="block text-sm font-medium">What did AI miss?<textarea rows={2} maxLength={500} value={missing} onChange={(e) => setMissing(e.target.value)} className={`${field} mt-1 py-2`} placeholder="e.g. an empty transcript should also be rejected" /></label>
+      <Button type="button" variant="outline" className="h-11" disabled={busy || !missing.trim()} onClick={() => onMissing(missing.trim())}>Ask AI again</Button>
+    </div>}
+    {error && <p role="alert" className="text-sm text-[var(--bad)]">{error}</p>}
+    <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--line)] pt-4">
+      {reason && <p id="write-tests-reason" className="mr-auto text-sm text-[var(--ink-3)]">{reason}</p>}
+      <Button type="button" variant="link" className="h-11 px-0" disabled={busy} onClick={onClose}>Start over</Button>
+      {onMissing && missing === null && <Button type="button" variant="outline" className="h-11" disabled={busy} onClick={() => setMissing("")}>Something is missing</Button>}
+      <Button type="button" className="h-11 px-5" disabled={busy || !!reason} aria-describedby={reason ? "write-tests-reason" : undefined} onClick={() => onSubmit(answers.map((a, i) => mismatched(a, questions[i]!) ? a : (({ contract: _, ...rest }) => rest)(a)), image)}>{busy ? "Saving…" : reanalyze ? "Read the bounty again" : `Looks right, write ${plural(count, "test")}`}</Button>
+    </div>
+  </section>;
 }

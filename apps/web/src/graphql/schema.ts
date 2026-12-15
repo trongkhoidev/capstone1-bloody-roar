@@ -48,6 +48,7 @@ import "./modules/location/location.module";
 
 import "./modules/issue/issue-source.module";
 import "./modules/submission/test-runs.module";
+import "./modules/submission/submission-review.module";
 
 import "./modules/chat/conversation.module";
 

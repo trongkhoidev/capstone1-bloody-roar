@@ -174,30 +174,20 @@ export function generateCallTest(example: CallExample, framework: TestgenFramewo
     expectedLiteral: argument(canonicalLiteral(example.expected, framework), framework),
     testFilePath: py ? `__bloodyroar__/test_${slug}.py` : `__bloodyroar__/${slug}.test.ts`,
     testCode: py ? `import pytest
+from br_expect import br_expect
 ${imports}
 async def br_measure():
     return ${expression}
 
-def br_same(a, b):
-    if type(a) is not type(b):
-        return False
-    if isinstance(a, (list, tuple)):
-        return len(a) == len(b) and all(br_same(x, y) for x, y in zip(a, b))
-    if isinstance(a, dict):
-        return len(a) == len(b) and all(any(br_same(k, j) and br_same(v, b[j]) for j in b) for k, v in a.items())
-    if isinstance(a, (set, frozenset)):
-        return len(a) == len(b) and all(any(br_same(x, y) for y in b) for x in a)
-    return a == b
-
 @pytest.mark.parametrize("case", [0], ids=["[TC:{{ID}}]"])
 def test_value(case):
     result = asyncio.run(br_measure())
-    expected = __BR_EXPECT__
-    assert br_same(result, expected), f"{result!r} != {expected!r}"
-` : `import { it, expect } from "vitest";
+    br_expect(result, __BR_EXPECT__)
+` : `import { it } from "vitest";
+import { brExpect } from "/br-reporters/br_expect.mjs";
 ${imports}
 it("[TC:{{ID}}] return value", async () => {
-  expect(${expression}).toEqual(__BR_EXPECT__);
+  brExpect(${expression}, __BR_EXPECT__);
 }, 20_000);
 `,
   };

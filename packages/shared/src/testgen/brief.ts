@@ -39,9 +39,10 @@ export type ScenarioTarget = z.infer<typeof ScenarioTarget>;
 export const ProbeTarget = z.union([CallTarget, ScenarioTarget]);
 export type ProbeTarget = z.infer<typeof ProbeTarget>;
 
-export { isScenario, targetLabel, targetFiles } from "./target";
+export { isScenario, targetLabel, targetFiles, MAX_EXAMPLES } from "./target";
+import { MAX_EXAMPLES } from "./target";
 
-export const CaseId = z.string().regex(/^(?:EX-[1-5]|SC-[1-9]\d?)$/);
+export const CaseId = z.string().regex(/^(?:EX-[1-8]|SC-[1-9]\d?)$/);
 
 export const OracleConfirmation = z.object({
   actual: z.string().min(1).max(500), expected: z.string().min(1).max(500), contract: z.string().trim().min(10).max(500),
@@ -53,7 +54,7 @@ export const BugBriefV2 = z.object({
   description: z.string().trim().min(1).max(4000),
   expectedResult: z.string().trim().min(1).max(2000).optional(),
   examples: z.array(z.object({
-    id: z.string().regex(/^EX-[1-5]$/),
+    id: z.string().regex(/^EX-[1-8]$/),
     kind: z.enum(["bug", "guard"]),
     call: ProbeTarget,
     probeId: z.string().min(1),
@@ -62,7 +63,7 @@ export const BugBriefV2 = z.object({
     expected: z.string().min(1).max(500),
     oracleConfirmation: OracleConfirmation.optional(),
     criterion: z.number().int().min(1).max(20).optional(),
-  }).strict()).min(1).max(5).refine(examples => new Set(examples.map(e => e.id)).size === examples.length, "Duplicate example IDs")
+  }).strict()).min(1).max(MAX_EXAMPLES).refine(examples => new Set(examples.map(e => e.id)).size === examples.length, "Duplicate example IDs")
     .refine(examples => examples.some(e => e.kind === "bug"), "Include at least one bug example"),
 }).strict();
 export type BugBriefV2 = z.infer<typeof BugBriefV2>;

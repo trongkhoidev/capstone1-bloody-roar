@@ -45,9 +45,14 @@ export const SubmissionRef = builder.prismaObject("Submission", {
       resolve: async (submission, _args, ctx) => {
         const listed = (submission.manifest as { attachments?: Array<{ key: string; sha256: string; size: number }> } | null)?.attachments ?? [];
         if (!listed.length) return [];
+        const issue = await ctx.db.issue.findUniqueOrThrow({ where: { id: submission.issueId }, select: { clientId: true, developerId: true, status: true } });
+        if (ctx.user?.id !== issue.clientId && ctx.user?.id !== issue.developerId && !(ctx.user?.role === "ADMIN" && issue.status === "DISPUTED")) return [];
         const stored = await ctx.db.attachment.findMany({ where: { issueId: submission.issueId, purpose: "DELIVERY", fileUrl: { in: listed.map((file) => file.key) } }, select: { fileUrl: true, fileName: true } });
         const names = new Map(stored.map((file) => [file.fileUrl, file.fileName]));
-        return listed.map((file) => ({ name: names.get(file.key) ?? "file", size: file.size, sha256: file.sha256, url: file.key }));
+        return listed.map((file) => {
+          const url = new URL(file.key, "http://local");
+          return { name: names.get(file.key) ?? "file", size: file.size, sha256: file.sha256, url: url.pathname + url.search };
+        });
       },
     }),
     developer: t.field({

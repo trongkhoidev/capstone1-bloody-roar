@@ -130,8 +130,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Submission on the test database
     const seen = await execute(files, { user: client, db: prisma }, { id: issueId });
     expect(seen.errors).toBeUndefined();
     expect((seen.data?.submissions as Array<{ id: string; files: unknown[] }>).find((row) => row.id === id)?.files)
-      .toEqual([{ name: "report.pdf", size: 2048, sha256, url: file.fileUrl }]);
+      .toEqual([{ name: "report.pdf", size: 2048, sha256, url: `/api/uploads?key=${developer.id}%2Freport.pdf` }]);
     expect((await execute(files, { user: outsider, db: prisma }, { id: issueId })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+    const admin = await prisma.user.create({ data: { walletAddress: `0x${randomBytes(20).toString("hex")}`, role: "ADMIN" } });
+    try {
+      const adminFiles = async () => ((await execute(files, { user: admin, db: prisma }, { id: issueId })).data?.submissions as Array<{ id: string; files: unknown[] }>).find((row) => row.id === id)?.files;
+      expect(await adminFiles()).toEqual([]);
+      const { status } = await prisma.issue.findUniqueOrThrow({ where: { id: issueId } });
+      await prisma.issue.update({ where: { id: issueId }, data: { status: "DISPUTED" } });
+      expect(await adminFiles()).toHaveLength(1);
+      await prisma.issue.update({ where: { id: issueId }, data: { status } });
+    } finally { await prisma.user.delete({ where: { id: admin.id } }); }
   });
 
   it("keeps only the latest draft when submissionId is omitted", async () => {

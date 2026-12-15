@@ -228,6 +228,7 @@ async function canDownload(
     case "EVIDENCE": {
       if (!user || !issue) return false;
       if (issue.clientId === user.id || issue.developerId === user.id) return true;
+      if (attachment.purpose === "DELIVERY") return user.role === "ADMIN" && issue.status === "DISPUTED";
       if (user.role !== "ADMIN") return false;
       return Boolean(await prisma.dispute.findUnique({ where: { issueId: issue.id }, select: { id: true } }));
     }

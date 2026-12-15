@@ -94,6 +94,8 @@ describe("attachment download rules by purpose", () => {
     expect(await download("developer")).toBe(200);
     expect(await download("admin")).toBe(403);
     state.dispute = { id: "dispute-1" };
+    expect(await download("admin")).toBe(403);
+    state.attachment = attachment("DELIVERY", { issueId: "issue-1", issue: { ...issue(), status: "DISPUTED" } });
     expect(await download("admin")).toBe(200);
     expect(state.log).toHaveBeenCalledWith({ data: { adminId: "admin-1", action: "view_delivery", target: "issue", targetId: "issue-1", details: { attachmentId: "att-1" } } });
   });

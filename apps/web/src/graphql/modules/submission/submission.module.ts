@@ -13,6 +13,11 @@ export const SUBMISSION_INCLUDE = {
   issue: { include: ISSUE_INCLUDE },
 } satisfies Prisma.SubmissionInclude;
 
+type DeliveryFile = { name: string; size: number; sha256: string; url: string };
+const DeliveryFileRef = builder.objectRef<DeliveryFile>("DeliveryFile").implement({ fields: (t) => ({
+  name: t.exposeString("name"), size: t.exposeInt("size"), sha256: t.exposeString("sha256"), url: t.exposeString("url"),
+}) });
+
 export const SubmissionRef = builder.prismaObject("Submission", {
   include: SUBMISSION_INCLUDE,
   fields: (t) => ({
@@ -35,6 +40,16 @@ export const SubmissionRef = builder.prismaObject("Submission", {
       resolve: (submission) => submission.reviewedAt?.toISOString() ?? null,
     }),
     reviewNotes: t.exposeString("reviewNotes", { nullable: true }),
+    files: t.field({
+      type: [DeliveryFileRef],
+      resolve: async (submission, _args, ctx) => {
+        const listed = (submission.manifest as { attachments?: Array<{ key: string; sha256: string; size: number }> } | null)?.attachments ?? [];
+        if (!listed.length) return [];
+        const stored = await ctx.db.attachment.findMany({ where: { issueId: submission.issueId, purpose: "DELIVERY", fileUrl: { in: listed.map((file) => file.key) } }, select: { fileUrl: true, fileName: true } });
+        const names = new Map(stored.map((file) => [file.fileUrl, file.fileName]));
+        return listed.map((file) => ({ name: names.get(file.key) ?? "file", size: file.size, sha256: file.sha256, url: file.key }));
+      },
+    }),
     developer: t.field({
       type: UserRef,
       resolve: (submission) => submission.developer,

@@ -12,7 +12,7 @@ const { request, session, handlers, emit } = vi.hoisted(() => ({
 }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
-vi.mock("socket.io-client", () => ({ io: () => ({ connected: true, emit, on: (event: string, handler: Handler) => handlers.set(event, handler), disconnect: vi.fn() }) }));
+vi.mock("socket.io-client", () => ({ io: () => ({ connected: true, emit, on: (event: string, handler: Handler) => handlers.set(event, handler), off: vi.fn(), disconnect: vi.fn() }) }));
 
 const node = (id: string, content: string, type: "TEXT" | "SYSTEM", createdAt: string) => ({
   id, content, type, wasModified: false, conversationId: "conv", issueId: "issue", senderId: "client", replyToId: null, createdAt,

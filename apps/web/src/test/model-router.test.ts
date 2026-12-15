@@ -120,6 +120,19 @@ describe("hosted model router", () => {
     expect(result.provider).toBe("custom");
   });
 
+  it.each([
+    ["GROQ", "openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+    ["OPENAI", "gpt-4.1-mini", "gpt-4.1"],
+  ] as const)("uses distinct %s defaults for test generation and review", async (provider, testgen, review) => {
+    for (const key of ["AI_BASE_URL", "DEEPSEEK_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", `${provider}_MODEL_TESTGEN`, `${provider}_MODEL_REVIEW`]) vi.stubEnv(key, "");
+    vi.stubEnv(`${provider}_API_KEY`, "test-key");
+    const fetcher = vi.fn(async (_url: unknown, _init?: RequestInit) => Response.json({ choices: [{ message: { content: "{}" } }] }));
+    for (const task of ["TESTGEN", "REVIEW"] as const) {
+      await completeAI({ task, messages: [] }, { fetcher: fetcher as typeof fetch, audit: async () => undefined });
+    }
+    expect(fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model)).toEqual([testgen, review]);
+  });
+
   it("fails clearly when no provider is configured", async () => {
     vi.stubEnv("AI_BASE_URL", "");
     vi.stubEnv("GROQ_API_KEY", "");

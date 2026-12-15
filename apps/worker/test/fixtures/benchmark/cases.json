@@ -1,0 +1,26 @@
+[
+  {
+    "id": "grading",
+    "client": {
+      "form": {
+        "description": "Grading crashes on incomplete answers and produces inconsistent band scores.\n\n### Acceptance criteria\n- Grade a question with a missing answer as unanswered without throwing.\n- Use the correct raw-score-to-band table for reading and listening.\n- Accept overall bands in half-point increments and reject 6.7.\n- Compare answers case-insensitively after NFC normalization and enforce the word and number limits."
+      }
+    }
+  },
+  {
+    "id": "roulette",
+    "client": {
+      "form": {
+        "description": "The selection animation can stop on the wrong player or take too long.\n\n### Acceptance criteria\n1. The wheel takes at least ten hops and lands on the selected player for each target in a three-player room.\n2. The timeline starts at zero, increases at each hop, contains one interval per hop and finishes within 4,500 milliseconds.\n3. Return a zero-duration timeline when the room is empty or the selected player is absent."
+      }
+    }
+  },
+  {
+    "id": "gateway-recovery",
+    "client": {
+      "form": {
+        "description": "A temporary gateway outage is reported as an unknown root.\n\n### Acceptance criteria\n- Retry a 503 and succeed if the second POST reports the root as known.\n- Stop after one POST and report an unknown root when the gateway explicitly returns known: false.\n- Report the gateway as unavailable after three 503 responses and preserve the POST path and root payload on every attempt."
+      }
+    }
+  }
+]

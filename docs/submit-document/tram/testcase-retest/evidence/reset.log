@@ -1,0 +1,174 @@
+Prisma schema loaded from prisma\schema.prisma
+Datasource "db": PostgreSQL database "bloody_roar_retest_test", schema "public" at "localhost:5433"
+
+PostgreSQL database bloody_roar_retest_test created at localhost:5433
+
+Applying migration `20260824120000_init`
+Applying migration `20260913100000_issue_comments`
+Applying migration `20260915143000_escrow_finality`
+Applying migration `20260915160000_auth_challenges`
+Applying migration `20261001190000_escrow_contract_alignment`
+Applying migration `20261001200000_escrow_event_identity`
+Applying migration `20261027120000_escrow_projection`
+Applying migration `20261029000000_external_delivery`
+Applying migration `20261029150000_review_schema`
+Applying migration `20261030131337_dispute_onchain`
+Applying migration `20261030132419_dispute_ai_started_at`
+Applying migration `20261031090000_pr_merged_notification`
+Applying migration `20261031173000_drop_legacy_escrow_tables`
+Applying migration `20261107120000_add_skills`
+Applying migration `20261107150000_profile_links`
+Applying migration `20261107160000_comment_image_purpose`
+Applying migration `20261108090000_locations`
+Applying migration `20261108100000_notification_events`
+Applying migration `20261109090000_claimable_auto_claim`
+Applying migration `20261110010000_runner_conversations`
+Applying migration `20261110011000_notification_payload`
+Applying migration `20261110012000_test_run_notification`
+Applying migration `20261110013000_conversation_files`
+Applying migration `20261110014000_conversation_backfill`
+Applying migration `20261110015000_legacy_chat_files`
+Applying migration `20261110175315_checkpoint_block_hashes`
+Applying migration `20261110175415_snapshot_processing`
+Applying migration `20261110180408_snapshot_attempts`
+Applying migration `20261118090000_source_snapshot_file_tree`
+Applying migration `20261122120000_source_snapshot_processing_token`
+Applying migration `20261123123414_issue_similarity`
+Applying migration `20261123123925_application_reuse`
+Applying migration `20261125120000_attachment_rejected_status`
+Applying migration `20261126031827_user_disputes_lost`
+Applying migration `20261126081308_test_case_base_failure_kind`
+Applying migration `20261126081921_ai_log_run_usage`
+Applying migration `20261126082405_source_snapshot_skeleton`
+Applying migration `20261126083030_issue_bug_brief`
+Applying migration `20261126083826_verified_testgen_runs`
+Applying migration `20261127120000_message_conversation_client_id_unique`
+Applying migration `20261127212500_issue_comment_notification`
+Applying migration `20261127223000_issue_comment_replies`
+Applying migration `20261128090000_reuse_offer`
+Applying migration `20261128150000_verified_credentials`
+Applying migration `20261129000000_backfill_disputes_lost`
+Applying migration `20261129150000_self_reported_credentials`
+Applying migration `20261130120000_message_system_client_id_index`
+Applying migration `20261205094712_chat_file_reports`
+
+Database reset successful
+
+The following migration(s) have been applied:
+
+migrations/
+  └─ 20260824120000_init/
+    └─ migration.sql
+  └─ 20260913100000_issue_comments/
+    └─ migration.sql
+  └─ 20260915143000_escrow_finality/
+    └─ migration.sql
+  └─ 20260915160000_auth_challenges/
+    └─ migration.sql
+  └─ 20261001190000_escrow_contract_alignment/
+    └─ migration.sql
+  └─ 20261001200000_escrow_event_identity/
+    └─ migration.sql
+  └─ 20261027120000_escrow_projection/
+    └─ migration.sql
+  └─ 20261029000000_external_delivery/
+    └─ migration.sql
+  └─ 20261029150000_review_schema/
+    └─ migration.sql
+  └─ 20261030131337_dispute_onchain/
+    └─ migration.sql
+  └─ 20261030132419_dispute_ai_started_at/
+    └─ migration.sql
+  └─ 20261031090000_pr_merged_notification/
+    └─ migration.sql
+  └─ 20261031173000_drop_legacy_escrow_tables/
+    └─ migration.sql
+  └─ 20261107120000_add_skills/
+    └─ migration.sql
+  └─ 20261107150000_profile_links/
+    └─ migration.sql
+  └─ 20261107160000_comment_image_purpose/
+    └─ migration.sql
+  └─ 20261108090000_locations/
+    └─ migration.sql
+  └─ 20261108100000_notification_events/
+    └─ migration.sql
+  └─ 20261109090000_claimable_auto_claim/
+    └─ migration.sql
+  └─ 20261110010000_runner_conversations/
+    └─ migration.sql
+  └─ 20261110011000_notification_payload/
+    └─ migration.sql
+  └─ 20261110012000_test_run_notification/
+    └─ migration.sql
+  └─ 20261110013000_conversation_files/
+    └─ migration.sql
+  └─ 20261110014000_conversation_backfill/
+    └─ migration.sql
+  └─ 20261110015000_legacy_chat_files/
+    └─ migration.sql
+  └─ 20261110175315_checkpoint_block_hashes/
+    └─ migration.sql
+  └─ 20261110175415_snapshot_processing/
+    └─ migration.sql
+  └─ 20261110180408_snapshot_attempts/
+    └─ migration.sql
+  └─ 20261118090000_source_snapshot_file_tree/
+    └─ migration.sql
+  └─ 20261122120000_source_snapshot_processing_token/
+    └─ migration.sql
+  └─ 20261123123414_issue_similarity/
+    └─ migration.sql
+  └─ 20261123123925_application_reuse/
+    └─ migration.sql
+  └─ 20261125120000_attachment_rejected_status/
+    └─ migration.sql
+  └─ 20261126031827_user_disputes_lost/
+    └─ migration.sql
+  └─ 20261126081308_test_case_base_failure_kind/
+    └─ migration.sql
+  └─ 20261126081921_ai_log_run_usage/
+    └─ migration.sql
+  └─ 20261126082405_source_snapshot_skeleton/
+    └─ migration.sql
+  └─ 20261126083030_issue_bug_brief/
+    └─ migration.sql
+  └─ 20261126083826_verified_testgen_runs/
+    └─ migration.sql
+  └─ 20261127120000_message_conversation_client_id_unique/
+    └─ migration.sql
+  └─ 20261127212500_issue_comment_notification/
+    └─ migration.sql
+  └─ 20261127223000_issue_comment_replies/
+    └─ migration.sql
+  └─ 20261128090000_reuse_offer/
+    └─ migration.sql
+  └─ 20261128150000_verified_credentials/
+    └─ migration.sql
+  └─ 20261129000000_backfill_disputes_lost/
+    └─ migration.sql
+  └─ 20261129150000_self_reported_credentials/
+    └─ migration.sql
+  └─ 20261130120000_message_system_client_id_index/
+    └─ migration.sql
+  └─ 20261205094712_chat_file_reports/
+    └─ migration.sql
+
+Running generate... (Use --skip-generate to skip the generators)
+[2K[1A[2K[GRunning generate... - Prisma Client
+[2K[1A[2K[GRunning generate... - Pothos integration
+[2K[1A[2K[G✔ Generated Prisma Client (v5.22.0) to .\..\..\node_modules\.bun\@prisma+client@
+5.22.0+f01948e2630c7aba\node_modules\@prisma\client in 359ms
+✔ Generated Pothos integration to .\..\..\apps\web\src\graphql\generated\pothos-
+types.ts in 103ms
+
+┌─────────────────────────────────────────────────────────┐
+│  Update available 5.22.0 -> 8.0.0-rc.43                 │
+│                                                         │
+│  This is a major update - please follow the guide at    │
+│  https://pris.ly/d/major-version-upgrade                │
+│                                                         │
+│  Run the following to update                            │
+│    npm i --save-dev prisma@latest                       │
+│    npm i @prisma/client@latest                          │
+└─────────────────────────────────────────────────────────┘

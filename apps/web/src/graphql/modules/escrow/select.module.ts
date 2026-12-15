@@ -37,6 +37,8 @@ import { FundingReservationRef } from "./reservation.module";
 
 const log = createLogger("reservations");
 
+const SERIALIZATION_ATTEMPTS = 5;
+
 const SelectDeveloperSchema = z.object({
   issueId: z.string().min(1).max(191),
   applicationId: z.string().min(1).max(191),
@@ -151,88 +153,98 @@ builder.mutationField("selectDeveloper", (t) =>
         reservation: FundingReservation;
         issue: { id: string; title: string };
       };
-      try {
-        result = await ctx.db.$transaction(
-          async (tx) => {
-            const issue = await tx.issue.findUnique({
-              where: { id: input.issueId },
-              include: { token: true, sourceSnapshot: true, testPlan: true },
-            });
-            if (!issue || issue.isDraft) throw gqlError("Bounty not found", "NOT_FOUND");
-            if (issue.clientId !== user.id)
-              throw gqlError("Only the bounty owner can select an applicant", "FORBIDDEN");
-            if (issue.status !== IssueStatus.OPEN)
-              throw gqlError("This bounty no longer accepts applicants", "ISSUE_NOT_OPEN");
+      for (let attempt = 1; ; attempt++) {
+        try {
+          result = await ctx.db.$transaction(
+            async (tx) => {
+              const issue = await tx.issue.findUnique({
+                where: { id: input.issueId },
+                include: { token: true, sourceSnapshot: true, testPlan: true },
+              });
+              if (!issue || issue.isDraft) throw gqlError("Bounty not found", "NOT_FOUND");
+              if (issue.clientId !== user.id)
+                throw gqlError("Only the bounty owner can select an applicant", "FORBIDDEN");
+              if (issue.status !== IssueStatus.OPEN)
+                throw gqlError("This bounty no longer accepts applicants", "ISSUE_NOT_OPEN");
 
-            const application = await tx.application.findFirst({
-              where: {
-                id: input.applicationId,
-                issueId: issue.id,
-                status: ApplicationStatus.PENDING,
-              },
-            });
-            if (!application)
-              throw gqlError("This application is not valid for this bounty", "NOT_FOUND");
+              const application = await tx.application.findFirst({
+                where: {
+                  id: input.applicationId,
+                  issueId: issue.id,
+                  status: ApplicationStatus.PENDING,
+                },
+              });
+              if (!application)
+                throw gqlError("This application is not valid for this bounty", "NOT_FOUND");
 
-            const criteria = await tx.testCase.findMany({
-              where: { issueId: issue.id },
-            });
-            if (!criteria.some((criterion) => criterion.isApproved))
-              throw gqlError("At least one approved criterion is required", "NO_APPROVED_CRITERIA");
+              const criteria = await tx.testCase.findMany({
+                where: { issueId: issue.id },
+              });
+              if (!criteria.some((criterion) => criterion.isApproved))
+                throw gqlError("At least one approved criterion is required", "NO_APPROVED_CRITERIA");
 
-            if (criteria.some((criterion) => criterion.isApproved && !testApprovalEligible(criterion, issue)))
-              throw gqlError("Approved test evidence is no longer current. Verify and approve the tests again", "STALE_TEST_EVIDENCE");
+              if (issue.sourceSnapshot && issue.sourceSnapshot.status !== "FAILED" && !criteria.some((criterion) => criterion.isApproved && criterion.testCode))
+                throw gqlError("An approved criterion with test code is required", "NO_EXECUTABLE_TESTS");
 
-            const sequence = (await tx.fundingReservation.count({ where: { issueId: issue.id } })) + 1;
-            const escrowKey = buildEscrowKey(issue.id, sequence);
-            const target = escrowTarget();
-            if (issue.token.chainId !== target.chainId)
-              throw gqlError("Token is not on the active chain", "INVALID_TOKEN");
-            const contractToken = await readEscrowToken(target.contractAddress, target.chainId);
-            if (contractToken.toLowerCase() !== issue.token.address.toLowerCase())
-              throw gqlError("Token does not match the escrow contract", "INVALID_TOKEN");
-            const bountyRaw = parseTokenAmount(issue.bountyAmount.toFixed(), issue.token.decimals);
-            const amountRaw = application.reuseOfIssueId ? bpsOf(bountyRaw, REUSE_PRICE_BPS) : bountyRaw;
+              if (criteria.some((criterion) => criterion.isApproved && !testApprovalEligible(criterion, issue)))
+                throw gqlError("Approved test evidence is no longer current. Verify and approve the tests again", "STALE_TEST_EVIDENCE");
 
-            const reservation = await tx.fundingReservation.create({
-              data: {
-                issueId: issue.id,
-                applicationId: application.id,
-                clientId: user.id,
-                developerId: application.developerId,
-                escrowKey,
-                escrowIdHash: keccakUtf8(escrowKey),
-                chainId: target.chainId,
-                contractAddress: target.contractAddress,
-                tokenAddress: issue.token.address,
-                amountRaw: amountRaw.toString(),
-                deliveryDeadline,
-                termsHash: reservationTermsHash(issue, criteria, deliveryDeadline, amountRaw, application.reuseOfIssueId ?? null),
-                termsVersion: issue.termsVersion,
-                expiresAt: new Date(now.getTime() + ESCROW_CONSTANTS.RESERVATION_HOURS * HOUR_MS),
-              },
-            });
+              const sequence = (await tx.fundingReservation.count({ where: { issueId: issue.id } })) + 1;
+              const escrowKey = buildEscrowKey(issue.id, sequence);
+              const target = escrowTarget();
+              if (issue.token.chainId !== target.chainId)
+                throw gqlError("Token is not on the active chain", "INVALID_TOKEN");
+              const contractToken = await readEscrowToken(target.contractAddress, target.chainId);
+              if (contractToken.toLowerCase() !== issue.token.address.toLowerCase())
+                throw gqlError("Token does not match the escrow contract", "INVALID_TOKEN");
+              const bountyRaw = parseTokenAmount(issue.bountyAmount.toFixed(), issue.token.decimals);
+              const amountRaw = application.reuseOfIssueId ? bpsOf(bountyRaw, REUSE_PRICE_BPS) : bountyRaw;
 
-            const moved = await tx.issue.updateMany({
-              where: { id: issue.id, status: IssueStatus.OPEN },
-              data: { status: IssueStatus.AWAITING_FUNDING },
-            });
-            if (moved.count !== 1)
-              throw gqlError("Another applicant was just selected for this bounty", "ISSUE_NOT_OPEN");
+              const reservation = await tx.fundingReservation.create({
+                data: {
+                  issueId: issue.id,
+                  applicationId: application.id,
+                  clientId: user.id,
+                  developerId: application.developerId,
+                  escrowKey,
+                  escrowIdHash: keccakUtf8(escrowKey),
+                  chainId: target.chainId,
+                  contractAddress: target.contractAddress,
+                  tokenAddress: issue.token.address,
+                  amountRaw: amountRaw.toString(),
+                  deliveryDeadline,
+                  termsHash: reservationTermsHash(issue, criteria, deliveryDeadline, amountRaw, application.reuseOfIssueId ?? null),
+                  termsVersion: issue.termsVersion,
+                  expiresAt: new Date(now.getTime() + ESCROW_CONSTANTS.RESERVATION_HOURS * HOUR_MS),
+                },
+              });
 
-            await ensureWorkConversation(tx, { id: issue.id, clientId: user.id, developerId: application.developerId });
-            return { reservation, issue: { id: issue.id, title: issue.title } };
-          },
-          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-        );
-      } catch (error) {
-        if (typeof error === "object" && error !== null && "code" in error) {
-          if (error.code === "P2002")
-            throw gqlError("This bounty already has an active reservation", "ISSUE_ALREADY_RESERVED");
-          if (error.code === "P2034")
-            throw gqlError("The bounty status just changed, please try again", "ISSUE_NOT_OPEN");
+              const moved = await tx.issue.updateMany({
+                where: { id: issue.id, status: IssueStatus.OPEN },
+                data: { status: IssueStatus.AWAITING_FUNDING },
+              });
+              if (moved.count !== 1)
+                throw gqlError("Another applicant was just selected for this bounty", "ISSUE_NOT_OPEN");
+
+              await ensureWorkConversation(tx, { id: issue.id, clientId: user.id, developerId: application.developerId });
+              return { reservation, issue: { id: issue.id, title: issue.title } };
+            },
+            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+          );
+          break;
+        } catch (error) {
+          if (typeof error === "object" && error !== null && "code" in error) {
+            if (error.code === "P2002")
+              throw gqlError("This bounty already has an active reservation", "ISSUE_ALREADY_RESERVED");
+            if (error.code === "P2034") {
+              if (attempt >= SERIALIZATION_ATTEMPTS)
+                throw gqlError("The server is busy, please try again", "CONFLICT");
+              await new Promise((resolve) => setTimeout(resolve, 20 * 2 ** attempt * (1 + Math.random())));
+              continue;
+            }
+          }
+          throw error;
         }
-        throw error;
       }
 
       await notifyOnce(ctx.db, {

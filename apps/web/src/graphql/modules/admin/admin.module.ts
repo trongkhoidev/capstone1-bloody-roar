@@ -14,7 +14,7 @@ import { z } from "zod";
 import { builder } from "../../builder";
 import { requireAdmin } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
-import { disconnectUserSockets } from "../../../socket/handlers";
+import { disconnectUserSockets, notifyIssueAccessChanged } from "../../../socket/handlers";
 import { TransactionIntentRef } from "../escrow/intent.module";
 import { ReportReasonEnum, ReportStatusEnum } from "../chat/chat.module";
 
@@ -307,6 +307,7 @@ builder.mutationField("adminHideIssue", (t) =>
           data: { adminId: admin.id, action: "hide_issue", target: "issue", targetId: issueId, details: { reason } },
         });
       });
+      notifyIssueAccessChanged(issueId);
       return true;
     },
   }),
@@ -326,6 +327,7 @@ builder.mutationField("adminUnhideIssue", (t) =>
           data: { adminId: admin.id, action: "unhide_issue", target: "issue", targetId: issueId, details: {} },
         });
       });
+      notifyIssueAccessChanged(issueId);
       return true;
     },
   }),
@@ -344,7 +346,7 @@ builder.mutationField("banUser", (t) =>
       const input = parseOrThrow(z.object({ reason: z.string().trim().min(5).max(500) }), {
         reason: args.input.reason,
       });
-      const user = await ctx.db.$transaction(async (tx) => {
+      const { user, changedIssueIds } = await ctx.db.$transaction(async (tx) => {
         const target = await tx.user.findUnique({
           where: { id: String(args.input.userId) },
         });
@@ -369,6 +371,10 @@ builder.mutationField("banUser", (t) =>
           select: { id: true },
         });
         const openIssueIds = openIssues.map((issue) => issue.id);
+        const applied = await tx.application.findMany({
+          where: { developerId: target.id, status: ApplicationStatus.PENDING },
+          select: { issueId: true },
+        });
         await tx.issue.updateMany({
           where: { id: { in: openIssueIds } },
           data: { status: IssueStatus.CANCELLED },
@@ -389,8 +395,9 @@ builder.mutationField("banUser", (t) =>
             details: { reason: input.reason },
           },
         });
-        return user;
+        return { user, changedIssueIds: [...new Set([...openIssueIds, ...applied.map((application) => application.issueId)])] };
       });
+      changedIssueIds.forEach(notifyIssueAccessChanged);
       try {
         disconnectUserSockets(user.id);
       } catch {

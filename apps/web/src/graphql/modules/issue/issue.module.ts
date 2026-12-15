@@ -27,6 +27,7 @@ import { detectSimilarIssuesInBackground } from "../../../lib/services/similar-i
 import { UserRef } from "../user/user.module";
 import { AttachmentRef } from "../chat/chat.module";
 import { z } from "zod";
+import { notifyIssueAccessChanged } from "../../../socket/handlers";
 import {
   ISSUE_CATEGORIES,
   ISSUE_STATUSES,
@@ -352,7 +353,7 @@ const CreateIssueSchema = z.object({
           deadline > Date.now() && deadline <= Date.now() + ESCROW_CONSTANTS.MAX_DELIVERY_DAYS * DAY_MS
         );
       },
-      { message: "deliveryDeadline must be in the future and within 180 days" },
+      { message: "The delivery deadline must be in the future and within 180 days" },
     )
     .nullish(),
   requiredSkills: z.array(z.string().min(1).max(40)).max(10).nullish(),
@@ -723,6 +724,8 @@ const UpdateIssueSchema = CreateIssueSchema.partial()
   })
   .refine((value) => Object.keys(value).length > 0, "Change at least one field");
 
+const CLEARABLE_ISSUE_FIELDS = new Set(["timeEstimate", "expiresAt", "githubRepo"]);
+
 builder.mutationField("updateIssue", (t) =>
   t.fieldWithInput({
     type: IssueRef,
@@ -755,7 +758,7 @@ builder.mutationField("updateIssue", (t) =>
         throw gqlError("A bounty that has been taken cannot be edited", "ISSUE_NOT_EDITABLE");
 
       const raw = Object.fromEntries(
-        Object.entries(args.input).filter(([key, value]) => key !== "id" && value !== null),
+        Object.entries(args.input).filter(([key, value]) => key !== "id" && (value !== null || CLEARABLE_ISSUE_FIELDS.has(key))),
       );
       const input = parseOrThrow(UpdateIssueSchema, raw);
       // Đổi token thì ngân sách được quy đổi theo token mới; không đổi thì dùng token hiện tại
@@ -802,7 +805,7 @@ builder.mutationField("updateIssue", (t) =>
       if (input.requiredSkills != null) updateData.requiredSkills = input.requiredSkills;
       if (input.difficulty !== undefined) updateData.difficulty = input.difficulty;
       if (input.timeEstimate !== undefined) updateData.timeEstimate = input.timeEstimate;
-      if (input.expiresAt != null) updateData.expiresAt = new Date(input.expiresAt);
+      if (input.expiresAt !== undefined) updateData.expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
       if (input.deliveryDeadline != null) updateData.deliveryDeadline = deadline;
       if (input.githubRepo !== undefined) updateData.githubRepo = input.githubRepo;
       if (material) updateData.termsVersion = { increment: 1 };
@@ -869,6 +872,7 @@ builder.mutationField("cancelIssue", (t) =>
       });
 
       if (!result) return null;
+      notifyIssueAccessChanged(result.issue.id);
 
       await Promise.all(
         result.pendingApplicantIds.map((devId) =>

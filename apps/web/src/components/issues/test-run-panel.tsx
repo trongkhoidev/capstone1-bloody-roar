@@ -2,9 +2,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Play } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
+import { PATCH_FLAG_LABELS } from "@bloody-roar/shared/patch-scan";
 import { Button } from "@/components/ui/button";
 
-type Run = { id: string; kind: string; status: string; results: string | null; log: string | null; createdAt: string };
+type Run = { id: string; kind: string; status: string; results: string | null; flags: string[]; log: string | null; createdAt: string };
 type CaseResult = { testCaseId: string; status: string; message?: string };
 
 const RUN_STATUS: Record<string, { label: string; badge: string }> = {
@@ -22,7 +23,7 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, onPassed }
   const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), [poll, setPoll] = useState(0);
 
   const load = useCallback(async () => {
-    const data = await graphqlRequest<{ testRuns: Run[] }>(`query Runs($issue: ID!, $submission: ID) { testRuns(issueId: $issue, submissionId: $submission) { id kind status results log createdAt } }`, { issue: issueId, submission: submissionId ?? null })
+    const data = await graphqlRequest<{ testRuns: Run[] }>(`query Runs($issue: ID!, $submission: ID) { testRuns(issueId: $issue, submissionId: $submission) { id kind status results flags log createdAt } }`, { issue: issueId, submission: submissionId ?? null })
       .catch((e: unknown) => { setError(e instanceof Error ? e.message : "Could not load the checks."); return null; });
     if (!data) return null;
     setRuns(data.testRuns); onPassed?.(data.testRuns[0]?.status === "PASSED");
@@ -73,6 +74,10 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, onPassed }
         {result.message && <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-[var(--surface-2)] p-2 text-xs">{result.message}</pre>}
       </li>)}
     </ul>}
+    {latest && latest.flags.length > 0 && <div className="mt-2 text-xs text-[var(--ink-2)]">
+      <p>This work was flagged for risky code. The checks still ran.</p>
+      <ul className="mt-1 list-disc pl-4">{latest.flags.map((flag) => <li key={flag}>{PATCH_FLAG_LABELS[flag as keyof typeof PATCH_FLAG_LABELS] ?? flag}</li>)}</ul>
+    </div>}
     {latest && <details className="mt-2"><summary className="cursor-pointer text-xs text-[var(--ink-2)]">View test log</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap text-xs">{latest.log || "No log yet."}</pre></details>}
   </section>;
 }

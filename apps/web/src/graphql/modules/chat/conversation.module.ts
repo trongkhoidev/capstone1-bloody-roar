@@ -21,6 +21,7 @@ const ConversationRef = builder.objectRef<InboxRow>("Conversation").implement({ 
   lastMessageAt: t.field({ type: "DateTime", nullable: true, resolve: (row) => row.lastMessageAt }),
   lastMessage: t.field({ type: MessageRef, nullable: true, resolve: (row) => row.messages[0] ?? null }),
   unreadCount: t.exposeInt("unreadCount"), canWrite: t.exposeBoolean("canWrite"),
+  applicationStatus: t.string({ nullable: true, resolve: (row) => row.application?.status ?? null }),
 }) });
 builder.queryField("myConversations", (t) => t.field({
   type: [ConversationRef], args: { first: t.arg.int(), after: t.arg.id() },
@@ -33,6 +34,17 @@ builder.queryField("myConversations", (t) => t.field({
     const counts = visible.length ? await ctx.db.message.groupBy({ by: ["conversationId"], where: { isDeleted: false, senderId: { not: user.id }, OR: visible.map((row) => { const lastReadAt = row.participants.find((p) => p.userId === user.id)?.lastReadAt; return { conversationId: row.id, ...(lastReadAt ? { createdAt: { gt: lastReadAt } } : {}) }; }) }, _count: { _all: true } }) : [];
     const byId = new Map(counts.map((row) => [row.conversationId, row._count._all]));
     return visible.map((row) => ({ ...row, unreadCount: byId.get(row.id) ?? 0, canWrite: canWriteConversation(row, row.issue, row.application, user, true) }));
+  },
+}));
+builder.queryField("conversation", (t) => t.field({
+  type: ConversationRef, args: { id: t.arg.id({ required: true }) },
+  resolve: async (_root, args, ctx) => {
+    const user = requireAuth(ctx), id = String(args.id);
+    await accessibleConversation(ctx.db, id, user);
+    const row = await ctx.db.conversation.findUniqueOrThrow({ where: { id }, include });
+    const member = row.participants.find((p) => p.userId === user.id);
+    const unreadCount = await ctx.db.message.count({ where: { conversationId: id, isDeleted: false, senderId: { not: user.id }, ...(member?.lastReadAt ? { createdAt: { gt: member.lastReadAt } } : {}) } });
+    return { ...row, unreadCount, canWrite: canWriteConversation(row, row.issue, row.application, user, Boolean(member)) };
   },
 }));
 builder.mutationField("workConversation", (t) => t.string({
@@ -124,6 +136,7 @@ builder.mutationField("summarizeConversation", (t) => t.field({
     const where = {
       conversationId: room.id,
       isDeleted: false,
+      type: { not: "SECRET" as const },
       senderId: { not: user.id },
       ...(member.lastReadAt ? { createdAt: { gt: member.lastReadAt } } : {}),
     };

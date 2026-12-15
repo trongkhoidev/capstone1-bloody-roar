@@ -19,7 +19,7 @@ function fakeDb(target: { id: string; role: string }) {
       findMany: vi.fn((_args: unknown) => Promise.resolve([{ id: "issue-1" }])),
       updateMany: vi.fn((_args: unknown) => Promise.resolve({ count: 1 })),
     },
-    application: { updateMany: vi.fn((_args: unknown) => Promise.resolve({ count: 2 })) },
+    application: { findMany: vi.fn((_args: unknown) => Promise.resolve([])), updateMany: vi.fn((_args: unknown) => Promise.resolve({ count: 2 })) },
     adminLog: { create: vi.fn((_args: { data: Record<string, unknown> }) => Promise.resolve({})) },
   };
   const db = { ...tx, $transaction: vi.fn((run: (client: typeof tx) => unknown) => run(tx)) };

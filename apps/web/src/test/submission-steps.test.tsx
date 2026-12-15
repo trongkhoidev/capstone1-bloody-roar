@@ -27,18 +27,20 @@ const prepared = { expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(), 
 let drafts: number;
 let expiresAt: string;
 let intentStatus: string;
+let noExecutableTests: boolean;
 
 beforeEach(() => {
   drafts = 0;
   expiresAt = prepared.expiresAt;
   intentStatus = "SUBMITTED";
+  noExecutableTests = false;
   send.mockReset();
   send.mockResolvedValue(undefined);
   request.mockReset();
   request.mockImplementation(async (query: string) => {
     if (query.includes("query IssueDetail") || query.includes("query IssueActions")) return { issue: {
       id: "issue", title: "Fix addition", description: "Fix the sum function.", category: "BUG_FIX", status: "IN_PROGRESS",
-      noExecutableTests: false, bountyAmount: { formatted: "100", raw: "100000000", decimals: 6 },
+      noExecutableTests, bountyAmount: { formatted: "100", raw: "100000000", decimals: 6 },
       clientId: "client", developerId: "developer", client: person("client"), developer: person("developer"),
       token: { symbol: "USDC", name: "USD Coin" }, requiredSkills: [], createdAt: "2026-11-17T00:00:00Z", viewCount: 0,
       attachments: [], viewerCapabilities: { canSubmit: true }, escrow: { availableActions: [{ action: "submitWork", reasonDisabled: null }] },
@@ -63,6 +65,24 @@ async function openDelivery() {
   return form;
 }
 
+describe("delivery summary input (US-196)", () => {
+  it.each([false, true])("keeps every typed character and raises no update-depth error (noExecutableTests %s)", async (noTests) => {
+    noExecutableTests = noTests;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const form = await openDelivery();
+    const box = within(form).getByLabelText("Summary of changes");
+    const text = "fixed 'instal' -> 'install' in the README setup section. Verify by reading the setup section.";
+    fireEvent.change(box, { target: { value: "" } });
+    for (let i = 1; i <= text.length; i++) await act(async () => { fireEvent.change(box, { target: { value: text.slice(0, i) } }); });
+    expect(box).toHaveValue(text);
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: noTests ? "Prepare submission" : "Save draft to run tests" })); });
+    const draft = request.mock.calls.find(([query]) => String(query).includes("mutation CreateDraft"));
+    expect(draft?.[1]).toMatchObject({ description: text });
+    expect(error.mock.calls.flat().join(" ")).not.toMatch(/Maximum update depth|#185/);
+    error.mockRestore();
+  });
+});
+
 describe("developer submission steps (US-39)", () => {
   it("shows four steps and keeps Prepare locked until the current draft passes", async () => {
     const form = await openDelivery();
@@ -74,6 +94,15 @@ describe("developer submission steps (US-39)", () => {
     expect(prepare).toBeDisabled();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate passing run" })); });
     expect(prepare).toBeEnabled();
+  });
+
+  it("gives the test panel and the report their own keys on each draft save", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const form = await openDelivery();
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    expect(error.mock.calls.flat().join(" ")).not.toContain("same key");
+    error.mockRestore();
   });
 
   it("locks Prepare again when the draft is edited after a pass", async () => {

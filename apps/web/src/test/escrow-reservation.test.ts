@@ -301,6 +301,7 @@ function cancelDb(status = "AWAITING_FUNDING", count = 1) {
       }),
     },
     issue: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
   };
   return {
     tx,

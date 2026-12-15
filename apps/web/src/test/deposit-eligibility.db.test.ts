@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { prisma } from "@bloody-roar/database";
+import { prisma, type Prisma } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { execute, loadSchema } from "./graphql-execute";
 
@@ -75,6 +75,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("deposit eligibility after a ban
       expect(results.map((result) => result.errors)).toEqual([undefined, undefined]);
       expect(await state(s)).toEqual({ reservation: "CANCELLED", issue: "CANCELLED", application: "REJECTED" });
     }
+  }, 60_000);
+
+  it("bans the developer while the client is cancelling the same reservation", async () => {
+    const s = await awaitingFunding();
+    let release!: () => void, reached!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const paused = new Promise<void>((resolve) => { reached = resolve; });
+    const db = new Proxy(prisma, { get: (target, key) => key !== "$transaction" ? Reflect.get(target, key) :
+      (fn: (tx: Prisma.TransactionClient) => Promise<unknown>) => prisma.$transaction((tx) => fn(new Proxy(tx, { get: (inner, name) => name !== "issue" ? Reflect.get(inner, name) :
+        { ...inner.issue, updateMany: async (args: Parameters<typeof inner.issue.updateMany>[0]) => { reached(); await gate; return inner.issue.updateMany(args); } } }))) });
+    const cancel = execute(`mutation($id: ID!) { cancelReservation(reservationId: $id) { status } }`, { user: s.client, db }, { id: s.reservation.id });
+    await paused;
+    const ban = execute(BAN, { user: admin, db: prisma }, { id: s.developer.id });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    release();
+    const [cancelled, banned] = await Promise.all([cancel, ban]);
+    expect([cancelled.errors, banned.errors]).toEqual([undefined, undefined]);
+    expect(await state(s)).toEqual({ reservation: "CANCELLED", issue: "OPEN", application: "REJECTED" });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: s.developer.id } })).isBanned).toBe(true);
   }, 60_000);
 
   it("refuses to prepare a deposit while either party is suspended", async () => {

@@ -281,6 +281,7 @@ builder.mutationField("cancelReservation", (t) =>
         throw gqlError("Only the client can cancel the reservation", "FORBIDDEN");
 
       const cancelled = await ctx.db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM issues WHERE id = ${reservation.issueId} FOR UPDATE`;
         const cancelled = await tx.fundingReservation.updateMany({
           where: { id: reservation.id, status: ReservationStatus.AWAITING_FUNDING },
           data: { status: ReservationStatus.CANCELLED },

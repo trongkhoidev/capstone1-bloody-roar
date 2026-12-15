@@ -392,7 +392,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
       </div>}
       {stage === "review" && <div className="mt-5 space-y-3.5">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div><h3 className="text-[15px] font-semibold">{plural(drafts.length, "test")} {drafts.length === 1 ? "is" : "are"} ready for your review</h3><p className="text-[13px] text-[var(--ink-2)]">Each one ran on your current code. A correct fix must pass all of them.</p></div>
+          <div><h3 className="text-[15px] font-semibold">{plural(drafts.length, "test")} {drafts.length === 1 ? "is" : "are"} ready for your review</h3><p className="text-[13px] text-[var(--ink-2)]">A correct fix must pass all of them.</p></div>
           <Button type="button" variant="link" className="h-11 px-0" onClick={() => { setManualOpen(true); setShowDetails(true); }}>Add a test manually</Button>
         </div>
         <ul className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)]">{drafts.map((c) => {
@@ -403,21 +403,24 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
           return <li key={c.id} className="flex items-start gap-3.5 px-4 py-3.5">
             <label className="-m-3 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"><input type="checkbox" aria-label={c.title} checked={!unchecked[c.id]} onChange={() => setUnchecked((old) => ({ ...old, [c.id]: !old[c.id] }))} className="h-[18px] w-[18px] accent-[var(--ink)]" /></label>
             <div className="min-w-0 flex-1">
-              <p className="font-semibold">{c.title}</p>
-              {callText && <p className="mono mt-1 text-xs text-[var(--ink-2)]">{callText}</p>}
-              {derived?.plan && <p className="mt-1 text-xs text-[var(--ink-2)]">What it checks: {derived.plan.hypothesis}</p>}
-              <p className="mt-1.5 flex flex-wrap items-center gap-3 text-xs">
-                <span className="text-[var(--bad)]">Now: {readGenerationJson<{ evidence?: string }>(c.validation)?.evidence ?? "—"}</span>
+              <p className="flex flex-wrap items-center gap-2"><span className="font-semibold">{c.title}</span><span className="whitespace-nowrap rounded-full bg-[var(--sunk)] px-2 py-0.5 text-[10px] text-[var(--ink-2)]">{c.expectBaseFail ? "Reproduces the bug" : "Protects working code"}</span></p>
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                {callText && <span className="mono text-[var(--ink-2)]">{callText}</span>}
                 {example && <span className="text-[var(--ok)]">Expected: {example.expected}</span>}
-                <button type="button" className="min-h-11 text-[var(--link)] hover:underline" onClick={() => setShowDetails((open) => !open)}>View code</button>
+                <span className="text-[var(--bad)]">Now: {readGenerationJson<{ evidence?: string }>(c.validation)?.evidence ?? "—"}</span>
               </p>
+              <details className="mt-1 text-xs">
+                <summary className="min-h-8 cursor-pointer py-1 text-[var(--link)]">Details</summary>
+                {derived?.plan && <p className="mb-2 text-[var(--ink-2)]">What it checks: {derived.plan.hypothesis}</p>}
+                {c.testCode && <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded border border-[var(--line)] p-2">{c.testCode}</pre>}
+              </details>
             </div>
-            <span className="whitespace-nowrap rounded-full bg-[var(--ok-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--ok)]">{c.expectBaseFail ? "Reproduces the bug" : "Protects working code"}</span>
           </li>;
         })}</ul>
         <div className="flex flex-wrap items-center gap-4">
           <Button type="button" className="h-11 px-5" disabled={!selected.length || savingId !== null} aria-describedby="approve-hint" onClick={() => void approveSelected()}>Approve {plural(selected.length, "test")}</Button>
           <span id="approve-hint" className="text-[13px] text-[var(--ink-3)]">{selected.length ? "Developers see approved tests before they apply." : "Select at least one test to approve."}</span>
+          <button type="button" className="ml-auto min-h-11 text-[13px] text-[var(--link)] hover:underline" onClick={() => setShowDetails((open) => !open)}>{showDetails ? "Hide full list" : "Show full list"}</button>
         </div>
       </div>}
       {stage === "done" && <div className="mt-5 flex items-start gap-4">
@@ -430,17 +433,20 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         </div>
       </div>}
 
-      {stage && coverage.length > 0 && <section aria-labelledby="coverage-heading" className="mt-5">
-        <h3 id="coverage-heading" className="text-[15px] font-semibold">Acceptance criteria</h3>
-        <p className="mb-2 text-[13px] text-[var(--ink-2)]">Tests mapped to requirements in your description; behavior review is still pending.</p>
-        <ul className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)]">{coverage.map((row) => <li key={row.index} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
-          {row.tests.length ? <span aria-label="Mapped test, behavior review pending" className="text-xs text-[var(--ink-3)]">Pending review</span> : <span aria-label="No test yet" className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center"><span className="h-2 w-2 rounded-full bg-[var(--warn)]" /></span>}
+      {stage && coverage.length > 0 && (() => {
+        const covered = coverage.filter((row) => row.tests.length).length;
+        const rows = <ul className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)]">{coverage.map((row) => <li key={row.index} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
+          {row.tests.length ? <Check aria-label="Has a test" className="h-4 w-4 shrink-0 text-[var(--ok)]" /> : <span aria-label="No test yet" className="inline-flex h-4 w-4 shrink-0 items-center justify-center"><span className="h-2 w-2 rounded-full bg-[var(--warn)]" /></span>}
           <span className="min-w-0 flex-1"><span className="mono mr-1.5 text-[var(--ink-3)]">{row.index}</span>{row.text}</span>
-          {row.tests.length ? <span className="text-xs text-[var(--ink-3)]">{row.tests.map((c) => c.criterionRef).join(", ")}</span>
+          {row.tests.length ? <span className="mono text-xs text-[var(--ink-3)]">{row.tests.map((c) => c.criterionRef).join(", ")}</span>
             : savedBrief && "version" in savedBrief && savedBrief.examples.length < 5 ? <Button type="button" variant="outline" size="sm" className="h-11" onClick={() => { setFocus({ index: row.index, text: row.text }); setEditingChecks(true); }}>Add tests</Button>
             : <Button type="button" variant="link" className="h-11 px-0" onClick={() => { setManualOpen(true); setShowDetails(true); }}>Add a test manually</Button>}
-        </li>)}</ul>
-      </section>}
+        </li>)}</ul>;
+        return <section aria-labelledby="coverage-heading" className="mt-5">
+          <div className="mb-2 flex items-baseline justify-between gap-3"><h3 id="coverage-heading" className="text-[15px] font-semibold">Acceptance criteria</h3><span className="mono text-xs text-[var(--ink-3)]">{covered}/{coverage.length} covered</span></div>
+          {covered === coverage.length ? <details><summary className="min-h-8 cursor-pointer py-1 text-[13px] text-[var(--ok)]">Every requirement has a test</summary>{rows}</details> : rows}
+        </section>;
+      })()}
 
       {verifiedFlow && runLoadFailed && <div className="mt-3 flex items-center gap-2 text-sm text-[var(--bad)]" role="alert">
         Could not load test generation progress. <Button type="button" variant="outline" size="sm" onClick={() => setRunReload((count) => count + 1)}><RefreshCw />Reload progress</Button>

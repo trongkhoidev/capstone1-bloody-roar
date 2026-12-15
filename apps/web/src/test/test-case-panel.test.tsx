@@ -169,7 +169,10 @@ describe("verified bug test generation", () => {
     show("DONE", undefined, null, [derived]);
     expect(await screen.findByText(/computeFee\(49, "VIP"\)/)).toBeInTheDocument();
     expect(screen.getByText("Expected: 0")).toBeInTheDocument();
-    expect(screen.getByText("What it checks: applies the minimum fee on top of rounding to zero")).toBeInTheDocument();
+    expect(screen.getByText("What it checks: applies the minimum fee on top of rounding to zero")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Details"));
+    expect(screen.getByText("What it checks: applies the minimum fee on top of rounding to zero")).toBeVisible();
+    expect(screen.getByText("locked test code")).toBeVisible();
   });
 
   it("reports the failed title after approving an earlier selected test", async () => {
@@ -177,7 +180,7 @@ describe("verified bug test generation", () => {
     show("DONE", undefined, null, [criterion, second], "tc2");
     fireEvent.click(await screen.findByRole("button", { name: "Approve 2 tests" }));
     expect(await screen.findByText(/Could not approve:/)).toHaveTextContent("Fee rejects negative input");
-    fireEvent.click(screen.getByRole("button", { name: "View code" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show full list" }));
     expect(await screen.findByText("Approved")).toBeInTheDocument();
   });
 
@@ -239,7 +242,7 @@ describe("verified bug test generation", () => {
     expect(await screen.findByText("Loading verified tests…")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     await act(async () => finish({ testCases: [criterion] }));
-    fireEvent.click(await screen.findByRole("button", { name: "View code" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show full list" }));
     expect(await screen.findByText(/EX-1 · On current code: 2 · fails as expected/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
     await waitFor(() => expect(request.mock.calls.filter(([query]) => String(query).includes("TaskTestCases"))).toHaveLength(2));
@@ -247,7 +250,7 @@ describe("verified bug test generation", () => {
 
   it("labels stable guard evidence as passing", async () => {
     show("DONE", Promise.resolve({ testCases: [{ ...criterion, expectBaseFail: false, baseStatus: "passed" }] }));
-    fireEvent.click(await screen.findByRole("button", { name: "View code" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show full list" }));
     expect(await screen.findByText(/EX-1 · On current code: 2 · passes as expected/)).toBeInTheDocument();
   });
 

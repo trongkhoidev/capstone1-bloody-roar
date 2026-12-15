@@ -2416,14 +2416,7 @@ select.inp {
 
 .profile-cover {
   height: 112px;
-  background-color: var(--ink);
-  background-image: radial-gradient(var(--ink-3) 1px, transparent 1px);
-  background-size: 18px 18px;
-}
-
-.dark .profile-cover {
-  background-color: var(--sunk);
-  background-image: radial-gradient(var(--line-2) 1px, transparent 1px);
+  background-color: var(--surface);
 }
 
 .profile-empty {

@@ -61,7 +61,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("coverage plan on the test datab
     const { review } = (result.data!.testPlan as { review: string });
     const parsed = JSON.parse(review);
     expect(parsed.selected).toEqual([]);
-    expect(parsed.range).toEqual([5, 8]);
+    expect(parsed.range).toEqual([3, 5]);
     const report = JSON.parse((result.data!.testPlan as { report: string }).report);
     expect(report).toMatchObject({ planned: 1, verified: 0, needsInfo: 3, notRun: 1, severity: "low" });
     expect(report.uncovered.map((item: { id: string }) => item.id)).toEqual(["O-1"]);

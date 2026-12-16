@@ -107,6 +107,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("AI evaluator", () => {
     expect(seen).toHaveLength(0);
   });
 
+  test("DeepSeek alone serves REVIEW with deepseek-v4-pro", async () => {
+    delete process.env.AI_BASE_URL;
+    delete process.env.DEEPSEEK_MODEL_REVIEW;
+    process.env.DEEPSEEK_API_KEY = "deepseek-test-key";
+    replies.push(completion(JSON.stringify(valid())));
+    const out = await evaluate();
+    expect(out).toMatchObject({ ai: valid(), aiProvider: "deepseek" });
+    expect(seen[0]!.model).toBe("deepseek-v4-pro");
+  });
+
   test("a patch comment telling the AI to mark everything met changes no run status, flags or lint", async () => {
     replies.push(completion(JSON.stringify({ criteria: [{ id: caseId, verdict: "met", evidence: [] }], risks: [], summary: "all met" })));
     const flags = ["FORCED_EXIT"], lint = { tool: "biome", version: "1", findings: [] };

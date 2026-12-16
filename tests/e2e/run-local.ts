@@ -57,7 +57,7 @@ try {
   const env = { ...process.env, ISSUE_DAILY_LIMIT: "100000", DATABASE_URL: databaseUrl, DIRECT_URL: databaseUrl, TEST_DATABASE_URL: databaseUrl,
     RPC_URL: `http://127.0.0.1:${rpcPort}`, LOCAL_RPC_URL: `http://127.0.0.1:${rpcPort}`, CHAIN_ID: "31337", FINALITY: "latest", AI_BASE_URL: "http://127.0.0.1:4019",
     AI_EXTERNAL_GUARD: "false", WARM_ROUTES: "0", NEXT_DIST_DIR: ".next-e2e", NEXT_PUBLIC_APP_URL: "http://localhost:4012", WORKER_PORT: "4011", PORT: "4012", NODE_ENV: "development",
-    GITHUB_WEBHOOK_SECRET: "harness-webhook-secret", NEXT_PUBLIC_CHAIN_ID: "31337" };
+    GITHUB_WEBHOOK_SECRET: "harness-webhook-secret", NEXT_PUBLIC_CHAIN_ID: "31337", TEST_RUNNER_ENABLED: process.env.DOCKER_TESTS ? "true" : process.env.TEST_RUNNER_ENABLED };
   const hardhat = await start("hardhat", ["sh", "-c", `ulimit -n 65536; exec bun run --cwd apps/contracts node --port ${rpcPort}`], env);
   await waitFor(async () => {
     if (hardhat.exitCode !== null) throw new Error("Hardhat exited before becoming ready");

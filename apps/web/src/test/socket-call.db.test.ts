@@ -245,7 +245,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("voice call signaling", () => {
     expect(await emit(clientSocket, "call:invite", conversationId)).toBeUndefined();
     expect(await emit(developerSocket, "call:decline", conversationId)).toBeUndefined();
     await sleep(100);
-    expect(events).toContainEqual(["call:ended", { conversationId, reason: "declined" }]);
+    expect(events).toContainEqual(["call:ended", { conversationId, callId: expect.any(String), reason: "declined" }]);
     for (let n = 0; n < 4; n++) {
       expect(await emit(clientSocket, "call:invite", conversationId)).toBeUndefined();
       expect(await emit(clientSocket, "call:end", conversationId)).toBeUndefined();

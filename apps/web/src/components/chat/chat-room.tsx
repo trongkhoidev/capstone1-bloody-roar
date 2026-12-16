@@ -235,6 +235,7 @@ export function ChatRoom({
   const [isSending, setIsSending] = useState(false);
   const [, setError] = useToastState("error");
   const [connection, setConnection] = useState<ConnectionState>("connecting");
+  const [joinedOnce, setJoinedOnce] = useState(false);
   const [hasOlderMessages, setHasOlderMessages] = useState(false);
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
@@ -273,6 +274,7 @@ export function ChatRoom({
     let active = true;
     const client = io({ transports: ["websocket", "polling"], withCredentials: true });
     setSocket(client);
+    setJoinedOnce(false);
     const controller = new AbortController();
     const received = touched.current;
     const loadLatest = async (replace = true) => {
@@ -330,6 +332,7 @@ export function ChatRoom({
           return;
         }
         setConnection("ready");
+        setJoinedOnce(true);
         void loadPins();
         if (joined) { void loadLatest(false); setContextVersion((version) => version + 1); }
         joined = true;
@@ -537,7 +540,7 @@ export function ChatRoom({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {kind === "ISSUE_WORK" && !locked && connection === "ready" && socket && <VoiceCall socket={socket} conversationId={conversationId} />}
+          {kind === "ISSUE_WORK" && !locked && joinedOnce && socket && <VoiceCall socket={socket} conversationId={conversationId} />}
           <span title="Messages are saved to the task and can only be read by its participants." className="flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]"><ShieldCheck className="h-4 w-4" /> Protected chat</span>
         </div>
       </header>

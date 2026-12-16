@@ -1,5 +1,6 @@
 import { builder } from "../../builder";
 import { sourceReleased } from "@bloody-roar/shared/source-security";
+import { REQUEST_CHANGES_NO_CHAIN_MARGIN_MS } from "@bloody-roar/shared/constants";
 import type { GraphQLContext } from "../../context";
 import { IssueRef, publishBlockReason } from "./issue.module";
 import { criteriaBlockReason } from "../ai/ai.module";
@@ -42,9 +43,10 @@ const EscrowProjectionRef = builder.prismaObject("EscrowProjection", { fields: (
   phase: t.expose("phase", { type: EscrowPhaseEnum }), resolutionKind: t.expose("resolutionKind", { type: ResolutionKindEnum }),
   settlementProposer: t.exposeString("settlementProposer", { nullable: true }), settlementClientBps: t.exposeInt("settlementClientBps", { nullable: true }),
   projectionVersion: t.exposeInt("projectionVersion"), orphan: t.exposeBoolean("orphan"),
+  chainTime: t.string({ nullable: true, resolve: (p, _args, ctx) => chainTimeFor(ctx, p.chainId).then((time) => time.toISOString(), () => null) }),
   availableActions: t.field({ type: [ActionRef], resolve: async (p, _args, ctx) => {
-    const [time, ruling] = await Promise.all([chainTimeFor(ctx, p.chainId), currentRuling(ctx.db, p)]);
-    return availableActions(p, time, ruling);
+    const [time, ruling] = await Promise.all([chainTimeFor(ctx, p.chainId).catch(() => null), currentRuling(ctx.db, p)]);
+    return time ? availableActions(p, time, ruling) : [];
   } }),
 }) });
 
@@ -115,9 +117,9 @@ builder.prismaObjectFields(IssueRef, (t) => ({
       activeReuseOffer(ctx.db, issue.id, now),
     ]);
     const [ruling, chainNow] = projection
-      ? await Promise.all([currentRuling(ctx.db, projection), chainTimeFor(ctx, projection.chainId)])
+      ? await Promise.all([currentRuling(ctx.db, projection), chainTimeFor(ctx, projection.chainId).catch(() => null)])
       : [null, now];
-    const actions = projection ? availableActions(projection, chainNow, ruling) : [];
+    const actions = projection && chainNow ? availableActions(projection, chainNow, ruling) : [];
     const enabled = (action: string) => actions.some((a) => a.action === action && !a.reasonDisabled);
     const wallet = enabledUser ? user!.walletAddress.toLowerCase() : "";
     const isClient = !!projection && wallet === projection.client.toLowerCase() && user?.id === issue.clientId;
@@ -135,7 +137,7 @@ builder.prismaObjectFields(IssueRef, (t) => ({
       canSelect: enabledUser && open && user!.id === issue.clientId,
       canFund: enabledUser && issue.status === "AWAITING_FUNDING" && !!reservation && reservation.expiresAt > now && user!.id === issue.clientId,
       canSubmit: isDeveloper && enabled("submitWork"), canRelease: isClient && enabled("releaseFunds"), canDispute: isParty && enabled("raiseDispute"),
-      canRequestChanges: isClient && !!reviewable && projection?.phase === "FUNDED",
+      canRequestChanges: isClient && !!reviewable && projection?.phase === "FUNDED" && (chainNow ? chainNow < projection.reviewDeadline : projection.reviewDeadline.getTime() - now.getTime() > REQUEST_CHANGES_NO_CHAIN_MARGIN_MS),
       canProposeSettlement: isParty && enabled("proposeSettlement"), canRevokeSettlement: isParty && !!proposer && wallet === proposer && enabled("revokeSettlement"),
       canAcceptSettlement: isParty && !!proposer && wallet !== proposer && enabled("acceptSettlement"),
       canSubmitEvidence: isParty && !!projection?.disputeRaisedBy && wallet !== projection.disputeRaisedBy.toLowerCase() && enabled("submitCounterpartyEvidence"),

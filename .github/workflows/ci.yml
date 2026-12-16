@@ -5,6 +5,7 @@ name: ci
 
 on:
   push:
+    branches: [main, demo/kihodev]
   pull_request:
 
 permissions:
@@ -100,7 +101,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     services:
       postgres:
         image: postgres:16-alpine
@@ -127,10 +128,13 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: apps/web
         run: bun x playwright install --with-deps chromium
+      - name: Build the runner images and update scanner signatures
+        run: apps/worker/runner/build-images.sh
       - name: Run Hardhat E2E
         env:
           TEST_DATABASE_URL: postgresql://postgres@localhost:5432/bloody_roar_e2e_test?schema=public
           AI_HASH_KEY: ci-only-not-a-secret
+          DOCKER_TESTS: "1"
         run: |
           KEY=$(openssl rand -hex 32)
           echo "::add-mask::$KEY"
@@ -143,9 +147,44 @@ jobs:
           path: tests/e2e/.run/*.log
           include-hidden-files: true
 
-  worker:
+  worker-input-shards:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: apps/worker/.bun-test-timings
+          key: worker-test-timings-${{ github.run_id }}
+          restore-keys: worker-test-timings-
+      - name: Split worker test files by recorded time
+        working-directory: apps/worker
+        run: |
+          ls test/*.test.ts > files.txt
+          jq -n --argjson n 5 --rawfile names files.txt '
+            ([inputs.files] | add // {}) as $t
+            | ([$t[]] | sort | if length > 0 then .[length / 2 | floor] else 1 end) as $median
+            | [$names | split("\n")[] | select(length > 0) | {f: ., ms: ($t[.] // $median)}]
+            | sort_by(-.ms)
+            | reduce .[] as $x ([range($n) | {ms: 0, files: []}];
+                (to_entries | min_by(.value.ms) | .key) as $i
+                | .[$i].ms += $x.ms | .[$i].files += [$x.f])
+          ' $(ls .bun-test-timings/*.json 2>/dev/null) < /dev/null > shards.json
+          jq -c '.[] | {ms, files: (.files | length)}' shards.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worker-input-shards
+          path: apps/worker/shards.json
+          overwrite: true
+
+  worker-shard:
+    needs: worker-input-shards
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     services:
       postgres:
         image: postgres:16-alpine
@@ -167,6 +206,10 @@ jobs:
       TEST_DATABASE_URL: postgresql://postgres@localhost:5432/bloody_roar_worker_test?schema=public
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker-input-shards
+          path: apps/worker
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.0"
@@ -176,16 +219,8 @@ jobs:
         run: bun run db:generate
       - name: Migrate the test database
         run: bun run --cwd packages/database db:migrate:prod
-      - name: Build the runner images
-        run: |
-          docker build -t bloodyroar-test-runner:4 -f apps/worker/runner/Dockerfile apps/worker/runner
-          docker build -t bloodyroar-test-runner-python:4 -f apps/worker/runner/Dockerfile.python apps/worker/runner
-          docker build -t bloodyroar-lint-runner:1 -f apps/worker/runner/Dockerfile.lint apps/worker/runner
-          docker build -t bloodyroar-source-guard:1 -f apps/worker/guard/Dockerfile .
-      - name: Update source scanner signatures
-        run: |
-          mkdir -p .data/clamav && chmod 777 .data/clamav
-          docker run --rm --user 0:0 -v "$PWD/.data/clamav:/var/lib/clamav" --entrypoint freshclam bloodyroar-source-guard:1 --stdout
+      - name: Build the runner images and update scanner signatures
+        run: apps/worker/runner/build-images.sh
       - name: Start Hardhat for reorg tests
         run: |
           bun run --cwd apps/contracts node --port 8546 > hardhat-reorg.log 2>&1 &
@@ -196,10 +231,55 @@ jobs:
           cat hardhat-reorg.log
           exit 1
       - name: Worker database tests
+        working-directory: apps/worker
         env:
           RPC_URL: http://127.0.0.1:8546
           DOCKER_TESTS: "1"
-        run: bun run --cwd apps/worker test
+        run: |
+          bun run test --update-timings --timings=.bun-test-timings/next/${{ matrix.shard }}.json \
+            $(jq -r '.[${{ matrix.shard }} - 1].files[] | "./" + .' shards.json)
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: worker-timings-${{ matrix.shard }}
+          path: apps/worker/.bun-test-timings/next/${{ matrix.shard }}.json
+          overwrite: true
+
+  worker:
+    needs: worker-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: worker-timings-*
+          path: ran
+          merge-multiple: true
+      - name: Check every worker test file ran exactly once
+        run: |
+          test "$(ls ran/*.json | wc -l)" -eq 5
+          jq -r '.files | keys[]' ran/*.json | sort > ran.txt
+          (cd apps/worker && ls test/*.test.ts) | sort > expected.txt
+          diff expected.txt ran.txt
+      - run: test "${{ needs.worker-shard.result }}" = success
+
+  worker-timings:
+    needs: worker-shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: worker-timings-*
+          path: apps/worker/.bun-test-timings
+          merge-multiple: true
+      - uses: actions/cache/save@v4
+        with:
+          path: apps/worker/.bun-test-timings
+          key: worker-test-timings-${{ github.run_id }}
 
   database:
     runs-on: ubuntu-latest

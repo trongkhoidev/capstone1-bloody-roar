@@ -106,6 +106,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("dispute evidence on test databa
     expect((await call(outsider, "valid statement")).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
     expect((await call(client, "valid statement", [invalidId])).errors?.[0]?.extensions?.code).toBe("INVALID_ATTACHMENT");
     expect((await call(client, "valid statement", [], { fromMessageId: message2, toMessageId: message1 })).errors).toBeDefined();
+    const previous = await prisma.conversation.create({ data: { issueId, kind: "ISSUE_WORK", createdAt: new Date("2020-01-01T00:00:00Z"), participants: { create: [{ userId: client.id, role: "CLIENT" }] } } });
+    const old = await prisma.message.create({ data: { issueId, conversationId: previous.id, senderId: client.id, content: "previous developer era" } });
+    expect((await call(client, "valid statement", [], { fromMessageId: old.id, toMessageId: old.id })).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
     await prisma.escrowProjection.update({ where: { escrowIdHash }, data: { phase: "DISPUTED", disputeRaisedBy: client.walletAddress, disputeRaisedAt: clock.now } });
     expect((await call(client, "valid statement")).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
     const response = await call(developer, "counter evidence statement");

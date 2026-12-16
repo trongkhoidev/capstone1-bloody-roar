@@ -7,8 +7,9 @@ import { Phone, PhoneOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { ACCEPT_WINDOW_MS, callRooms } from "./voice-call";
+import { useCallTone } from "./call-tone";
 
-type Ringing = { conversationId: string; callerName: string; callId: string };
+type Ringing = { conversationId: string; callerName: string; callId: string; rang: { at?: number }; heardAt: number };
 
 export function IncomingCall() {
   const userId = useAuthStore((state) => state.user?.id);
@@ -20,14 +21,17 @@ export function IncomingCall() {
     if (!userId) return;
     const client = io({ withCredentials: true });
     socket.current = client;
-    client.on("call:incoming", (data: Ringing) => {
-      callRooms.ringing.set(data.conversationId, { callerName: data.callerName, callId: data.callId });
-      if (!callRooms.mounted.has(data.conversationId)) setRinging(data);
+    client.on("call:incoming", (data: Omit<Ringing, "rang" | "heardAt">) => {
+      const known = callRooms.ringing.get(data.conversationId);
+      const { rang, heardAt } = known && known.callId === data.callId ? known : { rang: {}, heardAt: Date.now() };
+      callRooms.ringing.set(data.conversationId, { callerName: data.callerName, callId: data.callId, rang, heardAt });
+      if (!callRooms.mounted.has(data.conversationId)) setRinging({ ...data, rang, heardAt });
     });
-    client.on("call:ended", (data: { conversationId: string }) => {
-      if (callRooms.accept?.conversationId === data.conversationId) callRooms.accept = null;
-      callRooms.ringing.delete(data.conversationId);
-      setRinging((current) => current?.conversationId === data.conversationId ? null : current);
+    client.on("call:ended", (data: { conversationId: string; callId: string }) => {
+      if (callRooms.accept?.callId === data.callId) callRooms.accept = null;
+      if (callRooms.ringing.get(data.conversationId)?.callId === data.callId) callRooms.ringing.delete(data.conversationId);
+      window.dispatchEvent(new CustomEvent("voice-call:ended", { detail: data }));
+      setRinging((current) => current?.callId === data.callId ? null : current);
     });
     client.on("disconnect", () => {
       callRooms.accept = null;
@@ -35,9 +39,16 @@ export function IncomingCall() {
       setRinging(null);
     });
     const claimed = (event: Event) => setRinging((current) => current?.conversationId === (event as CustomEvent<string>).detail ? null : current);
+    const released = (event: Event) => {
+      const conversationId = (event as CustomEvent<string>).detail;
+      const pending = callRooms.ringing.get(conversationId);
+      if (pending) setRinging({ conversationId, ...pending });
+    };
     window.addEventListener("voice-call:claimed", claimed);
+    window.addEventListener("voice-call:released", released);
     return () => {
       window.removeEventListener("voice-call:claimed", claimed);
+      window.removeEventListener("voice-call:released", released);
       client.disconnect();
       socket.current = null;
       setRinging(null);
@@ -45,6 +56,7 @@ export function IncomingCall() {
       callRooms.accept = null;
     };
   }, [userId]);
+  useCallTone(ringing ? "ring" : null, ringing?.rang);
 
   if (!ringing) return null;
   const accept = () => {
@@ -55,6 +67,8 @@ export function IncomingCall() {
   };
   const decline = () => {
     socket.current?.emit("call:decline", ringing.conversationId);
+    callRooms.ringing.delete(ringing.conversationId);
+    if (callRooms.accept?.conversationId === ringing.conversationId) callRooms.accept = null;
     setRinging(null);
   };
   return (

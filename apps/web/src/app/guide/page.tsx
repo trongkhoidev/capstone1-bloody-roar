@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Compass, Info, Plus, Settings, TriangleAlert } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronDown, Code2, Compass, FileText, Info, Megaphone, MousePointerClick, Plus, Settings, TriangleAlert } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { getServerUser } from "@/lib/server-session";
-import { GuideNav } from "@/components/guide/guide-nav";
-import { EscrowFigure, LifecycleFigure, PostFormFigure, ReviewFigure, SourceChecksFigure, SubmitFigure } from "@/components/guide/guide-figures";
+import { GuideChips, GuideNav, GuideSpotlight } from "@/components/guide/guide-nav";
+import { ApplicantsFigure, EscrowFigure, LifecycleFigure, PostFormFigure, ReviewFigure, SourceChecksFigure, SubmitFigure } from "@/components/guide/guide-figures";
 
 export const metadata: Metadata = {
   title: "Guide",
@@ -12,40 +13,62 @@ export const metadata: Metadata = {
 };
 
 const RULES = [
-  ["24 h", "For the client to fund after selecting a developer. Otherwise the bounty reopens."],
-  ["7 days", "Review window after the latest submission. Resubmitting starts a fresh window; silence lets the developer claim."],
-  ["72 h", "For the other side to add evidence once a dispute opens. No ruling before it closes."],
-  ["10%", "Platform fee, paid by the client on top of the bounty: a 100 USDC bounty costs 110. The developer gets the full bounty. A full refund returns the fee too."],
+  ["24 h", "To fund after selecting a developer, or the bounty reopens."],
+  ["7 days", "To review the latest delivery. Silence lets the developer claim."],
+  ["72 h", "For the other side to answer a dispute."],
+  ["10%", "Fee paid by the client on top. A 100 USDC bounty costs 110."],
 ];
 
 const FAQ = [
-  ["Does publishing a bounty cost anything?", "No. Publishing is free and needs no signature. You only sign and pay when you fund the developer you selected."],
-  ["Do I have to set up source & checks?", "No, it is optional. Without it the client reviews the pull request by hand. With approved tests, every delivery must pass them before the developer can submit."],
-  ["Can I edit a delivery after submitting?", "No. A signed delivery is fixed on-chain by its hash. If the client asks for changes, submit a new version (v2, v3, …)."],
-  ["Where is my money after the client accepts?", "It moves to your claimable balance. Open Wallet & claims and press Withdraw funds to send it to your wallet."],
-  ["Is the AI the final judge?", "No. AI drafts criteria and tests and can summarise a dispute, but it is advisory. The client approves tests, and an arbiter rules disputes."],
+  ["Does publishing cost anything?", "No. You only sign and pay when you fund the developer you selected."],
+  ["Do I need automated tests?", "No. But you need at least one approved criterion before you can select a developer. Without tests, you review by hand."],
+  ["Can I finish a bounty later?", "Yes. Continue saves a private draft. Nobody sees it until you publish."],
+  ["How many bounties can I post?", "Up to 5 a day."],
+  ["Can I edit a signed delivery?", "No. Submit a new version instead (v2, v3, …)."],
+  ["Where is my money after release?", "In Wallet & claims. Press Withdraw funds."],
+  ["Is the AI the final judge?", "No. AI drafts criteria, tests and reports. You approve tests, and an arbiter rules disputes."],
 ];
 
-function Section({ id, eyebrow, title, children }: { id: string; eyebrow?: string; title: string; children: ReactNode }) {
+const AUDIENCE: Record<string, [string, LucideIcon]> = {
+  start: ["Start here", BookOpen],
+  client: ["For clients", Megaphone],
+  developer: ["For developers", Code2],
+  reference: ["Reference", FileText],
+};
+
+function Section({ id, audience, title, children }: { id: string; audience: keyof typeof AUDIENCE; title: string; children: ReactNode }) {
+  const [label, Icon] = AUDIENCE[audience]!;
   return (
-    <section id={id} style={{ scrollMarginTop: 76, paddingTop: 36, borderTop: "1px solid var(--line)", marginTop: 36 }}>
-      {eyebrow && <p className="lab" style={{ color: "var(--brand)" }}>{eyebrow}</p>}
-      <h2 className="h1" style={{ fontSize: 24, marginTop: 4 }}>{title}</h2>
-      <div className="guide-prose" style={{ color: "var(--ink-2)", fontSize: 14.5, lineHeight: 1.75, marginTop: 10, display: "flex", flexDirection: "column", gap: 12 }}>{children}</div>
+    <section id={id} className="g-sec">
+      <p className="g-eyebrow" data-audience={audience}><Icon aria-hidden="true" />{label}</p>
+      <h2 className="h1">{title}</h2>
+      <div className="g-body">{children}</div>
     </section>
   );
 }
 
-function Steps({ items }: { items: [string, ReactNode][] }) {
+function Steps({ items, pinned }: { items: [string, ReactNode][]; pinned?: boolean }) {
   return (
-    <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+    <ol className="g-steps">
       {items.map(([head, body], index) => (
-        <li key={head} style={{ display: "flex", gap: 12 }}>
-          <span className="mono" style={{ flex: "none", width: 24, height: 24, borderRadius: 999, background: "var(--sunk)", display: "grid", placeItems: "center", fontWeight: 600, fontSize: 12, color: "var(--ink)", marginTop: 2 }}>{index + 1}</span>
-          <div><b style={{ color: "var(--ink)" }}>{head}</b><div>{body}</div></div>
+        <li key={head} className={pinned ? "g-step" : undefined} data-step={pinned ? index + 1 : undefined}>
+          <span className="mono g-step-n">{index + 1}</span>
+          <div><b>{head}</b><div>{body}</div></div>
         </li>
       ))}
     </ol>
+  );
+}
+
+function Walk({ figure, items }: { figure: ReactNode; items: [string, ReactNode][] }) {
+  return (
+    <div className="g-walk">
+      <div className="g-walk-fig">{figure}</div>
+      <div className="g-walk-steps">
+        <p className="g-hint"><MousePointerClick aria-hidden="true" />Hover a step to find it.</p>
+        <Steps pinned items={items} />
+      </div>
+    </div>
   );
 }
 
@@ -54,139 +77,170 @@ function Note({ warn, children }: { warn?: boolean; children: ReactNode }) {
   return <div className={`banner ${warn ? "bn-warn" : "bn-info"}`}><Icon aria-hidden="true" size={16} style={{ marginTop: 2 }} /><div><b>{warn ? "Heads up:" : "Note:"}</b> {children}</div></div>;
 }
 
+const PATHS: [keyof typeof AUDIENCE, string, [string, string][]][] = [
+  ["client", "I want to post a bounty", [["#post-a-bounty", "Write and publish a bounty"], ["#source-checks", "Set up criteria and checks"], ["#select-fund", "Select and fund"], ["#review", "Review a delivery"]]],
+  ["developer", "I want to solve bounties", [["#find-apply", "Find and apply"], ["#submit-work", "Submit your code"], ["#get-paid", "Get paid"]]],
+];
+
 const ui = (text: string) => <b style={{ color: "var(--ink)" }}>{text}</b>;
 
 export default async function GuidePage() {
   const user = await getServerUser();
   return (
-    <div className="mx-auto flex max-w-6xl gap-10 px-4 py-10 sm:px-6 lg:px-8">
+    <div className="g-page">
       <aside className="hidden lg:block" style={{ flex: "0 0 200px" }}>
         <GuideNav />
       </aside>
+      <GuideSpotlight />
 
-      <main style={{ flex: 1, minWidth: 0, maxWidth: 780 }}>
-        <header id="overview" style={{ scrollMarginTop: 76 }}>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand)]">Guide</p>
-          <h1 className="display" style={{ fontSize: 36, marginTop: 6 }}>How Bloody-Roar works</h1>
-          <p className="lead">
-            Clients post GitHub issues with a USDC reward. Developers apply and deliver a pull request. An escrow contract holds the money, so neither side, nor the platform, can take it back unilaterally.
-          </p>
-          <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
-            <Link href="/marketplace" className="btn btn-p"><Compass aria-hidden="true" />Browse bounties</Link>
-            {user?.role !== "ADMIN" && <Link href="/issues/create" className="btn btn-o"><Plus aria-hidden="true" />Post a bounty</Link>}
-            <Link href="/profile" className="btn btn-o"><Settings aria-hidden="true" />Set up profile</Link>
+      <main className="g-main">
+        <header id="overview" className="g-sec g-hero">
+          <div className="g-hero-grid">
+            <div>
+              <p className="g-eyebrow" data-audience="start"><BookOpen aria-hidden="true" />Guide</p>
+              <h1 className="display">How Bloody-Roar works</h1>
+              <p className="lead">
+                Clients post GitHub issues with a USDC reward. Developers apply and deliver a pull request. An escrow contract holds the money, so neither side, nor the platform, can take it back unilaterally.
+              </p>
+              <div className="g-actions">
+                <Link href="/marketplace" className="btn btn-p"><Compass aria-hidden="true" />Browse bounties</Link>
+                {user?.role !== "ADMIN" && <Link href="/issues/create" className="btn btn-o"><Plus aria-hidden="true" />Post a bounty</Link>}
+                <Link href="/profile" className="btn btn-o"><Settings aria-hidden="true" />Set up profile</Link>
+              </div>
+            </div>
+            <nav aria-label="Pick your path" className="g-paths">
+              {PATHS.map(([audience, title, links]) => {
+                const [, Icon] = AUDIENCE[audience]!;
+                return (
+                  <div key={audience} className="g-path" data-audience={audience}>
+                    <p><Icon aria-hidden="true" />{title}</p>
+                    <ul>{links.map(([href, label]) => <li key={href}><a href={href}>{label}<ArrowRight aria-hidden="true" /></a></li>)}</ul>
+                  </div>
+                );
+              })}
+            </nav>
           </div>
           <LifecycleFigure />
         </header>
+        <GuideChips />
 
-        <Section id="account" eyebrow="Start here" title="Account & roles">
-          <p>Your wallet is your account. Press {ui("Connect wallet")} in the top bar and sign the message; no transaction, no gas. Then open {ui("Profile")} to add a name, avatar, skills and links (GitHub, LinkedIn, portfolio).</p>
-          <p>One account can do both: post bounties as a client and solve other people&apos;s bounties as a developer. What you can do on a bounty depends on your part in it: its owner selects, funds and reviews; the selected developer submits and gets paid. You cannot apply to your own bounty. The {ui("Client")} or {ui("Developer")} label in profile settings only changes how your profile is shown, not your permissions. Keep your skills current: bounties that match them notify you.</p>
-          <Note>Funding and payouts use test USDC on Base Sepolia. Make sure your wallet is on that network before you sign.</Note>
+        <Section id="account" audience="start" title="Account & roles">
+          <p>Your MetaMask wallet is your account. Press {ui("Connect wallet")}, then {ui("Continue with MetaMask")}, and sign a one-time message. No gas.</p>
+          <ul className="g-list">
+            <li>One account can both post and solve bounties.</li>
+            <li>The bounty owner sets up checks, selects, funds and reviews. The selected developer submits and gets paid.</li>
+            <li>Add skills in {ui("Profile")} to get notified about matching bounties.</li>
+          </ul>
+          <Note>Payments use test USDC on Base Sepolia. Switch your wallet to that network first.</Note>
         </Section>
 
-        <Section id="post-a-bounty" eyebrow="When you post" title="Posting a bounty">
-          <p>Open {ui("Post a bounty")} from the top bar. The form is a single page: scroll down through its three sections (Basics, Scope &amp; Criteria, Budget &amp; Deadlines) and press {ui("Publish bounty")} at the bottom. The step bar at the top of the form is only an outline; you do not click through it. The numbers below match Figure 2.</p>
-          <PostFormFigure />
-          <Steps items={[
-            ["Title", "One line that names the bug or feature and where it lives, e.g. the function or page."],
-            ["Category", "Bug fix, feature, smart contract, security audit, and so on. Developers filter by it."],
-            ["Required skills", "Up to 10. Developers with these skills get notified."],
-            ["Description", <>Markdown. Use two headings: {ui("## Problem")} (what happens now, how to reproduce) and {ui("## Acceptance criteria")} (a checklist you can verify: a test passes, a screen renders). This list is what the delivery is judged against in a dispute.</>],
-            ["Screenshots", "Paste straight into the description box or choose files (images, 5 MB each). The first image becomes the cover in the marketplace."],
-            ["Bounty amount", "What the developer receives, between 0.5 and 100,000 USDC. You pay 10% on top when funding."],
-            ["Estimated duration", "How long you expect the work to take. It sets expectations, not a contract deadline."],
-            ["Application deadline", "The last day developers can apply."],
-            ["GitHub repository", "The full URL of the repo the developer works on. It also pre-fills the source for automated checks."],
+        <Section id="post-a-bounty" audience="client" title="Posting a bounty">
+          <p>{ui("Post a bounty")} has three steps: {ui("Describe")}, {ui("Source and criteria")}, {ui("Review and publish")}. Step 1:</p>
+          <Walk figure={<PostFormFigure />} items={[
+            ["Title", "10–120 characters. Say what is broken and where."],
+            ["Category and difficulty", <>Pick {ui("Bug fix")} to get AI tests that run on your code.</>],
+            ["Required skills", "Up to 10. Matching developers are notified."],
+            ["Description", "What happens now, how to reproduce it, and one example: X with Y should return Z. Paste screenshots here."],
+            ["Acceptance criteria", "One per line, up to 20. A delivery is judged against them."],
+            ["Amount and token", "0.5 to 100,000. You pay 10% on top when funding."],
+            ["Duration and deadline", "The application deadline must be tomorrow or later."],
+            ["GitHub repository", "Also fills in the source for checks."],
           ]} />
-          <Note>Publishing is free and needs no signature. By publishing you agree that the developer keeps a non-exclusive licence to reuse their fix.</Note>
+          <p>{ui("Continue")} saves a private draft. Step 2 adds source or AI-drafted criteria. Step 3 is where you approve criteria and press {ui("Publish bounty")}.</p>
+          <Note>Publishing is free. You can post up to 5 bounties a day.</Note>
         </Section>
 
-        <Section id="source-checks" title="Source & checks (optional)">
-          <p>After publishing you land on the bounty page. As the owner you see {ui("Manage source & checks")}. Use it if you want deliveries tested automatically before they reach you.</p>
-          <SourceChecksFigure />
-          <Steps items={[
-            ["Prepare the source", <>Choose a public GitHub repository and branch, then {ui("Prepare from GitHub")}. Or upload the code as a ZIP.</>],
-            ["Write the bug brief", <>Fill in current behaviour, expected behaviour and steps to reproduce, and pick the source file involved. A concrete example (what you call, what you get, what you expect) matters most. Stuck? {ui("Help me fill this in")} asks you a few questions.</>],
-            ["Generate criteria", <>{ui("Generate with AI")} drafts acceptance criteria with test code. Read each one, edit it, or add your own with {ui("+ Add a criterion")}.</>],
-            ["Run the base check", <>Each test with code runs on the current code by itself; after editing a test press {ui("Run base check again")}. A test for the bug must fail on its assertion, and a test for behaviour that already works must pass.</>],
-            ["Approve the criteria", <>{ui("Approve")} unlocks only after a test passes the base check. Only approved criteria run on deliveries.</>],
+        <Section id="source-checks" audience="client" title="Criteria and automated checks">
+          <p>You need at least one approved criterion before you can select a developer. Set them up while posting, or later from the {ui("⋯")} menu, {ui("Manage source & checks")}.</p>
+          <p>For a {ui("Bug fix")} with source code, AI writes tests that run on every delivery:</p>
+          <Walk figure={<SourceChecksFigure />} items={[
+            ["Add the source", <>A public GitHub repo, or an archive up to 50 MiB. Tests need Vitest or pytest.</>],
+            ["Generate tests", <>Takes about a minute. AI reads your bounty and runs your code.</>],
+            ["Confirm the list", <>Check each &quot;now → should be&quot; value. Untick or {ui("Edit")} wrong ones, then {ui("Write tests")}.</>],
+            ["Approve the tests", <>Tick the tests to keep and press {ui("Approve")}.</>],
           ]} />
-          <Note warn>Preparing a new source resets approval of the automated tests. Without source code, AI drafts criteria in words only and nothing runs on submissions.</Note>
+          <p>Other categories get written criteria: press {ui("Draft text criteria")} or add your own, then approve them.</p>
+          <Note warn>With runnable source, you need one approved test with code. Replacing the source resets approvals. Checks lock once you select a developer.</Note>
         </Section>
 
-        <Section id="select-fund" title="Select a developer and fund the escrow">
-          <p>Applications appear on the bounty page. Open a developer&apos;s profile to see skills, reputation and past work, or press {ui("Message")} to ask questions first. Then press {ui("Select developer")}; your wallet opens right away to fund the escrow.</p>
-          <p>Sign in your wallet: first the funding terms, then an approval for USDC, then the deposit. If you close the wallet, you have {ui("24 hours")} to press {ui("Fund escrow")} and finish. The bounty moves to {ui("In progress")} and the developer can start.</p>
+        <Section id="select-fund" audience="client" title="Select and fund">
+          <p>Applicants appear in the bounty sidebar. Open a profile or {ui("Message")} them first.</p>
+          <Walk figure={<ApplicantsFigure />} items={[
+            ["Set the delivery deadline", "The last day the developer can submit. Miss it and you can claim a refund."],
+            ["Select developer", <>Your wallet opens to fund the escrow. Closed it? You have {ui("24 hours")} to press {ui("Fund escrow")}.</>],
+          ]} />
           <EscrowFigure />
         </Section>
 
-        <Section id="review" title="Review a delivery">
-          <p>When the developer submits, you get a notification and the delivery shows up in the {ui("Delivery & Submissions")} tab with the PR link, summary, files and test results. Check it against your acceptance criteria, then choose:</p>
+        <Section id="review" audience="client" title="Review a delivery">
+          <p>New deliveries appear in the {ui("Delivery & Submissions")} tab, with test results and an advisory AI report.</p>
           <ReviewFigure />
-          <ul style={{ margin: 0, paddingLeft: 18 }}>
-            <li>{ui("Release")}, then {ui("Confirm release")}: the contract pays the developer. Afterwards leave a rating.</li>
-            <li>{ui("Request changes")}: write what is missing. The developer submits a new version, which restarts the 7-day window.</li>
-            <li>{ui("Open a dispute")}: only if you cannot agree. See <a href="#disputes" style={{ color: "var(--link)" }}>Disputes</a>.</li>
-          </ul>
-          <Note warn>If you do nothing for 7 days after the latest submission, the developer can claim the payment.</Note>
+          <Note warn>No answer for 7 days lets the developer claim the payment.</Note>
         </Section>
 
-        <Section id="find-apply" eyebrow="When you solve" title="Find and apply">
+        <Section id="find-apply" audience="developer" title="Find and apply">
           <Steps items={[
-            ["Find a bounty", <>Search the {ui("Marketplace")} by keyword, category or skill. Open a bounty to read the scope, acceptance criteria and discussion.</>],
-            ["Ask before applying", "Unclear scope is the main cause of disputes. Ask in the discussion first; the client's answer is part of the record."],
-            ["Apply", <>Write a short message on how you will solve it and how long it takes, then press {ui("Apply to this task")}. Track it in the Dashboard under {ui("Applications")}.</>],
-            ["Wait for funding", "When the client selects you, they have 24 hours to fund. Start coding only after the bounty shows In progress; before that no money is locked."],
+            ["Find a bounty", <>Search the {ui("Marketplace")} and read the criteria and approved tests.</>],
+            ["Ask first", "Unclear scope causes most disputes. Ask in the discussion."],
+            ["Apply", <>Say how and how fast, then press {ui("Apply to this task")}.</>],
+            ["Wait for funding", <>Start coding once the bounty shows {ui("In progress")}.</>],
           ]} />
+          <Note>Fixed a similar bounty before? Tick {ui("Reuse my fix")} to offer it for 50%.</Note>
         </Section>
 
-        <Section id="submit-work" title="Submit your code">
-          <p>You work in the client&apos;s repository as usual: fork it, push a branch and open a pull request on GitHub. Bloody-Roar does not host code; you submit a reference to it. On the bounty page open the {ui("Delivery & Submissions")} tab and fill in {ui("Submit your delivery")}.</p>
-          <SubmitFigure />
-          <p>Do the steps in order. The bar at the top of the card updates by itself as you go, and each button unlocks only after the step before it is done: {ui("Prepare submission")} needs a delivery (and passing tests, if the bounty has them), {ui("Submit for review")} needs a prepared submission.</p>
-          <Steps items={[
-            ["Upload patch", <>Write a {ui("Summary of changes")} (what changed and how to verify it), paste the {ui("Pull request URL")}, and optionally the {ui("Commit SHA")}. Files up to 50 MB are optional, except when the bounty has approved tests: then a .patch or .diff file is required, because the tests run on that file and not on the PR link. Press {ui("Save draft to run tests")} after attaching it.</>],
-            ["Run tests", <>Only when the client approved automated tests. The checks run on your draft; you need {ui("All checks passed")} to continue. Open {ui("View test log")} if something fails, fix it, save the draft again and rerun. Without tests this step is skipped.</>],
-            ["Prepare", <>{ui("Prepare submission")} freezes the delivery and computes its hash. If you edit any field afterwards, prepare again.</>],
-            ["Sign", <>{ui("Submit for review")} opens your wallet. Signing records the delivery hash on-chain and starts the client&apos;s 7-day review window.</>],
+        <Section id="submit-work" audience="developer" title="Submit your code">
+          <p>Open a pull request on the client&apos;s repo, then fill in {ui("Submit your delivery")}:</p>
+          <Walk figure={<SubmitFigure />} items={[
+            ["Upload patch", <>Summary, PR link and, if the bounty has tests, a .patch or .diff file is required. Press {ui("Save draft to run tests")}.</>],
+            ["Run tests", <>Get {ui("All checks passed")}. Skipped when there are no tests.</>],
+            ["Prepare", <>{ui("Prepare submission")} freezes the delivery.</>],
+            ["Sign", <>{ui("Submit for review")} records it on-chain and starts the 7-day review.</>],
           ]} />
-          <Note warn>You cannot change a delivery after you sign. If the client requests changes, submit a new version; each one shows as Delivery v1, v2, … in the list.</Note>
-          <Note>A prepared submission expires after a while. If signing fails with “expired”, just press Prepare submission again.</Note>
+          <Note warn>A signed delivery cannot change. Submit a new version instead.</Note>
         </Section>
 
-        <Section id="get-paid" title="Get paid">
-          <p>When the client accepts, the escrow moves the full bounty to your claimable balance. Open {ui("Wallet & claims")} in the sidebar and press {ui("Withdraw funds")} to send it to your wallet.</p>
-          <p>If the client stays silent for 7 days after your latest submission, a {ui("Claim review timeout")} button appears on the bounty. Press it to get paid without their answer.</p>
+        <Section id="get-paid" audience="developer" title="Get paid">
+          <p>After release, open {ui("Wallet & claims")} and press {ui("Withdraw funds")}. If the client is silent for 7 days, press {ui("Claim review timeout")} on the bounty.</p>
         </Section>
 
-        <Section id="rules" eyebrow="Reference" title="Escrow rules, fixed in the contract">
-          <p>Every number below is a constant in BloodyRoarEscrow.sol. Nobody can change them for a funded bounty.</p>
-          <div className="rules">
+        <Section id="rules" audience="reference" title="Escrow rules">
+          <dl className="g-rules">
             {RULES.map(([value, text]) => (
-              <div className="rule" key={value}><div className="v mono">{value}</div><p>{text}</p></div>
+              <div key={value}><dt className="mono">{value}</dt><dd>{text}</dd></div>
+            ))}
+          </dl>
+        </Section>
+
+        <Section id="disputes" audience="reference" title="Disputes">
+          <p>Try {ui("Propose settlement")} first: offer a split, and it pays out once the other side accepts.</p>
+          <Steps items={[
+            ["Raise dispute", "Explain what was agreed and attach evidence."],
+            ["Evidence", "The other side has 72 hours to respond."],
+            ["Ruling", "An arbiter rules. It can be challenged once."],
+            ["Payout", "The contract pays the result."],
+          ]} />
+        </Section>
+
+        <Section id="faq" audience="reference" title="FAQ">
+          <div className="g-faq">
+            {FAQ.map(([question, answer]) => (
+              <details key={question}>
+                <summary>{question}<ChevronDown aria-hidden="true" /></summary>
+                <p>{answer}</p>
+              </details>
             ))}
           </div>
         </Section>
-
-        <Section id="disputes" title="If something goes wrong">
-          <p>Before a dispute, try {ui("Propose settlement")}: offer a split of the escrow. If the other side accepts, the contract pays it out at once.</p>
-          <Steps items={[
-            ["Open a dispute", "Either side, from the bounty page, with evidence attached (screenshots, logs, links)."],
-            ["Evidence window", "The other side has 72 hours to submit counter-evidence. No ruling happens before it closes."],
-            ["Ruling", "An arbiter compares the delivery with the acceptance criteria and the discussion, then rules. The ruling can be challenged once before it is finalized."],
-            ["Payout", "The contract pays out the result. If the arbiter does not rule in time, either side can split the escrow."],
-          ]} />
-        </Section>
-
-        <Section id="faq" title="FAQ">
-          {FAQ.map(([question, answer]) => (
-            <details key={question} className="card" style={{ padding: "12px 16px" }}>
-              <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--ink)" }}>{question}</summary>
-              <p style={{ margin: "8px 0 0" }}>{answer}</p>
-            </details>
-          ))}
-        </Section>
+        <aside className="g-cta" aria-label="Get started">
+          <div>
+            <b>Ready to start?</b>
+            <p>Connect MetaMask, then post or pick a bounty.</p>
+          </div>
+          <div className="g-actions">
+            {user?.role !== "ADMIN" && <Link href="/issues/create" className="btn btn-p"><Plus aria-hidden="true" />Post a bounty</Link>}
+            <Link href="/marketplace" className="btn btn-o"><Compass aria-hidden="true" />Browse bounties</Link>
+          </div>
+        </aside>
       </main>
     </div>
   );

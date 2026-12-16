@@ -125,17 +125,17 @@ describe("requestChanges", () => {
   const client = { ...actor, id: "client", walletAddress: "0x2222222222222222222222222222222222222222" };
   function reviewDb() {
     const submission = { id: "draft", issueId: "issue", developerId: actor.id, status: "SUBMITTED", deliveryHash: "0xaaa", issue: { id: "issue", clientId: client.id, developerId: actor.id } };
-    const chain = { phase: "FUNDED", client: client.walletAddress, deliveryHash: "0xaaa" };
+    const chain = { phase: "FUNDED", client: client.walletAddress, deliveryHash: "0xaaa", chainId: 31337, reviewDeadline: new Date(Date.now() + 86_400_000) };
     const tx = { $queryRaw: vi.fn().mockResolvedValue([]), $executeRaw: vi.fn().mockResolvedValue(1),
       submission: { findUnique: vi.fn(async () => submission), update: vi.fn(async (_args: { data: Record<string, unknown> }) => submission) },
       escrowProjection: { findUnique: vi.fn(async () => chain) },
       notification: { createMany: vi.fn(async (_args: { data: Array<Record<string, unknown>> }) => ({ count: 1 })), findUniqueOrThrow: vi.fn(async () => ({ id: "notification" })) },
-      conversation: { findFirst: async () => ({ id: "conversation" }), update: async () => ({}) },
+      conversation: { findFirst: async () => ({ id: "conversation", participants: [], _count: { messages: 0 } }), update: async () => ({}) },
       conversationParticipant: { deleteMany: async () => ({ count: 0 }), upsert: async () => ({}) },
       message: { createMany: vi.fn(async (_args: { data: Record<string, unknown> }) => ({ count: 1 })), findFirstOrThrow: vi.fn(async () => ({ id: "message", type: "SYSTEM", content: "Changes requested", createdAt: new Date(), attachments: [], sender: { id: client.id, name: null, avatar: null } })) } };
     const emit = vi.fn();
     (global as Record<string, unknown>).__socketIO = { to: () => ({ emit }) };
-    return { submission, chain, tx, emit, $transaction: vi.fn(async (fn: (value: typeof tx) => unknown) => fn(tx)) };
+    return { chain, tx, emit, submission: tx.submission, escrowProjection: tx.escrowProjection, $transaction: vi.fn(async (fn: (value: typeof tx) => unknown) => fn(tx)) };
   }
   it("records notes and notifies the developer", async () => {
     const database = reviewDb();

@@ -8,7 +8,7 @@ import { DescriptionMarkdown } from "@/components/ui/description-markdown";
 import { useRouter, useSearchParams } from "next/navigation";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat, chatReadOnlyReason } from "@/lib/chat-access";
-import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, Users, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, Package, Lock, X, UserX, PackageCheck, Send, Star, ClipboardCheck, Undo2, Flag } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, Users, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, FileUp, Package, Lock, X, UserX, PackageCheck, Send, Star, ClipboardCheck, Undo2, Flag } from "lucide-react";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -35,7 +35,7 @@ import { ReleaseDialog } from "./release-dialog";
 import type { IssueItem } from "./issue-card";
 import { uploadFile } from "@/lib/upload";
 import { bpsOf, depositTotal, formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
-import { PLATFORM_FEE_BPS, REUSE_PRICE_BPS } from "@bloody-roar/shared/constants";
+import { PLATFORM_FEE_BPS, REQUEST_CHANGES_NO_CHAIN_MARGIN_MS, REUSE_PRICE_BPS } from "@bloody-roar/shared/constants";
 import type * as SendPrepared from "@/lib/web3/send-prepared";
 import type * as FundingIntent from "@/lib/web3/funding-intent";
 
@@ -62,7 +62,7 @@ const ISSUE_QUERY = `
       }
       viewerApplication @include(if: $includeApplications) { id status message }
       viewerSubmissions @include(if: $initial) {
-        id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes developer { name walletAddress }
+        id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes files { name size sha256 url } developer { name walletAddress }
       }
       token { symbol name }
       attachments { id fileName fileUrl fileMime }
@@ -76,7 +76,7 @@ const ACTIONS_QUERY = `
   query IssueActions($id: ID!) {
     issue(id: $id) {
       viewerCapabilities { canApply canSelect canFund canSubmit canRelease canRequestChanges canDispute canProposeSettlement canRevokeSettlement canAcceptSettlement canSubmitEvidence canChallengeRuling canFinalizeRuling canFinalizeArbiterTimeoutSplit canClaimMissedDeliveryRefund canClaimReviewTimeout similarFixIssueId canDeclineReuseOffer reuseOfferUntil }
-      escrow { availableActions { action reasonDisabled } }
+      escrow { settlementClientBps chainTime availableActions { action reasonDisabled } }
     }
   }
 `;
@@ -101,7 +101,7 @@ const SUBMIT_COUNTERPARTY = `mutation PrepareCounterparty($issue: ID!, $manifest
 const SUBMIT_REVIEW = `mutation SubmitReview($issue: ID!, $rating: Int!, $comment: String) { submitReview(issueId: $issue, rating: $rating, comment: $comment) { id } }`;
 const PREPARE_RAISE_DISPUTE = `mutation PrepareRaise($issue: ID!, $manifest: ID!) { prepareRaiseDispute(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const CANCEL_MUTATION = `mutation Cancel($id: ID!) { cancelIssue(id: $id) { id status } }`;
-const SUBMISSIONS_QUERY = `query TaskSubmissions($issueId: String!) { submissions(issueId: $issueId) { id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes developer { name walletAddress } } }`;
+const SUBMISSIONS_QUERY = `query TaskSubmissions($issueId: String!) { submissions(issueId: $issueId) { id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes files { name size sha256 url } developer { name walletAddress } } }`;
 
 const recordView = (id: string) =>
   graphqlRequest("mutation RecordIssueView($id: ID!) { recordIssueView(issueId: $id) }", { id }).catch(() => undefined);
@@ -114,7 +114,7 @@ type DetailTab = (typeof DETAIL_TABS)[number];
 type ReservationRow = { id: string; status: string; chainId: number; contractAddress: string; tokenAddress: string; escrowKey: string; termsHash: string; amountRaw: string; deliveryDeadline: string; clientWallet: string; developerWallet: string };
 
 type ViewerCapabilities = { canApply?: boolean; canSelect: boolean; canFund: boolean; canSubmit: boolean; canRelease: boolean; canRequestChanges: boolean; canDispute: boolean; canProposeSettlement: boolean; canRevokeSettlement: boolean; canAcceptSettlement: boolean; canSubmitEvidence: boolean; canChallengeRuling: boolean; canFinalizeRuling: boolean; canFinalizeArbiterTimeoutSplit: boolean; canClaimMissedDeliveryRefund: boolean; canClaimReviewTimeout: boolean; similarFixIssueId?: string | null; canDeclineReuseOffer?: boolean; reuseOfferUntil?: string | null };
-type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
+type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; chainOffsetMs?: number | null; chainTime?: string | null; settlementClientBps?: number | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
 
 type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" | "bountyDecimals"> & {
   bountyAmount: { formatted: string; raw: string; decimals: number };
@@ -266,10 +266,11 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     try {
       const { issue: actions } = await graphqlRequest<{ issue: Pick<IssueDetail, "viewerCapabilities" | "escrow"> | null }>(ACTIONS_QUERY, { id: issueId });
       if (!actions || !isCurrent() || actionRequest.current !== request) return;
+      if (actions.escrow && !actions.escrow.chainTime) setActionsUnavailable(true);
       setIssue((current) => current?.id === issueId ? {
         ...current,
         viewerCapabilities: actions.viewerCapabilities ?? null,
-        escrow: current.escrow ? { ...current.escrow, availableActions: actions.escrow?.availableActions ?? [] } : null,
+        escrow: current.escrow ? { ...current.escrow, chainOffsetMs: actions.escrow?.chainTime ? Date.parse(actions.escrow.chainTime) - Date.now() : null, settlementClientBps: actions.escrow?.settlementClientBps ?? null, availableActions: actions.escrow?.availableActions ?? [] } : null,
       } : current);
     } catch {
       if (isCurrent() && actionRequest.current === request) setActionsUnavailable(true);
@@ -562,11 +563,19 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const openNewVersion = () => { setSeenLatestId(latestDelivery?.id ?? null); setDeliveryChanged(false); };
 
   // Runs one prepare mutation from ESCROW_ACTIONS: the server builds the call, the wallet sends it.
-  const runEscrowAction = async (action: EscrowAction, percent?: string) => {
+  const runEscrowAction = async (action: EscrowAction, bps?: number) => {
     setIsWorking(true); setError(null); setNotice(null);
     try {
+      if (action.action === "acceptSettlement") {
+        const latest = (await graphqlRequest<{ issue: Pick<IssueDetail, "escrow"> | null }>(ACTIONS_QUERY, { id: issueId })).issue?.escrow?.settlementClientBps ?? null;
+        if (latest !== bps) {
+          setIssue((current) => current?.escrow ? { ...current, escrow: { ...current.escrow, settlementClientBps: latest } } : current);
+          setError("The proposal changed since you opened this page. Check the new split and accept again.");
+          return;
+        }
+      }
       const variables: Record<string, unknown> = action.needsPercent
-        ? { issue: issueId, bps: Math.round(Number(percent) * 100) }
+        ? { issue: issueId, bps }
         : { issue: issueId };
       const prepared = await graphqlRequest<Record<string, PreparedStep>>(action.mutation, variables);
       await sendTracked([prepared[action.field]!]);
@@ -1108,7 +1117,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             <input
                               type="file"
                               multiple
-                              style={{ display: "block", marginTop: 6, fontSize: 12 }}
+                              className="peer sr-only"
                               disabled={isWorking}
                               onChange={async (e) => {
                                 const picked = Array.from(e.target.files ?? []);
@@ -1119,6 +1128,9 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                                 e.target.value = "";
                               }}
                             />
+                            <span className="btn btn-o self-start peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--link)] peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
+                              <FileUp size={18} aria-hidden="true" />Upload files
+                            </span>
                             {deliveryFiles.length > 0 && <span className="mut"> {deliveryFiles.length} file(s) attached</span>}
                           </FormField>
                           {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}
@@ -1156,9 +1168,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     requiresTests={requiresTests}
                     newVersion={newVersion}
                     onOpenNewVersion={openNewVersion}
-                    review={isClient && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canRelease && actionOf("releaseFunds") ? {
+                    review={isClient && issue.status === "IN_PROGRESS" && ((issue.viewerCapabilities?.canRelease && actionOf("releaseFunds")) || issue.viewerCapabilities?.canRequestChanges) ? {
                       isWorking,
-                      releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? null,
+                      reviewDeadline: issue.escrow?.deliveryHash ? issue.escrow.reviewDeadline ?? null : null,
+                      reviewClosesAt: issue.escrow?.reviewDeadline ? Date.parse(issue.escrow.reviewDeadline) - (issue.escrow.chainOffsetMs ?? REQUEST_CHANGES_NO_CHAIN_MARGIN_MS) : null,
+                      reviewClosedReason: issue.escrow?.reviewDeadline && issue.escrow.chainOffsetMs == null ? "We could not confirm the chain time, so Request changes closes one hour before the review deadline. Try again in a moment." : null,
+                      requestChangesClosed: issue.viewerCapabilities?.canRequestChanges === false,
+                      releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? (issue.viewerCapabilities?.canRelease ? null : "Release is unavailable until the escrow can be checked. Try again in a moment."),
                       notes: reviewNotes,
                       onNotesChange: setReviewNotes,
                       onRequestChanges: (sub) => void reviewDelivery(sub.id, false),
@@ -1190,7 +1206,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   available={issue.escrow?.availableActions}
                   canSubmitEvidence={Boolean(issue.viewerCapabilities?.canSubmitEvidence)}
                   isWorking={isWorking}
-                  onRun={(action, percent) => void runEscrowAction(action, percent)}
+                  settlement={{ principalRaw, decimals: issue.bountyDecimals, symbol: issue.token.symbol, clientBps: issue.escrow?.settlementClientBps ?? null }}
+                  onRun={(action, bps) => void runEscrowAction(action, bps)}
                   onSubmitEvidence={submitCounterpartyEvidence}
                 />
               )}

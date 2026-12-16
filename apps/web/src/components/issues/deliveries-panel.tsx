@@ -1,11 +1,13 @@
 "use client";
 
-import { ExternalLink, HandCoins, PencilLine } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ExternalLink, FileText, HandCoins, PencilLine } from "lucide-react";
+import { formatFileSize } from "@bloody-roar/shared/utils";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { AcceptanceReport } from "@/components/issues/acceptance-report";
 import { FormField } from "@/components/ui/form-field";
 
-export type Submission = { id: string; status: string; onChain: boolean; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; developer: { name?: string | null; walletAddress: string } };
+export type Submission = { id: string; status: string; onChain: boolean; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; files?: Array<{ name: string; size: number; sha256: string; url: string }>; developer: { name?: string | null; walletAddress: string } };
 
 export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersion, onOpenNewVersion, review }: {
   issueId: string;
@@ -15,6 +17,10 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
   onOpenNewVersion: () => void;
   review: null | {
     isWorking: boolean;
+    reviewDeadline: string | null;
+    reviewClosesAt?: number | null;
+    reviewClosedReason?: string | null;
+    requestChangesClosed?: boolean;
     releaseReason: string | null;
     notes: string;
     onNotesChange: (value: string) => void;
@@ -25,6 +31,14 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
   const isTestDraft = (sub: Submission) => !sub.onChain && (sub.status === "DRAFT" || sub.status === "SUPERSEDED");
   const deliveries = submissions.filter((sub) => !isTestDraft(sub));
   const testDrafts = submissions.filter(isTestDraft);
+  const deadline = review?.reviewDeadline ? review.reviewClosesAt ?? Date.parse(review.reviewDeadline) : null;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (deadline === null || deadline <= Date.now()) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(deadline - Date.now() + 1, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [deadline, now]);
+  const reviewClosed = deadline !== null && deadline <= now;
   const renderSubmission = (sub: Submission, version?: number) => (
             <div key={sub.id} style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 14, background: "var(--surface)", display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -44,6 +58,18 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                 </div>
               )}
               {sub.description && <p style={{ margin: 0, color: "var(--ink-2)", fontSize: 13, whiteSpace: "pre-wrap" }}>{sub.description}</p>}
+              {sub.files && sub.files.length > 0 && (
+                <ul aria-label="Delivered files" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
+                  {sub.files.map((file) => (
+                    <li key={file.url} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
+                      <FileText className="ico" aria-hidden="true" style={{ width: 14, height: 14 }} />
+                      <a href={file.url} download={file.name} style={{ color: "var(--link)", wordBreak: "break-all" }}>{file.name}</a>
+                      <span className="mut">{formatFileSize(file.size)}</span>
+                      <span className="mono mut" style={{ fontSize: 11 }} title={`sha256 ${file.sha256}`}>{file.sha256.slice(0, 12)}…</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {requiresTests && <>
                 <TestRunPanel issueId={issueId} submissionId={sub.id} />
                 <AcceptanceReport submissionId={sub.id} />
@@ -60,7 +86,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                     <textarea className="inp" rows={3} maxLength={2000} value={review.notes} onChange={(e) => review.onNotesChange(e.target.value)} placeholder="e.g. Looks good, but please add a test for the zero-balance case." />
                   </FormField>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking} onClick={() => review.onRequestChanges(sub)}><PencilLine aria-hidden="true" />Request changes</button>
+                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking || reviewClosed || Boolean(review.requestChangesClosed)} onClick={() => review.onRequestChanges(sub)}><PencilLine aria-hidden="true" />Request changes</button>
                     <button
                       type="button"
                       className="btn btn-ok btn-sm"
@@ -72,7 +98,9 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                     </button>
                     {review.releaseReason && <p className="mut" style={{ fontSize: 12 }}>{review.releaseReason}</p>}
                   </div>
-                  <p className="mut" style={{ margin: 0, fontSize: 12 }}>Change requests are saved on Bloody-Roar only. Nothing is sent on-chain.</p>
+                  {reviewClosed
+                    ? <p className="mut" style={{ margin: 0, fontSize: 12 }}>{review.reviewClosedReason ?? "The review window has closed. Request changes no longer applies."}</p>
+                    : <p role="note" style={{ margin: 0, fontSize: 12, color: "var(--warn)" }}>Requesting changes does not stop the review timer. To hold payment, open a Dispute before {review.reviewDeadline ? new Date(review.reviewDeadline).toLocaleString() : "the review deadline"}.</p>}
                 </div>
               )}
             </div>

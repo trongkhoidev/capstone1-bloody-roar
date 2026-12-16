@@ -43,6 +43,17 @@ describe("Issue availability", () => {
     expect(row.viewerCapabilities).toMatchObject({ canRelease: true, canDispute: true, canSubmit: false, canRequestChanges: true, canProposeSettlement: true });
     expect(row.reservation?.id).toBe("reservation"); expect(row.latestSubmission?.id).toBe("submission");
   });
+  it("keeps request changes open from server time when the chain RPC is down and the deadline is far", async () => {
+    vi.mocked(readChainTime).mockRejectedValue(new Error("rpc down"));
+    try {
+      const result = await run(client); expect(result.errors).toBeUndefined(); const row = result.data?.issue as Result;
+      expect(row.viewerCapabilities).toMatchObject({ canRequestChanges: true, canRelease: false, canDispute: false });
+      expect(row.escrow?.availableActions).toEqual([]);
+      const near = await run(client, { ...projection, reviewDeadline: new Date(Date.now() + 30 * 60_000) }); expect(near.errors).toBeUndefined();
+      expect((near.data?.issue as Result).viewerCapabilities.canRequestChanges).toBe(false);
+    } finally { vi.mocked(readChainTime).mockImplementation(async () => new Date()); }
+  });
+
   it("grants developer submission and not client release", async () => {
     const result = await run(developer); expect(result.errors).toBeUndefined();
     expect((result.data?.issue as Result).viewerCapabilities).toMatchObject({ canSubmit: true, canRelease: false, canDispute: true, canRequestChanges: false });

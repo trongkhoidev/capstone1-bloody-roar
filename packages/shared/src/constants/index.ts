@@ -8,6 +8,7 @@
 export const PLATFORM_NAME = "Bloody-Roar";
 export const PLATFORM_FEE_BPS = 1_000; // 10%, client trả thêm trên bounty, khớp contract
 export const REUSE_PRICE_BPS = 5_000;
+export const REQUEST_CHANGES_NO_CHAIN_MARGIN_MS = 3_600_000;
 
 // =============================================================================
 // ESCROW

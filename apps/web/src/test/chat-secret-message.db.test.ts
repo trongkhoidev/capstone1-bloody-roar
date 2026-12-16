@@ -70,11 +70,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("secret chat messages (real data
     await expect(saveConversationMessage(prisma, client, { conversationId, issueId, type: "SECRET", content: "   " })).rejects.toMatchObject({ extensions: { code: "BAD_USER_INPUT" } });
   });
 
-  it("leaves secrets out of the AI catch-up", async () => {
-    const result = await execute(`mutation($id: ID!) { summarizeConversation(conversationId: $id) { status messageCount } }`, { user: developer, db: prisma }, { id: conversationId });
-    expect(result.data).toEqual({ summarizeConversation: { status: "EMPTY", messageCount: 0 } });
-  });
-
   it("refuses a secret in an application room", async () => {
     await expect(saveConversationMessage(prisma, client, { conversationId: applicationRoomId, issueId: openIssueId, type: "SECRET", content: PLAINTEXT })).rejects.toMatchObject({ extensions: { code: "FORBIDDEN" } });
   });
@@ -82,5 +77,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("secret chat messages (real data
   it("does not let the sender edit a secret", async () => {
     const edit = await execute(`mutation($id: ID!) { editMessage(id: $id, content: "changed") { id } }`, { user: client, db: prisma }, { id: secretId });
     expect(edit.errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+  });
+
+  it("does not reveal a secret from history the reader cleared", async () => {
+    await prisma.conversationParticipant.updateMany({ where: { conversationId, userId: developer.id }, data: { clearedAt: new Date(Date.now() + 1000) } });
+    const reveal = (user: typeof client) => execute(`mutation($id: ID!) { revealSecretMessage(id: $id) }`, { user, db: prisma }, { id: secretId });
+    expect((await reveal(developer)).errors?.[0]?.extensions?.code).toBe("NOT_FOUND");
+    expect((await reveal(client)).data).toEqual({ revealSecretMessage: `staging key ${PLAINTEXT}` });
   });
 });

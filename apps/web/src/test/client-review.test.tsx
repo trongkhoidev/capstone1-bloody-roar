@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IssueDetailView } from "../components/marketplace/issue-detail-view";
 import { GraphQLRequestError } from "../lib/graphql-client";
+import { useToastStore } from "../lib/toast";
 
 const { request, send, session, socketHandlers } = vi.hoisted(() => ({
   request: vi.fn(),
@@ -90,6 +91,37 @@ describe("client review of deliveries (US-38)", () => {
     expect(screen.getByText("Checks for seen")).toBeInTheDocument();
     expect(screen.getByText("Checks for old")).toBeInTheDocument();
     expect(screen.getAllByText("Automated checks are a signal, not a guarantee.")).toHaveLength(2);
+  });
+
+  it("keeps Request changes when the chain RPC is down and only blocks release (US-203)", async () => {
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      const result = await base(query, variables);
+      if (!query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, viewerCapabilities: { canRelease: false, canRequestChanges: true }, escrow: { chainTime: null, availableActions: [] } } };
+    });
+    await openDeliveries();
+    expect(screen.getByText("Bounty actions could not be loaded.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Request changes/ })).toBeEnabled();
+    expect(releaseButton()).toBeDisabled();
+  });
+
+  it.each([[61, true], [59, false]])("with the chain RPC down and %i minutes left, Request changes enabled is %s (US-203)", async (minutes, enabled) => {
+    const reviewDeadline = new Date(Date.now() + minutes * 60_000).toISOString();
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      const result = await base(query, variables);
+      if (query.includes("query IssueDetail")) return { issue: { ...result.issue, escrow: { ...result.issue.escrow, deliveryHash: hashSeen, reviewDeadline } } };
+      if (!query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, viewerCapabilities: { canRelease: false, canRequestChanges: true }, escrow: { chainTime: null, availableActions: [] } } };
+    });
+    await openDeliveries();
+    const button = screen.getByRole("button", { name: /Request changes/ });
+    if (enabled) expect(button).toBeEnabled();
+    else {
+      expect(button).toBeDisabled();
+      expect(screen.getByText(/could not confirm the chain time/i)).toBeInTheDocument();
+    }
   });
 
   it("requires the client to check every approved criterion even when AI marks them all met", async () => {
@@ -239,8 +271,29 @@ describe("client review of deliveries (US-38)", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("says that requested changes stay off-chain", async () => {
+  it("stops Accept settlement when the proposal changed since the page loaded (US-202)", async () => {
+    let proposal = 5000;
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      if (query.includes("prepareAcceptSettlement")) return { prepareAcceptSettlement: { ...prepared, method: "acceptSettlement" } };
+      const result = await base(query, variables);
+      if (!query.includes("query IssueDetail") && !query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, status: "DISPUTED", viewerCapabilities: { canAcceptSettlement: true }, escrow: { amountRaw: "100000000", settlementClientBps: proposal, availableActions: [{ action: "acceptSettlement", reasonDisabled: null }] } } };
+    });
     await openDeliveries();
-    expect(screen.getByText("Change requests are saved on Bloody-Roar only. Nothing is sent on-chain.")).toBeInTheDocument();
+    const accept = await screen.findByRole("button", { name: "Accept settlement" });
+    expect(screen.getByRole("group", { name: "Proposed split" }).textContent).toContain("Client 55 USDC");
+    proposal = 0;
+    await act(async () => { fireEvent.click(accept); });
+    expect(request.mock.calls.some(([query]) => String(query).includes("prepareAcceptSettlement"))).toBe(false);
+    expect(useToastStore.getState().items.some((item) => item.kind === "error" && item.message.startsWith("The proposal changed"))).toBe(true);
+    expect(screen.getByRole("group", { name: "Proposed split" }).textContent).toContain("Client 0 USDC");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Accept settlement" })); });
+    expect(request.mock.calls.some(([query]) => String(query).includes("prepareAcceptSettlement"))).toBe(true);
+  });
+
+  it("warns that requested changes do not stop the review timer", async () => {
+    await openDeliveries();
+    expect(screen.getByText("Requesting changes does not stop the review timer. To hold payment, open a Dispute before the review deadline.")).toBeInTheDocument();
   });
 });

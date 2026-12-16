@@ -39,7 +39,7 @@ beforeEach(() => {
       clientId: "client", developerId: "developer", client: person("client"), developer: person("developer"),
       token: { symbol: "USDC", name: "USD Coin" }, requiredSkills: [], createdAt: "2026-11-17T00:00:00Z", viewCount: 0,
       attachments: [], viewerCapabilities: { canFund: true, canRelease: true },
-      escrow: { availableActions: [{ action: "releaseFunds", reasonDisabled: null }] },
+      escrow: { chainTime: new Date().toISOString(), availableActions: [{ action: "releaseFunds", reasonDisabled: null }] },
       ownerApplications: status === "OPEN" ? [{ id: "application", status: "ACCEPTED", message: "I can fix it.", createdAt: "2026-11-18T00:00:00Z", developer: person("developer") }] : [],
       reservation: status === "OPEN" ? reservation : null, viewerSubmissions: status === "IN_PROGRESS" ? [submission] : [],
     } };

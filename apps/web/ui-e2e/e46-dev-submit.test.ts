@@ -48,7 +48,11 @@ test.skipIf(!process.env.DOCKER_TESTS)("E46: the developer uploads a patch, runs
   const developer = await asUser(f.accounts[3]!);
   await developer.goto(issueUrl, { waitUntil: "domcontentloaded" });
   await developer.getByRole("textbox", { name: "Summary of changes" }).fill(summary);
-  await developer.locator('form[aria-label="Submit your delivery"] input[type="file"]').setInputFiles({ name: "fix.patch", mimeType: "", buffer: Buffer.from(vitestSum.patch) });
+  const [chooser] = await Promise.all([
+    developer.waitForEvent("filechooser"),
+    developer.getByText("Upload files", { exact: true }).click(),
+  ]);
+  await chooser.setFiles({ name: "fix.patch", mimeType: "", buffer: Buffer.from(vitestSum.patch) });
   await expect(developer.getByText("1 file(s) attached")).toBeVisible();
   const attachment = await f.prisma.attachment.findFirstOrThrow({ where: { issueId: f.issueId, purpose: "DELIVERY", fileName: "fix.patch" } });
   expect([attachment.fileMime, attachment.status]).toEqual(["text/x-diff", "ATTACHED"]);

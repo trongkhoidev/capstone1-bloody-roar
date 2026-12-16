@@ -30,7 +30,7 @@ function lintSummary(findings: LintFinding[]) {
 }
 
 const VERDICTS = { not_met: ["Not met", "b-bad"], unclear: ["Unclear", "b-attn"], met: ["Met", "b-open"] } as const;
-const VERDICT_ORDER = Object.keys(VERDICTS);
+const VERDICT_ORDER = ["not_met", "unclear", "met"];
 const RISKS = { high: ["High", "b-bad"], medium: ["Medium", "b-attn"], low: ["Low", ""] } as const;
 const ReviewCriteria = z.array(z.object({ id: z.string(), label: z.string(), text: z.string() }));
 
@@ -43,7 +43,7 @@ function verdictHeadline(verdicts: Array<keyof typeof VERDICTS>) {
 
 function AiSection({ ai, aiModel, criteria, patchUrl }: { ai: string | null; aiModel: string | null; criteria: string | null; patchUrl: string | null }) {
   const result = ReviewOutput.safeParse(readReviewJson(ai)).data;
-  const named = new Map((ReviewCriteria.safeParse(readReviewJson(criteria)).data ?? []).map((item) => [item.id, item]));
+  const criteriaById = new Map((ReviewCriteria.safeParse(readReviewJson(criteria)).data ?? []).map((item) => [item.id, item]));
   const rows = [...(result?.criteria ?? [])].sort((a, b) => VERDICT_ORDER.indexOf(a.verdict) - VERDICT_ORDER.indexOf(b.verdict));
   const headline = verdictHeadline(rows.map((row) => row.verdict));
   return <div>
@@ -55,7 +55,7 @@ function AiSection({ ai, aiModel, criteria, patchUrl }: { ai: string | null; aiM
       {rows.length > 0 && <p className={`font-medium ${headline.tone}`}>{headline.text}</p>}
       <p className="text-[var(--ink-2)]">{result.summary}</p>
       <ul className="flex flex-col gap-2">{rows.map((criterion) => {
-        const name = named.get(criterion.id);
+        const name = criteriaById.get(criterion.id);
         return <li key={criterion.id} data-verdict={criterion.verdict} className="flex flex-col gap-1">
           <div className="flex items-start gap-2">
             <span className={`badge shrink-0 ${VERDICTS[criterion.verdict][1]}`}>{VERDICTS[criterion.verdict][0]}</span>

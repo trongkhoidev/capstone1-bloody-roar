@@ -12,7 +12,7 @@ export const SubmissionReviewRef = builder.prismaObject("SubmissionReview", { fi
   id: t.exposeID("id"), submissionId: t.exposeString("submissionId"), patchSha256: t.exposeString("patchSha256"), status: t.string({ resolve: (r) => r.status }),
   lint: t.string({ nullable: true, resolve: (r) => json(r.lint) }), flags: t.string({ nullable: true, resolve: (r) => json(r.flags) }), ai: t.string({ nullable: true, resolve: (r) => json(r.ai) }),
   aiModel: t.exposeString("aiModel", { nullable: true }), error: t.exposeString("error", { nullable: true }),
-  criteria: t.string({ resolve: async (review, _args, ctx) => {
+  criteria: t.string({ nullable: true, resolve: async (review, _args, ctx) => {
     const { issue } = await ctx.db.submission.findUniqueOrThrow({ where: { id: review.submissionId }, select: { issue: { select: { id: true, description: true } } } });
     const cases = await ctx.db.testCase.findMany({ where: { issueId: issue.id, isApproved: true }, orderBy: { createdAt: "asc" } });
     return JSON.stringify(reviewCriteria(issue.description, cases));

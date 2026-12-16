@@ -1481,6 +1481,69 @@ body.dark .mark,
   gap: 4px;
 }
 
+.wopt-main {
+  min-height: 68px;
+  padding: 0 16px;
+  gap: 14px;
+  border-color: var(--line-2);
+}
+
+.wopt-main:hover {
+  border-color: var(--ink-3);
+}
+
+.wopt-main:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.wlogo-lg {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.wopt-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wopt-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.how ol.steps {
+  padding-left: 0;
+  list-style: none;
+  gap: 8px;
+}
+
+.how ol.steps li {
+  display: flex;
+  align-items: flex-start;
+  line-height: 20px;
+  gap: 10px;
+}
+
+.how ol.steps li > .mono:first-child {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  font-size: 11px;
+  color: var(--ink);
+}
+
 .st {
   background: var(--surface);
   border: 1px solid var(--line-2);

@@ -53,7 +53,7 @@ const CallSignalSchema = z.object({
 }).strict();
 const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
-const roomNames = (room: ChatRoom) => room.kind === "ISSUE_WORK" ? [`conv:${room.id}`, `task:${room.issueId}`] : [`conv:${room.id}`];
+const roomNames = (room: ChatRoom) => room.kind === "ISSUE_WORK" && room.participants.some((p) => p.role === "DEVELOPER") ? [`conv:${room.id}`, `task:${room.issueId}`] : [`conv:${room.id}`];
 
 async function socketUser(token: string | undefined) {
   const verified = token ? await verifyJWT(token) : null;
@@ -78,11 +78,11 @@ async function evictUnauthorized(io: RoomServer, room: ChatRoom, rooms: string[]
 }
 
 export async function evictIssueChat(io: RoomServer, issueId: string): Promise<void> {
-  const room = await prisma.conversation.findFirst({
+  const rooms = await prisma.conversation.findMany({
     where: { issueId, kind: "ISSUE_WORK" },
     include: { issue: true, application: true, participants: true },
   });
-  if (room) {
+  for (const room of rooms) {
     await evictUnauthorized(io, room, roomNames(room));
     const call = calls.get(room.id);
     const canCall = (id: string) => canWriteConversation(room, room.issue, room.application, { id, role: room.participants.find((p) => p.userId === id)?.role ?? "" }, room.participants.some((p) => p.userId === id));
@@ -171,7 +171,7 @@ export function registerSocketHandlers(
       await tx.$queryRaw`SELECT id FROM issues WHERE id = ${issueId} FOR UPDATE`;
       const room = await tx.conversation.findUniqueOrThrow({ where: { id: conversationId }, include: { issue: true, participants: true } });
       const developerId = room.issue.developerId ?? room.participants.find((p) => p.role === "DEVELOPER")?.userId;
-      return developerId ? postSystemMessage(tx, { id: issueId, clientId: room.issue.clientId, developerId }, call.callerId, content, `call:${call.id}:sys`) : null;
+      return developerId ? postSystemMessage(tx, { id: issueId, clientId: room.issue.clientId, developerId }, call.callerId, content, `call:${call.id}:sys`, conversationId) : null;
     });
     if (!message) return;
     io.to(`conv:${conversationId}`).emit("message:new", toMessagePayload(message, message.sender));
@@ -206,8 +206,7 @@ export function registerSocketHandlers(
       } catch { callback?.("You cannot access this task room"); }
     });
     socket.on("task:leave", async (issueId, callback) => {
-      const room = await prisma.conversation.findFirst({ where: { issueId, kind: "ISSUE_WORK" } });
-      if (room) await socket.leave(`conv:${room.id}`);
+      for (const room of await prisma.conversation.findMany({ where: { issueId, kind: "ISSUE_WORK" }, select: { id: true } })) await socket.leave(`conv:${room.id}`);
       await socket.leave(`task:${issueId}`); callback?.();
     });
 

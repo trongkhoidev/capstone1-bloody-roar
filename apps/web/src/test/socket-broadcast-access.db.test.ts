@@ -93,7 +93,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("socket broadcasts follow curren
   const members = async (room: string) => (await io.in(room).fetchSockets()).map((socket) => (socket.data as { user: { id: string } }).user.id).sort();
   const moveToDeveloper = async () => {
     const issue = await prisma.issue.update({ where: { id: issueId }, data: { developerId: developer.user.id } });
-    await prisma.$transaction((tx) => ensureWorkConversation(tx, issue));
+    conversationId = (await prisma.$transaction((tx) => ensureWorkConversation(tx, issue))).id;
   };
   const record = (socket: ClientSocket) => {
     const events: string[] = [];
@@ -104,8 +104,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("socket broadcasts follow curren
   it("stops new messages to a replaced developer and removes both chat rooms", async () => {
     const [clientSocket, developerSocket, rejectedSocket] = await Promise.all([connect(client), connect(developer), connect(rejected)]);
     expect(await joinTask(rejectedSocket)).toBeUndefined();
-    expect(await joinTask(clientSocket)).toBeUndefined();
     await moveToDeveloper();
+    expect(await joinTask(clientSocket)).toBeUndefined();
     expect(await joinTask(developerSocket)).toBeUndefined();
     const events = { client: record(clientSocket), developer: record(developerSocket), rejected: record(rejectedSocket) };
 

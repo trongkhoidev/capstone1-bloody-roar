@@ -179,7 +179,7 @@ builder.mutationField("analyzeDispute", (t) =>
               requiredSkills: true,
               clientId: true,
               developerId: true,
-              messages: { where: { conversation: { kind: "ISSUE_WORK" } },
+              messages: { where: { conversation: { kind: "ISSUE_WORK", participants: { some: { role: "DEVELOPER" } } } },
                 select: { id: true, senderId: true, content: true, type: true, createdAt: true },
                 orderBy: [{ createdAt: "desc" }, { id: "desc" }],
                 take: 100,

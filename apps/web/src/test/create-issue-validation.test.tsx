@@ -6,7 +6,8 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { acceptanceCriteria } from "@bloody-roar/shared/testgen/focus";
 
-const { request, push, mock } = vi.hoisted(() => ({
+const { request, push, mock, upload } = vi.hoisted(() => ({
+  upload: vi.fn(async () => ({ attachmentId: "att", sha256: "", fileUrl: "" })),
   mock: { source: null as unknown, images: [] as unknown[] },
   request: vi.fn(async (query: string, _variables?: { input: { description: string } }): Promise<unknown> => {
     if (query.includes("mutation CreateIssue")) return { createIssue: { id: "new-issue", title: "A valid title", status: "OPEN" } };
@@ -22,6 +23,7 @@ const { request, push, mock } = vi.hoisted(() => ({
   push: vi.fn(),
 }));
 vi.mock("@/lib/graphql-client", async (importOriginal) => ({ ...await importOriginal<object>(), graphqlRequest: request }));
+vi.mock("@/lib/upload", async (importOriginal) => ({ ...await importOriginal<object>(), uploadFile: upload }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/lib/ui-preferences", () => ({ useUiPreferences: () => ({ language: "en", theme: "light", t: (key: string) => key }) }));
 
@@ -106,6 +108,23 @@ describe("post bounty wizard", () => {
     expect(await screen.findByRole("heading", { name: "Draft criteria with AI" })).toBeTruthy();
     expect(calls("mutation CreateIssue")).toHaveLength(1);
     expect(calls("mutation UpdateIssue")).toHaveLength(0);
+  });
+
+  it("stays on step 1 with the failed image and a lasting error until the upload works", async () => {
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:preview"), revokeObjectURL: vi.fn() }));
+    upload.mockRejectedValueOnce(new Error("Failed to fetch"));
+    renderForm();
+    await fillStepOne();
+    fireEvent.change(screen.getByLabelText(/Images \(optional/), { target: { files: [new File(["x"], "shot.png", { type: "image/png" })] } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(/shot.png could not be uploaded/)).toBeVisible();
+    expect(calls("mutation CreateIssue")).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "Draft criteria with AI" })).toBeNull();
+    expect(screen.getByRole("img", { name: "shot.png" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("heading", { name: "Draft criteria with AI" })).toBeTruthy();
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/shot.png could not be uploaded/)).toBeNull();
   });
 
   it("starts a new draft when the saved one can no longer be edited", async () => {

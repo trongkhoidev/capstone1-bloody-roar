@@ -104,6 +104,7 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
   const previews = useMemo(() => imageFiles.map((file) => URL.createObjectURL(file)), [imageFiles]);
   useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
   const [, setError] = useToastState("error");
+  const [imageError, setImageError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const criteriaLines = criteria.split("\n").map((line) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "")).filter(Boolean);
   const descriptionHasCriteria = acceptanceCriteria(description).length > 0;
@@ -268,19 +269,19 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
       }
       setCreatedId(id);
       setSavedInput(serialized);
-      const failed: string[] = [];
+      const failed: File[] = [];
       for (const file of imageFiles) {
         try {
           const { attachmentId } = await uploadFile(file, "ISSUE_IMAGE");
           await graphqlRequest(ATTACH_ISSUE_FILE, { issue: id, attachment: attachmentId });
         } catch {
-          failed.push(file.name);
+          failed.push(file);
         }
       }
-      setImageFiles([]);
+      setImageFiles(failed);
       if (imageFiles.length) setSavedImages((await graphqlRequest<{ issue: { attachments: typeof savedImages } | null }>(DRAFT_IMAGES, { id })).issue?.attachments ?? []);
-      if (failed.length) setError(`Draft saved, but these images failed to upload: ${failed.join(", ")}.`);
-      return id;
+      setImageError(failed.length ? `Draft saved, but ${failed.map((file) => file.name).join(", ")} could not be uploaded. Continue to try again, or remove the image.` : null);
+      return failed.length ? null : id;
     } catch (reason) {
       if (reason instanceof GraphQLRequestError && ["FORBIDDEN", "NOT_FOUND", "ISSUE_NOT_EDITABLE"].includes(reason.code ?? "")) {
         setCreatedId(null);
@@ -626,6 +627,7 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
               }}
             />
           </label>
+          {imageError && <span role="alert" className="err">{imageError}</span>}
           <p style={{ fontSize: 12, color: "var(--ink-3)", marginTop: 4 }}>Images only, 5 MB each. Paste a screenshot into the box above, or choose files. The first image is the cover in the marketplace.</p>
           {savedImages.length + previews.length > 0 && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
@@ -640,7 +642,7 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
                 <div key={url} style={{ position: "relative" }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={url} alt={imageFiles[index]?.name ?? ""} style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }} />
-                  <button type="button" aria-label="Remove image" onClick={() => setImageFiles((current) => current.filter((_, i) => i !== index))} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
+                  <button type="button" aria-label="Remove image" onClick={() => { setImageError(null); setImageFiles((current) => current.filter((_, i) => i !== index)); }} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
                 </div>
               ))}
             </div>

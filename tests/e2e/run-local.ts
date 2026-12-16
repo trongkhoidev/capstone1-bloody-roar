@@ -75,7 +75,10 @@ try {
   await command("reset", ["bun", "run", "--cwd", "packages/database", "prisma", "migrate", "reset", "--force", "--skip-seed"], env);
   await command("seed", ["bun", "run", "tests/e2e/harness/seed.ts"], env);
   await start("ai-mock", ["bun", "run", "tests/e2e/mocks/ai-server.ts"], env);
-  const worker = await start("worker", ["bun", "src/index.ts"], env, `${process.cwd()}/apps/worker`);
+  const worker = await start("worker", ["bun", "--preload", "../../tests/e2e/mocks/ai-server.ts", "src/index.ts"], {
+    ...env, E2E_MOCK_DISPUTE_AI: "true", DEEPSEEK_API_KEY: "fake-deepseek", GEMINI_API_KEYS: "fake-google",
+    DISPUTE_MODEL_FLASH: "fake-flash", DISPUTE_MODEL_PRO: "fake-pro", DISPUTE_MODEL_GEMINI: "fake-gemini",
+  }, `${process.cwd()}/apps/worker`);
   await waitHealthy("http://localhost:4011/health", worker, 60_000);
   const web = await start("web", ["bun", "server.ts"], env, `${process.cwd()}/apps/web`);
   await waitHealthy("http://localhost:4012/api/health", web, 300_000);

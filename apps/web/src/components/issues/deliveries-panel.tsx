@@ -18,6 +18,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
     isWorking: boolean;
     reviewDeadline: string | null;
     reviewClosesAt?: number | null;
+    reviewClosedReason?: string | null;
     requestChangesClosed?: boolean;
     releaseReason: string | null;
     notes: string;
@@ -85,7 +86,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                     {review.releaseReason && <p className="mut" style={{ fontSize: 12 }}>{review.releaseReason}</p>}
                   </div>
                   {reviewClosed
-                    ? <p className="mut" style={{ margin: 0, fontSize: 12 }}>The review window has closed. Request changes no longer applies.</p>
+                    ? <p className="mut" style={{ margin: 0, fontSize: 12 }}>{review.reviewClosedReason ?? "The review window has closed. Request changes no longer applies."}</p>
                     : <p role="note" style={{ margin: 0, fontSize: 12, color: "var(--warn)" }}>Requesting changes does not stop the review timer. To hold payment, open a Dispute before {review.reviewDeadline ? new Date(review.reviewDeadline).toLocaleString() : "the review deadline"}.</p>}
                 </div>
               )}

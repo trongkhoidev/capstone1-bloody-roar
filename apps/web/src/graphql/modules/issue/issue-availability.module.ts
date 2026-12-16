@@ -1,5 +1,6 @@
 import { builder } from "../../builder";
 import { sourceReleased } from "@bloody-roar/shared/source-security";
+import { REQUEST_CHANGES_NO_CHAIN_MARGIN_MS } from "@bloody-roar/shared/constants";
 import type { GraphQLContext } from "../../context";
 import { IssueRef, publishBlockReason } from "./issue.module";
 import { criteriaBlockReason } from "../ai/ai.module";
@@ -136,7 +137,7 @@ builder.prismaObjectFields(IssueRef, (t) => ({
       canSelect: enabledUser && open && user!.id === issue.clientId,
       canFund: enabledUser && issue.status === "AWAITING_FUNDING" && !!reservation && reservation.expiresAt > now && user!.id === issue.clientId,
       canSubmit: isDeveloper && enabled("submitWork"), canRelease: isClient && enabled("releaseFunds"), canDispute: isParty && enabled("raiseDispute"),
-      canRequestChanges: isClient && !!reviewable && projection?.phase === "FUNDED" && (chainNow ? chainNow < projection.reviewDeadline : projection.reviewDeadline.getTime() - now.getTime() > 3_600_000),
+      canRequestChanges: isClient && !!reviewable && projection?.phase === "FUNDED" && (chainNow ? chainNow < projection.reviewDeadline : projection.reviewDeadline.getTime() - now.getTime() > REQUEST_CHANGES_NO_CHAIN_MARGIN_MS),
       canProposeSettlement: isParty && enabled("proposeSettlement"), canRevokeSettlement: isParty && !!proposer && wallet === proposer && enabled("revokeSettlement"),
       canAcceptSettlement: isParty && !!proposer && wallet !== proposer && enabled("acceptSettlement"),
       canSubmitEvidence: isParty && !!projection?.disputeRaisedBy && wallet !== projection.disputeRaisedBy.toLowerCase() && enabled("submitCounterpartyEvidence"),

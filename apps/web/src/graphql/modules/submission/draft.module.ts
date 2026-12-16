@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createNotificationIdempotent, NOTIFICATION_CREATED_CHANNEL, postSystemMessage, EscrowPhase, IssueStatus, Prisma, SubmissionStatus } from "@bloody-roar/database";
 import { computeDeliveryHash } from "@bloody-roar/shared/escrow";
+import { REQUEST_CHANGES_NO_CHAIN_MARGIN_MS } from "@bloody-roar/shared/constants";
 import { z } from "zod";
 import { builder } from "../../builder";
 import { requireAuth, type GraphQLContext } from "../../context";
@@ -146,7 +147,7 @@ builder.mutationField("requestChanges", (t) => t.field({
     const target = await ctx.db.submission.findUnique({ where: { id: String(args.submissionId) }, select: { issueId: true } });
     const window = target && await ctx.db.escrowProjection.findUnique({ where: { issueId: target.issueId }, select: { chainId: true, reviewDeadline: true } });
     const chainNow = window ? await readChainTime(window.chainId, { timeout: 2500, retryCount: 0 }).catch(() => {
-      if (window.reviewDeadline.getTime() - Date.now() > 3_600_000) return new Date();
+      if (window.reviewDeadline.getTime() - Date.now() > REQUEST_CHANGES_NO_CHAIN_MARGIN_MS) return new Date();
       throw gqlError("Could not confirm the review deadline. Try again in a moment.", "ESCROW_RPC_UNAVAILABLE");
     }) : new Date();
     for (let attempt = 0; ; attempt++) {

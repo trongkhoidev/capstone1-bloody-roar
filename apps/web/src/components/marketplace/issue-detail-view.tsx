@@ -35,7 +35,7 @@ import { ReleaseDialog } from "./release-dialog";
 import type { IssueItem } from "./issue-card";
 import { uploadFile } from "@/lib/upload";
 import { bpsOf, depositTotal, formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
-import { PLATFORM_FEE_BPS, REUSE_PRICE_BPS } from "@bloody-roar/shared/constants";
+import { PLATFORM_FEE_BPS, REQUEST_CHANGES_NO_CHAIN_MARGIN_MS, REUSE_PRICE_BPS } from "@bloody-roar/shared/constants";
 import type * as SendPrepared from "@/lib/web3/send-prepared";
 import type * as FundingIntent from "@/lib/web3/funding-intent";
 
@@ -1181,7 +1181,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     review={isClient && issue.status === "IN_PROGRESS" && ((issue.viewerCapabilities?.canRelease && actionOf("releaseFunds")) || issue.viewerCapabilities?.canRequestChanges) ? {
                       isWorking,
                       reviewDeadline: issue.escrow?.deliveryHash ? issue.escrow.reviewDeadline ?? null : null,
-                      reviewClosesAt: issue.escrow?.reviewDeadline && issue.escrow.chainOffsetMs != null ? Date.parse(issue.escrow.reviewDeadline) - issue.escrow.chainOffsetMs : null,
+                      reviewClosesAt: issue.escrow?.reviewDeadline ? Date.parse(issue.escrow.reviewDeadline) - (issue.escrow.chainOffsetMs ?? REQUEST_CHANGES_NO_CHAIN_MARGIN_MS) : null,
+                      reviewClosedReason: issue.escrow?.reviewDeadline && issue.escrow.chainOffsetMs == null ? "We could not confirm the chain time, so Request changes closes one hour before the review deadline. Try again in a moment." : null,
                       requestChangesClosed: issue.viewerCapabilities?.canRequestChanges === false,
                       releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? (issue.viewerCapabilities?.canRelease ? null : "Release is unavailable until the escrow can be checked. Try again in a moment."),
                       notes: reviewNotes,

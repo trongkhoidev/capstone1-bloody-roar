@@ -105,6 +105,24 @@ describe("client review of deliveries (US-38)", () => {
     expect(releaseButton()).toBeDisabled();
   });
 
+  it.each([[61, true], [59, false]])("with the chain RPC down and %i minutes left, Request changes enabled is %s (US-203)", async (minutes, enabled) => {
+    const reviewDeadline = new Date(Date.now() + minutes * 60_000).toISOString();
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      const result = await base(query, variables);
+      if (query.includes("query IssueDetail")) return { issue: { ...result.issue, escrow: { ...result.issue.escrow, deliveryHash: hashSeen, reviewDeadline } } };
+      if (!query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, viewerCapabilities: { canRelease: false, canRequestChanges: true }, escrow: { chainTime: null, availableActions: [] } } };
+    });
+    await openDeliveries();
+    const button = screen.getByRole("button", { name: /Request changes/ });
+    if (enabled) expect(button).toBeEnabled();
+    else {
+      expect(button).toBeDisabled();
+      expect(screen.getByText(/could not confirm the chain time/i)).toBeInTheDocument();
+    }
+  });
+
   it("requires the client to check every approved criterion even when AI marks them all met", async () => {
     loadCriteria = async () => ({ testCases: [...approvedCases, draftCase] });
     await openDeliveries();

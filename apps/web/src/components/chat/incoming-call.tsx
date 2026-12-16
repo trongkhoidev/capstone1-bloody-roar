@@ -30,6 +30,7 @@ export function IncomingCall() {
     client.on("call:ended", (data: { conversationId: string }) => {
       if (callRooms.accept?.conversationId === data.conversationId) callRooms.accept = null;
       callRooms.ringing.delete(data.conversationId);
+      window.dispatchEvent(new CustomEvent("voice-call:ended", { detail: data.conversationId }));
       setRinging((current) => current?.conversationId === data.conversationId ? null : current);
     });
     client.on("disconnect", () => {

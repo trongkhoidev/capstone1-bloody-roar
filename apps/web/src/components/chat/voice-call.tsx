@@ -152,11 +152,14 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
       if (Date.now() < pending.until && pending.callId === callRooms.ringing.get(conversationId)?.callId) return void accept();
       callRooms.accept = null;
     };
+    const ended = (event: Event) => { if ((event as CustomEvent<string>).detail === conversationId && !call.current && !outgoing.current) cleanup(); };
     answer();
     window.addEventListener("voice-call:accept", answer);
+    window.addEventListener("voice-call:ended", ended);
     return () => {
       callRooms.mounted.delete(conversationId);
       window.removeEventListener("voice-call:accept", answer);
+      window.removeEventListener("voice-call:ended", ended);
       window.dispatchEvent(new CustomEvent("voice-call:released", { detail: conversationId }));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

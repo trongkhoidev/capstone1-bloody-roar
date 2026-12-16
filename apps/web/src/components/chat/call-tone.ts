@@ -49,6 +49,7 @@ export function useCallTone(tone: keyof typeof TONES | null, rang?: { at?: numbe
       for (const event of UNLOCK_EVENTS) window.removeEventListener(event, unlock);
       void context.resume().then(() => context.state === "running" ? start() : listen(), listen);
     };
+    context.onstatechange = () => { if (context.state !== "running" && context.state !== "closed") listen(); };
     if (context.state === "running") start();
     else listen();
     return () => {

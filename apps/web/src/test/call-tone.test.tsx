@@ -14,10 +14,11 @@ import { VoiceCall, callRooms } from "../components/chat/voice-call";
 
 const audio = (initial: "running" | "suspended" = "running") => {
   const starts: number[] = [];
-  const contexts: { state: string }[] = [];
+  const contexts: { state: string; onstatechange: (() => void) | null }[] = [];
   let resumeBlocked = false;
   class FakeAudioContext {
     state: string = initial;
+    onstatechange: (() => void) | null = null;
     currentTime = 0;
     destination = {};
     constructor() { contexts.push(this); }
@@ -27,7 +28,7 @@ const audio = (initial: "running" | "suspended" = "running") => {
     close() { this.state = "closed"; return Promise.resolve(); }
   }
   vi.stubGlobal("AudioContext", FakeAudioContext);
-  return { starts, blockResume: (blocked: boolean) => { resumeBlocked = blocked; }, open: () => contexts.filter((context) => context.state !== "closed").length, suspendAll: () => contexts.forEach((context) => { context.state = "suspended"; }) };
+  return { starts, blockResume: (blocked: boolean) => { resumeBlocked = blocked; }, open: () => contexts.filter((context) => context.state !== "closed").length, suspendAll: () => contexts.forEach((context) => { context.state = "suspended"; context.onstatechange?.(); }) };
 };
 const roomSocket = (grant = false) => {
   const roomHandlers = new Map<string, Handler>();
@@ -281,6 +282,33 @@ describe("call tones", () => {
     await act(async () => { fireEvent.pointerDown(window); });
     act(() => { vi.advanceTimersByTime(3000); });
     expect(sound.starts).toHaveLength(8);
+  });
+
+  it("rings again when the user touches the page right after an interruption", async () => {
+    vi.useFakeTimers();
+    const sound = audio();
+    render(<IncomingCall />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    expect(sound.starts).toHaveLength(4);
+    act(() => { sound.suspendAll(); vi.advanceTimersByTime(500); });
+    await act(async () => { fireEvent.pointerDown(window); });
+    act(() => { vi.advanceTimersByTime(6000); });
+    expect(sound.starts.length).toBeGreaterThan(4);
+  });
+
+  it("stops ringing in the room when only the banner socket hears the caller hang up", () => {
+    vi.useFakeTimers();
+    const sound = audio();
+    const { socket, roomHandlers } = roomSocket();
+    render(<IncomingCall />);
+    render(<VoiceCall socket={socket} conversationId="conv" />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    act(() => roomHandlers.get("call:incoming")?.(incoming));
+    expect(sound.starts).toHaveLength(4);
+    act(() => handlers.get("call:ended")?.({ conversationId: "conv" }));
+    act(() => { vi.advanceTimersByTime(6000); });
+    expect(sound.starts).toHaveLength(4);
+    expect(sound.open()).toBe(0);
   });
 
   it("forgets a call declined from the banner so opening the room does not ring it again", () => {

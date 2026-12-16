@@ -271,6 +271,7 @@ jobs:
 
   worker-timings:
     needs: worker-shard
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

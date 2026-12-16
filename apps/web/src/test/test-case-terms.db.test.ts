@@ -149,6 +149,46 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("select requires an approved exe
     const result = await execute(SELECT, { user: client, db: prisma }, { issue: issueId, application: applicationId, deadline });
     expect(result.errors?.[0]?.extensions?.code).not.toBe("NO_EXECUTABLE_TESTS");
   }, 60_000);
+  const LOOSE_CODE = 'import { expect, it } from "vitest";\nit("[TC:{{ID}}]", () => { expect(fee(100)).toBe(__BR_EXPECT__); });';
+  const selectWith = async (criteria: { title: string; testCode?: string }[]) => {
+    const plain = await prisma.issue.create({ data: { title: "Strict gate", description: "Strict gate", category: "BUG_FIX", clientId: client.id, tokenId, bountyAmount: "100", requiredSkills: [] } });
+    for (const criterion of criteria) await prisma.testCase.create({ data: { issueId: plain.id, description: "Runs", given: "a fee", when: "computed", then: "it is right", isApproved: true, ...criterion, ...(criterion.testCode ? { source: "AI", testFilePath: "__bloodyroar__/fee.test.ts", baseStatus: "failed", expectBaseFail: true } : {}) } });
+    const application = await prisma.application.create({ data: { issueId: plain.id, developerId: developer.id, status: "PENDING" } });
+    const deadline = new Date(Date.now() + 30 * 86400_000).toISOString();
+    const result = await execute(SELECT, { user: client, db: prisma }, { issue: plain.id, application: application.id, deadline });
+    const reservations = await prisma.fundingReservation.count({ where: { issueId: plain.id } });
+    await prisma.notification.deleteMany({ where: { userId: { in: [client.id, developer.id] } } });
+    await prisma.fundingReservation.deleteMany({ where: { issueId: plain.id } });
+    await prisma.issue.delete({ where: { id: plain.id } });
+    return { result, reservations };
+  };
+  it("refuses selection while an approved criterion uses a loose comparison", async () => {
+    const { result, reservations } = await selectWith([{ title: "Loose fee", testCode: LOOSE_CODE }]);
+    expect(result.errors?.[0]?.extensions?.code).toBe("TEST_NEEDS_STRICT_HELPER");
+    expect(result.errors?.[0]?.message).toContain("Loose fee");
+    expect(reservations).toBe(0);
+  }, 60_000);
+  it("refuses selection when one approved criterion is strict and another is loose", async () => {
+    const { result } = await selectWith([{ title: "Strict fee", testCode: STRICT_CODE }, { title: "Loose fee", testCode: LOOSE_CODE }]);
+    expect(result.errors?.[0]?.extensions?.code).toBe("TEST_NEEDS_STRICT_HELPER");
+    expect(result.errors?.[0]?.message).toContain("Loose fee");
+    expect(result.errors?.[0]?.message).not.toContain("Strict fee");
+  }, 60_000);
+  it("names three loose criteria and counts the rest", async () => {
+    const { result } = await selectWith([1, 2, 3, 4, 5].map((n) => ({ title: `Loose ${n}`, testCode: LOOSE_CODE })));
+    const message = result.errors?.[0]?.message ?? "";
+    expect(result.errors?.[0]?.extensions?.code).toBe("TEST_NEEDS_STRICT_HELPER");
+    expect(message).toContain("Loose 1");
+    expect(message).toContain("Loose 3");
+    expect(message).not.toContain("Loose 4");
+    expect(message).toContain("+2 more");
+  }, 60_000);
+  it("does not refuse strict or text-only criteria for a loose comparison", async () => {
+    const strict = await selectWith([{ title: "Strict fee", testCode: STRICT_CODE }]);
+    expect(strict.result.errors?.[0]?.extensions?.code).not.toBe("TEST_NEEDS_STRICT_HELPER");
+    const text = await selectWith([{ title: "Text only" }]);
+    expect(text.result.errors).toBeUndefined();
+  }, 60_000);
   it("selects an issue without source on a text-only approved criterion", async () => {
     const plain = await prisma.issue.create({ data: { title: "Plain", description: "No source", category: "BUG_FIX", clientId: client.id, tokenId, bountyAmount: "100", requiredSkills: [] } });
     await prisma.testCase.create({ data: { issueId: plain.id, title: "Text only", description: "Manual check", given: "a fee", when: "computed", then: "it is right", isApproved: true } });

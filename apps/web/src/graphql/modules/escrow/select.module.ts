@@ -22,7 +22,7 @@ import {
   REUSE_LICENCE_TERMS,
   type Hex,
 } from "@bloody-roar/shared/escrow";
-import { testApprovalEligible } from "@bloody-roar/shared/testgen";
+import { testApprovalEligible, usesStrictHelper } from "@bloody-roar/shared/testgen";
 import { bpsOf, parseTokenAmount } from "@bloody-roar/shared/money";
 
 import { builder } from "../../builder";
@@ -186,6 +186,10 @@ builder.mutationField("selectDeveloper", (t) =>
               const snapshot = issue.sourceSnapshot;
               if (snapshot && snapshot.status !== "FAILED" && !(snapshot.status === "READY" && !snapshot.framework) && !criteria.some((criterion) => criterion.isApproved && criterion.testCode))
                 throw gqlError("An approved criterion with test code is required", "NO_EXECUTABLE_TESTS");
+
+              const loose = criteria.filter((criterion) => criterion.isApproved && criterion.testCode && !usesStrictHelper(criterion.testCode, criterion.testFilePath ?? ""));
+              if (loose.length)
+                throw gqlError(`Approved criteria still use a loose comparison: ${loose.slice(0, 3).map((criterion) => criterion.title).join(", ")}${loose.length > 3 ? ` (+${loose.length - 3} more)` : ""}. Update them to br_expect (pytest) or brExpect (Vitest) and approve again`, "TEST_NEEDS_STRICT_HELPER");
 
               if (criteria.some((criterion) => criterion.isApproved && !testApprovalEligible(criterion, issue)))
                 throw gqlError("Approved test evidence is no longer current. Verify and approve the tests again", "STALE_TEST_EVIDENCE");

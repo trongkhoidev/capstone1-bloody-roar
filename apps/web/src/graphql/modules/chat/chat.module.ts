@@ -285,10 +285,9 @@ builder.mutationFields((t) => ({
     args: { id: t.arg.id({ required: true }) },
     resolve: async (_root, args, ctx) => {
       const user = requireAuth(ctx);
-      const message = await ctx.db.message.findUnique({ where: { id: String(args.id) } });
-      if (!message || message.isDeleted || message.type !== "SECRET") throw gqlError("Message not found", "NOT_FOUND");
-      const room = await accessibleConversation(ctx.db, message.conversationId, user);
-      if (user.role === "ADMIN" || !room.participants.some((p) => p.userId === user.id && p.role !== "ADMIN")) throw gqlError("You cannot access this conversation", "FORBIDDEN");
+      const message = await ctx.db.message.findFirst({ where: { id: String(args.id), isDeleted: false, type: "SECRET", conversation: { participants: { some: { userId: user.id, role: { not: "ADMIN" } } } } } });
+      if (!message || user.role === "ADMIN") throw gqlError("Message not found", "NOT_FOUND");
+      await accessibleConversation(ctx.db, message.conversationId, user);
       return openSecret(message.content);
     },
   }),

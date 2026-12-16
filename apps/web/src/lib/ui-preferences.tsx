@@ -79,7 +79,7 @@ const messages = {
     credentialTitle: "Title",
     credentialIssuer: "Issuer or employer",
     credentialEvidence: "Evidence link",
-    credentialPrivateEvidence: "Private HTTPS evidence link (optional)",
+    credentialPrivateEvidence: "Verification URL (optional)",
     credentialEdit: "Edit",
     credentialDelete: "Delete",
     credentialSave: "Save credential",

@@ -67,7 +67,7 @@ export async function applyFunded(
 
   const issue = await tx.issue.findUniqueOrThrow({
     where: { id: reservation.issueId },
-    select: { status: true, title: true },
+    select: { status: true, title: true, termsVersion: true },
   });
   const [client, developer, application] = await Promise.all([
     tx.user.findUniqueOrThrow({ where: { id: reservation.clientId }, select: { walletAddress: true } }),
@@ -94,6 +94,7 @@ export async function applyFunded(
 
   // QĐ-17: deposit đến sau hạn được nhận nếu issue vẫn OPEN (không có reservation khác đang chạy)
   const late = reservation.status !== ReservationStatus.AWAITING_FUNDING;
+  if (late && issue.termsVersion !== reservation.termsVersion) reasons.push("terms");
   if (reasons.length === 0 && (!late || issue.status === IssueStatus.OPEN)) {
     await acceptDeposit(tx, reservation, effect, meta, issue.title, issue.status);
     return;
@@ -109,6 +110,7 @@ const mismatchReasonText: Record<string, string> = {
   termsHash: "the terms hash differs",
   token: "the token differs",
   application: "the Application is no longer pending",
+  terms: "the bounty terms changed after this reservation",
   late: "it arrived after the reservation expired and the Issue is no longer open",
 };
 

@@ -10,10 +10,11 @@ import { chatQuotaAllows } from "./chat-quota";
 import { sealSecret } from "./chat-secret";
 
 export const MessageInputSchema = z.object({
-  conversationId: z.string().min(1), issueId: z.string().min(1), content: z.string().trim().min(1).max(4000),
+  conversationId: z.string().min(1), issueId: z.string().min(1), content: z.string().refine((value) => value.trim().length > 0, "Message cannot be empty"),
   type: z.enum(["TEXT", "FILE", "SECRET"]).default("TEXT"), clientMessageId: z.string().min(1).max(200).refine((id) => !id.endsWith(":sys"), "This message id is reserved").optional(),
   replyToId: z.string().optional(), fileUrl: z.string().max(2000).optional(),
-});
+}).transform((input) => input.type === "SECRET" ? input : { ...input, content: input.content.trim() })
+  .refine((input) => input.content.length <= 4000, { message: "Message is too long", path: ["content"] });
 export function enforceMessageRate(userId: string) {
   if (!rateLimit(`chat:${userId}`, { limit: 10, windowMs: 10_000 }).ok) throw gqlError("Too many messages, slow down", "RATE_LIMITED");
 }

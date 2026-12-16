@@ -58,6 +58,8 @@ test("moves the standard-library imports of a Python scenario body into imports 
   expect(refused("from os import path\nreturn 1")).toThrow("SCENARIO_BODY");
   expect(refused("def f():\n    import math\n    return math.pi\nreturn f()")).toThrow("SCENARIO_BODY");
   expect(refused("from datetime import datetime\nreturn rebuild(datetime(1, 1, 1))")).not.toThrow();
+  expect(refused("class Fake:\n    def __init__(self):\n        self.calls = []\nreturn rebuild(Fake())")).not.toThrow();
+  for (const dunder of ["return rebuild.__class__", "return ().__class__.__subclasses__()", "return __import__('os')", "return __builtins__"]) expect(refused(dunder)).toThrow("SCENARIO_BODY");
   expect(canonicalScenario({ ...base, body: "input = 3\nvars = [input]\ncompile = 1\nreturn rebuild(vars)" }, "PYTEST", py).body).toContain("input = 3");
   expect(() => canonicalScenario({ ...replay, body: "import sqlite3\nreturn 1" }, "VITEST", tree)).toThrow("SCENARIO_BODY");
   const python = callHarness({ ...base, body: "import sqlite3\nfrom datetime import datetime\nreturn rebuild(datetime(1, 1, 1))" }, "PYTEST", py);

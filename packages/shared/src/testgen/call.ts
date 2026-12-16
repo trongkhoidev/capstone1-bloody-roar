@@ -42,7 +42,7 @@ export function canonicalCall(input: CallTarget, framework: TestgenFramework, fi
 }
 
 const blockedJs = /\b(?:import|require|process|globalThis|global|eval|Function|module|exports|__dirname|__filename|Deno|Bun|fetch|setInterval|constructor|prototype)\b|child_process|node:|\bfs\b|\.br-|BR_RUN_NONCE|\bbr[A-Z]\w*/;
-const blockedPy = /\b(?:import|exec|eval|globals|locals|getattr|setattr|delattr|os|sys|subprocess|builtins|breakpoint|asyncio)\b|__(?!name__)\w+__|\.br-|BR_RUN_NONCE|\bbr_\w*/;
+const blockedPy = /\b(?:import|exec|eval|globals|locals|getattr|setattr|delattr|os|sys|subprocess|builtins|breakpoint|asyncio)\b|__(?!(?:name|init)__)\w+__|\.br-|BR_RUN_NONCE|\bbr_\w*/;
 
 export const PYTHON_STDLIB = ["datetime", "decimal", "fractions", "collections", "dataclasses", "enum", "math", "json", "re", "itertools", "functools", "operator", "string", "typing", "zoneinfo", "sqlite3", "copy", "heapq", "bisect", "statistics", "io", "wave", "struct"];
 const stdlibModule = (file: string) => /^python(?:-module)?:/.test(file) ? file.slice(file.indexOf(":") + 1) : null;

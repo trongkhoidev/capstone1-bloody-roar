@@ -8,6 +8,7 @@ import { requireAdmin, requireAuth, type GraphQLContext } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
 import { completeAI, isAIConfigured, parseAIJson } from "../../../ai/model-router";
 import { scanAndMask } from "../../../ai/guard/scanner";
+import { createLogger } from "../../../lib/logger";
 import { isLiteral, CoveragePlan, canonicalLiteral, coverageReport, planContentHash, planTexts, reviewPlan, BugBrief, ClarifyQuestions, DraftBrief, StoredBugBrief, briefHash, buildClarifyMessages, checkCallBrief, hasStableEvidence, testApprovalEligible, rebuildBudgetTest, checkBrief, briefLiteralErrors, cleanQuestions, sourceFilePaths, ScenarioTarget, ProbeTarget, targetLabel, canonicalTarget, rankFocusFiles, listedFiles, acceptanceCriteria, targetFiles, PYTHON_STDLIB, usesStrictHelper } from "@bloody-roar/shared/testgen";
 import { baseVerified } from "@bloody-roar/shared/test-verdict";
 import { MAX_EXAMPLES, completionOutputFailure } from "@bloody-roar/shared/testgen";
@@ -490,6 +491,7 @@ builder.mutationField("analyzeBugForTests", (t) => t.string({
         try { call = canonicalTarget(target, framework, source.fileTree); } catch (error) {
           const message = error instanceof Error ? error.message : "";
           const index = message === "INVALID_LITERAL" && "args" in target ? target.args.findIndex(arg => !isLiteral(arg, framework)) : -1;
+          createLogger("testgen").warn({ issueId, code: message || "INVALID", body: scanAndMask("body" in target ? target.body : JSON.stringify(target)).content.slice(0, 2000) }, "Probe rejected");
           rejected.push({ label, error: error instanceof z.ZodError ? error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; ").slice(0, 1500) : `${message === "INVALID_LITERAL" ? index >= 0 ? `args.${index}: ` : "args: " : ""}${REJECTED[message] ?? "probe is invalid"}` });
           return [];
         }

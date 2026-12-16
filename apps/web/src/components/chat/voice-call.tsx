@@ -154,7 +154,10 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
       if (Date.now() < pending.until && pending.callId === callRooms.ringing.get(conversationId)?.callId) return void accept();
       callRooms.accept = null;
     };
-    const ended = (event: Event) => { if ((event as CustomEvent<string>).detail === conversationId && !call.current && !outgoing.current) cleanup(); };
+    const ended = (event: Event) => {
+      const { detail } = event as CustomEvent<{ conversationId: string; callId: string }>;
+      if (detail.conversationId === conversationId && detail.callId === ringingCall.current && !call.current && !outgoing.current) cleanup();
+    };
     answer();
     window.addEventListener("voice-call:accept", answer);
     window.addEventListener("voice-call:ended", ended);
@@ -210,10 +213,11 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
         socket.emit("call:signal", conversationId, { description: answer });
       });
     };
-    const onEnded = (data: { conversationId: string; reason?: keyof typeof ENDED_REASON }) => {
+    const onEnded = (data: { conversationId: string; callId: string; reason?: keyof typeof ENDED_REASON }) => {
       if (!mine(data)) return;
+      if (!outgoing.current && !call.current && data.callId !== ringingCall.current) return;
       if (outgoing.current && data.reason) setInfo(ENDED_REASON[data.reason]);
-      callRooms.ringing.delete(conversationId);
+      if (callRooms.ringing.get(conversationId)?.callId === data.callId) callRooms.ringing.delete(conversationId);
       cleanup();
     };
     socket.on("call:incoming", onIncoming);
@@ -235,6 +239,7 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
     const known = callRooms.ringing.get(conversationId);
     const heardAt = known?.callId === ringingId ? known.heardAt : Date.now();
     const timer = setTimeout(() => {
+      if (ringingCall.current !== ringingId) return;
       if (callRooms.ringing.get(conversationId)?.callId === ringingId) callRooms.ringing.delete(conversationId);
       cleanup();
     }, Math.max(0, heardAt + ACCEPT_WINDOW_MS - Date.now()));

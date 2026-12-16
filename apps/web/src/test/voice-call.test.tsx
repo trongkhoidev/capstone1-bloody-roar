@@ -68,10 +68,10 @@ describe("voice call", () => {
     const mic = microphone();
     const { socket, emit, handlers } = fakeSocket();
     render(<VoiceCall socket={socket} conversationId="conv" />);
-    act(() => handlers.get("call:incoming")?.({ conversationId: "conv", callerName: "Client" }));
+    act(() => handlers.get("call:incoming")?.({ conversationId: "conv", callerName: "Client", callId: "call-1" }));
     fireEvent.click(screen.getByRole("button", { name: /Accept/ }));
-    act(() => handlers.get("call:ended")?.({ conversationId: "conv" }));
-    act(() => handlers.get("call:incoming")?.({ conversationId: "conv", callerName: "Client" }));
+    act(() => handlers.get("call:ended")?.({ conversationId: "conv", callId: "call-1" }));
+    act(() => handlers.get("call:incoming")?.({ conversationId: "conv", callerName: "Client", callId: "call-2" }));
     await act(async () => { mic.grant(mic.stream); });
     expect(emit).not.toHaveBeenCalledWith("call:decline", "conv");
     expect(mic.stop).toHaveBeenCalled();
@@ -140,7 +140,7 @@ describe("voice call", () => {
     await act(async () => { mic.grant(mic.stream); });
     act(() => { peers[0]!.connectionState = "connected"; peers[0]!.onconnectionstatechange(); });
     expect(emit).toHaveBeenCalledWith("call:connected", "conv");
-    act(() => handlers.get("call:ended")?.({ conversationId: "conv", reason: "declined" }));
+    act(() => handlers.get("call:ended")?.({ conversationId: "conv", callId: "call-1", reason: "declined" }));
     expect(useToastStore.getState().items.map((item) => item.message)).toContain("The other party declined the call.");
   });
 });

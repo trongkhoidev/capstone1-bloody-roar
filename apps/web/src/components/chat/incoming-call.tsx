@@ -27,11 +27,11 @@ export function IncomingCall() {
       callRooms.ringing.set(data.conversationId, { callerName: data.callerName, callId: data.callId, rang, heardAt });
       if (!callRooms.mounted.has(data.conversationId)) setRinging({ ...data, rang, heardAt });
     });
-    client.on("call:ended", (data: { conversationId: string }) => {
-      if (callRooms.accept?.conversationId === data.conversationId) callRooms.accept = null;
-      callRooms.ringing.delete(data.conversationId);
-      window.dispatchEvent(new CustomEvent("voice-call:ended", { detail: data.conversationId }));
-      setRinging((current) => current?.conversationId === data.conversationId ? null : current);
+    client.on("call:ended", (data: { conversationId: string; callId: string }) => {
+      if (callRooms.accept?.callId === data.callId) callRooms.accept = null;
+      if (callRooms.ringing.get(data.conversationId)?.callId === data.callId) callRooms.ringing.delete(data.conversationId);
+      window.dispatchEvent(new CustomEvent("voice-call:ended", { detail: data }));
+      setRinging((current) => current?.callId === data.callId ? null : current);
     });
     client.on("disconnect", () => {
       callRooms.accept = null;

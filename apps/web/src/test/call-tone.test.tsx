@@ -58,7 +58,7 @@ describe("call tones", () => {
       vi.advanceTimersByTime(1);
     });
     expect(sound.starts).toHaveLength(8);
-    act(() => handlers.get("call:ended")?.({ conversationId: "conv" }));
+    act(() => handlers.get("call:ended")?.({ conversationId: "conv", callId: "call-1" }));
     expect(sound.open()).toBe(0);
   });
 
@@ -102,7 +102,7 @@ describe("call tones", () => {
       vi.advanceTimersByTime(4000);
     });
     expect(sound.starts.length - ringback).toBe(1);
-    act(() => roomHandlers.get("call:ended")?.({ conversationId: "conv" }));
+    act(() => roomHandlers.get("call:ended")?.({ conversationId: "conv", callId: "call-1" }));
     expect(sound.open()).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: /Call/ }));
     view.unmount();
@@ -305,7 +305,7 @@ describe("call tones", () => {
     act(() => handlers.get("call:incoming")?.(incoming));
     act(() => roomHandlers.get("call:incoming")?.(incoming));
     expect(sound.starts).toHaveLength(4);
-    act(() => handlers.get("call:ended")?.({ conversationId: "conv" }));
+    act(() => handlers.get("call:ended")?.({ conversationId: "conv", callId: "call-1" }));
     act(() => { vi.advanceTimersByTime(6000); });
     expect(sound.starts).toHaveLength(4);
     expect(sound.open()).toBe(0);
@@ -341,6 +341,20 @@ describe("call tones", () => {
     expect(screen.getByRole("button", { name: /Accept/ })).toBeInTheDocument();
     act(() => { vi.advanceTimersByTime(26_000); });
     expect(screen.queryByRole("button", { name: /Accept/ })).toBeNull();
+  });
+
+  it("ignores a late end of an old call on the banner socket while the room rings a new one", () => {
+    audio();
+    const { socket, roomHandlers } = roomSocket();
+    render(<IncomingCall />);
+    render(<VoiceCall socket={socket} conversationId="conv" />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    act(() => roomHandlers.get("call:incoming")?.(incoming));
+    act(() => roomHandlers.get("call:ended")?.({ conversationId: "conv", callId: "call-1" }));
+    act(() => roomHandlers.get("call:incoming")?.({ ...incoming, callId: "call-2" }));
+    act(() => handlers.get("call:ended")?.({ conversationId: "conv", callId: "call-1" }));
+    expect(callRooms.ringing.get("conv")?.callId).toBe("call-2");
+    expect(screen.getByRole("button", { name: /Accept/ })).toBeInTheDocument();
   });
 
   it("forgets a call declined from the banner so opening the room does not ring it again", () => {

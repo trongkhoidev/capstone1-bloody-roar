@@ -65,7 +65,7 @@ export type ServerToClientEvents = {
   "call:incoming": (data: { conversationId: string; callerName: string; callId: string }) => void;
   "call:accepted": (data: { conversationId: string }) => void;
   "call:signal": (data: { conversationId: string; signal: CallSignal }) => void;
-  "call:ended": (data: { conversationId: string; reason?: "declined" | "no-answer" }) => void;
+  "call:ended": (data: { conversationId: string; callId: string; reason?: "declined" | "no-answer" }) => void;
 };
 
 export type ClientToServerEvents = {

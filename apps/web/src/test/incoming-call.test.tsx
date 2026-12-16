@@ -32,7 +32,7 @@ describe("incoming call anywhere in the app", () => {
     fireEvent.click(screen.getByRole("button", { name: /Decline/ }));
     expect(emit).toHaveBeenCalledWith("call:decline", "conv");
     ring();
-    act(() => handlers.get("call:ended")?.({ conversationId: "conv" }));
+    act(() => handlers.get("call:ended")?.({ conversationId: "conv", callId: "call-1" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
@@ -50,7 +50,7 @@ describe("incoming call anywhere in the app", () => {
     ring();
     render(<VoiceCall socket={{ emit: vi.fn(), on: vi.fn(), off: vi.fn() } as unknown as Socket} conversationId="conv" />);
     expect(screen.getByRole("alert")).toHaveTextContent("Client Co is calling");
-    act(() => handlers.get("call:ended")?.({ conversationId: "conv" }));
+    act(() => handlers.get("call:ended")?.({ conversationId: "conv", callId: "call-1" }));
     cleanup();
     render(<VoiceCall socket={{ emit: vi.fn(), on: vi.fn(), off: vi.fn() } as unknown as Socket} conversationId="conv" />);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -109,7 +109,7 @@ describe("incoming call anywhere in the app", () => {
     render(<IncomingCall />);
     ring();
     fireEvent.click(screen.getByRole("button", { name: /Accept/ }));
-    act(() => handlers.get("call:ended")?.({ conversationId: "conv" }));
+    act(() => handlers.get("call:ended")?.({ conversationId: "conv", callId: "call-1" }));
     expect(callRooms.accept).toBeNull();
   });
 

@@ -163,7 +163,7 @@ export function registerSocketHandlers(
     if (!call) return;
     calls.delete(conversationId);
     clearTimeout(call.timer);
-    io.to(call.callerSocket).to(`user:${call.calleeId}`).emit("call:ended", { conversationId, ...(reason ? { reason } : {}) });
+    io.to(call.callerSocket).to(`user:${call.calleeId}`).emit("call:ended", { conversationId, callId: call.id, ...(reason ? { reason } : {}) });
     const content = call.connectedAt ? `Voice call by ${call.callerName}, ${clock(Math.floor((Date.now() - call.connectedAt) / 1000))}`
       : call.startedAt ? `Voice call from ${call.callerName} could not connect` : `Missed voice call from ${call.callerName}`;
     const message = await prisma.$transaction(async (tx) => {
@@ -262,7 +262,7 @@ export function registerSocketHandlers(
         if (!call || call.id !== callId || call.calleeId !== user.id || call.startedAt) return callback?.("This call is no longer ringing");
         clearTimeout(call.timer);
         Object.assign(call, { calleeSocket: socket.id, startedAt: Date.now() });
-        socket.to(`user:${user.id}`).emit("call:ended", { conversationId: room.id });
+        socket.to(`user:${user.id}`).emit("call:ended", { conversationId: room.id, callId: call.id });
         io.to(call.callerSocket).emit("call:accepted", { conversationId: room.id });
         callback?.();
       } catch { callback?.("You cannot join this call"); }

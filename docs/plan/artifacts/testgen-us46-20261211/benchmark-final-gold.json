@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "ucyield-existing-wrong",
+      "sourceSha256": "3e8e1c0cffe82a5e2c078c0d3f0f08af4c3ccb944aab617b693da7650694bf6e",
+      "expectations": [
+        {
+          "target": {
+            "profile": "ucyield-internal-v1",
+            "title": "Internal saved record verification lifecycle",
+            "imports": [
+              {
+                "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                "names": [
+                  "useCommitProgress"
+                ]
+              }
+            ],
+            "body": "return await lifecycle();"
+          },
+          "expected": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"verifying\",\"notice\":\"verifySlow\",\"polling\":true},\"completed\":{\"phase\":\"done\",\"notice\":null},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+          "provenance": "client_contract"
+        }
+      ]
+    },
+    {
+      "id": "ucyield-off-by-one",
+      "sourceSha256": "3e8e1c0cffe82a5e2c078c0d3f0f08af4c3ccb944aab617b693da7650694bf6e",
+      "expectations": [
+        {
+          "target": {
+            "profile": "ucyield-internal-v1",
+            "title": "Internal saved record verification lifecycle",
+            "imports": [
+              {
+                "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                "names": [
+                  "useCommitProgress"
+                ]
+              }
+            ],
+            "body": "return await lifecycle();"
+          },
+          "expected": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"verifying\",\"notice\":\"verifySlow\",\"polling\":true},\"completed\":{\"phase\":\"done\",\"notice\":null},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+          "provenance": "client_contract"
+        }
+      ]
+    },
+    {
+      "id": "ucyield-missing-reset",
+      "sourceSha256": "3e8e1c0cffe82a5e2c078c0d3f0f08af4c3ccb944aab617b693da7650694bf6e",
+      "expectations": [
+        {
+          "target": {
+            "profile": "ucyield-internal-v1",
+            "title": "Internal saved record verification lifecycle",
+            "imports": [
+              {
+                "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                "names": [
+                  "useCommitProgress"
+                ]
+              }
+            ],
+            "body": "return await lifecycle();"
+          },
+          "expected": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"verifying\",\"notice\":\"verifySlow\",\"polling\":true},\"completed\":{\"phase\":\"done\",\"notice\":null},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+          "provenance": "client_contract"
+        }
+      ]
+    },
+    {
+      "id": "ucyield-duplicate-transaction",
+      "sourceSha256": "3e8e1c0cffe82a5e2c078c0d3f0f08af4c3ccb944aab617b693da7650694bf6e",
+      "expectations": [
+        {
+          "target": {
+            "profile": "ucyield-internal-v1",
+            "title": "Internal saved record verification lifecycle",
+            "imports": [
+              {
+                "file": "apps/issuer-dashboard/src/hooks/use-commit-progress.ts",
+                "names": [
+                  "useCommitProgress"
+                ]
+              }
+            ],
+            "body": "return await lifecycle();"
+          },
+          "expected": "{\"before\":{\"phase\":\"verifying\",\"notice\":null},\"atDeadline\":{\"phase\":\"verifying\",\"notice\":\"verifySlow\",\"polling\":true},\"completed\":{\"phase\":\"done\",\"notice\":null},\"failed\":{\"phase\":\"stopped\",\"notice\":\"verifyFailed\"},\"retried\":{\"phase\":\"verifying\",\"notice\":null,\"retries\":1},\"afterUnmountRequests\":0,\"transactions\":0}",
+          "provenance": "client_contract"
+        }
+      ]
+    },
+    {
+      "id": "sympy-existing-wrong",
+      "sourceSha256": "d45fefd7bd8449bd9f46b6455aa6b4c4e3e8522ca2a20f72ad3dc18847c070a4",
+      "expectations": [
+        {
+          "target": {
+            "title": "Floating remainder after substitution exceeds one",
+            "imports": [
+              {
+                "file": "sympy/core/mod.py",
+                "names": [
+                  "Mod"
+                ]
+              },
+              {
+                "file": "sympy/core/symbol.py",
+                "names": [
+                  "Symbol"
+                ]
+              },
+              {
+                "file": "sympy/core/numbers.py",
+                "names": [
+                  "Rational",
+                  "Float"
+                ]
+              }
+            ],
+            "body": "x = Symbol(\"x\")\ny = Symbol(\"y\")\nexpr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float(\"0.21\")})\nreturn bool(expr > 1)"
+          },
+          "expected": "True",
+          "provenance": "client_contract"
+        }
+      ]
+    },
+    {
+      "id": "sympy-rounding-loss",
+      "sourceSha256": "d45fefd7bd8449bd9f46b6455aa6b4c4e3e8522ca2a20f72ad3dc18847c070a4",
+      "expectations": [
+        {
+          "target": {
+            "title": "Floating remainder after substitution exceeds one",
+            "imports": [
+              {
+                "file": "sympy/core/mod.py",
+                "names": [
+                  "Mod"
+                ]
+              },
+              {
+                "file": "sympy/core/symbol.py",
+                "names": [
+                  "Symbol"
+                ]
+              },
+              {
+                "file": "sympy/core/numbers.py",
+                "names": [
+                  "Rational",
+                  "Float"
+                ]
+              }
+            ],
+            "body": "x = Symbol(\"x\")\ny = Symbol(\"y\")\nexpr = Mod(3*x, 6.0*y).subs({x: Rational(21, 10), y: Float(\"0.21\")})\nreturn bool(expr > 1)"
+          },
+          "expected": "True",
+          "provenance": "client_contract"
+        }
+      ]
+    }
+  ]
+}

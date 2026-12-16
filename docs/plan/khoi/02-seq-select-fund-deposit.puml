@@ -1,0 +1,79 @@
+@startuml 02-seq-select-fund-deposit
+skinparam dpi 192
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+hide footbox
+title Select a developer and submit escrow funding
+
+actor "Client" as C
+participant "EVM wallet" as W
+box "Bloody-Roar off-chain" #F3F8FF
+  participant "Web client" as B
+  participant "GraphQL API\n(Web service)" as API
+    database "PostgreSQL" as DB
+end box
+box "Base Sepolia · 84532" #EFF5FC
+  participant "Base RPC" as RPC
+  participant "BloodyRoarEscrow\n(Bloody-Roar)" as E
+  participant "USDC (ERC-20)" as T
+end box
+
+note over C, API
+  Example: open bounty of 100 USDC, approved acceptance criteria,
+  pending application and no reuse discount.
+end note
+
+== Select applicant and reserve funding for 24 hours ==
+C -> B : Select applicant and delivery deadline
+B -> API : selectDeveloper(issueId, applicationId, deliveryDeadline)
+group Serializable database transaction
+  API -> DB : Verify ownership, open bounty,\npending application and approved criteria
+  API -> RPC : Read Escrow token()
+API -> API : Validate token and compute escrow amount
+  API -> DB : Create AWAITING_FUNDING reservation\nIssue → AWAITING_FUNDING; create work conversation
+end
+API -> DB : Save FUNDING_REQUIRED notification for Developer
+API --> B : FundingReservation
+
+== Sign intent and prepare wallet transactions ==
+C -> B : Fund escrow
+B -> API : Read active funding reservation
+API --> B : Reservation terms and wallet addresses
+B -> W : Sign EIP-712 FundingIntent
+W --> B : Typed-data signature (valid up to 30 min)
+B -> API : submitFundingIntent(reservationId, signature, nonce, expiry)
+API -> API : Verify funding-intent signer
+API -> DB : Store signature, nonce and expiry
+B -> API : prepareEscrowDeposit(reservationId)
+API -> RPC : Read Escrow token and pause state,\nUSDC balance and allowance
+API -> DB : Verify reservation and signed terms; create intents\nApprove if allowance < 110; deposit always
+API --> B : Ordered prepared calls\nApprove 110 USDC if needed; deposit bounty of 100 USDC
+
+== Sign, broadcast and wait for a receipt ==
+opt Current USDC allowance is below 110
+  B -> W : Sign and send approval
+  W -> T : approve(Escrow, 110 USDC)
+  W --> B : Approval tx hash
+  B -> API : recordTransactionSubmitted(approvalIntentId, txHash)
+  API -> DB : Intent → SUBMITTED
+  B -> RPC : Wait for successful approval receipt
+  RPC --> B : Approval receipt
+end
+
+B -> W : Sign and send deposit
+W -> E : deposit(escrowKey, developer, 100 USDC, deadline, termsHash)
+W --> B : Deposit tx hash
+par Web client records the broadcast
+  B -> API : recordTransactionSubmitted(depositIntentId, txHash)
+  API -> DB : Intent → SUBMITTED
+  B -> RPC : Wait for successful deposit receipt
+  RPC --> B : Deposit receipt
+else Chain executes the transaction
+  E -> T : transferFrom(Client to Escrow, 110 USDC)
+  E -> E : Check amount received; store FUNDED escrow\nEmit Deposited (bounty 100 USDC, fee 10 USDC)
+end
+
+note over B, DB: Indexing continues in the companion sequence.
+@enduml

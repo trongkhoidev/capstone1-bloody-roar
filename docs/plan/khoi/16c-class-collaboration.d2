@@ -1,0 +1,202 @@
+...@src/theme
+direction: down
+title: "Class diagram 3/5 · Collaboration and disputes\nUML domain model from schema.prisma · - private attribute · ? optional · [] list · grey dashed classes live in another diagram" {shape: text; near: top-center; style: {font-size: 22; bold: true; font-color: "#1F4B78"}}
+vars.d2-legend: {
+ca: "" {style.opacity: 0; width: 1; height: 1}
+cb: "" {style.opacity: 0; width: 1; height: 1}
+ca -> cb: "composition (cascade delete)" {target-arrowhead: {shape: diamond; style.filled: true}}
+aa: "" {style.opacity: 0; width: 1; height: 1}
+ab: "" {style.opacity: 0; width: 1; height: 1}
+aa -> ab: "association" {target-arrowhead.shape: none}
+}
+Conversation: {
+  shape: class
+  "- id": "String"
+  "- kind": "ConversationKind"
+  "- issueId": "String"
+  "- applicationId": "String?"
+  "- lastMessageAt": "DateTime?"
+  "- createdAt": "DateTime"
+}
+ConversationParticipant: {
+  shape: class
+  "- conversationId": "String"
+  "- userId": "String"
+  "- role": "ParticipantRole"
+  "- lastReadAt": "DateTime?"
+  "- joinedAt": "DateTime"
+}
+Message: {
+  shape: class
+  "- conversationId": "String"
+  "- id": "String"
+  "- content": "String"
+  "- type": "MessageType"
+  "- wasModified": "Boolean"
+  "- originalHash": "String?"
+  "- issueId": "String"
+  "- senderId": "String"
+  "- clientMessageId": "String?"
+  "- replyToId": "String?"
+  "- editedAt": "DateTime?"
+  "- isDeleted": "Boolean"
+  "- deletedAt": "DateTime?"
+  "- afterDispute": "Boolean"
+  "- createdAt": "DateTime"
+}
+Attachment: {
+  shape: class
+  "- conversationId": "String?"
+  "- id": "String"
+  "- issueId": "String?"
+  "- messageId": "String?"
+  "- uploaderId": "String"
+  "- fileName": "String"
+  "- fileUrl": "String"
+  "- fileSize": "Int"
+  "- fileMime": "String"
+  "- etag": "String?"
+  "- purpose": "AttachmentPurpose?"
+  "- sha256": "String?"
+  "- status": "AttachmentStatus"
+  "- createdAt": "DateTime"
+}
+Dispute: {
+  shape: class
+  "- id": "String"
+  "- status": "DisputeStatus"
+  "- reason": "String"
+  "- aiReport": "Json?"
+  "- suggestedRatio": "Decimal?"
+  "- aiConfidenceScore": "Float?"
+  "- proposedClientRatio": "Decimal?"
+  "- finalClientRatio": "Decimal?"
+  "- proposedAt": "DateTime?"
+  "- challengeDeadline": "DateTime?"
+  "- evidenceManifestHash": "String?"
+  "- counterpartyEvidenceHash": "String?"
+  "- evidenceResponseDeadline": "DateTime?"
+  "- arbiterTimeoutAt": "DateTime?"
+  "- initialDecisionHash": "String?"
+  "- finalDecisionHash": "String?"
+  "- finalRulingAt": "DateTime?"
+  "- noticeDeadline": "DateTime?"
+  "- resolvedAt": "DateTime?"
+  "- raisedAt": "DateTime?"
+  "- challengedById": "String?"
+  "- challengedAt": "DateTime?"
+  "- resolutionNote": "String?"
+  "- phase": "EscrowPhase?"
+  "- suggestedClientBps": "Int?"
+  "- proposedClientBps": "Int?"
+  "- finalClientBps": "Int?"
+  "- aiStatus": "String?"
+  "- aiStartedAt": "DateTime?"
+  "- issueId": "String"
+  "- raisedById": "String"
+  "- resolvedById": "String?"
+  "- createdAt": "DateTime"
+  "- updatedAt": "DateTime"
+}
+Application: "Application · see 2/5" {shape: class; class: remote}
+Issue: "Issue · see 2/5" {shape: class; class: remote}
+User: "User · see 1/5" {shape: class; class: remote}
+loose: "Classes without associations" {
+  grid-columns: 2
+  grid-gap: 40
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"; stroke-dash: 3}
+  RulingDraft: {
+    shape: class
+    "- id": "String"
+    "- issueId": "String"
+    "- kind": "String"
+    "- clientBps": "Int"
+    "- rationale": "String"
+    "- decisionHash": "String"
+    "- draftedById": "String"
+    "- createdAt": "DateTime"
+  }
+  EvidenceManifest: {
+    shape: class
+    "- id": "String"
+    "- disputeId": "String?"
+    "- issueId": "String"
+    "- side": "String"
+    "- submittedById": "String"
+    "- manifest": "Json"
+    "- manifestHash": "String"
+    "- storageKey": "String"
+    "- onChainEventId": "String?"
+    "- createdAt": "DateTime"
+  }
+}
+Enumerations: {
+  grid-columns: 4
+  style: {fill: "#F7FAFE"; stroke: "#9FB6D0"}
+  AttachmentStatus: "«enumeration»\nAttachmentStatus" {
+    shape: class
+    "PENDING"
+    "ATTACHED"
+  }
+  ConversationKind: "«enumeration»\nConversationKind" {
+    shape: class
+    "ISSUE_WORK"
+    "APPLICATION"
+  }
+  MessageType: "«enumeration»\nMessageType" {
+    shape: class
+    "TEXT"
+    "FILE"
+    "SYSTEM"
+  }
+  ParticipantRole: "«enumeration»\nParticipantRole" {
+    shape: class
+    "CLIENT"
+    "DEVELOPER"
+    "APPLICANT"
+    "ADMIN"
+  }
+  DisputeStatus: "«enumeration»\nDisputeStatus" {
+    shape: class
+    "OPEN"
+    "ANALYZING"
+    "PROPOSED"
+    "RESOLVED"
+    "CHALLENGED"
+    "FINAL_RULING"
+  }
+  AttachmentPurpose: "«enumeration»\nAttachmentPurpose" {
+    shape: class
+    "CHAT"
+    "ISSUE_IMAGE"
+    "DELIVERY"
+    "EVIDENCE"
+    "AVATAR"
+    "COMMENT_IMAGE"
+    "SOURCE"
+  }
+  EscrowPhase: "«enumeration»\nEscrowPhase" {
+    shape: class
+    "NONE"
+    "FUNDED"
+    "DISPUTED"
+    "INITIAL_RULING"
+    "CHALLENGED"
+    "FINAL_RULING"
+    "RESOLVED"
+  }
+}
+Message -> Conversation: "conversation" {source-arrowhead.label: "*"; target-arrowhead: {shape: diamond; style.filled: true; label: "1"}}
+Message -> Issue: "issue" {source-arrowhead.label: "*"; target-arrowhead: {shape: diamond; style.filled: true; label: "1"}}
+Message -- User: "sender" {source-arrowhead.label: "*"; target-arrowhead: {label: "1"}}
+Attachment -> Conversation: "conversation" {source-arrowhead.label: "*"; target-arrowhead: {shape: diamond; style.filled: true; label: "0..1"}}
+Attachment -> Issue: "issue" {source-arrowhead.label: "*"; target-arrowhead: {shape: diamond; style.filled: true; label: "0..1"}}
+Attachment -> Message: "message" {source-arrowhead.label: "*"; target-arrowhead: {shape: diamond; style.filled: true; label: "0..1"}}
+Attachment -- User: "uploader" {source-arrowhead.label: "*"; target-arrowhead: {label: "1"}}
+Dispute -> Issue: "issue" {source-arrowhead.label: "0..1"; target-arrowhead: {shape: diamond; style.filled: true; label: "1"}}
+Dispute -- User: "raisedBy" {source-arrowhead.label: "*"; target-arrowhead: {label: "1"}}
+Dispute -- User: "resolvedBy" {source-arrowhead.label: "*"; target-arrowhead: {label: "0..1"}}
+Conversation -> Issue: "issue" {source-arrowhead.label: "*"; target-arrowhead: {shape: diamond; style.filled: true; label: "1"}}
+Conversation -> Application: "application" {source-arrowhead.label: "0..1"; target-arrowhead: {shape: diamond; style.filled: true; label: "0..1"}}
+ConversationParticipant -> Conversation: "conversation" {source-arrowhead.label: "*"; target-arrowhead: {shape: diamond; style.filled: true; label: "1"}}
+ConversationParticipant -> User: "user" {source-arrowhead.label: "*"; target-arrowhead: {shape: diamond; style.filled: true; label: "1"}}

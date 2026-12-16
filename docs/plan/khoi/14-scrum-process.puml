@@ -1,0 +1,23 @@
+@startuml 14-scrum-process
+skinparam dpi 192
+skinparam shadowing false
+skinparam activity {
+  BackgroundColor #EDF4FC
+  BorderColor #587DA8
+  FontColor #23384F
+}
+title Bloody-Roar Scrum process
+start
+:Product backlog;
+repeat
+  :Sprint planning;
+  note right: Select the sprint goal\nand backlog items.
+  :Sprint backlog;
+  :Two-week sprint;
+  note right: Build, test and integrate.\nCoordinate at Daily Scrum.
+  :Review the working increment;
+  :Sprint retrospective;
+  :Update backlog and improvement actions;
+repeat while (More project work?) is (yes) not (done)
+stop
+@enduml

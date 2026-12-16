@@ -157,8 +157,9 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
     const rebuilt = target && rebuildBudgetTest(target, issue);
     const planned = confirmed !== undefined && !target && run.coverage;
     if (run.reverifyCaseId && !rebuilt) throw new NotReverifiable();
+    const approved = planned ? new Set((await db.testCase.findMany({ where: { issueId: run.issueId, source: "AI", isApproved: true }, select: { criterionRef: true } })).map(({ criterionRef }) => criterionRef)) : new Set();
     for (const { id } of brief.examples) {
-      if (target && id !== target.criterionRef) continue;
+      if ((target && id !== target.criterionRef) || approved.has(id)) continue;
       examples.set(id, { id, status: "checking" });
       caseIds.set(id, target?.id ?? randomUUID());
     }
@@ -440,7 +441,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
         return null;
       }
       const same = sameValue(canonicalLiteral(probe.actual, framework), decision.expected!, framework);
-      const kind = same && decision.provenance === "client_criteria" ? "guard" : candidate.kind;
+      const kind = same && decision.basis === "client" ? "guard" : candidate.kind;
       if (kind === "bug" && same) return drop("NOT_REPRODUCED", "The current code already returns the expected value");
       if (kind === "guard" && !same) {
         examples.set(candidate.id, { id: candidate.id, status: "needs_info", reason: "GUARD_DIFFERS" });

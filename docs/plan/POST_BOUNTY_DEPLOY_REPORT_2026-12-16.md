@@ -17,8 +17,10 @@ Nhánh `fix/US-46-post-bounty-wizard`, đã push lên origin.
 | `1a3bac49` | Kế hoạch và hai báo cáo trong `docs/plan/` |
 | `db69e6f2` | Merge `origin/demo/kihodev` (`61bb5f37`). Một conflict ở `create-issue-validation.test.tsx`, giữ cả hai test |
 | `ea73782a` | Patch ảnh bìa profile lấy từ `demo-run` (`profile-hero::before`) |
+| `159fe189` | Báo cáo này (bản đầu) |
+| `ea0b1738` | Probe Python gọi hàm async bằng `await`: với PYTEST, `canonicalScenario` bỏ mọi dòng chỉ có `import asyncio` và đổi `asyncio.run(` thành `await (`; `analyzePrompt` thêm câu dặn dùng `await`, không import `asyncio`. Mọi cách dùng `asyncio` khác vẫn ra `SCENARIO_BODY` |
 
-Mỗi bản sửa F1–F4 có test viết trước và đã thấy đỏ trước khi sửa. Phần log của F1 không có test riêng.
+Mỗi bản sửa F1–F4 và `ea0b1738` có test viết trước và đã thấy đỏ trước khi sửa. Phần log của F1 không có test riêng.
 `docs/qa/` không commit.
 
 ## Deploy
@@ -59,10 +61,44 @@ Nghĩa là `transcribe` là hàm async, nên AI cần một cách chạy corouti
 
 **Worker (static check)**: không có dòng nào, vì lượt chạy hỏng ở bước cài dependency, trước static check. Code runner không đổi trong lần deploy này (`git diff 61bb5f37..ea73782a -- apps/worker/src/runner` rỗng). Trước deploy, lượt `cmxpk1nyr001ci8j95g42gcoa` (worker chạy từ worktree) và `cmxoycuyj0032gjinc9rdbbyl` (worker demo cũ) đều chạy tới static check. Nguyên nhân lỗi `docker run` chưa rõ. Docker Desktop 29.1.3 đang chạy bình thường.
 
+## Lượt 2: async trong probe Python
+
+Chủ repo quyết không đổi harness: body đã chạy trong `async def br_scenario()` nên `await` dùng được sẵn. Lỗi do AI viết `asyncio.run(...)`, mà lệnh này không chạy được bên trong vòng lặp async đang chạy.
+
+Lỗi `docker run` ở lượt trước là do Docker Desktop mất các image `bloodyroar-test-runner:4`, `bloodyroar-test-runner-python:4`, `bloodyroar-lint-runner:1`. Chủ repo đã build lại theo `docs/RUNBOOK.md`.
+
+**Lệnh kiểm**
+- Test đỏ trước khi sửa:
+  - `testgen-scenario.test.ts` "runs async Python calls with await and still refuses other asyncio use" dùng body giống log F1. Body đó phải qua và có `return await (service.transcribe(data))`; `asyncio.create_subprocess_exec` vẫn ra `SCENARIO_BODY`.
+  - `analyze-bug.db.test.ts`: prompt PYTEST có câu mới, prompt VITEST không có.
+- `bun run typecheck`, `bun run lint`: sạch.
+- `apps/web` `bun run test`: 1523 pass, 3 skip, 0 fail.
+- `apps/worker` `bun run test`: 356 pass, 1 fail. Đó là test sandbox "malformed patches return the normal patch error", hỏng từ trước.
+
+**Deploy**
+- Push fast-forward `ea73782a..ea0b1738` lên `demo/kihodev` và nhánh fix. Không có migration mới.
+- Watcher deploy lúc 13:58:51, `done` lúc 13:59:37.
+- `deployed-sha` = `ea0b173882bb10881fbbccec649edbed15020cfe`, `git status` của `demo-run` rỗng.
+- launchd: web PID 66407, worker PID 66416. Domain trả `401`.
+- Trước lần deploy này, watcher có hai lần fetch GitHub bị timeout mạng. Lần deploy này fetch bình thường.
+
+**Sample 30 trên bản nháp `cmxpncyvu000iwhube7fplsxg` (không publish)**
+- Generate tests (14:07): ĐẠT. Cả 6 probe ra `DONE`.
+  - AI viết thẳng `await service.transcribe(...)` và không còn `asyncio`.
+  - Kết quả hiện ra: "now None → should be 32" và "now None → should be 48".
+  - Log web không có dòng `Probe rejected` nào.
+- Write tests (EX-1 = `32`, EX-2 = `48`, current `None`): ĐẠT.
+  - Lượt `cmxpsk78u0025uwvvq1hbwjhc` ra `DONE` từ 07:10:53 tới 07:12:29 UTC, khoảng 1,5 phút.
+  - Có 2 test đã kiểm chứng: EX-1 "1-second PCM WAV decode uses 32-token budget" và EX-2 "4-second PCM WAV decode uses 48-token budget". Cả hai đều "Reproduces the bug" (Now: None).
+  - Hai test chưa được duyệt, vì chủ repo không yêu cầu bước Approve.
+- Log static check của worker: không có dòng "Generated test failed the static check" nào. Cả hai test đều qua static check.
+- Lỗi mới thấy, chưa sửa:
+  - Worker log `warn`: planner trả `boundary.threshold` dạng số, schema đòi chuỗi ("candidates.N.boundary.threshold: Expected string, received number"), nên SC-1, SC-2, SC-3, SC-4, SC-6 bị loại.
+  - Trang báo coverage 1/3 tiêu chí, "2 verified · 8 need your answer", dưới mục tiêu 8–15 test.
+
 ## Việc còn lại
 
-- Quyết cách cho probe Python gọi được hàm async (xem Log F1).
-- Tìm vì sao sandbox của worker demo báo "Dependency install failed: Run 'docker run --help'" và "Snapshot dependency cache preparation failed" với sample 30.
+- Planner: nhận `boundary.threshold` dạng số (ép sang chuỗi) hoặc nói rõ trong prompt, để không mất ứng viên boundary.
 - Bản nháp `cmxpncyvu000iwhube7fplsxg` (ví "Em Xiuuu") để lại trên demo, chưa publish.
 - Ngoài phạm vi, chưa sửa: M5 (networkx timeout khi quét), brief AI soạn 0 ví dụ, source cũ vẫn `ATTACHED` khi thay source.
 - Chủ repo quyết (mục 7 kế hoạch): issue `cmxpj9zgl0007i8j9ppre57tf` đang publish trên demo; CORS R2 còn `http://localhost:4010`; 3 attachment `PENDING` mồ côi; có mở PR vào `main` không.

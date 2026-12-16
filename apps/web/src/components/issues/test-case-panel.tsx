@@ -239,8 +239,10 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
     try {
       const { confirmPlanExpected } = await graphqlRequest<{ confirmPlanExpected: PlanPayload }>(CONFIRM_PLAN, { issueId, planId: planView?.id, candidateId, expected });
       setPlanView(readPlan(confirmPlanExpected));
+      return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save the expected value.");
+      return false;
     } finally { setGenerating(false); }
   };
   const recoveryId = run?.status === "NEEDS_INFO" && savedBrief && "version" in savedBrief ? readGenerationJson<Array<{ exampleId: string }>>(run.needsInfo)?.find((item) => savedBrief.examples.some((example) => example.id === item.exampleId))?.exampleId : undefined;
@@ -333,6 +335,16 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
     const tests = testCases.filter((c) => c.criterionRef && ids.has(c.criterionRef) && (c.isApproved || drafts.includes(c)));
     return { index: i + 1, text, tests };
   });
+  const canExtendBrief = savedBrief && "version" in savedBrief && savedBrief.examples.length < 5;
+  const addForCriterion = ({ index, text }: { index: number; text: string }) => {
+    if (canExtendBrief) {
+      setFocus({ index, text });
+      setEditingChecks(true);
+    } else {
+      setManualOpen(true);
+      setShowDetails(true);
+    }
+  };
   const approveSelected = async () => {
     const failed: string[] = [];
     for (const c of selected) {
@@ -397,7 +409,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         </div>
         <ul className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)]">{drafts.map((c) => {
           const seed = exampleFor(c.criterionRef);
-          const derived = readGenerationJson<{ example?: { call: Parameters<typeof targetLabel>[0]; expected: string }; plan?: { hypothesis: string } }>(c.validation);
+          const derived = readGenerationJson<{ example?: { call: Parameters<typeof targetLabel>[0]; expected: string }; plan?: { hypothesis?: string } }>(c.validation);
           const example = seed ?? derived?.example;
           const callText = example && ("call" in example ? targetLabel(example.call) : example.input);
           return <li key={c.id} className="flex items-start gap-3.5 px-4 py-3.5">
@@ -411,7 +423,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
               </p>
               <details className="mt-1 text-xs">
                 <summary className="min-h-8 cursor-pointer py-1 text-[var(--link)]">Details</summary>
-                {derived?.plan && <p className="mb-2 text-[var(--ink-2)]">What it checks: {derived.plan.hypothesis}</p>}
+                {derived?.plan?.hypothesis && <p className="mb-2 text-[var(--ink-2)]">What it checks: {derived.plan.hypothesis}</p>}
                 {c.testCode && <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded border border-[var(--line)] p-2">{c.testCode}</pre>}
               </details>
             </div>
@@ -433,14 +445,13 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         </div>
       </div>}
 
-      {stage && coverage.length > 0 && (() => {
+      {stage && coverage.length > 0 && !planView?.report.criteria?.length && (() => {
         const covered = coverage.filter((row) => row.tests.length).length;
         const rows = <ul className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)]">{coverage.map((row) => <li key={row.index} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
           {row.tests.length ? <Check aria-label="Has a test" className="h-4 w-4 shrink-0 text-[var(--ok)]" /> : <span aria-label="No test yet" className="inline-flex h-4 w-4 shrink-0 items-center justify-center"><span className="h-2 w-2 rounded-full bg-[var(--warn)]" /></span>}
           <span className="min-w-0 flex-1"><span className="mono mr-1.5 text-[var(--ink-3)]">{row.index}</span>{row.text}</span>
           {row.tests.length ? <span className="mono text-xs text-[var(--ink-3)]">{row.tests.map((c) => c.criterionRef).join(", ")}</span>
-            : savedBrief && "version" in savedBrief && savedBrief.examples.length < 5 ? <Button type="button" variant="outline" size="sm" className="h-11" onClick={() => { setFocus({ index: row.index, text: row.text }); setEditingChecks(true); }}>Add tests</Button>
-            : <Button type="button" variant="link" className="h-11 px-0" onClick={() => { setManualOpen(true); setShowDetails(true); }}>Add a test manually</Button>}
+            : <Button type="button" variant={canExtendBrief ? "outline" : "link"} size="sm" className="h-11" onClick={() => addForCriterion(row)}>{canExtendBrief ? "Add tests" : "Add a test manually"}</Button>}
         </li>)}</ul>;
         return <section aria-labelledby="coverage-heading" className="mt-5">
           <div className="mb-2 flex items-baseline justify-between gap-3"><h3 id="coverage-heading" className="text-[15px] font-semibold">Acceptance criteria</h3><span className="mono text-xs text-[var(--ink-3)]">{covered}/{coverage.length} covered</span></div>
@@ -458,7 +469,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         setManual({ ...emptyDraft, title: `${exampleId} expected result`, description: `Check the expected result for ${exampleId}. Your code returns ${measured?.received ?? "an unknown value"}. This note does not create a runnable test or approve the expected result.`, given: candidate?.condition ?? `The local setup for ${exampleId}`, when: candidate ? targetLabel(candidate.target) : `Run the reported steps for ${exampleId}`, then: `Expected ${measured?.clientActual ?? "the confirmed result"}. Check the required type and value.` });
         setManualOpen(true); setShowDetails(true);
       }} />}
-      {verifiedFlow && planView && !activeRun && <CoveragePlanCard view={planView} busy={generating || cancelling} onConfirm={confirmExpected} onGenerate={canGenerate ? () => void generate() : undefined} />}
+      {verifiedFlow && planView && !activeRun && <CoveragePlanCard key={planView.id} view={planView} onAdd={addForCriterion} busy={generating || cancelling} onConfirm={confirmExpected} onGenerate={canGenerate ? () => void generate() : undefined} />}
 
       {loadingVerifiedCases && (verifiedCasesLoadFailed
         ? <div className="mt-3 flex items-center gap-2 text-sm text-[var(--bad)]" role="alert">

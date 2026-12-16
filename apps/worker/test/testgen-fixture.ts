@@ -2,9 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { expect, test } from "bun:test";
 import { prisma } from "@bloody-roar/database";
-import { BugBrief, briefHash } from "@bloody-roar/shared/testgen";
+import { BugBrief, briefHash, hasStableEvidence } from "@bloody-roar/shared/testgen";
+import { runTestGeneration } from "../src/jobs/testgen";
 import { command } from "../src/runner/command";
+import { runInSandbox } from "../src/runner/sandbox";
+import { bandDescription, bandFile, bandSeed, bandSources, capacityPlan, feeDescription, feeFile, feeSources, searchDescription, searchFile, searchSources } from "./testgen-plan-fixtures";
 import type { JobContext } from "../src/runtime/scheduler";
 
 const security = { securityStatus: "PASSED" as const, contentHash: "b".repeat(64), securityReport: { version: "a".repeat(64), contentHash: "b".repeat(64), complete: true, findings: [], engines: { gitleaks: "fixture", clamav: "fixture" }, issues: [], scanMs: 1 } };
@@ -132,3 +136,52 @@ export function plannerAI(plans: unknown | (() => unknown)) {
   };
   return { complete, requests };
 }
+
+const dockerTestsEnabled = Boolean(process.env.TEST_DATABASE_URL && process.env.DOCKER_TESTS);
+
+export type Fixture = Awaited<ReturnType<typeof coverageFixture>>;
+
+export const searchFixture = () => coverageFixture({
+  files: { [searchFile]: searchSources.baseline }, description: searchDescription + "\nReviewed oracle src/search.ts#firstIndex: indexOf($1, $2)",
+  seeds: [
+    { id: "EX-1", kind: "bug", call: { file: searchFile, export: "firstIndex", args: ["[1,2,2,2,3,4]", "2"] }, expected: "1" },
+    { id: "EX-2", kind: "guard", call: { file: searchFile, export: "firstIndex", args: ["[1,3,5]", "3"] }, expected: "1" },
+  ],
+});
+export const feeFixture = () => coverageFixture({
+  files: { [feeFile]: feeSources.baseline }, description: feeDescription + '\nReviewed oracle src/fees.ts#computeFee: if(eq($2, "VIP"), floor($1 * 100 / 10000), max(floor($1 * 250 / 10000), 50))',
+  seeds: [{ id: "EX-1", kind: "bug", call: { file: feeFile, export: "computeFee", args: ["1000", '"VIP"'] }, expected: "10" }],
+});
+export const bandFixture = () => coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription + "\nReviewed oracle src/band.ts#band: floor($1 / 7) * 7", seeds: [bandSeed] });
+
+export const casesOf = (fixture: Fixture) => prisma.testCase.findMany({ where: { issueId: fixture.issue.id }, orderBy: [{ criterionRef: "asc" }, { id: "asc" }] });
+export const refs = async (fixture: Fixture) => (await casesOf(fixture)).map((row) => row.criterionRef).sort();
+
+export async function failingOn(fixture: Fixture, name: string, source: string, file: string) {
+  const cases = await casesOf(fixture);
+  const { storagePath } = await fixture.archive(name, { [file]: source });
+  const run = await runInSandbox({ snapshotPath: storagePath, framework: "VITEST", installCommand: "", files: cases.map((row) => ({ id: row.id, path: row.testFilePath!, code: row.testCode! })) });
+  expect(run.results).toHaveLength(cases.length);
+  return cases.filter((row) => run.results.find((item) => item.testCaseId === row.id)?.status === "failed").map((row) => row.criterionRef).sort();
+}
+
+export const capacityTest = (total: number) =>
+  test.skipIf(!dockerTestsEnabled)(`runner capacity: ${total} distinct cases through batches, probes and the confirmation run (capacity only, not planner quality)`, async () => {
+    const fixture = await bandFixture();
+    try {
+      const run = await fixture.queue();
+      const started = Date.now();
+      await runTestGeneration(fixture.ctx, plannerAI(capacityPlan(total - 1, total === 5 ? "low" : "critical")).complete);
+      const seconds = Math.round((Date.now() - started) / 1000);
+      const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: run.id } });
+      const cases = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id } });
+      const batches = Math.ceil((total - 1) / 10);
+      console.log(`CAPACITY total=${total} status=${result.status} error=${result.error ?? "-"} cases=${cases.length} sandboxRuns=${result.sandboxRuns} (probes ${total - 1}, batches ${batches}) calls=${result.calls} promptTokens=${result.promptTokens} completionTokens=${result.completionTokens} seconds=${seconds}`);
+      expect(result, result.error ?? "").toMatchObject({ status: "DONE", calls: 1 });
+      expect(cases).toHaveLength(total);
+      expect(new Set(cases.map((row) => row.criterionRef)).size).toBe(total);
+      expect(cases.every((row) => hasStableEvidence(row, fixture.hash, fixture.sha256))).toBe(true);
+      expect(result.sandboxRuns).toBe(2 + (total - 1) + 2 * batches);
+      expect((result.examples as { status: string }[]).filter((item) => item.status === "verified")).toHaveLength(total);
+    } finally { await fixture.cleanup(); }
+  }, 3_000_000);

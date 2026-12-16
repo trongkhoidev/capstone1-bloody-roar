@@ -242,6 +242,7 @@ jobs:
           bun run test --update-timings --timings=.bun-test-timings/next/${{ matrix.shard }}.json \
             $(jq -r '.[${{ matrix.shard }} - 1].files[] | "./" + .' shards.json)
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: worker-timings-${{ matrix.shard }}
           path: apps/worker/.bun-test-timings/next/${{ matrix.shard }}.json
@@ -253,7 +254,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "${{ needs.worker-shard.result }}" = success
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
@@ -266,6 +266,7 @@ jobs:
           jq -r '.files | keys[]' ran/*.json | sort > ran.txt
           (cd apps/worker && ls test/*.test.ts) | sort > expected.txt
           diff expected.txt ran.txt
+      - run: test "${{ needs.worker-shard.result }}" = success
 
   worker-timings:
     needs: worker-shard

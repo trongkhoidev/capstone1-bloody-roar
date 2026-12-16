@@ -12,7 +12,7 @@ describe("settlement split preview", () => {
   it("shows the counterparty the exact split before Accept", () => {
     panel(["acceptSettlement"], 5000);
     const summary = screen.getByRole("group", { name: "Proposed settlement" });
-    expect(summary.textContent).toContain("Client gets back 50% of the escrow");
+    expect(summary.textContent).toContain("Client share: 50% of the bounty (unused fee is refunded)");
     expect(summary.textContent).toContain("Client receives66.55 mUSDC");
     expect(summary.textContent).toContain("Developer receives60.5 mUSDC");
     expect(summary.textContent).toContain("Platform fee6.05 mUSDC");
@@ -36,5 +36,10 @@ describe("settlement split preview", () => {
     expect(preview).toContain("Platform fee12.1 mUSDC");
     fireEvent.change(screen.getByLabelText("Client share (%)"), { target: { value: "150" } });
     expect(screen.queryByRole("group", { name: "Settlement preview" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Propose settlement" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Client share (%)"), { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Propose settlement" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Client share (%)"), { target: { value: "30" } });
+    expect(screen.getByRole("button", { name: "Propose settlement" })).toBeEnabled();
   });
 });

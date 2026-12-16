@@ -29,7 +29,7 @@ function SplitSummary({ label, clientBps, principalRaw, decimals, symbol }: { la
   const rows = [["Client receives", split.client], ["Developer receives", split.developer], ["Platform fee", split.fee]] as const;
   return (
     <div role="group" aria-label={label} style={{ width: "100%", fontSize: 12 }}>
-      <p style={{ margin: "0 0 4px", fontWeight: 600 }}>{label}: Client gets back {clientBps / 100}% of the escrow</p>
+      <p style={{ margin: "0 0 4px", fontWeight: 600 }}>{label}: Client share: {clientBps / 100}% of the bounty (unused fee is refunded)</p>
       <dl style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", margin: 0 }}>
         {rows.map(([name, raw]) => <div key={name} style={{ display: "flex", gap: 4 }}><dt className="mut">{name}</dt><dd className="mono" style={{ margin: 0 }}>{formatTokenAmount(raw, decimals)} {symbol}</dd></div>)}
       </dl>
@@ -63,7 +63,7 @@ export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWo
         )}
         {actions.map((action) => {
           const reason = available?.find((item) => item.action === action.action)?.reasonDisabled ?? null;
-          const disabled = isWorking || Boolean(reason);
+          const disabled = isWorking || Boolean(reason) || (action.needsPercent === true && !validPreview);
           return (
             <div key={action.flag} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               {action.needsPercent && <input className="inp" type="number" min={0} max={100} step="0.01" style={{ height: 32, width: 90, fontSize: 12 }} value={percent} onChange={(e) => setPercent(e.target.value)} aria-label="Client share (%)" />}

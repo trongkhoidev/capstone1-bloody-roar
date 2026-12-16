@@ -38,8 +38,57 @@ describe("coverage plan card", () => {
     const visible = container.cloneNode(true) as HTMLElement;
     visible.querySelectorAll("details").forEach((item) => item.remove());
     expect(visible.textContent).not.toMatch(/hypothesis|oracle|derivation|discrimination|obligation|SC case/i);
-    expect(screen.getByText("Requirements with no test yet")).toBeVisible();
+    expect(visible.textContent).not.toMatch(/Files not read|Only 12|ran once|property testing|we aim for/);
+    expect(screen.getByText("Requirements with no test yet")).not.toBeVisible();
     expect(screen.getByText(/we aim for/)).toHaveTextContent("Severity high: we aim for 15–30 tests.");
+  });
+  it("groups editable values by question and keeps diagnostics collapsed", async () => {
+    const data = view();
+    data.plan.clientSummary = "Kiểm tra mức phí VIP.";
+    data.plan.questions = [{ id: "Q-1", text: "Mức phí này đúng chưa?", rows: [
+      { call: 'computeFee(5000, "VIP")', proposed: "50" }, { call: 'computeFee(0, "VIP")', proposed: "0" },
+    ] }];
+    data.plan.candidates.forEach(item => { item.criterion = 1; });
+    data.report.criteria = [{ index: 1, text: "VIP được miễn phí", cases: ["EX-1"], status: "pending_behavior_review" }];
+    data.report.diagnostics = ["OUTPUT_TRUNCATED"];
+    const confirm = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(<CoveragePlanCard view={data} busy={false} onConfirm={confirm} />);
+    expect(screen.getByText(data.plan.clientSummary)).toBeVisible();
+    expect(screen.getByRole("table")).toHaveTextContent("EX-1");
+    expect(screen.getByText("Mức phí này đúng chưa?")).toBeVisible();
+    expect(container.querySelectorAll("form")).toHaveLength(1);
+    expect(screen.getByText("OUTPUT_TRUNCATED")).not.toBeVisible();
+    expect(container.querySelector("details")).not.toHaveAttribute("open");
+    fireEvent.change(screen.getByLabelText("Expected result for SC-2"), { target: { value: "49" } });
+    fireEvent.click(screen.getByRole("button", { name: "Đúng, thêm 2 test" }));
+    await waitFor(() => expect(confirm.mock.calls).toEqual([["SC-2", "49"], ["SC-3", "0"]]));
+  });
+  it("uses measured totals when the planner's second sentence counts discarded proposals", () => {
+    const data = view();
+    data.plan.clientSummary = "Phí bị tính sai. Kế hoạch có 18 kiểm thử mới.";
+    data.report.verified = 4;
+    render(<CoveragePlanCard view={data} busy={false} onConfirm={vi.fn()} />);
+    expect(screen.getByText("Phí bị tính sai.")).toBeVisible();
+    expect(screen.getByText("4 test đã chạy ổn định.")).toBeVisible();
+    expect(screen.queryByText(/18 kiểm thử/)).toBeNull();
+  });
+  it("groups legacy suggestions, ignores unrelated question rows and stops at a failed confirmation", async () => {
+    const data = view();
+    const candidate = data.plan.candidates[0]!;
+    data.plan.candidates = Array.from({ length: 7 }, (_, index) => ({
+      ...candidate, id: `SC-${index + 1}`, target: call(String(index)),
+    }));
+    data.review.decisions = data.plan.candidates.map(({ id }) => ({ id, status: "needs_confirmation", proposed: "50" }));
+    const confirm = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const { container, rerender } = render(<CoveragePlanCard view={data} busy={false} onConfirm={confirm} />);
+    expect(container.querySelectorAll("form")).toHaveLength(1);
+    expect(screen.getAllByRole("textbox")).toHaveLength(5);
+    fireEvent.click(screen.getByText("Confirm 5 values"));
+    await waitFor(() => expect(confirm.mock.calls).toEqual([["SC-1", "50"], ["SC-2", "50"]]));
+    data.plan.questions = [{ id: "Q-1", text: "Unrelated", rows: [{ call: 'computeFee(0, "VIP")', proposed: "900" }] }];
+    rerender(<CoveragePlanCard view={data} busy={false} onConfirm={confirm} />);
+    expect(screen.queryByText("Unrelated")).toBeNull();
+    expect(screen.getByLabelText("Expected result for SC-1")).toHaveValue("50");
   });
   it("keeps verified, waiting, unconfirmed and not-run counts apart and says it is not line coverage", () => {
     render(<CoveragePlanCard view={view()} busy={false} onConfirm={vi.fn()} />);
@@ -63,13 +112,14 @@ describe("coverage plan card", () => {
     await waitFor(() => expect(confirm).toHaveBeenCalledWith("SC-3", "0"));
   });
 
-  it("explains a boundary gap and never prints undefined when no value is proposed", () => {
+  it("lets the client answer boundary cases and keeps the reason in technical details", () => {
     const data = view();
     data.review.decisions = [{ id: "SC-2", status: "needs_info", reason: "BOUNDARY_SOURCE_UNVERIFIED", proposed: "50" }, { id: "SC-3", status: "needs_info", reason: "BOUNDARY_UNITS_UNBOUND" }];
     const { container } = render(<CoveragePlanCard view={data} busy={false} onConfirm={vi.fn()} />);
     expect(container.textContent).not.toContain("undefined");
-    expect(screen.getByText(/Is the expected result 50\? The boundary rule is not quoted from your brief/)).toBeTruthy();
-    expect(screen.getByText(/What is the expected result\? Your brief does not tie the boundary value to its units/)).toBeTruthy();
+    expect(screen.getByLabelText("Expected result for SC-2")).toHaveValue("50");
+    expect(screen.getByLabelText("Expected result for SC-3")).toHaveValue("");
+    expect(screen.getByText(/SC-3 · Your brief does not tie the boundary value to its units/).closest("details")).toBeTruthy();
   });
 
   it("offers one button to generate the cases that wait, and hides it when nothing waits or generation is unavailable", () => {

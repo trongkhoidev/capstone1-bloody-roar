@@ -95,7 +95,7 @@ try {
   if (await ui.exited !== 0) throw new Error("E32/E34 UI tests failed");
   const sourceSecurity = Bun.spawn(["bun", "x", "playwright", "test", "--config", "ui-e2e/source-security.config.ts"], { cwd: "apps/web", env: { ...env, NODE_ENV: "test" }, stdout: "inherit", stderr: "inherit" });
   if (await sourceSecurity.exited !== 0) throw new Error("Source security UI tests failed");
-  summary = process.env.E2E_UI_ONLY === "1" ? "UI scenarios passed (E32, E34, E55)" : "E2E scenarios passed (E1–E34)";
+  summary = process.env.E2E_UI_ONLY === "1" ? `UI scenarios passed (${uiFiles.length} files in ui-e2e)` : "E2E scenarios passed (E1–E34)";
 } catch (error) {
   summary = error instanceof Error ? error.message : "Harness failed";
   process.exitCode = 1;

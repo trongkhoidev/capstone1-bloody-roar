@@ -1,0 +1,115 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { prisma } from "@bloody-roar/database";
+import { assertTestDatabase } from "@bloody-roar/database/test-guard";
+import { runDisputeAnalysis } from "@bloody-roar/shared/dispute/analyze";
+
+const models = { flash: "fake-flash", pro: "fake-pro", gemini: "fake-gemini" };
+const evidence = {
+  issueId: "task", disputeId: crypto.randomUUID(), content: "<evidence>same evidence</evidence>",
+  criterionIds: ["AC-1"], knownEvidenceIds: new Set(["task"]),
+};
+const original = { DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY, GEMINI_API_KEYS: process.env.GEMINI_API_KEYS };
+beforeAll(() => {
+  if (process.env.TEST_DATABASE_URL) assertTestDatabase(process.env.DATABASE_URL);
+  process.env.DEEPSEEK_API_KEY = "fake-secret";
+  process.env.GEMINI_API_KEYS = "fake-google";
+});
+afterAll(async () => {
+  for (const [key, value] of Object.entries(original)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  if (process.env.TEST_DATABASE_URL) await prisma.aILog.deleteMany({ where: { disputeId: evidence.disputeId } });
+});
+
+type Request = { model: string; messages: { content: string }[]; reasoning_effort?: string };
+const answer = (model: string) => ({
+  summary: `An independent assessment of the delivery by ${model === models.flash ? "first" : "second"} reader.`,
+  suggestedClientBps: 2500, confidenceScore: 0.75,
+  findings: ["task", "invented"].map(evidenceId => ({ evidenceType: "TASK", evidenceId, side: "CLIENT", finding: "The task describes the change." })),
+  criteria: [{ id: "AC-1", verdict: "met", evidenceIds: ["task", "invented"], note: "Done" }],
+  integrityConcerns: [], missingEvidence: [], reasoning: "The delivered changes meet most of the described requirements.",
+  agreement: [], disagreements: [], questionsForAdmin: [],
+});
+
+function analyze(reply: (model: string) => unknown = answer) {
+  const requests: Request[] = [];
+  const fetcher = async (_url: unknown, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body)) as Request;
+    requests.push(request);
+    const result = reply(request.model);
+    if (result instanceof Response) return result;
+    return Response.json({ choices: [{ message: { content: typeof result === "string" ? result : JSON.stringify(result) } }] });
+  };
+  return { requests, result: runDisputeAnalysis(evidence, { models, timeoutMs: 5000, fetcher: fetcher as typeof fetch }) };
+}
+
+test("reviewers see identical evidence and the judge sees only anonymous, verified reviews", async () => {
+  const { result, requests } = analyze(model => ({
+    ...answer(model), reasoning: `According to ${model}, the patch implements most of the requested changes.`,
+  }));
+  const report = await result;
+  expect(report).toMatchObject({ version: 2, degraded: false, final: { provider: "deepseek", model: models.pro } });
+  expect(requests.map(r => r.model)).toEqual([models.flash, models.gemini, models.pro]);
+  expect(requests[0]!.messages).toEqual(requests[1]!.messages);
+  expect(requests[2]!.reasoning_effort).toBe("high");
+  const judge = JSON.stringify(requests[2]!.messages);
+  for (const expected of ["same evidence", "Reviewer A", "Reviewer B", "first reader", "second reader"]) expect(judge).toContain(expected);
+  for (const hidden of [...Object.values(models), "invented"]) expect(judge).not.toContain(hidden);
+  expect(report.findings.map(f => f.evidenceId)).toEqual(["task"]);
+  expect(report.reviews[0]!.report?.criteria[0]!.evidenceIds).toEqual(["task"]);
+});
+
+const failure = () => new Response("fake-google fake-secret", { status: 403 });
+test("one failed reviewer yields a degraded report with a masked error", async () => {
+  const report = await analyze(model => model === models.gemini ? failure() : answer(model)).result;
+  expect(report.degraded).toBe(true);
+  expect(report.reviews[1]?.report).toBeNull();
+  expect(report.reviews[1]?.error).toContain("[REDACTED]");
+  expect(JSON.stringify(report)).not.toMatch(/fake-google|fake-secret/);
+});
+
+test("both reviewers failing skips the judge", async () => {
+  const { result, requests } = analyze(failure);
+  await expect(result).rejects.toThrow();
+  expect(requests).toHaveLength(2);
+});
+
+test("judge failure rejects the analysis", async () => {
+  await expect(analyze(model => model === models.pro ? failure() : answer(model)).result).rejects.toThrow();
+});
+
+test.each([-1, 10001, 1.5])("rejects invalid judge split %d after one retry", async suggestedClientBps => {
+  const { result, requests } = analyze(model => model === models.pro ? { ...answer(model), suggestedClientBps } : answer(model));
+  await expect(result).rejects.toThrow();
+  expect(requests.filter(r => r.model === models.pro)).toHaveLength(2);
+});
+
+test("retries bad JSON and incomplete or duplicate criterion coverage once", async () => {
+  let first = true;
+  const { result, requests } = analyze(model => {
+    const report = answer(model);
+    if (model === models.gemini) return { ...report, criteria: [...report.criteria, ...report.criteria] };
+    if (first) { first = false; return "invalid"; }
+    return report;
+  });
+  expect((await result).degraded).toBe(true);
+  expect(requests).toHaveLength(5);
+});
+
+test("a busy reviewer gets one more try before the report degrades", async () => {
+  let busy = 1;
+  const { result, requests } = analyze(model => model === models.gemini && busy-- > 0
+    ? Response.json({ error: { code: 503, message: "high demand" } }, { status: 503 })
+    : answer(model));
+  expect(await result).toMatchObject({ degraded: false });
+  expect(requests.map(r => r.model)).toEqual([models.flash, models.gemini, models.gemini, models.pro]);
+});
+
+test("a reviewer that stays busy degrades the report after two tries", async () => {
+  const { result, requests } = analyze(model => model === models.gemini
+    ? Response.json({ error: { code: 429, message: "quota" } }, { status: 429 })
+    : answer(model));
+  expect(await result).toMatchObject({ degraded: true });
+  expect(requests.filter(r => r.model === models.gemini)).toHaveLength(2);
+});

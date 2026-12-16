@@ -23,7 +23,7 @@ For every criterion in <criteria> give exactly one entry with its id, a verdict 
 Reply with json only, in this exact shape:
 {"criteria":[{"id":"<criterion id>","verdict":"met","evidence":[{"file":"src/fee.ts","line":12,"note":"..."}]}],"risks":[{"severity":"low","note":"..."}],"summary":"..."}`;
 
-const tag = (name: string, value: string) => `<${name}>\n${value.replace(new RegExp(`</${name}`, "gi"), `<\\/${name}`)}\n</${name}>`;
+export const tag = (name: string, value: string) => `<${name}>\n${value.replace(new RegExp(`</${name}`, "gi"), `<\\/${name}`)}\n</${name}>`;
 
 export function buildReviewMessages(input: { issue: string; criteria: string; tests: string; results: string; lint: string; flags: string; patch: string }): AIMessage[] {
   const patch = input.patch.length > REVIEW_PATCH_LIMIT ? `${input.patch.slice(0, REVIEW_PATCH_LIMIT)}\n[patch truncated at ${REVIEW_PATCH_LIMIT} characters]` : input.patch;

@@ -1,5 +1,6 @@
 "use client";
 
+import type { runDisputeAnalysis } from "@bloody-roar/shared/dispute/analyze";
 import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -24,16 +25,80 @@ const EVIDENCE_QUERY = `query AdminEvidence($issueId: ID!) { evidenceFiles(issue
 const BAN_USER = `mutation BanUser($input: BanUserInput!) { banUser(input: $input) { id isBanned } }`;
 const UNBAN_USER = `mutation UnbanUser($userId: ID!) { unbanUser(userId: $userId) { id isBanned } }`;
 const DRAFT_RULING = `mutation DraftRuling($issue: ID!, $kind: RulingDraftKind!, $bps: Int!, $rationale: String!) { draftRuling(issueId: $issue, kind: $kind, clientBps: $bps, rationale: $rationale) { decisionHash safeTransactionJson } }`;
-const ANALYZE_DISPUTE = `mutation AnalyzeDispute($issueId: String!) { analyzeDispute(issueId: $issueId) { id status aiReport aiConfidenceScore suggestedClientBps } }`;
+const ANALYZE_DISPUTE = `mutation AnalyzeDispute($issueId: String!) { analyzeDispute(issueId: $issueId) { id aiStatus } }`;
 const HIDE_ISSUE = `mutation HideIssue($issue: ID!, $reason: String!) { adminHideIssue(issueId: $issue, reason: $reason) }`;
 const UNHIDE_ISSUE = `mutation UnhideIssue($issue: ID!) { adminUnhideIssue(issueId: $issue) }`;
 
 type AdminStats = { users: number; openTasks: number; activeTasks: number; completedTasks: number; openDisputes: number; completedBounties: Array<{ symbol: string; amount: number }> };
 type AdminUser = { id: string; name?: string | null; walletAddress: string; role: string; isGithubVerified: boolean; githubUsername?: string | null; isBanned: boolean; bannedReason?: string | null; createdAt: string };
-// Short AI summary from the stored report; the full report stays behind the details toggle.
-function aiSummary(raw?: string | null): string | null {
-  if (!raw) return null;
-  try { const summary = (JSON.parse(raw) as { summary?: unknown }).summary; return typeof summary === "string" ? summary : null; } catch { return null; }
+type Report = Awaited<ReturnType<typeof runDisputeAnalysis>>;
+const pendingAnalysis = (dispute: AdminDispute) => dispute.aiStatus === "QUEUED" || dispute.aiStatus === "ANALYZING";
+
+function parseReport(raw: string): Partial<Report> | null {
+  try {
+    const report = JSON.parse(raw);
+    return typeof report?.summary === "string" ? report : null;
+  } catch {
+    return null;
+  }
+}
+
+function DisputeReport({ dispute }: { dispute: AdminDispute }) {
+  const report = dispute.aiReport ? parseReport(dispute.aiReport) : null;
+  const bps = report?.suggestedClientBps ?? dispute.suggestedClientBps;
+  const confidence = report?.confidenceScore ?? dispute.aiConfidenceScore;
+  const reviews = report?.version === 2 ? report.reviews ?? [] : [];
+  const labels = ["A", "B"] as const;
+  const columns = labels.map(label => reviews.find(r => r.label === label)?.report?.criteria ?? []);
+  const ids = [...new Set(columns.flat().map(item => item.id))];
+  if (!report && !dispute.aiStatus && bps == null) return null;
+  return <section aria-label="AI dispute analysis" className="space-y-3 break-words rounded-md border border-[var(--line)] bg-[var(--surface-2)] p-3 text-sm text-[var(--ink-2)]">
+    {dispute.aiStatus && dispute.aiStatus !== "COMPLETED" && <p role="status" className="text-xs font-medium">
+      AI analysis · {dispute.aiStatus}{report && " · Showing previous report"}
+    </p>}
+    {bps != null && <div className="flex flex-wrap items-center gap-3 text-xs">
+      <strong className="text-[var(--ink)]">AI suggestion</strong>
+      <span className="mono">{(bps / 100).toFixed(2)}% client</span>
+      <span className="mono">{((10000 - bps) / 100).toFixed(2)}% developer</span>
+      {confidence != null && <span className="mono">{Math.round(confidence * 100)}% confidence</span>}
+      {report?.degraded && <Badge variant="warning">One reviewer missing</Badge>}
+    </div>}
+    {report && <>
+      <p>{report.summary}</p>
+      {report.reasoning && <p>{report.reasoning}</p>}
+      {!!report.findings?.length && <ul className="list-disc space-y-1 pl-5">{report.findings.map((item, index) =>
+        <li key={index}><span>{item.finding}</span> <span className="mono text-xs text-[var(--ink-3)]">{item.evidenceType} {item.evidenceId}</span></li>)}</ul>}
+      {ids.length > 0 && <div className="overflow-x-auto">
+        <table className="w-full table-fixed text-left text-xs">
+          <thead><tr><th className="w-1/4 py-2">Criterion</th>{labels.map(label => <th key={label}>Reviewer {label}</th>)}</tr></thead>
+          <tbody>{ids.map(id => <tr key={id} className="border-t border-[var(--line)] align-top">
+            <th scope="row" className="mono py-2 pr-2">{id}</th>
+            {columns.map((column, index) => {
+              const criterion = column.find(item => item.id === id);
+              return <td key={labels[index]} className="py-2 pr-2">{criterion
+                ? <><strong className="capitalize">{criterion.verdict.replace("_", " ")}</strong><p>{criterion.note}</p></>
+                : "Unavailable"}</td>;
+            })}
+          </tr>)}</tbody>
+        </table>
+      </div>}
+      {!!report.disagreements?.length && <div className="space-y-2">
+        <h4 className="font-semibold">Disagreements</h4>
+        {report.disagreements.map((item, index) => <div key={index}>
+          <strong>{item.topic}</strong>
+          <p>Reviewer A · {item.reviewerA}</p><p>Reviewer B · {item.reviewerB}</p>
+          <p>Judge’s resolution · <span>{item.resolution}</span></p>
+        </div>)}
+      </div>}
+      {([["Agreement", report.agreement], ["Questions for admin", report.questionsForAdmin], ["Missing evidence", report.missingEvidence]] as const)
+        .map(([title, items]) => items?.length ? <div key={title}><h4 className="font-semibold">{title}</h4>
+          <ul className="list-disc pl-5">{items.map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null)}
+      {reviews.map(review => <details key={review.label}>
+        <summary className="cursor-pointer text-xs font-medium">Reviewer {review.label} · Raw review</summary>
+        <pre className="mono mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(review, null, 2)}</pre>
+      </details>)}
+    </>}
+  </section>;
 }
 
 type AdminDispute = { escrowPhase?: string | null; rulingOpensAt?: string | null; rulingClosesAt?: string | null; id: string; issueId: string; status: string; reason: string; aiReport?: string | null; aiConfidenceScore?: number | null; aiStatus?: string | null; suggestedClientBps?: number | null; proposedClientBps?: number | null; finalClientBps?: number | null; challengeDeadline?: string | null; createdAt: string };
@@ -91,6 +156,25 @@ export function AdminView() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not load administrator data."); }
     finally { setLoading(false); }
   }, [setError]);
+
+  useEffect(() => {
+    if (user?.role !== "ADMIN" || !disputes.some(pendingAnalysis)) return;
+    const controller = new AbortController();
+    let fetching = false;
+    const timer = window.setInterval(async () => {
+      if (fetching) return;
+      fetching = true;
+      try {
+        const result = await graphqlRequest<{ adminDisputes: AdminDispute[] }>(ADMIN_DISPUTES, {}, controller.signal);
+        if (!controller.signal.aborted) setDisputes(result.adminDisputes);
+      } catch {
+        if (!controller.signal.aborted) setError("Could not refresh dispute analysis.");
+      } finally {
+        fetching = false;
+      }
+    }, 5000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [disputes, user, setError]);
 
   const loadReports = useCallback(async (after?: string) => {
     try {
@@ -182,7 +266,7 @@ export function AdminView() {
     setWorking(dispute.id); setError(null); setNotice(null);
     try {
       await graphqlRequest(ANALYZE_DISPUTE, { issueId: dispute.issueId });
-      setNotice("AI evidence report saved. Review it before drafting a ruling.");
+      setNotice("AI analysis queued.");
       await load(search.trim());
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not analyze dispute evidence."); }
     finally { setWorking(null); }
@@ -255,11 +339,8 @@ export function AdminView() {
             const tooEarly = opensAt && opensAt.getTime() > Date.now();
             const closed = closesAt && closesAt.getTime() <= Date.now();
             return <article key={dispute.id} className="space-y-3 p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div><p className="font-medium">Dispute · {dispute.status.replaceAll("_", " ")}</p><p className="mt-1 text-xs text-[hsl(var(--foreground-muted))]">{dispute.reason}</p></div><Link href={`/issues/${dispute.issueId}`} className="inline-flex shrink-0 items-center gap-1 text-xs text-[hsl(var(--ring))]">Task <ExternalLink className="h-3 w-3" /></Link></div>
-              {dispute.suggestedClientBps != null && <p className="rounded-md bg-[hsl(var(--background-secondary))] p-2.5 text-xs">AI suggestion (reference only): <strong>{(dispute.suggestedClientBps / 100).toFixed(2)}% client</strong>{dispute.aiConfidenceScore != null && <span className="text-[hsl(var(--foreground-muted))]"> · {Math.round(dispute.aiConfidenceScore * 100)}% confidence</span>}</p>}
-              {aiSummary(dispute.aiReport) && <p className="text-xs text-[hsl(var(--foreground-muted))]">AI summary: {aiSummary(dispute.aiReport)}</p>}
-              {dispute.aiStatus && <p className="text-xs text-[hsl(var(--foreground-muted))]">AI status: {dispute.aiStatus}</p>}
-              {dispute.aiReport && <details className="rounded-md border border-[hsl(var(--border))] p-3"><summary className="cursor-pointer text-xs font-medium">Review AI evidence report</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-4 text-[hsl(var(--foreground-muted))]">{(() => { try { return JSON.stringify(JSON.parse(dispute.aiReport), null, 2); } catch { return dispute.aiReport; } })()}</pre></details>}
-              <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={working === dispute.id} onClick={() => void analyzeDispute(dispute)}><Sparkles />{dispute.aiReport ? "Reanalyze evidence" : "Analyze evidence with AI"}</Button><Button size="sm" variant="outline" disabled={working === dispute.issueId} onClick={() => void loadEvidence(dispute.issueId)}><FileText />Evidence files</Button></div>
+              <DisputeReport dispute={dispute} />
+              <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={working === dispute.id || dispute.aiStatus === "QUEUED"} onClick={() => void analyzeDispute(dispute)}><Sparkles />{dispute.aiReport ? "Re-run AI analysis" : "Queue AI analysis"}</Button><Button size="sm" variant="outline" disabled={working === dispute.issueId} onClick={() => void loadEvidence(dispute.issueId)}><FileText />Evidence files</Button></div>
               {(evidence[dispute.issueId] ?? []).map((view) => <div key={view.id} className="rounded-md border border-[hsl(var(--border))] p-2.5 text-xs"><p className="font-medium">{view.side} · {view.manifestHash.slice(0, 12)}…</p><ul className="mt-1 space-y-1">{view.files.map((file) => <li key={file.downloadUrl}><a className="text-[hsl(var(--ring))] underline" href={file.downloadUrl}>{file.name}</a> <span className="font-mono text-[10px]">{file.sha256.slice(0, 12)}…</span></li>)}{view.files.length === 0 && <li>No files</li>}</ul></div>)}
               {dispute.challengeDeadline && <p className="text-[10px] text-[hsl(var(--foreground-subtle))]">Challenge deadline: {new Date(dispute.challengeDeadline).toLocaleString()}</p>}
               {kind && <div className="space-y-2">

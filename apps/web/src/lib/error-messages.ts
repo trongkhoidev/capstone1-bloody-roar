@@ -38,6 +38,7 @@ const MESSAGES: Record<string, string> = {
   SETTLEMENT_PENDING: "A settlement proposal is already waiting for an answer.",
   NO_PENDING_SETTLEMENT: "There is no settlement proposal to answer.",
   NOTHING_TO_CLAIM: "There are no funds to claim.",
+  PARTY_SUSPENDED: "This reservation can't be funded because the client or developer is suspended.",
   REVIEW_WINDOW_CLOSED: "The review period has ended.",
   REVIEW_WINDOW_NOT_REACHED: "The review period has not ended yet.",
   SUBMISSION_NOT_DRAFT: "This draft was already sent. Refresh the page.",

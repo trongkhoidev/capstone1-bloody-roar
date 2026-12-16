@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { AdminView } from "../components/admin/admin-view";
 
@@ -46,3 +46,47 @@ it.each([
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("mutation DraftRuling"), expect.objectContaining({ kind })));
   },
 );
+
+it("renders version 2 and legacy reports and polls pending disputes until completion", async () => {
+  vi.useFakeTimers();
+  try {
+    const report = {
+      version: 2, summary: "Reviewers assessed the delivery", suggestedClientBps: 3250, confidenceScore: 0.82,
+      degraded: true, findings: [], missingEvidence: ["Test logs"], questionsForAdmin: ["Was the patch reproduced?"],
+      disagreements: [{ topic: "Coverage", reviewerA: "Complete", reviewerB: "Partial", resolution: "Check the boundary cases" }],
+      reviews: [
+        { label: "A", report: { criteria: [{ id: "AC-1", verdict: "met", note: "CSV exported" }] } },
+        { label: "B", report: null, error: "Unavailable" },
+      ],
+    };
+    let polls = 0;
+    request.mockReset().mockImplementation(async (query: string) => {
+      if (query.includes("AdminDisputes")) {
+        polls++;
+        return { adminDisputes: [
+          { id: "d1", issueId: "i1", reason: "First dispute", status: "OPEN", aiStatus: polls === 1 ? "QUEUED" : polls === 2 ? "ANALYZING" : "COMPLETED",
+            aiReport: polls > 2 ? JSON.stringify(report) : null },
+          { id: "d2", issueId: "i2", reason: "Second dispute", status: "OPEN", aiReport: JSON.stringify({ summary: "Earlier report", findings: [{ finding: "Legacy finding" }] }) },
+        ] };
+      }
+      return { adminStats: { users: 0, openTasks: 0, activeTasks: 0, completedTasks: 0, openDisputes: 2, completedBounties: [] }, adminUsers: [], adminIssues: [], adminReports: [] };
+    });
+    await act(async () => { render(<AdminView />); });
+    expect(screen.getByText("Earlier report")).toBeInTheDocument();
+    expect(screen.getByText("Legacy finding")).toBeInTheDocument();
+    expect(screen.getByText(/QUEUED/)).toBeInTheDocument();
+    expect(screen.getByText("Queue AI analysis")).toBeDisabled();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(screen.getByText(/ANALYZING/)).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    for (const text of ["Reviewers assessed the delivery", "One reviewer missing", "Reviewer A", "Reviewer B", "AC-1", "CSV exported",
+      "Check the boundary cases", "Test logs", "Was the patch reproduced?", "32.50% client", "67.50% developer", "82% confidence"]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+    expect(screen.getAllByText("Re-run AI analysis")).toHaveLength(2);
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(polls).toBe(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});

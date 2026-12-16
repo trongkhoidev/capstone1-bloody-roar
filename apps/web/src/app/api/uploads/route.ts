@@ -252,7 +252,7 @@ export async function GET(request: Request) {
       credential: { select: { evidencePublic: true, status: true } },
       issue: { select: ISSUE_SELECT },
       conversation: { include: { issue: true, application: true, participants: true } },
-      message: { select: { issue: { select: ISSUE_SELECT }, conversation: { include: { issue: true, application: true, participants: true } } } },
+      message: { select: { isDeleted: true, issue: { select: ISSUE_SELECT }, conversation: { include: { issue: true, application: true, participants: true } } } },
     },
   });
   if (!attachment || !key.startsWith(`${attachment.uploaderId}/`)) {
@@ -262,6 +262,8 @@ export async function GET(request: Request) {
   if (attachment.status === "PENDING" && user?.id !== attachment.uploaderId) {
     return NextResponse.json({ error: "File not found" }, { status: 404 });
   }
+
+  if (attachment.message?.isDeleted && user?.role !== "ADMIN") return NextResponse.json({ error: "File not found" }, { status: 404 });
 
   if (attachment.purpose === "SOURCE") return NextResponse.json({ error: "Use the reviewed source snapshot download" }, { status: 403 });
 

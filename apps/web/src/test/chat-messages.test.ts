@@ -40,6 +40,7 @@ function fakeDb({ issue = openIssue, text = "hello" }: { issue?: Record<string, 
       count: vi.fn((_args: unknown) => Promise.resolve(3)),
     },
     issue: { findUnique: vi.fn((_args: unknown) => Promise.resolve(issue)) },
+    notification: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
   };
   return { ...db, $transaction: vi.fn(async (fn) => fn(db)) };
 }

@@ -1342,6 +1342,7 @@ model ConversationParticipant {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   role ParticipantRole
   lastReadAt DateTime?
+  clearedAt DateTime?
   joinedAt DateTime @default(now())
   @@id([conversationId, userId])
   @@index([userId])

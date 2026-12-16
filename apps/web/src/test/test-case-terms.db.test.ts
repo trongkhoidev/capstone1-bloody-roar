@@ -148,6 +148,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("select requires an approved exe
     const deadline = new Date(Date.now() + 30 * 86400_000).toISOString();
     const result = await execute(SELECT, { user: client, db: prisma }, { issue: issueId, application: applicationId, deadline });
     expect(result.errors?.[0]?.extensions?.code).not.toBe("NO_EXECUTABLE_TESTS");
+    expect(result.errors?.[0]?.extensions?.code).not.toBe("TEST_NEEDS_STRICT_HELPER");
   }, 60_000);
   const LOOSE_CODE = 'import { expect, it } from "vitest";\nit("[TC:{{ID}}]", () => { expect(fee(100)).toBe(__BR_EXPECT__); });';
   const selectWith = async (criteria: { title: string; testCode?: string }[]) => {

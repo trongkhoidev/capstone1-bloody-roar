@@ -32,6 +32,9 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 const configuredAppUrl = process.env.NEXT_PUBLIC_APP_URL || `http://localhost:${port}`;
 const appUrl = authUri(configuredAppUrl);
 process.env.NEXT_PUBLIC_APP_URL = configuredAppUrl;
+const demoAuth = process.env.DEMO_USER && process.env.DEMO_PASS
+  ? `Basic ${Buffer.from(`${process.env.DEMO_USER}:${process.env.DEMO_PASS}`).toString("base64")}`
+  : null;
 
 // Initialize Next.js
 const app = next({ dev, hostname, port });
@@ -45,6 +48,12 @@ app.prepare().then(async () => {
   const httpServer = createServer(async (req, res) => {
     const parsedUrl = parse(req.url!, true);
     const { pathname } = parsedUrl;
+
+    if (demoAuth && pathname !== "/api/webhooks/github" && req.headers.authorization !== demoAuth) {
+      res.writeHead(401, { "WWW-Authenticate": 'Basic realm="Bloody-Roar demo"' });
+      res.end();
+      return;
+    }
 
     if (pathname === "/api/notifications/events" && req.method === "GET") {
       const token = tokenFromCookieHeader(req.headers.cookie ?? null);

@@ -98,8 +98,8 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
   const [runReload, setRunReload] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   const [planView, setPlanView] = useState<PlanView | null>(null);
-  const isBugWithSource = category === "BUG_FIX" && source?.status === "READY";
-  const verifiedFlow = owner && issueStatus === "OPEN" && isBugWithSource && Boolean(source.framework);
+  const isBugWithSource = category === "BUG_FIX" && source?.status === "READY" && Boolean(source.framework);
+  const verifiedFlow = owner && issueStatus === "OPEN" && isBugWithSource;
   const activeRun = verifiedFlow && (run?.status === "QUEUED" || run?.status === "RUNNING");
   const canGenerate = Boolean(savedBrief && ("version" in savedBrief ? savedBrief.examples.flatMap((example) => targetFiles(example.call)) : savedBrief.focusFiles).every((path) => source?.fileTree?.some((file) => file.path === path)));
   const completedRunId = verifiedFlow && (run?.status === "DONE" || run?.status === "NEEDS_INFO" || run?.status === "FAILED") ? run.id : null;
@@ -239,8 +239,10 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
     try {
       const { confirmPlanExpected } = await graphqlRequest<{ confirmPlanExpected: PlanPayload }>(CONFIRM_PLAN, { issueId, planId: planView?.id, candidateId, expected });
       setPlanView(readPlan(confirmPlanExpected));
+      return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save the expected value.");
+      return false;
     } finally { setGenerating(false); }
   };
   const recoveryId = run?.status === "NEEDS_INFO" && savedBrief && "version" in savedBrief ? readGenerationJson<Array<{ exampleId: string }>>(run.needsInfo)?.find((item) => savedBrief.examples.some((example) => example.id === item.exampleId))?.exampleId : undefined;
@@ -333,6 +335,16 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
     const tests = testCases.filter((c) => c.criterionRef && ids.has(c.criterionRef) && (c.isApproved || drafts.includes(c)));
     return { index: i + 1, text, tests };
   });
+  const canExtendBrief = savedBrief && "version" in savedBrief && savedBrief.examples.length < 5;
+  const addForCriterion = ({ index, text }: { index: number; text: string }) => {
+    if (canExtendBrief) {
+      setFocus({ index, text });
+      setEditingChecks(true);
+    } else {
+      setManualOpen(true);
+      setShowDetails(true);
+    }
+  };
   const approveSelected = async () => {
     const failed: string[] = [];
     for (const c of selected) {
@@ -342,6 +354,10 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
     if (failed.length) setError(`Could not approve: ${failed.join(", ")}. Review those tests and try again.`);
   };
 
+  const textOnlyOpen = owner && issueStatus === "OPEN" && !verifiedFlow;
+  const draftButton = () => <Button size="sm" variant="outline" disabled={generating} onClick={(event) => { if (testCases.some((item) => item.source === "AI" && !item.isApproved)) { confirmTrigger.current = event.currentTarget; setConfirm({ kind: "regenerate" }); } else void generate(); }}><Sparkles className="mr-2 h-4 w-4" />{generating ? "Generating…" : t(testCases.length ? "regenerateTextCriteria" : "draftTextCriteria")}</Button>;
+  const lockedReason = () => !source ? t("stepNoSource") : source.status === "FAILED" ? t("stepFixSource") : source.status !== "READY" ? t("stepWaitSource") : t("sourceFramework");
+
   if (loading) return <section className="h-24 animate-pulse rounded-xl bg-[hsl(var(--muted))]" aria-label="Loading acceptance criteria" />;
   if (!owner && testCases.length === 0 && !loadFailed) return null;
 
@@ -350,7 +366,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 id="test-case-heading" tabIndex={-1} className="font-semibold">{category === "BUG_FIX" ? "Automated checks" : "Acceptance criteria"}</h2><p className="mt-1 text-xs leading-5 text-[hsl(var(--foreground-muted))]">{category === "BUG_FIX" ? "Runs on every submission before you pay." : "Specific checks help both sides agree on what counts as complete."}</p></div>
         <div className="flex flex-wrap gap-2">
-          {owner && issueStatus === "OPEN" && !verifiedFlow && <Button size="sm" variant="outline" disabled={generating} onClick={(event) => { if (testCases.some((item) => item.source === "AI" && !item.isApproved)) { confirmTrigger.current = event.currentTarget; setConfirm({ kind: "regenerate" }); } else void generate(); }}><Sparkles className="mr-2 h-4 w-4" />{generating ? "Generating…" : source?.status !== "READY" ? t(testCases.length ? "regenerateTextCriteria" : "draftTextCriteria") : testCases.length ? "Regenerate drafts" : "Generate with AI"}</Button>}
+          {textOnlyOpen && category !== "BUG_FIX" && draftButton()}
         </div>
       </div>
       {confirm && <div role="group" aria-label={confirm.kind === "regenerate" ? "Confirm regeneration" : "Confirm deletion"} onKeyDownCapture={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeConfirm(); } }} className="mt-3 rounded-lg border border-[var(--warn)] bg-[var(--warn-bg)] p-3 text-sm text-[var(--ink)]">
@@ -358,15 +374,16 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         <div className="mt-2 flex gap-2"><Button type="button" variant="outline" ref={cancelConfirm} onClick={closeConfirm}>Cancel</Button><Button type="button" variant={confirm.kind === "delete" ? "destructive" : "outline"} onClick={() => { const target = confirm; setConfirm(null); if (target.kind === "regenerate") void generate(); else { void remove(target.id); document.getElementById("test-case-heading")?.focus(); } }}>{confirm.kind === "regenerate" ? "Confirm regenerate" : "Confirm delete"}</Button></div>
       </div>}
       {owner && issueStatus === "OPEN" && category === "BUG_FIX" && <ol className="mt-3 flex flex-wrap gap-2" aria-label="Setup steps">
-        {["Add source", "Describe the expected result", "Approve tests"].map((label, i) => <li key={label} aria-current={i === stepAt ? "step" : undefined} className={`flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3 text-[13px] ${i === stepAt ? "bg-[var(--sunk)] font-semibold text-[var(--ink)]" : i < stepAt ? "text-[var(--ok)]" : "text-[var(--ink-3)]"}`}>
+        {["Source", "Confirm", "Approve"].map((label, i) => <li key={label} aria-current={i === stepAt ? "step" : undefined} className={`flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3 text-[13px] ${i === stepAt ? "bg-[var(--sunk)] font-semibold text-[var(--ink)]" : i < stepAt ? "text-[var(--ok)]" : "text-[var(--ink-3)]"}`}>
           <span className={`mono inline-flex h-[22px] w-[22px] items-center justify-center rounded-full text-xs ${i === stepAt ? "bg-[var(--cta)] text-[var(--cta-ink)]" : i < stepAt ? "bg-[var(--ok-bg)]" : "border border-[var(--line-2)]"}`}>{i < stepAt ? "✓" : i + 1}</span>{label}
         </li>)}
       </ol>}
+      {owner && issueStatus === "OPEN" && category === "BUG_FIX" && stepAt === 0 && <p role="status" className="mt-2 text-sm text-[var(--ink-2)]">{lockedReason()}</p>}
       {sourceSlot && (source?.status === "READY" ? <details className="mt-4 rounded-lg bg-[var(--ok-bg)] text-sm text-[var(--ok)]">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-3.5 [&::-webkit-details-marker]:hidden"><Check aria-hidden className="h-4 w-4" /><span><b>Source is ready</b>{source.framework && ` · ${source.framework.toLowerCase()}`} · <span className="mono">{source.fileTree?.length ?? 0}</span> files</span><span className="ml-auto underline">Replace</span></summary>
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-3.5 [&::-webkit-details-marker]:hidden"><Check aria-hidden className="h-4 w-4" /><span><b>Source is ready</b>{source.framework && ` · ${source.framework.toLowerCase()}`} · {plural(source.fileTree?.length ?? 0, "file")}</span><span className="ml-auto underline">Replace</span></summary>
         <div className="border-t border-[var(--line)] bg-[var(--surface)] p-3.5 text-[var(--ink)]">{sourceSlot}</div>
       </details> : <div data-setup="source" className="mt-4">{sourceSlot}</div>)}
-      {owner && issueStatus === "OPEN" && source?.status !== "READY" && <p className="mt-2 text-xs text-[var(--ink-3)]">{t("textOnlyExplanation")}</p>}
+      {textOnlyOpen && category !== "BUG_FIX" && <p className="mt-2 text-xs text-[var(--ink-3)]">{t("textOnlyExplanation")}</p>}
       {canCheckScope && scope && <div className="space-y-1 p-4 text-xs" aria-live="polite">
         {scope.status === "AI_UNAVAILABLE" ? <p>AI is unavailable, try again later</p> : <>
           {scope.difficulty && <p>Difficulty: {scope.difficulty}</p>}
@@ -378,39 +395,44 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
       </div>}
 
       {verifiedFlow && runLoaded && !activeRun && !loadingVerifiedCases && !stage && <div className="mt-5">
+        <h3 className="mb-1 text-[15px] font-semibold">Generate and verify executable tests</h3>
+        <p className="mb-3 text-[13px] text-[var(--ink-2)]">AI reads your bounty, runs your code and lists the tests it will write. You confirm the list, then approve the tests.</p>
         <ExpectedResultStep key={`${savedBrief && "version" in savedBrief ? savedBrief.expectedResult ?? "" : legacyBrief?.expected ?? ""}:${focus?.index ?? ""}`} issueId={issueId} issue={issue ?? { description: "", imageCount: 0, skills: [] }} fileCount={source.fileTree?.length ?? 0}
-          stored={savedBrief && "version" in savedBrief ? savedBrief : null} legacy={legacyBrief} needsInfo={runNeedsInfo} recoveryId={recoveryId} focus={focus} onConfirmed={onBriefConfirmed} onStatus={onNextStep}
+          stored={savedBrief && "version" in savedBrief ? savedBrief : null} legacy={legacyBrief} needsInfo={runNeedsInfo} recoveryId={recoveryId} focus={focus} autoStart={source.id ? `${source.id}:${source.attempt ?? 0}` : undefined} onConfirmed={onBriefConfirmed} onStatus={onNextStep}
           onCancelFocus={() => { setFocus(null); setEditingChecks(false); }}
           onManual={() => setManualOpen(true)} onUseSaved={canGenerate && savedBrief && !generating ? () => void generate() : undefined} />
       </div>}
       {stage === "review" && <div className="mt-5 space-y-3.5">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div><h3 className="text-[15px] font-semibold">{plural(drafts.length, "test")} {drafts.length === 1 ? "is" : "are"} ready for your review</h3><p className="text-[13px] text-[var(--ink-2)]">Each one ran on your current code. A correct fix must pass all of them.</p></div>
+          <div><h3 className="text-[15px] font-semibold">{plural(drafts.length, "test")} {drafts.length === 1 ? "is" : "are"} ready for your review</h3><p className="text-[13px] text-[var(--ink-2)]">A correct fix must pass all of them.</p></div>
           <Button type="button" variant="link" className="h-11 px-0" onClick={() => { setManualOpen(true); setShowDetails(true); }}>Add a test manually</Button>
         </div>
         <ul className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)]">{drafts.map((c) => {
           const seed = exampleFor(c.criterionRef);
-          const derived = readGenerationJson<{ example?: { call: Parameters<typeof targetLabel>[0]; expected: string }; plan?: { hypothesis: string } }>(c.validation);
+          const derived = readGenerationJson<{ example?: { call: Parameters<typeof targetLabel>[0]; expected: string }; plan?: { hypothesis?: string } }>(c.validation);
           const example = seed ?? derived?.example;
           const callText = example && ("call" in example ? targetLabel(example.call) : example.input);
           return <li key={c.id} className="flex items-start gap-3.5 px-4 py-3.5">
             <label className="-m-3 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"><input type="checkbox" aria-label={c.title} checked={!unchecked[c.id]} onChange={() => setUnchecked((old) => ({ ...old, [c.id]: !old[c.id] }))} className="h-[18px] w-[18px] accent-[var(--ink)]" /></label>
             <div className="min-w-0 flex-1">
-              <p className="font-semibold">{c.title}</p>
-              {callText && <p className="mono mt-1 text-xs text-[var(--ink-2)]">{callText}</p>}
-              {derived?.plan && <p className="mt-1 text-xs text-[var(--ink-2)]">What it checks: {derived.plan.hypothesis}</p>}
-              <p className="mt-1.5 flex flex-wrap items-center gap-3 text-xs">
-                <span className="text-[var(--bad)]">Now: {readGenerationJson<{ evidence?: string }>(c.validation)?.evidence ?? "—"}</span>
+              <p className="flex flex-wrap items-center gap-2"><span className="font-semibold">{c.title}</span><span className="whitespace-nowrap rounded-full bg-[var(--sunk)] px-2 py-0.5 text-[10px] text-[var(--ink-2)]">{c.expectBaseFail ? "Reproduces the bug" : "Protects working code"}</span></p>
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                {callText && <span className="mono text-[var(--ink-2)]">{callText}</span>}
                 {example && <span className="text-[var(--ok)]">Expected: {example.expected}</span>}
-                <button type="button" className="min-h-11 text-[var(--link)] hover:underline" onClick={() => setShowDetails((open) => !open)}>View code</button>
+                <span className="text-[var(--bad)]">Now: {readGenerationJson<{ evidence?: string }>(c.validation)?.evidence ?? "—"}</span>
               </p>
+              <details className="mt-1 text-xs">
+                <summary className="min-h-8 cursor-pointer py-1 text-[var(--link)]">Details</summary>
+                {derived?.plan?.hypothesis && <p className="mb-2 text-[var(--ink-2)]">What it checks: {derived.plan.hypothesis}</p>}
+                {c.testCode && <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded border border-[var(--line)] p-2">{c.testCode}</pre>}
+              </details>
             </div>
-            <span className="whitespace-nowrap rounded-full bg-[var(--ok-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--ok)]">{c.expectBaseFail ? "Reproduces the bug" : "Protects working code"}</span>
           </li>;
         })}</ul>
         <div className="flex flex-wrap items-center gap-4">
           <Button type="button" className="h-11 px-5" disabled={!selected.length || savingId !== null} aria-describedby="approve-hint" onClick={() => void approveSelected()}>Approve {plural(selected.length, "test")}</Button>
           <span id="approve-hint" className="text-[13px] text-[var(--ink-3)]">{selected.length ? "Developers see approved tests before they apply." : "Select at least one test to approve."}</span>
+          <button type="button" className="ml-auto min-h-11 text-[13px] text-[var(--link)] hover:underline" onClick={() => setShowDetails((open) => !open)}>{showDetails ? "Hide full list" : "Show full list"}</button>
         </div>
       </div>}
       {stage === "done" && <div className="mt-5 flex items-start gap-4">
@@ -423,17 +445,19 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         </div>
       </div>}
 
-      {stage && coverage.length > 0 && <section aria-labelledby="coverage-heading" className="mt-5">
-        <h3 id="coverage-heading" className="text-[15px] font-semibold">Acceptance criteria</h3>
-        <p className="mb-2 text-[13px] text-[var(--ink-2)]">Tests mapped to requirements in your description; behavior review is still pending.</p>
-        <ul className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)]">{coverage.map((row) => <li key={row.index} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
-          {row.tests.length ? <span aria-label="Mapped test, behavior review pending" className="text-xs text-[var(--ink-3)]">Pending review</span> : <span aria-label="No test yet" className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center"><span className="h-2 w-2 rounded-full bg-[var(--warn)]" /></span>}
+      {stage && coverage.length > 0 && !planView?.report.criteria?.length && (() => {
+        const covered = coverage.filter((row) => row.tests.length).length;
+        const rows = <ul className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)]">{coverage.map((row) => <li key={row.index} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
+          {row.tests.length ? <Check aria-label="Has a test" className="h-4 w-4 shrink-0 text-[var(--ok)]" /> : <span aria-label="No test yet" className="inline-flex h-4 w-4 shrink-0 items-center justify-center"><span className="h-2 w-2 rounded-full bg-[var(--warn)]" /></span>}
           <span className="min-w-0 flex-1"><span className="mono mr-1.5 text-[var(--ink-3)]">{row.index}</span>{row.text}</span>
-          {row.tests.length ? <span className="text-xs text-[var(--ink-3)]">{row.tests.map((c) => c.criterionRef).join(", ")}</span>
-            : savedBrief && "version" in savedBrief && savedBrief.examples.length < 5 ? <Button type="button" variant="outline" size="sm" className="h-11" onClick={() => { setFocus({ index: row.index, text: row.text }); setEditingChecks(true); }}>Add tests</Button>
-            : <Button type="button" variant="link" className="h-11 px-0" onClick={() => { setManualOpen(true); setShowDetails(true); }}>Add a test manually</Button>}
-        </li>)}</ul>
-      </section>}
+          {row.tests.length ? <span className="mono text-xs text-[var(--ink-3)]">{row.tests.map((c) => c.criterionRef).join(", ")}</span>
+            : <Button type="button" variant={canExtendBrief ? "outline" : "link"} size="sm" className="h-11" onClick={() => addForCriterion(row)}>{canExtendBrief ? "Add tests" : "Add a test manually"}</Button>}
+        </li>)}</ul>;
+        return <section aria-labelledby="coverage-heading" className="mt-5">
+          <div className="mb-2 flex items-baseline justify-between gap-3"><h3 id="coverage-heading" className="text-[15px] font-semibold">Acceptance criteria</h3><span className="mono text-xs text-[var(--ink-3)]">{covered}/{coverage.length} covered</span></div>
+          {covered === coverage.length ? <details><summary className="min-h-8 cursor-pointer py-1 text-[13px] text-[var(--ok)]">Every requirement has a test</summary>{rows}</details> : rows}
+        </section>;
+      })()}
 
       {verifiedFlow && runLoadFailed && <div className="mt-3 flex items-center gap-2 text-sm text-[var(--bad)]" role="alert">
         Could not load test generation progress. <Button type="button" variant="outline" size="sm" onClick={() => setRunReload((count) => count + 1)}><RefreshCw />Reload progress</Button>
@@ -445,7 +469,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         setManual({ ...emptyDraft, title: `${exampleId} expected result`, description: `Check the expected result for ${exampleId}. Your code returns ${measured?.received ?? "an unknown value"}. This note does not create a runnable test or approve the expected result.`, given: candidate?.condition ?? `The local setup for ${exampleId}`, when: candidate ? targetLabel(candidate.target) : `Run the reported steps for ${exampleId}`, then: `Expected ${measured?.clientActual ?? "the confirmed result"}. Check the required type and value.` });
         setManualOpen(true); setShowDetails(true);
       }} />}
-      {verifiedFlow && planView && !activeRun && <CoveragePlanCard view={planView} busy={generating || cancelling} onConfirm={confirmExpected} onGenerate={canGenerate ? () => void generate() : undefined} />}
+      {verifiedFlow && planView && !activeRun && <CoveragePlanCard key={planView.id} view={planView} onAdd={addForCriterion} busy={generating || cancelling} onConfirm={confirmExpected} onGenerate={canGenerate ? () => void generate() : undefined} />}
 
       {loadingVerifiedCases && (verifiedCasesLoadFailed
         ? <div className="mt-3 flex items-center gap-2 text-sm text-[var(--bad)]" role="alert">
@@ -454,7 +478,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         : <p role="status" className="mt-3 text-sm text-[var(--ink-3)]">Loading verified tests…</p>)}
       {!hideCriteria && showList && <>
 
-      {owner && issueStatus === "OPEN" && (!verifiedFlow || manualOpen) && <details className="group mt-4 rounded-lg border border-[hsl(var(--border))]" open={verifiedFlow || testCases.length === 0}>
+      {owner && issueStatus === "OPEN" && (!verifiedFlow ? category !== "BUG_FIX" : manualOpen) && <details className="group mt-4 rounded-lg border border-[hsl(var(--border))]" open={verifiedFlow}>
         <summary className="cursor-pointer select-none px-3.5 py-2.5 text-sm font-medium">+ Add a criterion</summary>
         <form className="space-y-3 border-t border-[hsl(var(--border))] p-3.5" onSubmit={(event) => { event.preventDefault(); void create(); }}>
           <label className="block text-xs font-medium">Title<input className={`${fieldClass} mt-1`} aria-label="New criterion title" placeholder="e.g. Wallet connects on mobile" required minLength={4} maxLength={160} value={manual.title} onChange={(event) => setManual({ ...manual, title: event.target.value })} /></label>
@@ -463,8 +487,8 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
           <div className="flex items-center justify-between gap-3"><label className="flex items-center gap-2 text-xs font-medium">Priority<select className={`${fieldClass} w-auto`} aria-label="New criterion priority" value={manual.priority} onChange={(event) => setManual({ ...manual, priority: event.target.value as TestCaseDraft["priority"] })}><option value="CRITICAL">Critical</option><option value="NORMAL">Normal</option><option value="LOW">Low</option></select></label><Button type="submit" size="sm" disabled={creating}><Plus />Add criterion</Button></div>
         </form>
       </details>}
-      {owner && issueStatus === "OPEN" && testCases.some((c) => c.testCode) && <Button type="button" variant="outline" className="mt-3" onClick={() => void rerun()}><Play />Run base check again</Button>}
-      {testCases.length === 0 && !loadFailed ? verifiedFlow ? null : <p className="mt-4 rounded-lg bg-[hsl(var(--background-secondary))] p-4 text-sm text-[hsl(var(--foreground-muted))]">No acceptance criteria have been added yet.</p> : testCases.length > 0 ? <div className="mt-4 divide-y divide-[hsl(var(--border))]">
+      {owner && issueStatus === "OPEN" && testCases.some((c) => c.testCode && c.baseStatus && (!baseVerified(c) || (c.expectBaseFail && c.baseFailureKind == null))) && <Button type="button" variant="outline" className="mt-3" onClick={() => void rerun()}><Play />Run base check again</Button>}
+      {testCases.length === 0 && !loadFailed ? verifiedFlow || category === "BUG_FIX" ? null : <p className="mt-4 rounded-lg bg-[hsl(var(--background-secondary))] p-4 text-sm text-[hsl(var(--foreground-muted))]">No acceptance criteria have been added yet.</p> : testCases.length > 0 ? <div className="mt-4 divide-y divide-[hsl(var(--border))]">
         {shown.map((testCase, position) => {
           const editing = editingId === testCase.id && draft;
           const validation = readGenerationJson<{ evidence?: string; rerun?: string }>(testCase.validation);
@@ -472,38 +496,51 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
           const needsBaseRecheck = testCase.expectBaseFail && testCase.baseStatus === "failed" && testCase.baseFailureKind == null;
           const group = obligationOf(testCase.validation);
           const heading = planView && position > 0 && group !== obligationOf(shown[position - 1]!.validation) && <h4 className="pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-[var(--ink-3)]">{planView.plan.obligations.find((item) => item.id === group)?.text ?? "Your confirmed examples"}</h4>;
-          return <Fragment key={testCase.id}>{position === 0 && planView && <h4 className="pb-1 text-xs font-semibold uppercase tracking-wide text-[var(--ink-3)]">{planView.plan.obligations.find((item) => item.id === group)?.text ?? "Your confirmed examples"}</h4>}{heading}<article className="py-4 first:pt-0 last:pb-0">
+          return <Fragment key={testCase.id}>{position === 0 && planView && <h4 className="pb-1 text-xs font-semibold uppercase tracking-wide text-[var(--ink-3)]">{planView.plan.obligations.find((item) => item.id === group)?.text ?? "Your confirmed examples"}</h4>}{heading}<article className="py-3 first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">{testCase.title}</h3><span className="rounded-full bg-[hsl(var(--background-secondary))] px-2 py-0.5 text-[10px] text-[hsl(var(--foreground-muted))]">{testCase.priority.toLowerCase()}{testCase.isEdgeCase ? " · edge case" : ""}</span><span className={`rounded-full px-2 py-0.5 text-[10px] ${testCase.isApproved ? "bg-[var(--ok-bg)] text-[var(--ok)]" : "bg-[var(--warn-bg)] text-[var(--warn)]"}`}>{testCase.isApproved ? "Approved" : "Draft"}</span></div>
-                {!editing && <p className="mt-1 text-xs leading-5 text-[hsl(var(--foreground-muted))]">{testCase.description}</p>}
-                {!editing && <PlanDetails validation={testCase.validation} expectBaseFail={testCase.expectBaseFail} />}
+              <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">{testCase.title}</h3><span className={`rounded-full px-2 py-0.5 text-[10px] ${testCase.isApproved ? "bg-[var(--ok-bg)] text-[var(--ok)]" : "bg-[var(--warn-bg)] text-[var(--warn)]"}`}>{testCase.isApproved ? "Approved" : "Draft"}</span>{testCase.testCode && <span className="rounded-full bg-[var(--sunk)] px-2 py-0.5 text-[10px] text-[var(--ink-2)]">Automated</span>}{(testCase.priority === "CRITICAL" || testCase.isEdgeCase) && <span className="rounded-full bg-[var(--sunk)] px-2 py-0.5 text-[10px] text-[var(--ink-2)]">{[testCase.priority === "CRITICAL" && "critical", testCase.isEdgeCase && "edge case"].filter(Boolean).join(" · ")}</span>}</div>
+                {!editing && <p className="mt-1 line-clamp-2 text-xs leading-5 text-[var(--ink-2)]">{testCase.description}</p>}
+                {needsBaseRecheck && <p className="mt-1 text-xs text-[var(--warn)]">Base check needs a rerun</p>}
+                {testCase.testCode && testCase.baseStatus && !needsBaseRecheck && !baseVerified(testCase) && <p className="mt-1 text-xs text-[var(--warn)]">{testCase.expectBaseFail && testCase.baseFailureKind ? `Fails for the wrong reason: ${testCase.baseFailureKind}` : "Base check did not match the expected result"}</p>}
               </div>
               {owner && issueStatus === "OPEN" && !editing && <div className="flex shrink-0 gap-1"><Button type="button" size="sm" variant="ghost" aria-label={`Edit ${testCase.title}`} onClick={() => { setEditingId(testCase.id); setDraft({ title: testCase.title, description: testCase.description, given: testCase.given, when: testCase.when, then: testCase.bddThen, isEdgeCase: testCase.isEdgeCase, priority: testCase.priority }); }}><Pencil className="h-3.5 w-3.5" /></Button><Button type="button" size="sm" variant="ghost" disabled={savingId === testCase.id} onClick={(event) => { if (testCase.isApproved) { confirmTrigger.current = event.currentTarget; setConfirm({ kind: "delete", id: testCase.id, title: testCase.title }); } else void remove(testCase.id); }}>Delete</Button>{!testCase.isApproved && <Button type="button" size="sm" variant="outline" disabled={savingId === testCase.id || testCase.approvalEligible === false || Boolean(testCase.testCode && !baseVerified(testCase))} title={testCase.testCode && !baseVerified(testCase) ? (testCase.expectBaseFail && testCase.baseFailureKind ? `Fails for the wrong reason: ${testCase.baseFailureKind}` : "Base verification required before approval") : undefined} onClick={() => void approve(testCase)}><Check className="mr-1 h-3.5 w-3.5" />Approve</Button>}</div>}
             </div>
 
-            {testCase.testCode && <details className="my-3 rounded border border-[var(--line)] p-3"><summary>Executable test · base: {needsBaseRecheck ? "needs recheck" : (testCase.baseStatus ?? "not verified")}{testCase.baseFailureKind && ` (${testCase.baseFailureKind})`} · expected: {testCase.expectBaseFail ? "failed" : "passed"}{testCase.looseComparison && " · loose comparison"}</summary>
+            {!editing && <details className="mt-2 text-xs">
+              <summary className="min-h-8 cursor-pointer py-1 text-[var(--link)]">Details</summary>
+              <PlanDetails validation={testCase.validation} expectBaseFail={testCase.expectBaseFail} />
+              <dl className="mt-2 grid gap-2 sm:grid-cols-3"><Criterion label="Given" value={testCase.given} /><Criterion label="When" value={testCase.when} /><Criterion label="Then" value={testCase.bddThen} /></dl>
+              {testCase.criterionRef && evidence && testCase.approvalEligible !== false && validation?.rerun !== "budget" && <p className="mt-2 break-words rounded-md bg-[var(--ok-bg)] p-2 text-[var(--ok)]">
+                {testCase.criterionRef} · On current code: {evidence} · {testCase.expectBaseFail ? "fails as expected" : "passes as expected"}
+              </p>}
+            {testCase.testCode && <details className="mt-2 rounded border border-[var(--line)] p-3"><summary>Executable test · base: {needsBaseRecheck ? "needs recheck" : (testCase.baseStatus ?? "not verified")}{testCase.baseFailureKind && ` (${testCase.baseFailureKind})`} · expected: {testCase.expectBaseFail ? "failed" : "passed"}{testCase.looseComparison && " · loose comparison"}</summary>
               {owner && issueStatus === "OPEN" ? <div className="mt-2 space-y-2">
                 <input aria-label={`Test path ${testCase.title}`} className={fieldClass} value={codeDrafts[testCase.id]?.path ?? testCase.testFilePath ?? ""} onChange={(e) => setCodeDrafts((d) => ({ ...d, [testCase.id]: { code: d[testCase.id]?.code ?? testCase.testCode!, path: e.target.value, expectBaseFail: d[testCase.id]?.expectBaseFail ?? testCase.expectBaseFail ?? true } }))} />
                 <textarea aria-label={`Test code ${testCase.title}`} rows={12} className={`${fieldClass} font-mono`} value={codeDrafts[testCase.id]?.code ?? testCase.testCode} onChange={(e) => setCodeDrafts((d) => ({ ...d, [testCase.id]: { code: e.target.value, path: d[testCase.id]?.path ?? testCase.testFilePath!, expectBaseFail: d[testCase.id]?.expectBaseFail ?? testCase.expectBaseFail ?? true } }))} />
                 <Button type="button" disabled={savingId === testCase.id || !codeDrafts[testCase.id]} onClick={() => void saveCode(testCase)}><Save />Save test code</Button>
               </div> : <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap text-xs">{testCase.testCode}</pre>}
             </details>}
+            </details>}
             {validation?.rerun === "budget" && <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--warn)]">{testCase.reverifyEligible ? t("incompleteStability") : "Stability check incomplete. Generate tests again for the current brief and source."}{verifiedFlow && testCase.reverifyEligible && !testCase.isApproved && <Button type="button" size="sm" variant="outline" disabled={generating || Boolean(activeRun)} onClick={() => void reverify(testCase.id)}>{t("verifyAgain")}</Button>}</p>}
-            {testCase.criterionRef && evidence && testCase.approvalEligible !== false && validation?.rerun !== "budget" && <p className="mt-2 break-words rounded-md bg-[var(--ok-bg)] p-2 text-xs text-[var(--ok)]">
-              {testCase.criterionRef} · On current code: {evidence} · {testCase.expectBaseFail ? "fails as expected" : "passes as expected"}
-            </p>}
             {editing ? <div className="mt-3 space-y-2">
               <input className={fieldClass} aria-label="Criterion title" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
               <textarea className={fieldClass} aria-label="Criterion description" rows={2} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
               <div className="grid gap-2 sm:grid-cols-3"><textarea className={fieldClass} aria-label="Given" placeholder="Given" rows={3} value={draft.given} onChange={(event) => setDraft({ ...draft, given: event.target.value })} /><textarea className={fieldClass} aria-label="When" placeholder="When" rows={3} value={draft.when} onChange={(event) => setDraft({ ...draft, when: event.target.value })} /><textarea className={fieldClass} aria-label="Then" placeholder="Then" rows={3} value={draft.then} onChange={(event) => setDraft({ ...draft, then: event.target.value })} /></div>
               <div className="flex flex-wrap items-center justify-between gap-3"><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={draft.isEdgeCase} onChange={(event) => setDraft({ ...draft, isEdgeCase: event.target.checked })} />Edge case</label><div className="flex gap-2"><select className={fieldClass} aria-label="Priority" value={draft.priority} onChange={(event) => setDraft({ ...draft, priority: event.target.value as TestCaseDraft["priority"] })}><option value="CRITICAL">Critical</option><option value="NORMAL">Normal</option><option value="LOW">Low</option></select><Button type="button" size="sm" variant="ghost" onClick={() => { setEditingId(null); setDraft(null); }}><X />Cancel</Button><Button type="button" size="sm" disabled={savingId === testCase.id} onClick={() => void save(testCase.id)}><Save />Save review</Button></div></div>
-            </div> : <dl className="mt-3 grid gap-2 sm:grid-cols-3"><Criterion label="Given" value={testCase.given} /><Criterion label="When" value={testCase.when} /><Criterion label="Then" value={testCase.bddThen} /></dl>}
+            </div> : null}
           </article></Fragment>;
         })}
       </div> : null}
       {run?.status === "DONE" && completedRunId && <p className="mt-4 border-t border-[var(--line)] pt-3 text-xs text-[var(--ink-3)]">AI tests were run on your current code and checked against your brief. You approve the final set.</p>}
       {owner && !completedRunId && testCases.some((item) => item.source === "AI") && <p className="mt-4 border-t border-[hsl(var(--border))] pt-3 text-[10px] leading-4 text-[hsl(var(--foreground-subtle))]">AI-generated drafts are suggestions, not verified tests. Review and approve them before sharing as agreed scope.</p>}
       </>}
+      {textOnlyOpen && category === "BUG_FIX" && <details className="mt-5 text-sm">
+        <summary className="min-h-11 cursor-pointer py-2.5 text-[var(--ink-2)]">Only need written acceptance criteria? Draft them without running code</summary>
+        <div className="space-y-2 pb-2">
+          <p className="text-xs text-[var(--ink-3)]">Developers will get no executable tests, only written criteria that people review by hand.</p>
+          {draftButton()}
+        </div>
+      </details>}
     </section>
   );
 }

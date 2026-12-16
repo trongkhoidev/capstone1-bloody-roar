@@ -23,7 +23,8 @@ describe("manual acceptance criteria", () => {
       throw new Error(`Unexpected query: ${query}`);
     });
     render(<><TestCasePanel issueId="issue1" owner issueStatus="OPEN" /><Toaster /></>);
-    fireEvent.click(await screen.findByText("Draft criteria from description"));
+    expect(await screen.findByText(/AI drafts suggestions from the description; no code is run/)).toBeVisible();
+    fireEvent.click(await screen.findByText("Draft text criteria"));
     expect(await screen.findByText("AI is not enabled. Add criteria manually.")).toBeInTheDocument();
     for (const [label, value] of Object.entries({ title: item.title, description: item.description, given: item.given, when: item.when, then: item.bddThen })) {
       fireEvent.change(screen.getByLabelText(`New criterion ${label}`), { target: { value } });
@@ -61,12 +62,12 @@ it("confirms regeneration when unapproved AI drafts would be deleted", async () 
     throw new Error(`Unexpected query: ${query}`);
   });
   render(<TestCasePanel issueId="issue1" owner issueStatus="OPEN" category="FEATURE" source={{ status: "READY", framework: null, repoUrl: null, ref: null, commitSha: null, error: null }} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Regenerate drafts" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Regenerate text criteria" }));
   expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(false);
   expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Regenerate drafts" }));
+  fireEvent.click(screen.getByRole("button", { name: "Regenerate text criteria" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm regenerate" }));
   await waitFor(() => expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(true));
 });
@@ -78,7 +79,7 @@ it("explains rate limiting for text criteria generation", async () => {
     throw new Error(`Unexpected query: ${query}`);
   });
   render(<><TestCasePanel issueId="issue1" owner issueStatus="OPEN" category="FEATURE" /><Toaster /></>);
-  fireEvent.click(await screen.findByText("Draft criteria from description"));
+  fireEvent.click(await screen.findByText("Draft text criteria"));
   expect(await screen.findByText(/AI generation limit reached/)).toBeInTheDocument();
 });
 
@@ -168,7 +169,10 @@ describe("verified bug test generation", () => {
     show("DONE", undefined, null, [derived]);
     expect(await screen.findByText(/computeFee\(49, "VIP"\)/)).toBeInTheDocument();
     expect(screen.getByText("Expected: 0")).toBeInTheDocument();
-    expect(screen.getByText("What it checks: applies the minimum fee on top of rounding to zero")).toBeInTheDocument();
+    expect(screen.getByText("What it checks: applies the minimum fee on top of rounding to zero")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Details"));
+    expect(screen.getByText("What it checks: applies the minimum fee on top of rounding to zero")).toBeVisible();
+    expect(screen.getByText("locked test code")).toBeVisible();
   });
 
   it("reports the failed title after approving an earlier selected test", async () => {
@@ -176,7 +180,7 @@ describe("verified bug test generation", () => {
     show("DONE", undefined, null, [criterion, second], "tc2");
     fireEvent.click(await screen.findByRole("button", { name: "Approve 2 tests" }));
     expect(await screen.findByText(/Could not approve:/)).toHaveTextContent("Fee rejects negative input");
-    fireEvent.click(screen.getByRole("button", { name: "View code" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show full list" }));
     expect(await screen.findByText("Approved")).toBeInTheDocument();
   });
 
@@ -188,13 +192,32 @@ describe("verified bug test generation", () => {
     expect(screen.queryByText(/fails as expected/i)).toBeNull();
   });
 
+  it("keeps the scenario, evidence and code folded under Details and hides the base rerun once tests are verified", async () => {
+    request.mockResolvedValue({ testCases: [{ ...criterion, isApproved: true }] });
+    render(<TestCasePanel issueId="folded" owner issueStatus="OPEN" />);
+    expect(await screen.findByText("Fee works")).toBeVisible();
+    expect(screen.getByText("Automated")).toBeVisible();
+    expect(screen.getByText("returns 2.5")).not.toBeVisible();
+    expect(screen.queryByRole("button", { name: "Run base check again" })).toBeNull();
+    expect(screen.queryByText(/wrong reason|did not match/)).toBeNull();
+    fireEvent.click(screen.getByText("Details"));
+    expect(screen.getByText("returns 2.5")).toBeVisible();
+  });
+
+  it("flags a test whose base run failed for the wrong reason", async () => {
+    request.mockResolvedValue({ testCases: [{ ...criterion, baseFailureKind: "IMPORT_ERROR" }] });
+    render(<TestCasePanel issueId="wrong" owner issueStatus="OPEN" />);
+    expect(await screen.findByText("Fails for the wrong reason: IMPORT_ERROR")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Run base check again" })).toBeEnabled();
+  });
+
   it("flags a legacy approved red test for a base recheck", async () => {
     request.mockResolvedValue({
       testCases: [{ ...criterion, isApproved: true, baseFailureKind: null, criterionRef: null, validation: null }],
     });
     render(<TestCasePanel issueId="legacy" owner issueStatus="OPEN" />);
 
-    expect(await screen.findByText(/base: needs recheck/)).toBeVisible();
+    expect(await screen.findByText("Base check needs a rerun")).toBeVisible();
     expect(screen.getByRole("button", { name: "Run base check again" })).toBeEnabled();
   });
 
@@ -219,16 +242,16 @@ describe("verified bug test generation", () => {
     expect(await screen.findByText("Loading verified tests…")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     await act(async () => finish({ testCases: [criterion] }));
-    fireEvent.click(await screen.findByRole("button", { name: "View code" }));
-    expect(await screen.findByText(/EX-1 · On current code: 2 · fails as expected/)).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Show full list" }));
+    expect(await screen.findByText(/EX-1 · On current code: 2 · fails as expected/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
     await waitFor(() => expect(request.mock.calls.filter(([query]) => String(query).includes("TaskTestCases"))).toHaveLength(2));
   });
 
   it("labels stable guard evidence as passing", async () => {
     show("DONE", Promise.resolve({ testCases: [{ ...criterion, expectBaseFail: false, baseStatus: "passed" }] }));
-    fireEvent.click(await screen.findByRole("button", { name: "View code" }));
-    expect(await screen.findByText(/EX-1 · On current code: 2 · passes as expected/)).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Show full list" }));
+    expect(await screen.findByText(/EX-1 · On current code: 2 · passes as expected/)).toBeInTheDocument();
   });
 
   it("guides older budget drafts to regeneration after a failed run", async () => {
@@ -292,8 +315,9 @@ it("asks for a bug brief before generating from a ready source", async () => {
   });
   render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={{ status: "READY", framework: "PYTEST", fileTree: [], repoUrl: null, commitSha: null, ref: null, error: null }} />);
   expect(await screen.findByRole("button", { name: "Generate tests" })).toBeDisabled();
+  expect(screen.getByRole("heading", { name: "Generate and verify executable tests" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Use the saved brief" })).toBeNull();
-  expect(screen.queryByText("Draft criteria from description")).toBeNull();
+  expect(screen.queryByText("Draft text criteria")).toBeNull();
 });
 
 it("keeps the panel on screen while criteria reload after the source changes", async () => {
@@ -305,4 +329,52 @@ it("keeps the panel on screen while criteria reload after the source changes", a
   await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   expect(screen.queryByLabelText("Loading acceptance criteria")).toBeNull();
   expect(screen.getByText("slot")).toBeInTheDocument();
+});
+
+it("keeps a bug bounty at source setup when a ready snapshot has no test framework", async () => {
+  request.mockResolvedValue({ testCases: [] });
+  render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={{ status: "READY", framework: null, repoUrl: null, ref: null, commitSha: null, error: null }} />);
+  expect(await screen.findByRole("status")).toHaveTextContent(/Automated tests need a supported Vitest or Python manifest/);
+  expect(screen.getByRole("button", { name: "Draft text criteria" })).not.toBeVisible();
+  expect(screen.getByText("Source").closest("li")).toHaveAttribute("aria-current", "step");
+});
+
+describe("BUG_FIX setup flow", () => {
+  const src = (over: Record<string, unknown>) => ({ status: "FAILED", framework: null, repoUrl: null, ref: null, commitSha: null, error: null, ...over });
+  const draft = { id: "d", title: "Draft", description: "", given: "", when: "", bddThen: "", isEdgeCase: false, priority: "NORMAL", source: "AI", isApproved: false, testCode: null };
+  const open = (source: ReturnType<typeof src> | undefined, category = "BUG_FIX") => {
+    request.mockImplementation(async (query: string) => {
+      if (query.includes("TaskTestCases")) return { testCases: [] };
+      if (query.includes("GenerateTestCases")) return { generateTestCases: [draft] };
+      throw new Error(`Unexpected query: ${query}`);
+    });
+    render(<TestCasePanel issueId="issue1" owner issueStatus="OPEN" category={category} {...(source ? { source } : {})} />);
+  };
+
+  it("hides text-only criteria behind a details block for BUG_FIX", async () => {
+    open(src({}));
+    await screen.findByRole("list", { name: "Setup steps" });
+    expect(screen.getByRole("button", { name: "Draft text criteria" })).not.toBeVisible();
+    expect(screen.queryByText(/AI drafts suggestions from the description/)).toBeNull();
+    fireEvent.click(screen.getByText("Only need written acceptance criteria? Draft them without running code"));
+    expect(screen.getByText(/developers will get no executable tests/i)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Draft text criteria" }));
+    await waitFor(() => expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(true));
+  });
+
+  it("keeps the header button for other categories", async () => {
+    open(undefined, "FEATURE");
+    expect(await screen.findByRole("button", { name: "Draft text criteria" })).toBeVisible();
+    expect(screen.queryByText("Only need written acceptance criteria? Draft them without running code")).toBeNull();
+  });
+
+  it.each([
+    ["no source", undefined, "Add a zip or GitHub repo to continue."],
+    ["preparing", src({ status: "PROCESSING" }), "Waiting for the source check."],
+    ["failed", src({}), "Fix the source to continue."],
+    ["no framework", src({ status: "READY" }), "Automated tests need a supported Vitest or Python manifest. Source upload and security checks do not require one."],
+  ])("tells the owner why the next step is locked: %s", async (_name, source, text) => {
+    open(source);
+    expect(await screen.findByRole("status")).toHaveTextContent(text);
+  });
 });

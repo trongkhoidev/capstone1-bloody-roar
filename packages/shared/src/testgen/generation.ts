@@ -180,6 +180,14 @@ export function isLiteral(literal: string, framework: TestgenFramework): boolean
   return framework === "PYTEST" ? pythonLiteral(value) !== null : bigintLiteral.test(value) || numberLiteral.test(value) || stringLiteral.test(value) || /^(true|false|null)$/.test(value) || jsonLiteral(value) !== null;
 }
 
+export function briefLiteralErrors(brief: BugBrief, framework: TestgenFramework | null): string[] {
+  if (!framework) return [];
+  const sample = framework === "PYTEST" ? "32, None or 'some text'" : "32, null or \"some text\"";
+  return brief.examples.flatMap(({ id, expected, actual }) => ([["Correct result", expected], ["Your code returns now", actual]] as const)
+    .filter(([, value]) => /\s/.test(value.trim()) && !isLiteral(value, framework))
+    .map(([field]) => `${id}: ${field} must be a code value such as ${sample}. Put text in quotes.`));
+}
+
 export function literalMatches(literal: string, briefValue: string, framework: TestgenFramework = "VITEST"): boolean {
   const unquote = (value: string) => stringLiteral.test(value) ? value.slice(1, -1) : null;
   const a = literal.trim(), b = briefValue.trim();

@@ -72,7 +72,7 @@ export function PublicProfileView({ userId }: { userId: string }) {
         <Link href="/marketplace">Bounties</Link> / <span>People</span> / <span className="text-[var(--ink)]">{displayName}</span>
       </nav>
 
-      <section className="card">
+      <section className="card profile-hero">
         <div className="profile-cover" aria-hidden />
         <div className="flex flex-wrap items-end gap-x-6 gap-y-4 px-6 pb-6">
           <div className="-mt-14 rounded-full border-4 border-[var(--surface)] bg-[var(--surface)]"><Avatar user={u} size={112} /></div>

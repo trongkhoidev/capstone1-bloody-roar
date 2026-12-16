@@ -2416,11 +2416,23 @@ select.inp {
 
 .profile-cover {
   height: 112px;
-  background: var(--surface) url("/brand/profile-cover.png") center / cover no-repeat;
 }
 
-.dark .profile-cover {
-  filter: invert(1) hue-rotate(180deg) brightness(0.9);
+.profile-hero {
+  position: relative;
+  isolation: isolate;
+}
+
+.profile-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("/brand/profile-cover.png") center / cover no-repeat;
+}
+
+.dark .profile-hero::before {
+  filter: invert(1) hue-rotate(180deg) brightness(1.1);
 }
 
 .profile-empty {

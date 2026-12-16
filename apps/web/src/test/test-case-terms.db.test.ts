@@ -159,6 +159,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("select requires an approved exe
     await prisma.fundingReservation.deleteMany({ where: { issueId: plain.id } });
     await prisma.issue.delete({ where: { id: plain.id } });
   }, 60_000);
+  it("selects an issue whose ready source has no supported test framework on a text-only approved criterion", async () => {
+    const plain = await prisma.issue.create({ data: { title: "No framework", description: "Source without a runner", category: "BUG_FIX", clientId: client.id, tokenId, bountyAmount: "100", requiredSkills: [] } });
+    await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId: plain.id, status: "READY", framework: null, sha256: "f".repeat(64), storagePath: "fixture.zip", fileTree: [{ path: "main.go", size: 42 }], skeleton: {} } });
+    await prisma.testCase.create({ data: { issueId: plain.id, title: "Text only", description: "Manual check", given: "a fee", when: "computed", then: "it is right", isApproved: true } });
+    const application = await prisma.application.create({ data: { issueId: plain.id, developerId: developer.id, status: "PENDING" } });
+    const deadline = new Date(Date.now() + 30 * 86400_000).toISOString();
+    const result = await execute(SELECT, { user: client, db: prisma }, { issue: plain.id, application: application.id, deadline });
+    expect(result.errors).toBeUndefined();
+    await prisma.notification.deleteMany({ where: { userId: { in: [client.id, developer.id] } } });
+    await prisma.fundingReservation.deleteMany({ where: { issueId: plain.id } });
+    await prisma.issue.delete({ where: { id: plain.id } });
+  }, 60_000);
   it("selects an issue whose source failed to load on a text-only approved criterion", async () => {
     const failed = await prisma.issue.create({ data: { title: "Failed source", description: "Source did not load", category: "BUG_FIX", clientId: client.id, tokenId, bountyAmount: "100", requiredSkills: [] } });
     await prisma.sourceSnapshot.create({ data: { issueId: failed.id, status: "FAILED", sha256: "e".repeat(64), storagePath: "fixture.zip", fileTree: [], skeleton: {} } });

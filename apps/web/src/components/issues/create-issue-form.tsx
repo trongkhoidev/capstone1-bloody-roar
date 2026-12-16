@@ -777,9 +777,9 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
       {step === 2 && createdId && <>
         <SourcePanel issueId={createdId} repository={githubRepo.trim() || null} editable onSourceChange={setSource} />
 
-        <section className="form" aria-labelledby="criteria-ai-heading">
+        {category === "BUG_FIX" && source?.status === "READY" && source.framework ? <p role="status" className="hint">This bug fix has runnable source. In the next step, fill in the bug brief and AI writes runnable tests from it.</p> : <section className="form" aria-labelledby="criteria-ai-heading">
           <h2 id="criteria-ai-heading" style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Draft criteria with AI</h2>
-          <p className="hint">Add a short note if you like. AI drafts acceptance criteria in words, which you review in the next step. For a bug fix with runnable source, the bug brief in the next step chooses the files.</p>
+          <p className="hint">Add a short note if you like. AI drafts acceptance criteria in words, which you review in the next step.</p>
 
           <div className="field">
             <label htmlFor="criteria-hint">Note for AI (optional)</label>
@@ -794,7 +794,7 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
             {draftState === "done" && <span role="status" className="badge b-open">Drafts ready to review in the next step</span>}
             {draftState === "unavailable" && <span role="status" className="badge b-prog">AI unavailable. Add criteria by hand in the next step.</span>}
           </div>
-        </section>
+        </section>}
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between" }}>
           <Button type="button" variant="outline" onClick={() => setStep(1)}><ArrowLeft />Back</Button>

@@ -249,6 +249,15 @@ describe("post bounty wizard", () => {
     expect(calls("mutation DetachIssueImage")[0]?.[1]).toEqual({ issue: "new-issue", attachment: "img1" });
   });
 
+  it("hides AI criteria drafting for a bug fix with runnable source", async () => {
+    mock.source = { status: "READY", framework: "vitest", repoUrl: null, ref: null, commitSha: null, error: null, fileTree: [{ path: "src/fee.ts" }] };
+    renderForm();
+    await fillStepOne();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(/fill in the bug brief/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Draft criteria with AI" })).toBeNull();
+  });
+
   it("loads the saved source when a restored draft goes straight to review", async () => {
     mock.source = { status: "READY", framework: "vitest", repoUrl: null, ref: null, commitSha: null, error: null, fileTree: [{ path: "src/fee.ts" }] };
     const input = { title: "A valid issue title", description: "A sufficiently detailed scope for this bounty.", category: "BUG_FIX", bountyAmount: "100", tokenId: "token", requiredSkills: [], difficulty: "Hard", timeEstimate: null, expiresAt: null, githubRepo: null };

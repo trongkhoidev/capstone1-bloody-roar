@@ -174,6 +174,27 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("socket broadcasts follow curren
     expect(events).toContain("inbox:update");
   });
 
+  it("refreshes the inbox after recalls and after editing the message that became the latest (US-207)", async () => {
+    await moveToDeveloper();
+    const clientSocket = await connect(client);
+    expect(await joinTask(clientSocket)).toBeUndefined();
+    const events = record(clientSocket);
+    const a = await saveConversationMessage(prisma, developer.user, { conversationId, issueId, type: "TEXT", content: "A" });
+    const b = await saveConversationMessage(prisma, developer.user, { conversationId, issueId, type: "TEXT", content: "B" });
+    const recall = (id: string) => prisma.message.update({ where: { id }, data: { isDeleted: true }, include: { sender: true, attachments: true } });
+    const step = async (message: Parameters<Handlers["broadcastMessageModified"]>[1]) => {
+      await sleep(100);
+      events.length = 0;
+      await handlers.broadcastMessageModified(io, message);
+      await sleep(100);
+      return [...events];
+    };
+
+    expect(await step(await recall(b.message.id))).toContain("inbox:update");
+    expect(await step(await prisma.message.update({ where: { id: a.message.id }, data: { content: "A2" }, include: { sender: true, attachments: true } }))).toContain("inbox:update");
+    expect(await step(await recall(a.message.id))).toContain("inbox:update");
+  });
+
   it("tells the user's other tabs that they cleared a conversation (US-207)", async () => {
     await moveToDeveloper();
     const [mine, theirs] = await Promise.all([connect(client), connect(developer)]);

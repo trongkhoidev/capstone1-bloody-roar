@@ -358,7 +358,10 @@ export async function broadcastMessageModified(io: Server<ClientToServerEvents, 
   await evictUnauthorized(io, room, roomNames(room));
   const cleared = room.participants.filter((p) => p.clearedAt && message.createdAt <= p.clearedAt).map((p) => `user:${p.userId}`);
   io.to(`conv:${room.id}`).except(cleared).emit("message:modified", toMessagePayload(message, message.sender));
-  if (room.lastMessageAt && message.createdAt < room.lastMessageAt) return;
+  if (!message.isDeleted) {
+    const latest = await prisma.message.findFirst({ where: { conversationId: room.id, isDeleted: false }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } });
+    if (latest && latest.id !== message.id) return;
+  }
   const inbox = room.participants.map((p) => `user:${p.userId}`).filter((name) => !cleared.includes(name));
   if (inbox.length) io.to(inbox).emit("inbox:update", { conversationId: room.id, lastMessageAt: (room.lastMessageAt ?? message.createdAt).toISOString(), unreadDelta: 0 });
 }

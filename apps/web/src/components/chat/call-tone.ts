@@ -17,7 +17,7 @@ export function useCallTone(tone: keyof typeof TONES | null, rang?: { at?: numbe
       return;
     }
     const play = () => {
-      if (context.state !== "running") return;
+      if (context.state !== "running") return listen();
       if (rang) rang.at ??= Date.now();
       for (let burst = 0; burst < bursts; burst++) {
         const at = context.currentTime + burst * (on + gap);
@@ -47,7 +47,7 @@ export function useCallTone(tone: keyof typeof TONES | null, rang?: { at?: numbe
     const listen = () => { if (!stopped) for (const event of UNLOCK_EVENTS) window.addEventListener(event, unlock); };
     const unlock = () => {
       for (const event of UNLOCK_EVENTS) window.removeEventListener(event, unlock);
-      void context.resume().then(start, listen);
+      void context.resume().then(() => context.state === "running" ? start() : listen(), listen);
     };
     if (context.state === "running") start();
     else listen();

@@ -66,6 +66,8 @@ export function IncomingCall() {
   };
   const decline = () => {
     socket.current?.emit("call:decline", ringing.conversationId);
+    callRooms.ringing.delete(ringing.conversationId);
+    if (callRooms.accept?.conversationId === ringing.conversationId) callRooms.accept = null;
     setRinging(null);
   };
   return (

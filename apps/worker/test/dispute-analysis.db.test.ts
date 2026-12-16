@@ -166,12 +166,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("dispute analysis worker", () =>
     expect(request).not.toHaveBeenCalled();
   });
 
-  test("unset model names fall back to deepseek-flash, gemini-2.5-flash and deepseek-v4-pro", async () => {
+  test("unset model names fall back to deepseek-flash, gemini-3.5-flash and deepseek-v4-pro", async () => {
     for (const key of ["DISPUTE_MODEL_FLASH", "DISPUTE_MODEL_PRO", "DISPUTE_MODEL_GEMINI"]) delete process.env[key];
     await run();
     expect((await row()).aiStatus).toBe("COMPLETED");
     const models = request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model);
-    expect(models.slice(0, 2).sort()).toEqual(["deepseek-flash", "gemini-2.5-flash"]);
+    expect(models.slice(0, 2).sort()).toEqual(["deepseek-flash", "gemini-3.5-flash"]);
     expect(models[2]).toBe("deepseek-v4-pro");
   });
 

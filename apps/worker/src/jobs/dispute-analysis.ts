@@ -12,7 +12,7 @@ export const disputeAnalysisJob: Job = {
     if (!process.env.DEEPSEEK_API_KEY?.trim()) return;
     const flash = process.env.DISPUTE_MODEL_FLASH?.trim() || "deepseek-flash";
     const pro = process.env.DISPUTE_MODEL_PRO?.trim() || "deepseek-v4-pro";
-    const gemini = process.env.DISPUTE_MODEL_GEMINI?.trim() || "gemini-2.5-flash";
+    const gemini = process.env.DISPUTE_MODEL_GEMINI?.trim() || "gemini-3.5-flash";
     const timeout = Number(process.env.DISPUTE_AI_TIMEOUT_MS);
     const timeoutMs = Number.isSafeInteger(timeout) && timeout > 0 ? timeout : 120_000;
 

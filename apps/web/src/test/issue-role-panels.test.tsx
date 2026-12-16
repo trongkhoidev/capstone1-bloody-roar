@@ -81,6 +81,15 @@ describe("role panels", () => {
     expect(screen.getByRole("button", { name: "Release" })).toHaveProperty("disabled", false);
   });
 
+  it("lists delivered files with download links, size and hash (US-205)", () => {
+    const files = [{ name: "report.pdf", size: 2048, sha256: "ab".repeat(32), url: "/api/uploads?key=dev%2Freport.pdf" }];
+    render(<DeliveriesPanel issueId="i1" submissions={[{ ...submission, files }]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={null} />);
+    const link = screen.getByRole("link", { name: "report.pdf" });
+    expect(link.getAttribute("href")).toBe("/api/uploads?key=dev%2Freport.pdf");
+    expect(screen.getByText("2 KB")).toBeTruthy();
+    expect(screen.getByTitle("sha256 " + "ab".repeat(32))).toBeTruthy();
+  });
+
   it("numbers on-chain deliveries and folds off-chain test drafts away", () => {
     const draft = { ...submission, id: "d1", status: "DRAFT", onChain: false, deliveryHash: null };
     render(<DeliveriesPanel issueId="i1" submissions={[submission, draft]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={null} />);

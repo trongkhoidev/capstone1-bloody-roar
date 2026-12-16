@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ExternalLink, HandCoins, PencilLine } from "lucide-react";
+import { ExternalLink, FileText, HandCoins, PencilLine } from "lucide-react";
+import { formatFileSize } from "@bloody-roar/shared/utils";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { AcceptanceReport } from "@/components/issues/acceptance-report";
 import { FormField } from "@/components/ui/form-field";
 
-export type Submission = { id: string; status: string; onChain: boolean; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; developer: { name?: string | null; walletAddress: string } };
+export type Submission = { id: string; status: string; onChain: boolean; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; files?: Array<{ name: string; size: number; sha256: string; url: string }>; developer: { name?: string | null; walletAddress: string } };
 
 export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersion, onOpenNewVersion, review }: {
   issueId: string;
@@ -57,6 +58,18 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                 </div>
               )}
               {sub.description && <p style={{ margin: 0, color: "var(--ink-2)", fontSize: 13, whiteSpace: "pre-wrap" }}>{sub.description}</p>}
+              {sub.files && sub.files.length > 0 && (
+                <ul aria-label="Delivered files" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
+                  {sub.files.map((file) => (
+                    <li key={file.url} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
+                      <FileText className="ico" aria-hidden="true" style={{ width: 14, height: 14 }} />
+                      <a href={file.url} download={file.name} style={{ color: "var(--link)", wordBreak: "break-all" }}>{file.name}</a>
+                      <span className="mut">{formatFileSize(file.size)}</span>
+                      <span className="mono mut" style={{ fontSize: 11 }} title={`sha256 ${file.sha256}`}>{file.sha256.slice(0, 12)}…</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {requiresTests && <>
                 <TestRunPanel issueId={issueId} submissionId={sub.id} />
                 <AcceptanceReport submissionId={sub.id} />

@@ -225,10 +225,10 @@ async function canDownload(
     case "SOURCE":
       return false;
     case "DELIVERY":
-      return Boolean(user && issue && (issue.clientId === user.id || issue.developerId === user.id));
     case "EVIDENCE": {
       if (!user || !issue) return false;
       if (issue.clientId === user.id || issue.developerId === user.id) return true;
+      if (attachment.purpose === "DELIVERY") return user.role === "ADMIN" && issue.status === "DISPUTED";
       if (user.role !== "ADMIN") return false;
       return Boolean(await prisma.dispute.findUnique({ where: { issueId: issue.id }, select: { id: true } }));
     }
@@ -274,8 +274,8 @@ export async function GET(request: Request) {
   }
 
   const auditEvidenceView = async () => {
-    if (attachment.purpose === "EVIDENCE" && user?.role === "ADMIN" && issue)
-      await prisma.adminLog.create({ data: { adminId: user.id, action: "view_evidence", target: "issue", targetId: issue.id, details: { attachmentId: attachment.id } } });
+    if ((attachment.purpose === "EVIDENCE" || attachment.purpose === "DELIVERY") && user?.role === "ADMIN" && issue)
+      await prisma.adminLog.create({ data: { adminId: user.id, action: attachment.purpose === "EVIDENCE" ? "view_evidence" : "view_delivery", target: "issue", targetId: issue.id, details: { attachmentId: attachment.id } } });
   };
   const s3 = getS3Storage();
   const safeName = safeFileName(attachment.fileName).replace(/["\\]/g, "_");

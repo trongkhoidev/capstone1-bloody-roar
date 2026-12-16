@@ -1,19 +1,18 @@
 import type { CSSProperties, ReactNode } from "react";
 import { ArrowDown, ArrowRight, Check, MessageSquare, PackageCheck, Paperclip, ScanSearch, Send, Sparkles, TriangleAlert, UserCheck, UserX } from "lucide-react";
 
-const frame: CSSProperties = { background: "var(--bg)", border: "1px solid var(--line)", borderRadius: 10, padding: 20, overflowX: "auto" };
 const fake: CSSProperties = { display: "flex", alignItems: "center", color: "var(--ink-3)", fontSize: 13 };
 const small: CSSProperties = { margin: 0, fontSize: 12.5, color: "var(--ink-2)", lineHeight: 1.5 };
 const tick: CSSProperties = { flex: "none", width: 16, height: 16, borderRadius: 4, background: "var(--ink)", color: "var(--surface)", display: "grid", placeItems: "center" };
 
-function Figure({ caption, children }: { caption: string; children: ReactNode }) {
+function Figure({ caption, screen, children }: { caption: string; screen: string; children: ReactNode }) {
   return (
-    <figure aria-label={caption} className="g-fig" style={{ margin: "20px 0", display: "flex", flexDirection: "column", gap: 8 }}>
-      <div aria-hidden="true" style={{ ...frame, cursor: "default", userSelect: "none" }}>
-        <div style={{ marginBottom: 14 }}><span className="badge b-mut">Illustration · not clickable</span></div>
-        {children}
+    <figure aria-label={caption} className="g-fig">
+      <div aria-hidden="true" className="g-win">
+        <div className="g-win-bar"><i /><i /><i /><span>{screen}</span><em>Illustration</em></div>
+        <div className="g-win-body">{children}</div>
       </div>
-      <figcaption style={{ fontSize: 12.5, color: "var(--ink-3)" }}>{caption}</figcaption>
+      <figcaption>{caption}</figcaption>
     </figure>
   );
 }
@@ -30,7 +29,7 @@ function Field({ label, value, pin, tall }: { label: string; value: string; pin?
   const body = (
     <div className="field" style={{ flex: 1, minWidth: 150 }}>
       <span className="flab" style={{ display: "flex", alignItems: "center", gap: 6 }}>{pin && <Pin n={pin} />}{label}</span>
-      <div className="inp" style={{ ...fake, height: tall ? 64 : 38, alignItems: tall ? "flex-start" : "center", paddingTop: tall ? 8 : undefined, whiteSpace: "pre-line" }}>{value}</div>
+      <div className="inp" style={{ ...fake, height: tall ? 52 : 32, alignItems: tall ? "flex-start" : "center", paddingTop: tall ? 8 : undefined, whiteSpace: "pre-line" }}>{value}</div>
     </div>
   );
   return pin ? <Spot n={pin} style={{ flex: 1, minWidth: 150, display: "flex" }}>{body}</Spot> : body;
@@ -57,33 +56,33 @@ const arrow = <ArrowRight style={{ flex: "none", width: 16, color: "var(--ink-3)
 
 export function LifecycleFigure() {
   const steps = [
-    ["Write a draft", "Client", "b-info"],
-    ["Set up checks", "Client · AI helps", "b-info"],
-    ["Publish", "Client · free", "b-info"],
-    ["Apply", "Developer", "b-mut"],
-    ["Select & fund", "Client · 24 h", "b-info"],
-    ["Build & submit PR", "Developer", "b-mut"],
-    ["Review", "Client · 7 days", "b-info"],
-    ["Paid", "Contract", "b-open"],
+    ["Write a draft", "Client", ""],
+    ["Set up checks", "Client", "AI helps"],
+    ["Publish", "Client", "free"],
+    ["Apply", "Developer", ""],
+    ["Select & fund", "Client", "24 h"],
+    ["Build & submit PR", "Developer", ""],
+    ["Review", "Client", "7 days"],
+    ["Paid", "Contract", ""],
   ] as const;
   return (
-    <Figure caption="Figure 1. A bounty from draft to payout. Each box shows who acts and the time limit, if any.">
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        {steps.map(([title, who, tone], index) => (
-          <div key={title} style={{ display: "contents" }}>
-            {index > 0 && arrow}
-            <Node title={title} who={who} tone={tone} />
-          </div>
+    <Figure screen="Bounty lifecycle" caption="Figure 1. A bounty from draft to payout: who acts at each step, and the time limit if there is one.">
+      <ol className="g-flow">
+        {steps.map(([title, who, limit], index) => (
+          <li key={title} data-who={who}>
+            <span className="g-flow-top"><span className="mono">{index + 1}</span><span className="g-who">{who}</span>{limit && <span className="g-limit mono">{limit}</span>}</span>
+            <b>{title}</b>
+          </li>
         ))}
-      </div>
+      </ol>
     </Figure>
   );
 }
 
 export function PostFormFigure() {
   return (
-    <Figure caption="Figure 2. Step 1 of Post a bounty: Describe. Each blue number points to a field explained in the list below.">
-      <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 560 }}>
+    <Figure screen="Post a bounty · Describe" caption="Figure 2. Step 1 of Post a bounty: Describe. Each blue number points to a field explained in the list below.">
+      <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
         <Stepper labels={["Describe", "Source and criteria", "Review and publish"]} on={0} />
         <div className="form" style={{ gap: 12 }}>
           <b style={{ fontSize: 14 }}>Basics</b>
@@ -144,8 +143,8 @@ export function SourceChecksFigure() {
     </div>
   );
   return (
-    <Figure caption="Figure 3. The Automated checks panel of a bug fix. Each blue number matches a step in the list below.">
-      <div className="card" style={{ minWidth: 560 }}>
+    <Figure screen="Bounty · Automated checks" caption="Figure 3. The Automated checks panel of a bug fix. Each blue number matches a step in the list below.">
+      <div className="card" style={{ minWidth: 0 }}>
         <div className="card-h"><h2>Automated checks</h2><span style={{ marginLeft: "auto", fontSize: 12, color: "var(--ink-3)" }}>Runs on every submission before you pay.</span></div>
         <div className="card-b">
           <Stepper labels={["Source", "Confirm", "Approve"]} on={1} />
@@ -182,7 +181,7 @@ export function SourceChecksFigure() {
 
 export function ApplicantsFigure() {
   return (
-    <Figure caption="Figure 4. Review Applicants, in the sidebar of your bounty page. Each blue number matches a step in the list below.">
+    <Figure screen="Bounty · sidebar" caption="Figure 4. Review Applicants, in the sidebar of your bounty page. Each blue number matches a step in the list below.">
       <div className="card" style={{ maxWidth: 340, margin: "0 auto" }}>
         <div className="card-h"><h2>Review Applicants</h2><span className="badge b-open" style={{ marginLeft: "auto" }}>2 pending</span></div>
         <div className="card-b">
@@ -208,7 +207,7 @@ export function ApplicantsFigure() {
 export function EscrowFigure() {
   const money: CSSProperties = { background: "var(--gold-bg)", border: "1px solid var(--gold-line)", color: "var(--gold)", borderRadius: 8, padding: "10px 14px", fontWeight: 600, fontSize: 13, textAlign: "center" };
   return (
-    <Figure caption="Figure 5. Funding a 100 USDC bounty. The client locks 110 USDC; on release the developer gets the full 100.">
+    <Figure screen="Escrow contract" caption="Figure 5. Funding a 100 USDC bounty. The client locks 110 USDC; on release the developer gets the full 100.">
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
         <div style={money}>Client wallet<div className="mono" style={{ fontSize: 18 }}>110 USDC</div></div>
         {arrow}
@@ -232,11 +231,11 @@ export function ReviewFigure() {
     </div>
   );
   return (
-    <Figure caption="Figure 6. What can happen after a delivery is submitted.">
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, minWidth: 620 }}>
+    <Figure screen="After a delivery" caption="Figure 6. What can happen after a delivery is submitted.">
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, minWidth: 0 }}>
         <Node title="Delivery v1 submitted" who="Developer" tone="b-mut" />
         <ArrowDown style={{ width: 16, color: "var(--ink-3)" }} />
-        <div style={{ display: "flex", gap: 10, width: "100%" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, width: "100%" }}>
           {branch("Client", "b-open", "Release", "Escrow pays out. The developer withdraws under Wallet & claims.")}
           {branch("Client", "b-prog", "Request changes", "Notes go to the developer, who submits v2. The 7-day window restarts.")}
           {branch("Either side", "b-bad", "Raise dispute", "72 h for evidence, then an arbiter rules.")}
@@ -249,8 +248,8 @@ export function ReviewFigure() {
 
 export function SubmitFigure() {
   return (
-    <Figure caption="Figure 7. The Submit your delivery card in the Delivery & Submissions tab. The bar at the top tracks your progress (green: done, dark: current step). Each blue number matches a step in the list below.">
-      <div className="card" style={{ minWidth: 560 }}>
+    <Figure screen="Bounty · Delivery & Submissions" caption="Figure 7. The Submit your delivery card in the Delivery & Submissions tab. The bar at the top tracks your progress (green: done, dark: current step). Each blue number matches a step in the list below.">
+      <div className="card" style={{ minWidth: 0 }}>
         <div className="card-h"><h2>Submit your delivery</h2><span className="badge b-prog" style={{ marginLeft: "auto" }}>Awaiting submission</span></div>
         <div className="card-b">
           <Stepper labels={["Upload patch", "Run tests", "Prepare", "Sign"]} on={2} />

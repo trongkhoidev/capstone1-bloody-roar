@@ -57,6 +57,16 @@ export function GuideNav() {
   );
 }
 
+export function GuideChips() {
+  return (
+    <nav aria-label="Jump to a section" className="g-chips lg:hidden">
+      {GROUPS.flatMap((group) => group.items).filter((item) => item.id !== "overview").map(({ id, title, icon: Icon }) => (
+        <a key={id} href={`#${id}`}><Icon aria-hidden="true" />{title}</a>
+      ))}
+    </nav>
+  );
+}
+
 export function GuideSpotlight() {
   useEffect(() => {
     const reset = () => {

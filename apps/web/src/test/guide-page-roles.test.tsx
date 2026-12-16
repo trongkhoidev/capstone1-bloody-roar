@@ -9,13 +9,15 @@ it("hides the post a bounty button from admins", async () => {
   session.user = { role: "ADMIN" };
   render(await GuidePage());
   expect(screen.queryByRole("link", { name: "Post a bounty" })).toBeNull();
-  expect(screen.getByRole("link", { name: "Browse bounties" })).toHaveAttribute("href", "/marketplace");
+  for (const link of screen.getAllByRole("link", { name: "Browse bounties" })) expect(link).toHaveAttribute("href", "/marketplace");
 });
 
 it.each([null, { role: "CLIENT" }, { role: "DEVELOPER" }])("shows the post a bounty button to %o", async (user) => {
   session.user = user;
   render(await GuidePage());
-  expect(screen.getByRole("link", { name: "Post a bounty" })).toHaveAttribute("href", "/issues/create");
+  const links = screen.getAllByRole("link", { name: "Post a bounty" });
+  expect(links.length).toBeGreaterThan(0);
+  for (const link of links) expect(link).toHaveAttribute("href", "/issues/create");
 });
 
 it("links every sidebar entry to a section on the page", async () => {

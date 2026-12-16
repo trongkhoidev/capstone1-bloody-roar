@@ -97,6 +97,7 @@ describe("post bounty wizard", () => {
     window.localStorage.setItem(draftStorageKey("u"), JSON.stringify({ title: "A valid issue title", description: "A sufficiently detailed scope for this bounty.", draftId: "old-issue" }));
     renderForm();
     await waitFor(() => expect(screen.getByLabelText("titleLabel")).toHaveValue("A valid issue title"));
+    expect(screen.getByRole("note").children).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Start a new bounty" }));
     await waitFor(() => expect(screen.getByLabelText("titleLabel")).toHaveValue(""));
     expect(screen.queryByRole("button", { name: "Start a new bounty" })).toBeNull();

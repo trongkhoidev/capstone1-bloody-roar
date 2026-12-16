@@ -429,9 +429,11 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
         </div>
       </div>
 
-      {createdId && <div className="banner bn-info" role="note" style={{ alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <span>You are editing a saved draft. It stays private until you publish.</span>
-        <Button type="button" variant="outline" onClick={() => { if (storageKey) window.localStorage.removeItem(storageKey); onDiscard(); }}>Start a new bounty</Button>
+      {createdId && <div className="banner bn-info" role="note">
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+          <span>You are editing a saved draft. It stays private until you publish.</span>
+          <Button type="button" variant="outline" onClick={() => { if (storageKey) window.localStorage.removeItem(storageKey); onDiscard(); }}>Start a new bounty</Button>
+        </div>
       </div>}
 
       <ol className="stepper" aria-label="Steps">

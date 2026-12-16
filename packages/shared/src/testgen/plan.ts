@@ -155,13 +155,6 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
     let target: ProbeTarget;
     try { target = canonicalTarget(item.target, framework, fileTree); } catch (error) { return out("rejected", { reason: error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : "TARGET_INVALID" }); }
     if (scanAndMask(JSON.stringify([target, item.expected, item.expectedSource])).wasModified) return out("rejected", { reason: "SENSITIVE_VALUE" });
-    if (item.boundary) {
-      const boundary = item.boundary;
-      if (!searchable.some(entry => entry.text.includes(norm(boundary.quote)))) return out("needs_info", { reason: "BOUNDARY_SOURCE_UNVERIFIED" });
-      if (!norm(boundary.quote).includes(norm(boundary.threshold)) || !norm(boundary.quote).includes(norm(boundary.units))) return out("needs_info", { reason: "BOUNDARY_UNITS_UNBOUND" });
-      if (boundary.clock !== "not_applicable" && (!("profile" in target) || target.profile !== boundary.clock)) return out("needs_info", { reason: "BOUNDARY_CLOCK_REQUIRED" });
-      if (["lt", "gt"].includes(boundary.comparison) && /inclusive/i.test(boundary.expectedBehavior) || ["lte", "gte"].includes(boundary.comparison) && /exclusive/i.test(boundary.expectedBehavior)) return out("needs_info", { reason: "BOUNDARY_CONTRADICTION" });
-    }
     const source = item.expectedSource;
     const canonical = (value: string) => { try { return canonicalLiteral(value, framework); } catch { return null; } };
     const confirmed = confirmations[item.id] === undefined ? undefined : canonical(confirmations[item.id]!);
@@ -169,6 +162,14 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
     const client = (extra: Partial<Decision> = {}) => out("eligible", { basis: "client", provenance: "confirmed_input", expected: confirmed!, ...extra });
     if (source.type === "open") return confirmed ? client() : out("needs_info", { question: source.question, readings: source.readings });
     const proposed = item.expected === undefined ? null : canonical(item.expected);
+    const boundary = item.boundary;
+    const boundaryGap = !boundary ? null
+      : !searchable.some(entry => entry.text.includes(norm(boundary.quote))) ? "BOUNDARY_SOURCE_UNVERIFIED"
+      : !norm(boundary.quote).includes(norm(boundary.threshold)) || !norm(boundary.quote).includes(norm(boundary.units)) ? "BOUNDARY_UNITS_UNBOUND"
+      : boundary.clock !== "not_applicable" && (!("profile" in target) || target.profile !== boundary.clock) ? "BOUNDARY_CLOCK_REQUIRED"
+      : ["lt", "gt"].includes(boundary.comparison) && /inclusive/i.test(boundary.expectedBehavior) || ["lte", "gte"].includes(boundary.comparison) && /exclusive/i.test(boundary.expectedBehavior) ? "BOUNDARY_CONTRADICTION"
+      : null;
+    if (boundaryGap) return confirmed ? client() : out("needs_info", { reason: boundaryGap, ...(proposed !== null && { proposed }) });
     if (proposed === null) return confirmed ? client() : out("rejected", { reason: item.expected === undefined ? "NO_EXPECTED" : "EXPECTED_INVALID" });
     if (source.type === "example") {
       const seed = brief.examples.find((example) => example.id === source.example);

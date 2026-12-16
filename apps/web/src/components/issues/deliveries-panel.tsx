@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { ExternalLink, HandCoins, PencilLine } from "lucide-react";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { AcceptanceReport } from "@/components/issues/acceptance-report";
@@ -15,6 +16,10 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
   onOpenNewVersion: () => void;
   review: null | {
     isWorking: boolean;
+    reviewDeadline: string | null;
+    reviewClosesAt?: number | null;
+    reviewClosedReason?: string | null;
+    requestChangesClosed?: boolean;
     releaseReason: string | null;
     notes: string;
     onNotesChange: (value: string) => void;
@@ -25,6 +30,14 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
   const isTestDraft = (sub: Submission) => !sub.onChain && (sub.status === "DRAFT" || sub.status === "SUPERSEDED");
   const deliveries = submissions.filter((sub) => !isTestDraft(sub));
   const testDrafts = submissions.filter(isTestDraft);
+  const deadline = review?.reviewDeadline ? review.reviewClosesAt ?? Date.parse(review.reviewDeadline) : null;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (deadline === null || deadline <= Date.now()) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(deadline - Date.now() + 1, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [deadline, now]);
+  const reviewClosed = deadline !== null && deadline <= now;
   const renderSubmission = (sub: Submission, version?: number) => (
             <div key={sub.id} style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 14, background: "var(--surface)", display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -60,7 +73,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                     <textarea className="inp" rows={3} maxLength={2000} value={review.notes} onChange={(e) => review.onNotesChange(e.target.value)} placeholder="e.g. Looks good, but please add a test for the zero-balance case." />
                   </FormField>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking} onClick={() => review.onRequestChanges(sub)}><PencilLine aria-hidden="true" />Request changes</button>
+                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking || reviewClosed || Boolean(review.requestChangesClosed)} onClick={() => review.onRequestChanges(sub)}><PencilLine aria-hidden="true" />Request changes</button>
                     <button
                       type="button"
                       className="btn btn-ok btn-sm"
@@ -72,7 +85,9 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                     </button>
                     {review.releaseReason && <p className="mut" style={{ fontSize: 12 }}>{review.releaseReason}</p>}
                   </div>
-                  <p className="mut" style={{ margin: 0, fontSize: 12 }}>Change requests are saved on Bloody-Roar only. Nothing is sent on-chain.</p>
+                  {reviewClosed
+                    ? <p className="mut" style={{ margin: 0, fontSize: 12 }}>{review.reviewClosedReason ?? "The review window has closed. Request changes no longer applies."}</p>
+                    : <p role="note" style={{ margin: 0, fontSize: 12, color: "var(--warn)" }}>Requesting changes does not stop the review timer. To hold payment, open a Dispute before {review.reviewDeadline ? new Date(review.reviewDeadline).toLocaleString() : "the review deadline"}.</p>}
                 </div>
               )}
             </div>

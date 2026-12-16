@@ -35,7 +35,7 @@ import { ReleaseDialog } from "./release-dialog";
 import type { IssueItem } from "./issue-card";
 import { uploadFile } from "@/lib/upload";
 import { bpsOf, depositTotal, formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
-import { PLATFORM_FEE_BPS, REUSE_PRICE_BPS } from "@bloody-roar/shared/constants";
+import { PLATFORM_FEE_BPS, REQUEST_CHANGES_NO_CHAIN_MARGIN_MS, REUSE_PRICE_BPS } from "@bloody-roar/shared/constants";
 import type * as SendPrepared from "@/lib/web3/send-prepared";
 import type * as FundingIntent from "@/lib/web3/funding-intent";
 
@@ -76,7 +76,7 @@ const ACTIONS_QUERY = `
   query IssueActions($id: ID!) {
     issue(id: $id) {
       viewerCapabilities { canApply canSelect canFund canSubmit canRelease canRequestChanges canDispute canProposeSettlement canRevokeSettlement canAcceptSettlement canSubmitEvidence canChallengeRuling canFinalizeRuling canFinalizeArbiterTimeoutSplit canClaimMissedDeliveryRefund canClaimReviewTimeout similarFixIssueId canDeclineReuseOffer reuseOfferUntil }
-      escrow { settlementClientBps availableActions { action reasonDisabled } }
+      escrow { settlementClientBps chainTime availableActions { action reasonDisabled } }
     }
   }
 `;
@@ -114,7 +114,7 @@ type DetailTab = (typeof DETAIL_TABS)[number];
 type ReservationRow = { id: string; status: string; chainId: number; contractAddress: string; tokenAddress: string; escrowKey: string; termsHash: string; amountRaw: string; deliveryDeadline: string; clientWallet: string; developerWallet: string };
 
 type ViewerCapabilities = { canApply?: boolean; canSelect: boolean; canFund: boolean; canSubmit: boolean; canRelease: boolean; canRequestChanges: boolean; canDispute: boolean; canProposeSettlement: boolean; canRevokeSettlement: boolean; canAcceptSettlement: boolean; canSubmitEvidence: boolean; canChallengeRuling: boolean; canFinalizeRuling: boolean; canFinalizeArbiterTimeoutSplit: boolean; canClaimMissedDeliveryRefund: boolean; canClaimReviewTimeout: boolean; similarFixIssueId?: string | null; canDeclineReuseOffer?: boolean; reuseOfferUntil?: string | null };
-type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; settlementClientBps?: number | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
+type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; chainOffsetMs?: number | null; chainTime?: string | null; settlementClientBps?: number | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
 
 type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" | "bountyDecimals"> & {
   bountyAmount: { formatted: string; raw: string; decimals: number };
@@ -266,10 +266,11 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     try {
       const { issue: actions } = await graphqlRequest<{ issue: Pick<IssueDetail, "viewerCapabilities" | "escrow"> | null }>(ACTIONS_QUERY, { id: issueId });
       if (!actions || !isCurrent() || actionRequest.current !== request) return;
+      if (actions.escrow && !actions.escrow.chainTime) setActionsUnavailable(true);
       setIssue((current) => current?.id === issueId ? {
         ...current,
         viewerCapabilities: actions.viewerCapabilities ?? null,
-        escrow: current.escrow ? { ...current.escrow, settlementClientBps: actions.escrow?.settlementClientBps ?? null, availableActions: actions.escrow?.availableActions ?? [] } : null,
+        escrow: current.escrow ? { ...current.escrow, chainOffsetMs: actions.escrow?.chainTime ? Date.parse(actions.escrow.chainTime) - Date.now() : null, settlementClientBps: actions.escrow?.settlementClientBps ?? null, availableActions: actions.escrow?.availableActions ?? [] } : null,
       } : current);
     } catch {
       if (isCurrent() && actionRequest.current === request) setActionsUnavailable(true);
@@ -1164,9 +1165,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     requiresTests={requiresTests}
                     newVersion={newVersion}
                     onOpenNewVersion={openNewVersion}
-                    review={isClient && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canRelease && actionOf("releaseFunds") ? {
+                    review={isClient && issue.status === "IN_PROGRESS" && ((issue.viewerCapabilities?.canRelease && actionOf("releaseFunds")) || issue.viewerCapabilities?.canRequestChanges) ? {
                       isWorking,
-                      releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? null,
+                      reviewDeadline: issue.escrow?.deliveryHash ? issue.escrow.reviewDeadline ?? null : null,
+                      reviewClosesAt: issue.escrow?.reviewDeadline ? Date.parse(issue.escrow.reviewDeadline) - (issue.escrow.chainOffsetMs ?? REQUEST_CHANGES_NO_CHAIN_MARGIN_MS) : null,
+                      reviewClosedReason: issue.escrow?.reviewDeadline && issue.escrow.chainOffsetMs == null ? "We could not confirm the chain time, so Request changes closes one hour before the review deadline. Try again in a moment." : null,
+                      requestChangesClosed: issue.viewerCapabilities?.canRequestChanges === false,
+                      releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? (issue.viewerCapabilities?.canRelease ? null : "Release is unavailable until the escrow can be checked. Try again in a moment."),
                       notes: reviewNotes,
                       onNotesChange: setReviewNotes,
                       onRequestChanges: (sub) => void reviewDelivery(sub.id, false),

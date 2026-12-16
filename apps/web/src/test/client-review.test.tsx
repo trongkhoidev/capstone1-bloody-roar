@@ -93,6 +93,37 @@ describe("client review of deliveries (US-38)", () => {
     expect(screen.getAllByText("Automated checks are a signal, not a guarantee.")).toHaveLength(2);
   });
 
+  it("keeps Request changes when the chain RPC is down and only blocks release (US-203)", async () => {
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      const result = await base(query, variables);
+      if (!query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, viewerCapabilities: { canRelease: false, canRequestChanges: true }, escrow: { chainTime: null, availableActions: [] } } };
+    });
+    await openDeliveries();
+    expect(screen.getByText("Bounty actions could not be loaded.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Request changes/ })).toBeEnabled();
+    expect(releaseButton()).toBeDisabled();
+  });
+
+  it.each([[61, true], [59, false]])("with the chain RPC down and %i minutes left, Request changes enabled is %s (US-203)", async (minutes, enabled) => {
+    const reviewDeadline = new Date(Date.now() + minutes * 60_000).toISOString();
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      const result = await base(query, variables);
+      if (query.includes("query IssueDetail")) return { issue: { ...result.issue, escrow: { ...result.issue.escrow, deliveryHash: hashSeen, reviewDeadline } } };
+      if (!query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, viewerCapabilities: { canRelease: false, canRequestChanges: true }, escrow: { chainTime: null, availableActions: [] } } };
+    });
+    await openDeliveries();
+    const button = screen.getByRole("button", { name: /Request changes/ });
+    if (enabled) expect(button).toBeEnabled();
+    else {
+      expect(button).toBeDisabled();
+      expect(screen.getByText(/could not confirm the chain time/i)).toBeInTheDocument();
+    }
+  });
+
   it("requires the client to check every approved criterion even when AI marks them all met", async () => {
     loadCriteria = async () => ({ testCases: [...approvedCases, draftCase] });
     await openDeliveries();
@@ -261,8 +292,8 @@ describe("client review of deliveries (US-38)", () => {
     expect(request.mock.calls.some(([query]) => String(query).includes("prepareAcceptSettlement"))).toBe(true);
   });
 
-  it("says that requested changes stay off-chain", async () => {
+  it("warns that requested changes do not stop the review timer", async () => {
     await openDeliveries();
-    expect(screen.getByText("Change requests are saved on Bloody-Roar only. Nothing is sent on-chain.")).toBeInTheDocument();
+    expect(screen.getByText("Requesting changes does not stop the review timer. To hold payment, open a Dispute before the review deadline.")).toBeInTheDocument();
   });
 });

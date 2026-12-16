@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 import { PLATFORM_FEE_BPS } from "@bloody-roar/shared/constants";
 import { depositTotal, formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
 import { chatReadOnlyReason } from "../lib/chat-access";
@@ -72,7 +72,7 @@ describe("what happens if nobody acts", () => {
 
 describe("role panels", () => {
   const submission = { id: "s1", status: "SUBMITTED", onChain: true, deliveryHash: "0xabc", submittedAt: "2026-12-08T00:00:00.000Z", developer: { walletAddress: "0x1" } };
-  const review = { isWorking: false, notes: "", onNotesChange: () => undefined, onRequestChanges: () => undefined, onRelease: () => undefined };
+  const review = { isWorking: false, reviewDeadline: null, notes: "", onNotesChange: () => undefined, onRequestChanges: () => undefined, onRelease: () => undefined };
 
   it("shows review controls only when the panel gets a review handler", () => {
     const { rerender } = render(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={null} />);
@@ -93,6 +93,36 @@ describe("role panels", () => {
     render(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={{ ...review, releaseReason: "Wait for the chain to confirm the delivery." }} />);
     expect(screen.getByRole("button", { name: "Release" })).toHaveProperty("disabled", true);
     expect(screen.getByText("Wait for the chain to confirm the delivery.")).toBeTruthy();
+  });
+
+  it("warns that Request changes does not stop the review timer and locks it after the deadline (US-203)", () => {
+    const open = "2099-01-01T00:00:00.000Z";
+    const { rerender } = render(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={{ ...review, releaseReason: null, reviewDeadline: open }} />);
+    expect(screen.getByText(`Requesting changes does not stop the review timer. To hold payment, open a Dispute before ${new Date(open).toLocaleString()}.`)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", false);
+    rerender(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={{ ...review, releaseReason: null, reviewDeadline: "2020-01-01T00:00:00.000Z" }} />);
+    expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", true);
+    expect(screen.getByText("The review window has closed. Request changes no longer applies.")).toBeTruthy();
+  });
+
+  it("follows the chain clock and the server flag rather than the browser clock (US-203)", () => {
+    const deadline = new Date(Date.now() + 3_600_000).toISOString();
+    const { unmount } = render(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={{ ...review, releaseReason: null, reviewDeadline: deadline, reviewClosesAt: Date.now() - 1000 }} />);
+    expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", true);
+    unmount();
+    render(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={{ ...review, releaseReason: null, reviewDeadline: deadline, requestChangesClosed: true }} />);
+    expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", true);
+  });
+
+  it("locks Request changes by itself when the review deadline passes while the page is open (US-203)", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-15T00:00:00.000Z"));
+      render(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={{ ...review, releaseReason: null, reviewDeadline: "2026-12-15T00:00:05.000Z" }} />);
+      expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", false);
+      act(() => { vi.advanceTimersByTime(6000); });
+      expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", true);
+    } finally { vi.useRealTimers(); }
   });
 
   it("lists only escrow actions the server both allows for the viewer and reports for the task", () => {

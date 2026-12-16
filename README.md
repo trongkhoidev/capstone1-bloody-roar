@@ -1,388 +1,148 @@
-# 🩸 Bloody-Roar — Decentralized Bounty Marketplace
+# Bloody-Roar — Software bounties with USDC escrow
 
-> *"Replace trust with mathematics and artificial intelligence."*
+Bloody-Roar is a marketplace where clients post software issues and developers earn USDC for solving them. Clients lock the reward in escrow before work begins, review the submission, and release payment for the developer to claim.
 
-[![Bun](https://img.shields.io/badge/Workspace-Bun-14151a?logo=bun)](https://bun.sh)
-[![Next.js](<https://img.shields.io/badge/Frontend-Next.js%2014-black?logo=next.js>)](https://nextjs.org)
-[![GraphQL](<https://img.shields.io/badge/API-GraphQL%20Yoga-E10098?logo=graphql>)](https://the-guild.dev/graphql/yoga-server)
-[![Prisma](<https://img.shields.io/badge/DB-PostgreSQL%20%2B%20Prisma-2D3748?logo=prisma>)](https://www.prisma.io)
-[![Solidity](<https://img.shields.io/badge/Contracts-Solidity%200.8.24-363636?logo=solidity>)](https://soliditylang.org)
-[![Base](<https://img.shields.io/badge/Network-Base%20Sepolia-0052FF?logo=base>)](https://sepolia.basescan.org)
-[![License](<https://img.shields.io/badge/License-Internal%20Use-red>)](./LICENSE)
+![Bloody-Roar bounty board showing rewards, application counts, skill filters, and the status of each issue](docs/hieu/ui-design/screens/UI-02.png)
 
-**Bloody-Roar** is a decentralized bounty marketplace. The current app supports wallet sign-in, task discovery and posting, applications, client selection of a developer, private persistent chat, work submissions, profile/GitHub verification, notifications, and verified dispute receipts. Backend escrow confirmations follow the pulled contract's ABI, deadlines and pull payments. AI features call hosted models through a replaceable model router; model training and self-hosting are deferred.
+## Motivation
 
-> 🔗 **Network:** Base Sepolia is the target network (`chainId: 84532`). The web app currently records bounties off-chain and does not submit escrow transactions.
+A developer can spend a weekend fixing a bug and still wonder if the client will pay. Meanwhile, the client wants to see the fix work before paying for it. We built Bloody-Roar so both sides can agree on what counts as done and verify that the reward is there. The developer can check the deposit before starting, and the client can review the fix against the original acceptance criteria.
 
----
+## Quick Start
 
-## Table of Contents
+The hosted demo runs on a private Hardhat network with MockUSDC. Access requires an invitation from the project owner.
 
-1. [The Problem](#the-problem)
-2. [How It Works](#how-it-works)
-3. [Key Features](#key-features)
-4. [System Architecture](#system-architecture)
-5. [Smart Contract Escrow](#smart-contract-escrow)
-6. [Tech Stack](#tech-stack)
-7. [Project Structure](#project-structure)
-8. [Getting Started](#getting-started)
-9. [Smart Contracts](#smart-contracts)
-10. [Development Guide](#development-guide)
-11. [Available Scripts](#available-scripts)
-12. [Data Model](#data-model)
-13. [License](#license)
+1. Create a dedicated test account in MetaMask. Send the owner your public address to receive demo ETH, MockUSDC, and access details.
+2. **Before opening the site**, add the demo network in MetaMask using the private RPC URL, chain ID `31337`, and currency symbol `ETH`. Switch to that network.
+3. Open the [hosted demo](https://demo.kihodev.site), enter the supplied credentials, and select **Connect wallet**. Sign the login message and open **Bounties** to explore available work.
 
----
+<details>
+<summary><strong>Run locally without demo access</strong></summary>
 
-## The Problem
+Run the marketplace locally with **Bun**, **Node.js** for Hardhat, **PostgreSQL** with `createdb`, and **OpenSSL**. The steps below assume PostgreSQL listens on port `5433` and use a private Hardhat network with MockUSDC.
 
-Freelance markets face a fundamental **"asymmetric trust"** problem: *who pays first?*
-
-| Client pays upfront                                                     | Client holds payment until the end                                                       |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Developer may disappear or deliver poor work — the client loses money. | Developer fears the client will "ghost", take the code, cancel the job, and pay nothing. |
-
-Traditional platforms (Upwork, Fiverr, Freelancer) solve this by acting as a **centralized escrow middleman** — which introduces high fees (10–20%), centralized power over disputes, and zero transparency.
-
-**Bloody-Roar's intended answer:** use wallet identity, clear acceptance criteria, and an escrow contract. This implementation covers the marketplace and off-chain workflow; backend confirmations follow the escrow contract, and AI outputs are advisory only.
-
----
-
-## How It Works
-
-Three actors drive the platform:
-
-| Role                                    | Does                                                   | Guaranteed by                                                     |
-| --------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------- |
-| **Client** (Người thuê)        | Posts a bounty, selects a developer, reviews submissions | Verified USDC deposit and resolution receipts |
-| **Developer** (Lập trình viên) | Applies, chats, submits work or a GitHub PR              | SIWE identity; on-chain work commitment and separate payout claim |
-| **Admin / Arbiter** (Trọng tài) | Reviews evidence and confirms Safe rulings              | Snapshotted arbiter; contract challenge and notice periods |
-
-The core lifecycle:
-
-```mermaid
-flowchart LR
-    A["Client posts bounty<br/>(database record)"] --> B["Developer applies"]
-    B --> C["Client selects developer<br/>(assignment recorded)"]
-    C --> D["Developer works<br/>(chat secrets are masked)"]
-    D --> E["Developer submits work / PR"]
-    E --> F{"Client reviews"}
-    F -- Changes --> D
-    F -- Approves --> G["Client releases on-chain<br/>Backend confirms allocation"]
-    C -. "Client deposits USDC" .-> H["Escrow contract"]
-    G --> I["Recipient claims allocated USDC"]
-```
-
----
-
-## Key Features
-
-### 🔒 Smart-Contract Escrow
-
-The backend verifies contract receipts and mirrors work, settlement and ruling phases. Wallet transactions are sent through the contract or arbiter Safe before confirmation. Recipients claim their allocated USDC separately; see [Escrow integration](docs/ESCROW_INTEGRATION.md).
-
-### 💤 Lazy-Deposit — planned
-
-The task form stores a whitelisted token and bounty amount in the database. EIP-712 commitments and deposits are not active yet.
-
-### 🤝 Zero-Stake (for Developers)
-
-No 10–20% collateral required. Verified identity (GitHub OAuth, later EAS attestations) acts as reputation collateral instead of capital.
-
-### 🛡️ Secret masking in chat
-
-The real-time chat path runs deterministic secret/PII rules first, then asks a configured hosted model to suggest additional exact redactions before persistence and broadcast. If the model is unavailable, the local rules still apply. Provider calls are logged with hashes and usage metadata, not raw messages. File contents are not scanned.
-
-### 🧪 AI Test-Case Generator
-
-Clients can generate BDD-style acceptance-test drafts for an open task, edit them, and approve them before developers see them. AI suggestions are not executed tests and do not alter the task automatically.
-
-### ⚖️ Disputes — off-chain records
-
-Task participants can create a dispute record. An administrator can ask a hosted model to summarize task, chat, submission, and acceptance-test evidence, review the suggested client-refund ratio, then manually record a proposal and challenge window. AI does not resolve the dispute or execute a payment.
-
-### 👤 Trust & Reputation
-
-Wallet identity is verified with SIWE. GitHub OAuth links a verified account; EAS attestations and Gitcoin Passport remain roadmap items.
-
----
-
-## System Architecture
-
-```mermaid
-flowchart TD
-    subgraph Users["Actors"]
-        CL["👤 Client"]
-        DV["💻 Developer"]
-        AD["🛡️ Admin / Arbiter"]
-    end
-
-    subgraph Platform["Bloody-Roar Platform"]
-        FE["Frontend<br/>Next.js + Tailwind + shadcn/ui"]
-        BE["Custom Server<br/>GraphQL Yoga + Socket.io"]
-        DB["PostgreSQL + Prisma"]
-        AI["Hosted model router<br/>training deferred"]
-        SC["Smart Contract<br/>Kiên integration pending"]
-        ST["Storage<br/>AWS S3 (presigned)"]
-        GH["GitHub<br/>OAuth + Webhook"]
-    end
-
-    BC["Base Sepolia (L2)"]
-
-    CL -->|post · assign · review| FE
-    DV -->|browse · apply · chat · submit| FE
-    AD -->|administer · record disputes| FE
-    FE --> BE
-    BE --> DB
-    BE --> AI
-    BE -. contract interface pending .-> SC
-    BE --> ST
-    BE --> GH
-    SC --> BC
-```
-
----
-
-## Smart Contract Escrow
-
-The backend confirms receipts from the deployed USDC escrow and mirrors the
-contract's phases, terms and deadlines. Wallet transactions must be sent before
-confirmation. Setup and GraphQL examples are in [Escrow integration](docs/ESCROW_INTEGRATION.md).
-
-| Phase | Meaning |
-| --- | --- |
-| `FUNDED` | Client deposited USDC; developer may submit work before the delivery deadline |
-| `DISPUTED` | Evidence response window is 72 hours |
-| `INITIAL_RULING` | Initial decision has a seven-day challenge window |
-| `CHALLENGED` | A party losing principal challenged the initial ruling once |
-| `FINAL_RULING` | Final decision has a 24-hour notice period |
-| `RESOLVED` | Principal allocated to claimable balances; recipients call `claim(address)` |
-
-A missed delivery permits a full refund after the delivery deadline. Delivered
-work permits release seven days after its latest submission. A resubmission
-starts a fresh seven-day review window. Either party can
-propose a settlement in basis points. A stalled arbiter permits a 50/50 split
-after 30 days. The platform fee is 2.5% of the developer's gross allocation,
-rounded down; a full client refund has no fee.
-
-Contract requirements are documented in [apps/contracts/SECURITY.md](apps/contracts/SECURITY.md).
-
----
-
-## Tech Stack
-
-| Layer           | Technology                                                                                |
-| --------------- | ----------------------------------------------------------------------------------------- |
-| Package Manager | **Bun** (monorepo workspaces)                                                       |
-| Frontend        | **Next.js 14** App Router + Custom Server                                           |
-| Styling         | **Tailwind CSS v4** + **shadcn/ui**                                           |
-| API             | **GraphQL Yoga** + **Pothos** (code-first)                                    |
-| Auth            | **Thirdweb Auth** (SIWE / JWT)                                                      |
-| Database        | **PostgreSQL** + **Prisma**                                                   |
-| State / Forms   | **Zustand** + **TanStack Query** · **React Hook Form** + **Zod** |
-| Real-time       | **Socket.io**                                                                       |
-| Guard           | Local rules + optional hosted-model scan (training deferred) |
-| Storage         | **AWS S3** (presigned URLs) / Supabase                                              |
-| Blockchain      | **Solidity 0.8.24** + **Hardhat** (Base Sepolia L2)            |
-| Testing         | **Vitest** + **Playwright** + **Hardhat/Chai**                          |
-| Logging         | **Pino**                                                                            |
-
----
-
-## Project Structure
-
-```
-capstone1/
-├── apps/
-│   ├── web/                        # Next.js app (custom server)
-│   │   ├── server.ts               # Entry: GraphQL + Socket.io
-│   │   └── src/
-│   │       ├── app/                # App Router pages
-│   │       ├── graphql/            # Pothos schema + context
-│   │       │   ├── schema.ts       # Builder + root types (hello query)
-│   │       │   ├── context.ts      # DB + auth context (JWT stub)
-│   │       │   └── modules/        # Feature modules (Sprint 1+)
-│   │       ├── socket/             # Socket.io handlers
-│   │       ├── ai/prompts/         # Prompt templates (Guard, Test Gen)
-│   │       └── lib/                # Pino logger, helpers
-│   └── contracts/                  # Hardhat suite
-│       ├── contracts/BloodyRoarEscrow.sol
-│       ├── test/BloodyRoarEscrow.test.ts
-│       └── scripts/deploy.ts
-├── packages/
-│   ├── database/                   # Prisma client + schema + seed
-│   │   ├── prisma/schema.prisma    # 17 models · 12 enums
-│   │   └── src/index.ts            # Singleton Prisma client
-│   └── shared/                     # Shared types, constants, utils
-│       └── src/{types,constants,utils}
-├── docker-compose.yml              # PostgreSQL
-├── .env.example                    # Environment template
-└── package.json                    # Bun workspaces root
-```
-
----
-
-## Getting Started
-
-### 1. Prerequisites
-
-- [Bun](https://bun.sh) ≥ 1.1.x
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (PostgreSQL)
-- Node.js ≥ 20 (Hardhat)
-
-### 2. Clone & Install
+### 1. Install the project
 
 ```bash
-git clone <repo-url> && cd capstone1
-bun install
-```
-
-### 3. Environment Setup
-
-```bash
+git clone --branch demo/kihodev https://github.com/trongkhoidev/capstone1-bloody-roar.git
+cd capstone1-bloody-roar
+bun install --frozen-lockfile
 cp .env.example .env
-# Fill in at minimum:
-#   DATABASE_URL  — default works with Docker Compose
-#   AUTH_PRIVATE_KEY — Thirdweb Auth signing key; keep it private
-#   NEXT_PUBLIC_APP_URL — http://localhost:4000 for local development
+createdb -h localhost -p 5433 -U postgres bloody_roar_local
 ```
 
-### 4. Start the Database and App
+### 2. Configure the local environment
+
+Edit the matching entries in the root `.env`. Replace `YOUR_PASSWORD` with your local PostgreSQL password.
+
+```dotenv
+DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5433/bloody_roar_local"
+DIRECT_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5433/bloody_roar_local"
+CHAIN_ID="31337"
+NEXT_PUBLIC_CHAIN_ID="31337"
+RPC_URL="http://127.0.0.1:8545"
+FINALITY="latest"
+PORT="4000"
+NEXT_PUBLIC_APP_URL="http://localhost:4000"
+```
+
+For wallet sign-in, generate a fresh local signing key with `openssl rand -hex 32`. Prefix the result with `0x` and save it as `AUTH_PRIVATE_KEY` in `.env`. Keep this file private.
+
+### 3. Start the local services
+
+Run each block from the repository root in a separate terminal. Leave all three running.
+
+**Terminal 1** — Generate the Prisma client, apply migrations, and start Hardhat.
 
 ```bash
-./start.sh
+bun run db:generate
+bun run db:migrate
+bun run --cwd apps/contracts node
 ```
 
-The starter script exports the root `.env` to Prisma commands, waits for the local database, applies migrations, seeds development records, and then runs `bun run dev`. If you manage those services yourself, export the root `.env` before running database commands.
-
-| Endpoint           | URL                               |
-| ------------------ | --------------------------------- |
-| App                | http://localhost:4000             |
-| GraphQL Playground | http://localhost:4000/api/graphql |
-| Health             | http://localhost:4000/api/health  |
-
-`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL`, and a random 32-byte `GITHUB_TOKEN_ENCRYPTION_KEY` enable GitHub linking. AWS credentials enable S3 uploads; local development uses an authenticated file-upload fallback. Marketplace flows and secret masking do not need AI provider keys. Run `bun run --cwd apps/web test` for the frontend/unit tests.
-
----
-
-## Smart Contracts
+**Terminal 2** — Once Hardhat is ready, deploy the local escrow contract and start the worker. The sync command writes the deployment address and block to your local `.env`.
 
 ```bash
-cd apps/contracts
-bun install
-
-bun run compile           # hardhat compile
-bun run test              # hardhat test
-bun run node              # start local node (http://127.0.0.1:8545)
-bun run deploy:local      # deploy to localhost
-
-# Deploy to Base Sepolia Testnet (current target)
-bun run deploy:base-sepolia    # npx hardhat run scripts/deploy.ts --network baseSepolia
-
+bun run contracts:deploy
+bun run contracts:sync-env
+bun run db:seed:local
+bun run db:seed:demo
+bun run worker:start
 ```
 
-> Base Sepolia deployment requires `BASE_SEPOLIA_RPC_URL`, `DEPLOYER_PRIVATE_KEY`, `OWNER_SAFE`, `ARBITER_SAFE`, `FEE_RECIPIENT` and an explicit `ALLOW_BASE_SEPOLIA_DEPLOYMENT=true`. See [Escrow integration](docs/ESCROW_INTEGRATION.md).
-
----
-
-## Development Guide
-
-### Adding a GraphQL Module (Sprint 1+)
-
-1. Create `apps/web/src/graphql/modules/{feature}/`.
-2. Add `{feature}.module.ts` with Pothos types + queries + mutations.
-3. Import it in `src/graphql/schema.ts` (uncomment the corresponding line).
-
-```typescript
-// apps/web/src/graphql/modules/user/user.module.ts
-import { builder } from "../../schema";
-
-const UserObject = builder.prismaObject("User", {
-  fields: (t) => ({
-    id: t.exposeID("id"),
-    name: t.exposeString("name", { nullable: true }),
-    walletAddress: t.exposeString("walletAddress"),
-  }),
-});
-
-builder.queryField("me", (t) =>
-  t.prismaField({
-    type: UserObject,
-    nullable: true,
-    resolve: async (query, _root, _args, ctx) =>
-      ctx.user
-        ? ctx.db.user.findUnique({ ...query, where: { id: ctx.user.id } })
-        : null,
-  })
-);
-```
-
-### Database Changes (Prisma)
+**Terminal 3** — Once the worker starts, launch the web app.
 
 ```bash
-# Edit packages/database/prisma/schema.prisma, then:
-bun run db:migrate    # create + apply migration
-bun run db:generate   # regenerate Prisma client
+bun run dev
 ```
 
-### shadcn/ui (Sprint 0 — UI setup)
+Open [localhost:4000](http://localhost:4000) and select **Bounties** to browse the sample issues. See the [local development guide](docs/LOCAL_DEV.md) for demo accounts and wallet setup.
 
-```bash
-cd apps/web
-bunx shadcn@latest init
-bunx shadcn@latest add button input select dialog card table badge tabs toast dropdown-menu avatar skeleton
-```
+</details>
 
----
+## Usage
 
-## Available Scripts
+Use two accounts to try both sides of a bounty. Alice is the client and Bob is the developer.
 
-| Command                       | Description                       |
-| ----------------------------- | --------------------------------- |
-| `bun run dev`               | Start Next.js custom server (dev) |
-| `bun run build`             | Build Next.js for production      |
-| `bun run start`             | Start the production server       |
-| `bun run lint`              | Run ESLint                        |
-| `bun run typecheck`         | Run TypeScript type checking      |
-| `bun run test:e2e:backend`  | Run auth, marketplace, chat, and backend workflow E2E tests |
-| `bun run format`            | Format with Prettier              |
-| `bun run db:generate`       | Regenerate Prisma client          |
-| `bun run db:migrate`        | Run Prisma migrations             |
-| `bun run db:seed`           | Seed database with sample data    |
-| `bun run db:studio`         | Open Prisma Studio                |
-| `bun run db:push`           | Push schema without migration     |
-| `bun run contracts:compile` | Compile smart contracts           |
-| `bun run contracts:test`    | Run Hardhat tests                 |
-| `bun run contracts:deploy`  | Deploy contracts to localhost     |
+- **Hosted demo** — Use two funded demo accounts on the private network from [Quick Start](#quick-start).
+- **Local setup** — Connect to `http://127.0.0.1:8545` on chain `31337`. Use Hardhat accounts **#2** for Alice and **#3** for Bob only on your local network.
 
----
+### Example — Fix a date picker for 100 MockUSDC
 
-## Data Model
+1. **Alice posts the bug.** Select **Post bounty** and offer 100 MockUSDC. Use the following acceptance criterion.
+   > Select a Friday deadline in Tokyo, reload the page, and confirm it still shows Friday.
+2. **Bob applies.** Find the issue under **Bounties**, describe how to reproduce it, and select **Apply to this task**.
+3. **Alice funds escrow.** Select Bob, set a deadline, and choose **Fund escrow** within 24 hours. Approve the token transfer and confirm the deposit. Alice deposits **110 MockUSDC**, including the 10% platform fee.
+4. **Bob submits the fix.** Once the bounty shows **In progress**, open **Delivery & Submissions**. Add the pull request URL and verification steps. Select **Prepare submission**, then **Submit for review**. Sign in the wallet to record the delivery hash on-chain.
+5. **Alice verifies the fix.** Repeat the Friday test. If the date survives the reload, select **Release** and **Confirm release**. Bob now has **100 MockUSDC** available to claim.
+6. **Bob withdraws the reward.** Open **Wallet & claims** and select **Withdraw funds** to transfer the reward to Bob’s wallet.
 
-17 Prisma models (Sprint 0, complete):
+### Automated checks and revisions
 
-| Model            | Description                                                          |
-| ---------------- | -------------------------------------------------------------------- |
-| `User`         | Client / Developer / Admin accounts (wallet, GitHub KYC, reputation) |
-| `Session`      | JWT Session management                                               |
-| `Issue`        | Bounty tasks posted by clients                                       |
-| `Application`  | Developer applications to issues                                     |
-| `Token`        | Supported ERC-20 tokens (e.g. USDT)                                  |
-| `Escrow`       | On-chain escrow state mirrored in DB                                 |
-| `Transaction`  | Blockchain transaction log                                           |
-| `Message`      | Chat messages (AI Guard aware)                                       |
-| `Attachment`   | File attachments in chat and issues                                  |
-| `AILog`        | Audit log of AI actions and guard results                            |
-| `Submission`   | Developer task submissions                                           |
-| `Review`       | Client review of submissions                                         |
-| `Dispute`      | Formal disputes with AI analysis                                     |
-| `TestCase`     | AI-generated test cases per issue                                    |
-| `Attestation`  | On-chain identity/reputation attestations                            |
-| `Notification` | Real-time notification records                                       |
-| `AdminLog`     | Audit log for admin actions                                          |
+When automated checks are enabled, Alice can use **Generate tests** to draft tests from the brief and source code. Alice reviews and approves the tests before they become required.
 
----
+- **Submit with tests.** Bob attaches a `.patch` or `.diff` file and selects **Run tests**. The checks run against the patch. If a check fails, open **View test log**, update the draft, and rerun the tests.
+- **Request a revision.** If Friday still appears as Thursday, Alice selects **Request changes** and describes the failing case. Bob submits a new version, which starts a fresh seven-day review window.
+
+### Deadlines, refunds, and disputes
+
+| Situation | What to do |
+| --- | --- |
+| The client misses the 24-hour funding window | The bounty reopens for applications. |
+| The developer misses the delivery deadline without submitting | The client can select **Claim missed-delivery refund** to recover the deposit, including the fee. |
+| The client stays silent for seven days after the latest submission | The developer can select **Claim review timeout**, then withdraw the reward. |
+| Both sides agree to split the funds | One party selects **Propose settlement** and enters a split. The other selects **Accept settlement** to confirm it. |
+| The parties disagree about the work | Select **Open a dispute** and attach evidence. The other party has 72 hours to respond before an arbiter can rule. |
+| A party contests the initial ruling | Select **Challenge ruling** before finalization. Each dispute allows one challenge. |
+
+Open **Guide** in the app for illustrated instructions on [submitting code](https://demo.kihodev.site/guide#submit-work) and [resolving disputes](https://demo.kihodev.site/guide#disputes). The hosted links require demo access.
+
+## Architecture
+
+| Component | Responsibility |
+| --- | --- |
+| [Web app](apps/web) | Next.js and GraphQL Yoga handle wallet sign-in, bounty listings, applications, private chat, and review. |
+| [Escrow contract](apps/contracts) | Solidity enforces deposits, deadlines, dispute outcomes, and withdrawals on Hardhat or Base Sepolia. |
+| [Worker](apps/worker) | Indexes contract events and checks the database against on-chain state. |
+| [Database](packages/database) | Prisma manages marketplace records in PostgreSQL. |
+| [Shared code](packages/shared) | Shares contract definitions and utilities between the web app and worker. |
+
+## Contributing
+
+1. Branch from `origin/demo/kihodev` using `feat/US-N-short-name` or `fix/US-N-short-name`. Replace `N` with the Jira story number.
+2. Write a failing test for the behavior, then implement the change. Use a separate local database ending in `_test` for database tests.
+3. Run `bun run typecheck`, `bun run lint`, and the checks for the area you changed.
+4. Open a pull request into **`demo/kihodev`**. Include the Jira key, what changed, and how you verified it.
+
+| Area | Command |
+| --- | --- |
+| Web | `bun run --cwd apps/web test` |
+| Worker | `bun run --cwd apps/worker test` |
+| Database | `bun run --cwd packages/database test` |
+| Smart contracts | `bun run contracts:test` |
+
+See [AGENTS.md](AGENTS.md) for commit conventions, schema changes, and contract ABI updates.
 
 ## License
 
-Internal use only
+Internal use only.

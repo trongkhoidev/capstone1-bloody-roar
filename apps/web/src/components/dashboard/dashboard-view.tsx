@@ -9,7 +9,7 @@ import { ChevronRight, Wallet, Layers, ClipboardList, UserCheck, Inbox, RotateCw
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
-import { issueStatus } from "@/lib/issue-status";
+import { APPLICATION_STATUS, issueStatus } from "@/lib/issue-status";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { useUiPreferences } from "@/lib/ui-preferences";
 import { dashboardQueryOptions } from "./dashboard-query";
@@ -27,12 +27,6 @@ const formatRaw = (raw: string) => (Number(raw) / 1_000_000).toLocaleString(unde
 
 type Tab = "all" | "posted" | "working" | "applications";
 
-const APPLICATION_STATUS: Record<string, { label: string; badge: string }> = {
-  PENDING: { label: "Pending", badge: "b-prog" },
-  ACCEPTED: { label: "Accepted", badge: "b-open" },
-  REJECTED: { label: "Not selected", badge: "b-mut" },
-  WITHDRAWN: { label: "Withdrawn", badge: "b-mut" },
-};
 const TABS = [["all", "All work", Layers], ["posted", "Posted", ClipboardList], ["working", "Assigned to me", UserCheck], ["applications", "Applications", Inbox]] as const;
 
 export function DashboardView() {

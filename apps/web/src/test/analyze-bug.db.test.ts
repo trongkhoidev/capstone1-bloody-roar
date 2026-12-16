@@ -76,6 +76,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     for (const text of ["Checkout fee is wrong", "rounded down to a whole number", "TypeScript", expectedResult, "Math.floor"]) expect(sent).toContain(text);
   });
 
+  it("passes display-only suspect and fields through even when expected is dropped", async () => {
+    visionKeys(false);
+    reply({ calls: [
+      { ...call, expected: "2.5", quote: "not in the client's words", suspect: "You said fee(100) returns 2 instead of 2.5", fields: ["accepted", "score"] },
+      { ...call, args: ["9"], suspect: "x".repeat(400), fields: Array.from({ length: 11 }, (_, i) => `f${i}`) },
+    ] });
+    const result = await data(await analyze());
+    expect(result.calls).toEqual([{ ...call, suspect: "You said fee(100) returns 2 instead of 2.5", fields: ["accepted", "score"] }, { ...call, args: ["9"] }]);
+    expect(result.failures ?? []).toHaveLength(0);
+  });
+
   it("lets the model infer expected from prose but still demands the client's own words as quote", async () => {
     visionKeys(false);
     const prose = "Off-topic transcripts must be rejected, even when the score is borderline";
@@ -269,6 +280,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("OUTPUT_TRUNCATED");
   });
 
+  it("keeps the first round's rejections and gives the retry more room when it is cut off", async () => {
+    visionKeys(false);
+    reply({ calls: [{ ...call, expected: 30 }] });
+    completeAI.mockResolvedValueOnce({ text: "{\"calls\": [", finishReason: "length" });
+    const result = await data(await analyze(admin()));
+    expect(result.reason).toBe("PROBES_REJECTED");
+    expect(result.failures.map((f: { error: string }) => f.error)).toEqual([expect.stringContaining("expected: Expected string, received number"), expect.stringMatching(/^OUTPUT_TRUNCATED: .*at most 3 short probes/)]);
+    expect(completeAI.mock.calls.map(([args]) => args.maxTokens)).toEqual([2500, 4000]);
+  });
+
   it("repairs an interrupted provider response before accepting its complete-looking probes", async () => {
     visionKeys(false);
     completeAI.mockResolvedValueOnce({ text: JSON.stringify({ calls: [call] }), finishReason: "content_filter" });
@@ -351,6 +372,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     expect(result.failures[0].error).toContain("args.0:");
     expect(completeAI.mock.calls[0]![0].messages[0].content).toContain(JSON.stringify({ file: "src/example.ts", export: "format_text", args: [JSON.stringify("Hello World")] }));
     expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("args.0:");
+    expect(completeAI.mock.calls[0]![0].messages[0].content).not.toContain("asyncio.run");
   });
 
   it("keeps the field path when canonical import lifting exceeds the scenario schema", async () => {
@@ -365,6 +387,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
       expect(result.calls).toEqual([]);
       expect(result.failures[0].error).toContain("imports:");
       expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("imports:");
+      expect(completeAI.mock.calls[0]![0].messages[0].content).toContain("The body already runs inside an async function: call async code with await. Never import asyncio or call asyncio.run.");
     } finally {
       await prisma.sourceSnapshot.update({ where: { issueId }, data: { framework: source.framework, fileTree: source.fileTree! } });
     }

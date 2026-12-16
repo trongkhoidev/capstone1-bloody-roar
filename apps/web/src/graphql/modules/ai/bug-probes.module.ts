@@ -69,7 +69,7 @@ builder.queryField("bugProbes", t => t.field({
   type: [Probe], args: { issueId: t.arg.string({ required: true }), ids: t.arg.stringList({ required: true }) },
   resolve: (_, { issueId, ids }, ctx) => {
     const user = requireAuth(ctx);
-    if (ids.length > 6) throw gqlError("Choose up to six calls", "BAD_USER_INPUT");
+    if (ids.length > MAX_EXAMPLES) throw gqlError(`Choose up to ${MAX_EXAMPLES} calls`, "BAD_USER_INPUT");
     return ctx.db.$transaction(async tx => {
       const { scope } = await readySource(tx, issueId, user.id, false);
       const probes = await tx.bugProbe.findMany({ where: { ...scope, id: { in: ids } } });

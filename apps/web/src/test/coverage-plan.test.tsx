@@ -63,6 +63,15 @@ describe("coverage plan card", () => {
     await waitFor(() => expect(confirm).toHaveBeenCalledWith("SC-3", "0"));
   });
 
+  it("explains a boundary gap and never prints undefined when no value is proposed", () => {
+    const data = view();
+    data.review.decisions = [{ id: "SC-2", status: "needs_info", reason: "BOUNDARY_SOURCE_UNVERIFIED", proposed: "50" }, { id: "SC-3", status: "needs_info", reason: "BOUNDARY_UNITS_UNBOUND" }];
+    const { container } = render(<CoveragePlanCard view={data} busy={false} onConfirm={vi.fn()} />);
+    expect(container.textContent).not.toContain("undefined");
+    expect(screen.getByText(/Is the expected result 50\? The boundary rule is not quoted from your brief/)).toBeTruthy();
+    expect(screen.getByText(/What is the expected result\? Your brief does not tie the boundary value to its units/)).toBeTruthy();
+  });
+
   it("offers one button to generate the cases that wait, and hides it when nothing waits or generation is unavailable", () => {
     const generate = vi.fn();
     const { rerender } = render(<CoveragePlanCard view={view()} busy={false} onConfirm={vi.fn()} onGenerate={generate} />);

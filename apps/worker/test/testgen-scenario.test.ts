@@ -71,6 +71,17 @@ test("moves the standard-library imports of a Python scenario body into imports 
   expect(both.imports).toContain("date = br_module_3.date");
 });
 
+test("runs async Python calls with await and still refuses other asyncio use", () => {
+  const py = [{ path: "src/account.py" }];
+  const base = { title: "Python scenario", imports: [{ file: "src/account.py", names: ["rebuild"] }] };
+  const body = "import io\nimport wave\nimport struct\nclass FakeModel:\n    def __init__(self):\n        self.calls = []\nservice = rebuild(FakeModel())\ndata = io.BytesIO()\nimport asyncio\nreturn asyncio.run(service.transcribe(data))";
+  const scenario = canonicalScenario({ ...base, body }, "PYTEST", py);
+  expect(scenario.body).toContain("return await (service.transcribe(data))");
+  expect(scenario.body).not.toContain("asyncio");
+  expect(canonicalScenario({ ...base, body: "def f():\n        import asyncio\n        return 1\nreturn rebuild(f())" }, "PYTEST", py).body).not.toContain("asyncio");
+  expect(() => canonicalScenario({ ...base, body: "import asyncio\nreturn asyncio.create_subprocess_exec('ls')" }, "PYTEST", py)).toThrow("SCENARIO_BODY");
+});
+
 test("refuses a Python scenario written in JavaScript syntax and says why", () => {
   const py = [{ path: "src/account.py" }];
   const refused = (body: string) => () => canonicalScenario({ title: "Python scenario", imports: [{ file: "src/account.py", names: ["rebuild"] }], body }, "PYTEST", py);

@@ -27,6 +27,7 @@ import { detectSimilarIssuesInBackground } from "../../../lib/services/similar-i
 import { UserRef } from "../user/user.module";
 import { AttachmentRef } from "../chat/chat.module";
 import { z } from "zod";
+import { notifyIssueAccessChanged } from "../../../socket/handlers";
 import {
   ISSUE_CATEGORIES,
   ISSUE_STATUSES,
@@ -352,7 +353,7 @@ const CreateIssueSchema = z.object({
           deadline > Date.now() && deadline <= Date.now() + ESCROW_CONSTANTS.MAX_DELIVERY_DAYS * DAY_MS
         );
       },
-      { message: "deliveryDeadline must be in the future and within 180 days" },
+      { message: "The delivery deadline must be in the future and within 180 days" },
     )
     .nullish(),
   requiredSkills: z.array(z.string().min(1).max(40)).max(10).nullish(),
@@ -864,6 +865,7 @@ builder.mutationField("cancelIssue", (t) =>
       });
 
       if (!result) return null;
+      notifyIssueAccessChanged(result.issue.id);
 
       await Promise.all(
         result.pendingApplicantIds.map((devId) =>

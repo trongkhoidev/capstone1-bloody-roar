@@ -10,7 +10,7 @@ import { SubmissionRef, SUBMISSION_INCLUDE } from "./submission.module";
 import { PreparedCallRef } from "../escrow/release.module";
 import { createPreparedCall, escrowTarget } from "../../../lib/escrow/prepare";
 import { guardMessage } from "../../../ai/guard/service";
-import { getSocketIOOrNull, toMessagePayload } from "../../../socket/handlers";
+import { getSocketIOOrNull, notifyIssueAccessChanged, toMessagePayload } from "../../../socket/handlers";
 
 import { assertSubmissionTestsPassed } from "../../../lib/test-runs";
 
@@ -170,6 +170,7 @@ builder.mutationField("requestChanges", (t) => t.field({
           io.to(`conv:${message.conversationId}`).emit("message:new", toMessagePayload(message, message.sender));
           io.to(`user:${changed.developerId}`).emit("inbox:update", { conversationId: message.conversationId, lastMessageAt: message.createdAt.toISOString(), unreadDelta: 1 });
         }
+        notifyIssueAccessChanged(changed.issueId);
         return changed;
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034" || attempt >= 4) throw error;

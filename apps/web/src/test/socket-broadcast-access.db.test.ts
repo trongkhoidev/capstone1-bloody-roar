@@ -8,6 +8,7 @@ import { io as createClient, type Socket as ClientSocket } from "socket.io-clien
 import { prisma, ensureWorkConversation, type User } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { saveConversationMessage } from "../lib/chat-messages";
+import { execute, loadSchema } from "./graphql-execute";
 
 type Auth = { user: User; token: string };
 type Handlers = {
@@ -54,6 +55,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("socket broadcasts follow curren
     httpServer = createServer();
     io = new Server(httpServer);
     handlers.registerSocketHandlers(io);
+    await loadSchema();
     await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
     url = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
   }, 60_000);
@@ -145,6 +147,79 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("socket broadcasts follow curren
     await bridge.handleNotification(io, "projection_changed", JSON.stringify({ issueId, escrowId: "esc_1", projectionVersion: 2 }));
     await sleep(100);
 
+    expect(changed).toBe(1);
+  });
+
+  it("tells open rooms to refresh when the bounty changes outside escrow (US-194)", async () => {
+    const admin = await prisma.user.create({ data: { role: "ADMIN", walletAddress: address() } });
+    users.push(admin.id);
+    const open = await prisma.issue.create({ data: { title: "Open bounty", description: "Open bounty fixture", category: "BUG_FIX", clientId: client.user.id, status: "OPEN", tokenId, bountyAmount: "100" } });
+    issues.push(open.id);
+    const application = await prisma.application.create({ data: { issueId: open.id, developerId: developer.user.id } });
+    const room = await prisma.conversation.create({ data: { kind: "APPLICATION", issueId: open.id, applicationId: application.id, participants: { create: [{ userId: client.user.id, role: "CLIENT" }, { userId: developer.user.id, role: "APPLICANT" }] } } });
+    const criterion = (isApproved: boolean) => prisma.testCase.create({ data: { issueId: open.id, title: "Sum works", description: "Adds two numbers", given: "two numbers", when: "adding", then: "returns the sum", isApproved } });
+    const [approved, draft] = await Promise.all([criterion(true), criterion(false)]);
+    const socket = await connect(client);
+    expect(await new Promise((resolve) => socket.emit("conversation:join", room.id, resolve))).toBeUndefined();
+    let changed = 0;
+    socket.on("conversation:changed", () => { changed += 1; });
+    (global as { __socketIO?: Server }).__socketIO = io;
+    const run = async (user: User, query: string, variables: Record<string, unknown>) => {
+      const before = changed;
+      const result = await execute(query, { user, db: prisma }, variables);
+      expect(result.errors).toBeUndefined();
+      await sleep(150);
+      return changed - before;
+    };
+
+    expect(await run(client.user, `mutation($id: ID!) { updateTestCase(input: { id: $id, title: "Sum still works" }) { id } }`, { id: approved.id })).toBe(1);
+    expect(await run(client.user, `mutation($id: ID!) { deleteTestCase(id: $id) }`, { id: draft.id })).toBe(1);
+    expect(await run(admin, `mutation($id: ID!) { adminHideIssue(issueId: $id, reason: "spam") }`, { id: open.id })).toBe(1);
+    expect(await run(admin, `mutation($id: ID!) { adminUnhideIssue(issueId: $id) }`, { id: open.id })).toBe(1);
+    expect(await run(client.user, `mutation($id: ID!) { cancelIssue(id: $id) { id } }`, { id: open.id })).toBe(1);
+    delete (global as { __socketIO?: Server }).__socketIO;
+  });
+
+  const openBountyRoom = async () => {
+    const open = await prisma.issue.create({ data: { title: "Open bounty", description: "Open bounty fixture", category: "BUG_FIX", clientId: client.user.id, status: "OPEN", tokenId, bountyAmount: "100" } });
+    issues.push(open.id);
+    const application = await prisma.application.create({ data: { issueId: open.id, developerId: developer.user.id } });
+    return prisma.conversation.create({ data: { kind: "APPLICATION", issueId: open.id, applicationId: application.id, participants: { create: [{ userId: client.user.id, role: "CLIENT" }, { userId: developer.user.id, role: "APPLICANT" }] } } });
+  };
+  const countChanges = async (auth: Auth, roomIds: string[], action: () => Promise<void>) => {
+    const socket = await connect(auth);
+    for (const id of roomIds) expect(await new Promise((resolve) => socket.emit("conversation:join", id, resolve))).toBeUndefined();
+    let changed = 0;
+    socket.on("conversation:changed", () => { changed += 1; });
+    (global as { __socketIO?: Server }).__socketIO = io;
+    await action();
+    await sleep(200);
+    delete (global as { __socketIO?: Server }).__socketIO;
+    return changed;
+  };
+  const banAs = async (target: User) => {
+    const admin = await prisma.user.create({ data: { role: "ADMIN", walletAddress: address() } });
+    users.push(admin.id);
+    expect((await execute(`mutation($id: ID!) { banUser(input: { userId: $id, reason: "abuse of the platform" }) { id } }`, { user: admin, db: prisma }, { id: target.id })).errors).toBeUndefined();
+  };
+
+  it("refreshes the client's rooms when a developer with pending applications is banned (US-194)", async () => {
+    const rooms = [await openBountyRoom(), await openBountyRoom()];
+    expect(await countChanges(client, rooms.map((room) => room.id), () => banAs(developer.user))).toBe(2);
+  });
+
+  it("refreshes the applicant's rooms when the client of open bounties is banned (US-194)", async () => {
+    const rooms = [await openBountyRoom(), await openBountyRoom()];
+    expect(await countChanges(developer, rooms.map((room) => room.id), () => banAs(client.user))).toBe(2);
+  });
+
+  it("refreshes the work room when the client requests changes (US-194)", async () => {
+    const deliveryHash = `0x${randomBytes(32).toString("hex")}`, deadline = new Date(Date.now() + 86_400_000);
+    await prisma.escrowProjection.create({ data: { issueId, escrowKey: `test-${issueId}`, escrowIdHash: `0x${randomBytes(32).toString("hex")}`, chainId: 31337, contractAddress: address(), client: client.user.walletAddress, developer: rejected.user.walletAddress, arbiter: address(), feeRecipient: address(), amountRaw: "100000000", depositedAt: new Date(), deliveryDeadline: deadline, reviewDeadline: deadline, termsHash: `0x${randomBytes(32).toString("hex")}`, phase: "FUNDED", deliveryHash, lastProjectedBlock: 1n } });
+    const submission = await prisma.submission.create({ data: { issueId, developerId: rejected.user.id, status: "SUBMITTED", deliveryHash } });
+    const changed = await countChanges(client, [conversationId], async () => {
+      expect((await execute(`mutation($id: ID!) { requestChanges(submissionId: $id, notes: "please revise") { changesRequested } }`, { user: client.user, db: prisma }, { id: submission.id })).data).toEqual({ requestChanges: { changesRequested: true } });
+    });
     expect(changed).toBe(1);
   });
 

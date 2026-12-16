@@ -91,13 +91,14 @@ builder.mutationField("submitFundingIntent", (t) =>
       const [client, developer] = await Promise.all([
         ctx.db.user.findUniqueOrThrow({
           where: { id: reservation.clientId },
-          select: { walletAddress: true },
+          select: { walletAddress: true, isBanned: true },
         }),
         ctx.db.user.findUniqueOrThrow({
           where: { id: reservation.developerId },
-          select: { walletAddress: true },
+          select: { walletAddress: true, isBanned: true },
         }),
       ]);
+      if (client.isBanned || developer.isBanned) throw gqlError("The client or developer of this reservation is suspended", "PARTY_SUSPENDED");
       // Các trường lấy từ reservation, đúng với thứ client thấy khi ký
       const intent: FundingIntentInput = {
         chainId: reservation.chainId,
@@ -162,9 +163,10 @@ builder.mutationField("prepareEscrowDeposit", (t) =>
       if (reservation.chainId !== target.chainId || reservation.contractAddress.toLowerCase() !== target.contractAddress.toLowerCase())
         throw gqlError("Reservation does not match the escrow configuration", "ESCROW_CHAIN_MISMATCH");
       const [client, developer] = await Promise.all([
-        ctx.db.user.findUniqueOrThrow({ where: { id: reservation.clientId }, select: { walletAddress: true } }),
-        ctx.db.user.findUniqueOrThrow({ where: { id: reservation.developerId }, select: { walletAddress: true } }),
+        ctx.db.user.findUniqueOrThrow({ where: { id: reservation.clientId }, select: { walletAddress: true, isBanned: true } }),
+        ctx.db.user.findUniqueOrThrow({ where: { id: reservation.developerId }, select: { walletAddress: true, isBanned: true } }),
       ]);
+      if (client.isBanned || developer.isBanned) throw gqlError("The client or developer of this reservation is suspended", "PARTY_SUSPENDED");
       const intent: FundingIntentInput = {
         chainId: reservation.chainId, verifyingContract: reservation.contractAddress as Hex, escrowId: reservation.escrowKey,
         client: client.walletAddress as Hex, developer: developer.walletAddress as Hex, token: reservation.tokenAddress as Hex,

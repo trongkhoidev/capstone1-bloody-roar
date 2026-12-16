@@ -17,6 +17,7 @@ import { aiRateLimit } from "../../../lib/rate-limit";
 import { focusedSourceContext, sourceFileReader } from "../../../lib/source-archive";
 import { openTestgenSession, testgenSessionRounds, spendTestgenSession } from "../../../lib/testgen-session";
 import { readObject } from "../../../lib/storage";
+import { notifyIssueAccessChanged } from "../../../socket/handlers";
 
 const TestCasePriorityEnum = builder.enumType(TestCasePriority, { name: "TestCasePriority" });
 const TestCaseSourceEnum = builder.enumType(TestCaseSource, { name: "TestCaseSource" });
@@ -842,6 +843,7 @@ builder.mutationField("updateTestCase", (t) =>
         if (codeChanged && updated.testCode) await queueBaseCheck(tx, initial.issueId);
         return updated;
       });
+      notifyIssueAccessChanged(updatedTestCase.issueId);
       return toGraphqlTestCase(updatedTestCase);
     },
   }),
@@ -890,7 +892,7 @@ builder.mutationField("deleteTestCase", (t) =>
     args: { id: t.arg.id({ required: true }) },
     resolve: async (_root, args, ctx) => {
       const user = requireAuth(ctx);
-      return ctx.db.$transaction(async (tx) => {
+      const issueId = await ctx.db.$transaction(async (tx) => {
         const initial = await tx.testCase.findUnique({ where: { id: String(args.id) }, select: { issueId: true } });
         if (!initial) throw gqlError("Acceptance criterion not found", "NOT_FOUND");
         await lockCriteriaIssue(tx, initial.issueId, user.id);
@@ -898,8 +900,10 @@ builder.mutationField("deleteTestCase", (t) =>
         if (!testCase || testCase.issueId !== initial.issueId) throw gqlError("Acceptance criterion not found", "NOT_FOUND");
         await tx.testCase.delete({ where: { id: testCase.id } });
         if (testCase.isApproved) await tx.issue.update({ where: { id: initial.issueId }, data: { termsVersion: { increment: 1 } } });
-        return true;
+        return initial.issueId;
       });
+      notifyIssueAccessChanged(issueId);
+      return true;
     },
   }),
 );

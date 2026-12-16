@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { dashboardQueryOptions } from "@/components/dashboard/dashboard-query";
 import { MessagesLink } from "@/components/chat/messages-link";
+import { IncomingCall } from "@/components/chat/incoming-call";
 import { BookOpen, Compass, LayoutDashboard, Plus, Shield } from "lucide-react";
 import { UserMenu } from "@/components/layout/user-menu";
 import { MobileNav } from "@/components/layout/MobileNav";
@@ -83,6 +84,7 @@ export function Navbar() {
         {/* Right side controls */}
         <div className="tb-r ml-auto flex items-center gap-2">
           <MessagesLink />
+          <IncomingCall />
           <div className="hidden sm:block">
             <NotificationsMenu />
           </div>

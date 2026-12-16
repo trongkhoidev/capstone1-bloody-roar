@@ -1,0 +1,13 @@
+{"id":"UP-001","at":"2026-12-12T04:20:35.069Z","actual":"'me' returned all profile fields: {\"walletAddress\":\"0x90f79bf6eb2c4f870365e785982e1f101e93b906\",\"name\":null,\"bio\":null,\"skills\":[],\"reputationScore\":0,\"completedTaskCount\":0}","status":"Pass"}
+{"id":"UP-002","at":"2026-12-12T04:20:35.143Z","actual":"Profile saved; name 'Alice Dev' and the bio are stored in the users table.","status":"Pass"}
+{"id":"UP-003","at":"2026-12-12T04:20:35.384Z","actual":"55 characters rejected by the API (BAD_USER_INPUT: Invalid input); 50 characters accepted.","status":"Pass"}
+{"id":"UP-004","at":"2026-12-12T04:20:35.514Z","actual":"201 characters rejected by the API (BAD_USER_INPUT).","status":"Pass"}
+{"id":"UP-005","at":"2026-12-12T04:20:35.563Z","actual":"All 5 skills stored in User.skills in the entered order.","status":"Pass"}
+{"id":"UP-006","at":"2026-12-12T04:20:35.615Z","actual":"PNG uploaded; the server SHA-256 equals the local hash. 256 KB + 1 byte rejected: HTTP 400 {\"error\":\"Avatars must be a JPG, PNG or WebP image up to 256 KB\"}.","status":"Pass"}
+{"id":"UP-007","at":"2026-12-12T04:20:38.713Z","actual":"Vietnamese name and location stored and read back identically.","status":"Pass"}
+{"id":"UP-008","at":"2026-12-12T04:20:39.113Z","actual":"200 characters accepted and stored without truncation.","status":"Pass"}
+{"id":"UP-009","at":"2026-12-12T04:20:39.169Z","actual":"Name and bio trimmed.","status":"Pass"}
+{"id":"UP-012","at":"2026-12-12T04:20:39.229Z","actual":"Passing another user's id is rejected (GraphQL HTTP 400); the other profile is unchanged.","status":"Pass"}
+{"id":"UP-010","at":"2026-12-12T04:20:40.644Z","actual":"xss=undefined; page: Bloody-Roar\nBounties\nGuide\n⌘K\nPost bounty\nConnect wallet\nLoading profile…","status":"Fail"}
+{"id":"UP-011","at":"2026-12-12T04:21:55.595Z","actual":"15 badges wrapped onto 6 rows at 360 px; no clipping or page overflow (scroll width 360).","status":"Pass"}
+{"id":"UP-010","at":"2026-12-12T04:22:19.441Z","actual":"The payload rendered as plain text on the public profile; no script executed.","status":"Pass"}

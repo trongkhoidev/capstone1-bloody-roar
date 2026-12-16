@@ -176,6 +176,9 @@ builder.mutationField("selectDeveloper", (t) =>
               });
               if (!application)
                 throw gqlError("This application is not valid for this bounty", "NOT_FOUND");
+              const parties = await tx.$queryRaw<Array<{ isBanned: boolean }>>`SELECT "isBanned" FROM users WHERE id IN (${user.id}, ${application.developerId}) ORDER BY id FOR SHARE`;
+              if (parties.some((party) => party.isBanned))
+                throw gqlError("A party to this bounty is suspended", "PARTY_SUSPENDED");
 
               const criteria = await tx.testCase.findMany({
                 where: { issueId: issue.id },
@@ -278,6 +281,7 @@ builder.mutationField("cancelReservation", (t) =>
         throw gqlError("Only the client can cancel the reservation", "FORBIDDEN");
 
       const cancelled = await ctx.db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM issues WHERE id = ${reservation.issueId} FOR UPDATE`;
         const cancelled = await tx.fundingReservation.updateMany({
           where: { id: reservation.id, status: ReservationStatus.AWAITING_FUNDING },
           data: { status: ReservationStatus.CANCELLED },

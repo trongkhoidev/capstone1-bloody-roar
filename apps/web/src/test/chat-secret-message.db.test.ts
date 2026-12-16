@@ -60,8 +60,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("secret chat messages (real data
     const reveal = (user: typeof client) => execute(`mutation($id: ID!) { revealSecretMessage(id: $id) }`, { user, db: prisma }, { id: secretId });
     expect((await reveal(developer)).data).toEqual({ revealSecretMessage: `staging key ${PLAINTEXT}` });
     expect((await reveal(client)).data).toEqual({ revealSecretMessage: `staging key ${PLAINTEXT}` });
-    expect((await reveal(outsider)).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
-    expect((await reveal(admin)).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+    expect((await reveal(outsider)).errors?.[0]?.extensions?.code).toBe("NOT_FOUND");
+    expect((await reveal(admin)).errors?.[0]?.extensions?.code).toBe("NOT_FOUND");
+  });
+
+  it("keeps leading and trailing spaces in a secret", async () => {
+    const id = (await saveConversationMessage(prisma, client, { conversationId, issueId, type: "SECRET", content: "  pa ss  " })).message.id;
+    expect((await execute(`mutation($id: ID!) { revealSecretMessage(id: $id) }`, { user: developer, db: prisma }, { id })).data).toEqual({ revealSecretMessage: "  pa ss  " });
+    await expect(saveConversationMessage(prisma, client, { conversationId, issueId, type: "SECRET", content: "   " })).rejects.toMatchObject({ extensions: { code: "BAD_USER_INPUT" } });
   });
 
   it("leaves secrets out of the AI catch-up", async () => {

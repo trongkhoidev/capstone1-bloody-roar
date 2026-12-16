@@ -12,7 +12,7 @@ const { request, session, listeners, emit } = vi.hoisted(() => ({
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
 vi.mock("socket.io-client", () => ({
-  io: () => ({ connected: true, emit, on: (event: string, handler: (...args: unknown[]) => void) => { listeners[event] = handler; }, disconnect: vi.fn() }),
+  io: () => ({ connected: true, emit, on: (event: string, handler: (...args: unknown[]) => void) => { listeners[event] = handler; }, off: vi.fn(), disconnect: vi.fn() }),
 }));
 
 const secretNode = { id: "s1", content: "", type: "SECRET", wasModified: false, conversationId: "conv", issueId: "issue", senderId: "client", replyToId: null, createdAt: "2026-12-12T10:00:00Z", sender: { name: "Client", avatar: null }, attachments: [] };
@@ -67,8 +67,25 @@ describe("secret chat messages (US-190)", () => {
     await renderRoom();
     await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Reveal" })); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy" })); });
-    expect(screen.getByRole("alert").textContent).toMatch(/copy failed/i);
+    expect(screen.getByText(/copy failed/i)).toHaveAttribute("role", "alert");
     vi.unstubAllGlobals();
+  });
+
+  it("drops a revealed secret once the sender deletes it", async () => {
+    await renderRoom();
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Reveal" })); });
+    expect(screen.getByText("sk_live_demo")).toBeInTheDocument();
+    await act(async () => { listeners["message:modified"]?.({ ...secretNode, isDeleted: true }); });
+    expect(screen.queryByText("sk_live_demo")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reveal" })).toBeNull();
+  });
+
+  it("sends a secret with its leading and trailing spaces", async () => {
+    await renderRoom();
+    fireEvent.click(screen.getByRole("button", { name: "Send as secret" }));
+    fireEvent.change(screen.getByPlaceholderText(/only the two of you/i), { target: { value: "  pa ss  " } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send message" })); });
+    expect(emit).toHaveBeenCalledWith("message:send", expect.objectContaining({ type: "SECRET", content: "  pa ss  " }), expect.any(Function));
   });
 
   it("confirms a successful copy", async () => {

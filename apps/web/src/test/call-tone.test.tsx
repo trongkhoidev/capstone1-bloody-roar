@@ -328,6 +328,21 @@ describe("call tones", () => {
     expect(screen.getByRole("button", { name: /Call/ })).toBeInTheDocument();
   });
 
+  it("does not let the expiry of an old call dismiss a new call that arrives after reconnect", () => {
+    vi.useFakeTimers();
+    audio();
+    const { socket, roomHandlers } = roomSocket();
+    render(<VoiceCall socket={socket} conversationId="conv" />);
+    act(() => roomHandlers.get("call:incoming")?.(incoming));
+    act(() => { vi.advanceTimersByTime(30_000); });
+    act(() => roomHandlers.get("call:incoming")?.({ ...incoming, callId: "call-2" }));
+    act(() => { vi.advanceTimersByTime(20_000); });
+    expect(callRooms.ringing.get("conv")?.callId).toBe("call-2");
+    expect(screen.getByRole("button", { name: /Accept/ })).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(26_000); });
+    expect(screen.queryByRole("button", { name: /Accept/ })).toBeNull();
+  });
+
   it("forgets a call declined from the banner so opening the room does not ring it again", () => {
     const sound = audio();
     const { socket } = roomSocket();

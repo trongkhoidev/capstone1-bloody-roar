@@ -43,6 +43,7 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
   const mutedRef = useRef(false);
   const answering = useRef(false);
   const ringingCall = useRef("");
+  const [ringingId, setRingingId] = useState("");
   useCallTone(state === "ringing" ? "ring" : state === "calling" && invited ? "ringback" : null, state === "ringing" ? rang : undefined);
 
   const cleanup = useCallback(() => {
@@ -143,6 +144,7 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
       setCaller(ringingFrom.callerName);
       setRang(ringingFrom.rang);
       ringingCall.current = ringingFrom.callId;
+      setRingingId(ringingFrom.callId);
       setState("ringing");
       window.dispatchEvent(new CustomEvent("voice-call:claimed", { detail: conversationId }));
     }
@@ -177,6 +179,7 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
     const onIncoming = (data: { conversationId: string; callerName: string; callId: string }) => {
       if (!mine(data)) return;
       ringingCall.current = data.callId;
+      setRingingId(data.callId);
       if (outgoing.current) cleanup();
       setCaller(data.callerName);
       const known = callRooms.ringing.get(conversationId);
@@ -229,13 +232,14 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
 
   useEffect(() => {
     if (state !== "ringing") return;
-    const heardAt = callRooms.ringing.get(conversationId)?.heardAt ?? Date.now();
+    const known = callRooms.ringing.get(conversationId);
+    const heardAt = known?.callId === ringingId ? known.heardAt : Date.now();
     const timer = setTimeout(() => {
-      callRooms.ringing.delete(conversationId);
+      if (callRooms.ringing.get(conversationId)?.callId === ringingId) callRooms.ringing.delete(conversationId);
       cleanup();
     }, Math.max(0, heardAt + ACCEPT_WINDOW_MS - Date.now()));
     return () => clearTimeout(timer);
-  }, [state, conversationId, cleanup]);
+  }, [state, ringingId, conversationId, cleanup]);
 
   useEffect(() => {
     if (state !== "connecting") return;

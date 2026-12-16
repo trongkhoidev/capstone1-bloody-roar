@@ -105,6 +105,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("chat message actions", () => {
     await prisma.conversationParticipant.update({ where: { conversationId_userId: { conversationId, userId: client.id } }, data: { clearedAt: null } });
   });
 
+  it("loads every quote on a page with one query instead of one per reply", async () => {
+    const QUOTES = `query($id: ID!) { messages(conversationId: $id) { edges { node { replyTo { content } } } } pinnedMessages(conversationId: $id) { replyTo { content } } }`;
+    const parent = await say(client.id, "quoted", new Date(Date.now() + 20_000));
+    for (let i = 0; i < 5; i++) await prisma.message.create({ data: { conversationId, issueId: issue.id, senderId: developer.id, content: "re", replyToId: parent, pinnedById: client.id, pinnedAt: new Date(), createdAt: new Date(Date.now() + 21_000 + i) } });
+    const calls: string[] = [];
+    const db = prisma.$extends({ query: { $allModels: { $allOperations: ({ model, operation, args, query }) => { calls.push(`${model}.${operation}`); return query(args); } } } });
+    const result = await execute(QUOTES, { user: client, db }, { id: conversationId });
+    expect(result.errors).toBeUndefined();
+    expect(calls.filter((call) => call === "Message.findMany")).toHaveLength(4);
+    expect(calls.filter((call) => call.startsWith("Message.findFirst") || call.startsWith("ConversationParticipant."))).toEqual([]);
+  });
+
   it("drops the files of a recalled message from the history", async () => {
     const id = await say(developer.id, "file");
     await prisma.attachment.create({ data: { issueId: issue.id, conversationId, messageId: id, uploaderId: developer.id, fileName: "a.txt", fileUrl: `/api/uploads?key=${developer.id}/a.txt`, fileSize: 1, fileMime: "text/plain", purpose: "CHAT", status: "ATTACHED" } });

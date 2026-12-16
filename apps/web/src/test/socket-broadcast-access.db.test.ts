@@ -154,6 +154,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("socket broadcasts follow curren
     expect(events.developer).not.toContain("inbox:update");
   });
 
+  it("refreshes the inbox only when the modified message is the latest one (US-207)", async () => {
+    await moveToDeveloper();
+    const clientSocket = await connect(client);
+    expect(await joinTask(clientSocket)).toBeUndefined();
+    const events = record(clientSocket);
+    const older = await saveConversationMessage(prisma, developer.user, { conversationId, issueId, type: "TEXT", content: "older" });
+    const latest = await saveConversationMessage(prisma, developer.user, { conversationId, issueId, type: "TEXT", content: "latest" });
+    await sleep(100);
+    events.length = 0;
+
+    await handlers.broadcastMessageModified(io, older.message);
+    await sleep(100);
+    expect(events).toContain("message:modified");
+    expect(events).not.toContain("inbox:update");
+
+    await handlers.broadcastMessageModified(io, latest.message);
+    await sleep(100);
+    expect(events).toContain("inbox:update");
+  });
+
   it("tells the user's other tabs that they cleared a conversation (US-207)", async () => {
     await moveToDeveloper();
     const [mine, theirs] = await Promise.all([connect(client), connect(developer)]);

@@ -44,8 +44,18 @@ const MESSAGE_INCLUDE = {
 } satisfies Prisma.MessageInclude;
 
 type MessageNode = Prisma.MessageGetPayload<{ include: typeof MESSAGE_INCLUDE }>;
+type Quote = Prisma.MessageGetPayload<{ include: { sender: true } }>;
 
-const MessageQuoteRef = builder.objectRef<Prisma.MessageGetPayload<{ include: { sender: true } }>>("MessageQuote").implement({ fields: (t) => ({
+const quotes = new WeakMap<MessageNode, Quote | null>();
+async function withQuotes(db: Prisma.TransactionClient, conversationId: string, clearedAt: Date | null | undefined, rows: MessageNode[]) {
+  const ids = [...new Set(rows.flatMap((msg) => msg.replyToId ? [msg.replyToId] : []))];
+  if (!ids.length) return rows;
+  const parents = new Map((await db.message.findMany({ where: { id: { in: ids }, conversationId, ...(clearedAt ? { createdAt: { gt: clearedAt } } : {}) }, include: { sender: true } })).map((parent) => [parent.id, parent]));
+  for (const msg of rows) if (msg.replyToId) quotes.set(msg, parents.get(msg.replyToId) ?? null);
+  return rows;
+}
+
+const MessageQuoteRef = builder.objectRef<Quote>("MessageQuote").implement({ fields: (t) => ({
   senderId: t.exposeString("senderId"),
   senderName: t.string({ nullable: true, resolve: (msg) => msg.sender.name }),
   content: t.string({ resolve: (msg) => msg.isDeleted ? "" : visibleContent(msg) }),
@@ -70,6 +80,7 @@ export const MessageRef = builder.prismaObject("Message", {
       nullable: true,
       resolve: async (msg, _args, ctx) => {
         if (!msg.replyToId || !msg.conversationId) return null;
+        if (quotes.has(msg)) return quotes.get(msg);
         const parent = await ctx.db.message.findFirst({ where: { id: msg.replyToId, conversationId: msg.conversationId }, include: { sender: true } });
         if (!parent || !ctx.user) return null;
         const member = await ctx.db.conversationParticipant.findUnique({ where: { conversationId_userId: { conversationId: msg.conversationId, userId: ctx.user.id } }, select: { clearedAt: true } });
@@ -207,7 +218,7 @@ builder.queryFields((t) => ({
       });
 
       const hasNextPage = rows.length > take;
-      const messages = (hasNextPage ? rows.slice(0, take) : rows).reverse();
+      const messages = await withQuotes(ctx.db, conversationId, clearedAt, (hasNextPage ? rows.slice(0, take) : rows).reverse());
 
       const firstItem = messages[0];
       const lastItem = messages[messages.length - 1];
@@ -233,7 +244,7 @@ builder.queryFields((t) => ({
       const user = requireAuth(ctx);
       const conversation = await accessibleConversation(ctx.db, String(args.conversationId), user);
       const clearedAt = conversation.participants.find((p) => p.userId === user.id)?.clearedAt;
-      return ctx.db.message.findMany({ where: { conversationId: conversation.id, isDeleted: false, pinnedById: { not: null }, ...(clearedAt ? { createdAt: { gt: clearedAt } } : {}) }, orderBy: { pinnedAt: "desc" }, take: 100, include: MESSAGE_INCLUDE });
+      return withQuotes(ctx.db, conversation.id, clearedAt, await ctx.db.message.findMany({ where: { conversationId: conversation.id, isDeleted: false, pinnedById: { not: null }, ...(clearedAt ? { createdAt: { gt: clearedAt } } : {}) }, orderBy: { pinnedAt: "desc" }, take: 100, include: MESSAGE_INCLUDE }));
     },
   }),
   canPinMessages: t.boolean({

@@ -358,6 +358,7 @@ export async function broadcastMessageModified(io: Server<ClientToServerEvents, 
   await evictUnauthorized(io, room, roomNames(room));
   const cleared = room.participants.filter((p) => p.clearedAt && message.createdAt <= p.clearedAt).map((p) => `user:${p.userId}`);
   io.to(`conv:${room.id}`).except(cleared).emit("message:modified", toMessagePayload(message, message.sender));
+  if (room.lastMessageAt && message.createdAt < room.lastMessageAt) return;
   const inbox = room.participants.map((p) => `user:${p.userId}`).filter((name) => !cleared.includes(name));
   if (inbox.length) io.to(inbox).emit("inbox:update", { conversationId: room.id, lastMessageAt: (room.lastMessageAt ?? message.createdAt).toISOString(), unreadDelta: 0 });
 }

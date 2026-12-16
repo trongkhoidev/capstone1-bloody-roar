@@ -15,6 +15,7 @@ function fakeDb(target: { id: string; role: string }) {
       ),
     },
     session: { updateMany: vi.fn((_args: unknown) => Promise.resolve({ count: 0 })) },
+    fundingReservation: { findMany: vi.fn((_args: unknown) => Promise.resolve([])), updateMany: vi.fn((_args: unknown) => Promise.resolve({ count: 0 })) },
     issue: {
       findMany: vi.fn((_args: unknown) => Promise.resolve([{ id: "issue-1" }])),
       updateMany: vi.fn((_args: unknown) => Promise.resolve({ count: 1 })),
@@ -65,9 +66,9 @@ describe("ban cascade (BE-13)", () => {
     await callMutation("banUser", { input: { userId: "client-1", reason: "spam posting" } }, admin, db);
 
     expect(tx.issue.findMany.mock.calls[0]?.[0]).toMatchObject({
-      where: { clientId: "client-1", status: "OPEN" },
+      where: { clientId: "client-1", status: { in: ["OPEN", "AWAITING_FUNDING"] } },
     });
-    expect(tx.issue.updateMany.mock.calls[0]?.[0]).toMatchObject({
+    expect(tx.issue.updateMany.mock.calls.at(-1)?.[0]).toMatchObject({
       where: { id: { in: ["issue-1"] } },
       data: { status: "CANCELLED" },
     });

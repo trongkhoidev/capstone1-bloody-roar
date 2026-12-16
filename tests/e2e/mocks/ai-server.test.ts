@@ -36,3 +36,12 @@ test("model router uses the mock without contacting other providers", async () =
   expect(result.provider).toBe("custom");
   expect(mock.calls).toBe(4);
 });
+
+test("answers tagged reviewer and judge requests", async () => {
+  const evidence = '<evidence>\n{"task":{"id":"task"},"criteria":[{"id":"AC-1"}]}\n</evidence>';
+  const review = await complete("suggestedClientBps integrityConcerns", evidence);
+  expect(review.criteria).toMatchObject([{ id: "AC-1" }]);
+  const judgment = await complete("suggestedClientBps questionsForAdmin", evidence + "\nReviewer A\n<review>{}</review>");
+  expect(judgment.questionsForAdmin).toEqual([]);
+  expect(judgment.disagreements).toEqual([]);
+});

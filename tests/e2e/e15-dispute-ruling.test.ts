@@ -20,6 +20,11 @@ test("E15: evidence, an initial ruling and finalization pay the split", async ()
     await submitWork(f, "Delivered work under dispute");
     const evidence = await createEvidence(f, f.client, "The delivery does not satisfy the acceptance criterion.");
     await raiseDispute(f, f.client, evidence.id);
+    const analyzed = await waitFor(() => f.prisma.dispute.findFirst({
+      where: { issueId: f.issueId, aiStatus: "COMPLETED", aiReport: { path: ["version"], equals: 2 } },
+    }));
+    expect(analyzed.aiReport).toMatchObject({ version: 2, degraded: false });
+    expect(analyzed.status).toBe("OPEN");
     await waitFor(async () => (await f.prisma.notification.count({ where: { type: "DISPUTE_RAISED", userId: { in: [f.developer.id, f.admin.id] }, data: { path: ["issueId"], equals: f.issueId } } })) === 2);
     const counter = await createEvidence(f, f.developer, "The work meets the criterion; see the delivery hash.");
     await submitCounterpartyEvidence(f, f.developer, counter.id);

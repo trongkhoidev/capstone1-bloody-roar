@@ -1,3 +1,4 @@
+import { sourceReleased } from "@bloody-roar/shared/source-security";
 import type { Prisma } from "@bloody-roar/database";
 import { executableCases, submissionPatch, testBundleSha256 } from "@bloody-roar/shared/test-runner";
 export { executableCases, submissionPatch } from "@bloody-roar/shared/test-runner";
@@ -8,7 +9,7 @@ export async function queueBaseCheck(tx: Prisma.TransactionClient, issueId: stri
   const cases = await executableCases(tx, issueId, false);
   if (!cases.length) throw gqlError("No executable tests", "NO_EXECUTABLE_TESTS");
   const source = await tx.sourceSnapshot.findUnique({ where: { issueId } });
-  if (source?.status !== "READY") throw gqlError("Source snapshot is not ready", "SOURCE_NOT_READY");
+  if (!source || !sourceReleased(source) || !source.framework) throw gqlError("Source snapshot is not ready", "SOURCE_NOT_READY");
   return tx.testRun.create({ data: { issueId, kind: "BASE_CHECK", bundleSha256: testBundleSha256(cases) } });
 }
 export async function assertSubmissionTestsPassed(tx: Prisma.TransactionClient, submission: { id: string; issueId: string; developerId: string; manifest: unknown }) {

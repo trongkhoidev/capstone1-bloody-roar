@@ -1,0 +1,45 @@
+diff --git a/apps/issuer-dashboard/src/hooks/use-commit-progress.ts b/apps/issuer-dashboard/src/hooks/use-commit-progress.ts
+index 5db333a2..d56e5dbb 100644
+--- a/apps/issuer-dashboard/src/hooks/use-commit-progress.ts
++++ b/apps/issuer-dashboard/src/hooks/use-commit-progress.ts
+@@ -158,14 +158,13 @@ export function useCommitProgress(target: CommitTarget, initialMode?: CommitMode
+       }
+     }
+   };
+-  // Verification has a bounded UI wait. The server continues even after this dialog stops.
++  // Verification continues polling even if backend takes longer than 60s.
+   useEffect(() => {
+     if (phase !== "verifying") return;
+     const timer = setTimeout(
+       () => {
+         if (active.current) {
+-          setNotice("verifyTimeout");
+-          setPhase("stopped");
++          setNotice("verifySlow");
+         }
+       },
+       Math.max(0, 60000 - (Date.now() - startedAt.current))
+@@ -187,19 +186,18 @@ export function useCommitProgress(target: CommitTarget, initialMode?: CommitMode
+       setPhase("stopped");
+       return;
+     }
+-    if (Date.now() - startedAt.current >= 60000) {
+-      setNotice("verifyTimeout");
+-      setPhase("stopped");
+-      return;
++    if (Date.now() - startedAt.current >= 60000 && !notice) {
++      setNotice("verifySlow");
+     }
+     if (record.data.timeline?.offchainVerified.state !== "done") return;
++    setNotice(null);
+     if (runningMode.current === "internal") {
+       setPhase("done");
+       return;
+     }
+     setPhase("wallet");
+     if (!flow.signerAddress) setWalletOpen(true);
+-  }, [phase, record.data, flow.signerAddress, tVerification]);
++  }, [phase, record.data, flow.signerAddress, notice, tVerification]);
+   useEffect(() => {
+     if (
+       !active.current ||

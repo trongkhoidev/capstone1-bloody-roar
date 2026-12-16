@@ -24,6 +24,7 @@ export const SubmissionRef = builder.prismaObject("Submission", {
     prNumber: t.exposeInt("prNumber", { nullable: true }),
     prState: t.exposeString("prState", { nullable: true }),
     status: t.expose("status", { type: SubmissionStatusEnum }),
+    onChain: t.boolean({ resolve: s => s.onChainEventId !== null }),
     deliveryHash: t.exposeString("deliveryHash", { nullable: true }),
     changesRequested: t.exposeBoolean("changesRequested"),
     submittedAt: t.string({

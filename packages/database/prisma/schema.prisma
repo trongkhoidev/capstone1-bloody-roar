@@ -125,6 +125,7 @@ enum MessageType {
   TEXT
   FILE
   SYSTEM // System messages (e.g., "Task assigned")
+  SECRET
 }
 
 enum SubmissionStatus {
@@ -253,7 +254,8 @@ model User {
   postedIssues     Issue[]        @relation("ClientIssues")
   applications     Application[]
   assignedIssues   Issue[]        @relation("DeveloperIssues")
-  sentMessages     Message[]
+  sentMessages     Message[] @relation("MessageSender")
+  pinnedMessages   Message[] @relation("MessagePinner")
   notifications    Notification[]
   raisedDisputes   Dispute[]      @relation("DisputeRaiser")
   resolvedDisputes Dispute[]      @relation("DisputeResolver")
@@ -387,6 +389,8 @@ model Issue {
   dispute      Dispute?
   testCases    TestCase[]
   testGenRuns  TestGenRun[]
+  testPlan     TestPlan?
+  bugProbes    BugProbe[]
   submissions  Submission[]
   review       Review?
   comments     IssueComment[]
@@ -466,7 +470,7 @@ model Message {
   issueId  String
   issue    Issue  @relation(fields: [issueId], references: [id], onDelete: Cascade)
   senderId String
-  sender   User   @relation(fields: [senderId], references: [id])
+  sender   User   @relation("MessageSender", fields: [senderId], references: [id])
 
   // Real-world chat concerns
   clientMessageId String? // Idempotency key (dedupe retries)
@@ -475,6 +479,9 @@ model Message {
   isDeleted       Boolean   @default(false) // Soft delete
   deletedAt       DateTime?
   afterDispute    Boolean   @default(false) // Sent after a dispute was raised (QĐ-24)
+  pinnedById      String?
+  pinnedBy        User?     @relation("MessagePinner", fields: [pinnedById], references: [id], onDelete: SetNull)
+  pinnedAt        DateTime?
 
   createdAt   DateTime     @default(now())
   attachments Attachment[]
@@ -509,6 +516,7 @@ model Attachment {
   createdAt  DateTime @default(now())
   reports    Report[]
   credential Credential?
+  sourceInputs SourceSnapshot[] @relation("SourceInputs")
 
   @@index([issueId])
   @@index([messageId])
@@ -638,6 +646,7 @@ model TestCase {
 // Submission — a developer's work delivery / PR (Sprint 3 GitHub integration)
 model Submission {
   testRuns TestRun[]
+  reviews SubmissionReview[]
   id             String           @id @default(cuid())
   issueId        String
   issue          Issue            @relation(fields: [issueId], references: [id], onDelete: Cascade)
@@ -709,6 +718,7 @@ model Credential {
   attachmentId String?          @unique
   attachment   Attachment?      @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
   rejectReason String?
+  evidencePublic Boolean        @default(false)
   status       CredentialStatus @default(SELF_REPORTED)
   reviewedById String?
   reviewedAt   DateTime?
@@ -1153,6 +1163,44 @@ enum TestGenStatus {
   CANCELLED
 }
 
+model BugProbe {
+  id            String @id @default(cuid())
+  issueId       String
+  issue         Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  ownerId       String
+  snapshotId    String
+  sourceAttempt Int
+  sourceSha256  String
+  framework     TestFramework
+  version       String
+  call          Json
+  callHash      String
+  status        String @default("QUEUED")
+  actual        String?
+  error         String?
+  sandboxRuns   Int @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([issueId, callHash, createdAt])
+  @@index([status, createdAt])
+  @@map("bug_probes")
+}
+
+model TestPlan {
+  id            String   @id @default(cuid())
+  issueId       String   @unique
+  issue         Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  briefHash     String
+  sourceSha256  String
+  plan          Json
+  confirmations Json     @default("{}")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("test_plans")
+}
+
 model TestGenRun {
   id               String        @id @default(cuid())
   issueId          String
@@ -1164,6 +1212,8 @@ model TestGenRun {
   briefHash        String
   sourceSha256     String
   contextSha256    String?
+  reverifyCaseId   String?
+  coverage         Boolean       @default(false)
   examples         Json?
   candidates       Json?
   needsInfo        Json?
@@ -1191,6 +1241,13 @@ model SourceSnapshot {
   ref String?
   commitSha String?
   attachmentId String?
+  attachments Attachment[] @relation("SourceInputs")
+  securityStatus String @default("PENDING")
+  securityReport Json?
+  contentHash String?
+  acknowledgement String?
+  acknowledgedBy String?
+  acknowledgedAt DateTime?
   framework TestFramework?
   installCommand String?
   storagePath String?
@@ -1198,9 +1255,13 @@ model SourceSnapshot {
   context String?
   fileTree Json?
   skeleton Json?
+  symbols Json?
   status SourceSnapshotStatus @default(PENDING)
   processingToken String?
   attempts Int @default(0)
+  attempt Int @default(1)
+  requestedAt DateTime @default(now())
+  errorCode String?
   error String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1217,6 +1278,7 @@ model TestRun {
   bundleSha256 String
   patchSha256 String?
   results Json?
+  flags String[] @default([])
   log String?
   startedAt DateTime?
   finishedAt DateTime?
@@ -1224,6 +1286,32 @@ model TestRun {
   @@index([issueId, createdAt])
   @@index([status, createdAt])
   @@map("test_runs")
+}
+enum ReviewStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+model SubmissionReview {
+  id String @id @default(cuid())
+  submissionId String
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  patchSha256 String
+  status ReviewStatus @default(QUEUED)
+  attempts Int @default(0)
+  lint Json?
+  flags Json?
+  ai Json?
+  aiModel String?
+  aiProvider String?
+  error String?
+  startedAt DateTime?
+  finishedAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([submissionId, patchSha256])
+  @@index([status, createdAt])
+  @@map("submission_reviews")
 }
 enum ConversationKind {
   ISSUE_WORK

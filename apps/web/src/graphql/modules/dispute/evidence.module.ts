@@ -5,6 +5,7 @@ import { builder } from "../../builder";
 import { requireAdmin, requireAuth, type GraphQLContext } from "../../context";
 import { gqlError } from "../../errors";
 import { guardMessage } from "../../../ai/guard/service";
+import { visibleContent } from "../../../lib/chat-secret";
 import { readChainTime } from "../../../lib/escrow/chain-time";
 import { createPreparedCall, escrowTarget } from "../../../lib/escrow/prepare";
 import { getDownloadUrl, putObject } from "../../../lib/storage";
@@ -59,8 +60,8 @@ builder.mutationField("createEvidenceManifest", (t) => t.field({
       const fromMessageId = String(args.chatRange.fromMessageId), toMessageId = String(args.chatRange.toMessageId);
       const [from, to] = await Promise.all([ctx.db.message.findFirst({ where: { id: fromMessageId, issueId: projection.issueId!, conversation: { kind: "ISSUE_WORK" } } }), ctx.db.message.findFirst({ where: { id: toMessageId, issueId: projection.issueId!, conversation: { kind: "ISSUE_WORK" } } })]);
       if (!from || !to || from.createdAt > to.createdAt) throw gqlError("Invalid chat range", "BAD_USER_INPUT");
-      const messages = await ctx.db.message.findMany({ where: { issueId: projection.issueId!, conversation: { kind: "ISSUE_WORK" }, isDeleted: false, createdAt: { gte: from.createdAt, lte: to.createdAt } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, senderId: true, content: true, createdAt: true } });
-      const transcript = messages.map(({ id, senderId, content, createdAt }) => ({ id, senderId, content, createdAt: createdAt.toISOString() }));
+      const messages = await ctx.db.message.findMany({ where: { issueId: projection.issueId!, conversation: { kind: "ISSUE_WORK" }, isDeleted: false, createdAt: { gte: from.createdAt, lte: to.createdAt } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, senderId: true, type: true, content: true, createdAt: true } });
+      const transcript = messages.map(({ id, senderId, createdAt, ...message }) => ({ id, senderId, content: visibleContent(message), createdAt: createdAt.toISOString() }));
       chatRange = { fromMessageId, toMessageId, transcriptSha256: sha256(canonicalJson(transcript)) };
     }
     const text = (await guardMessage(args.statement, { issueId: projection.issueId! })).content;

@@ -1,3 +1,4 @@
+import { sourceReleased } from "@bloody-roar/shared/source-security";
 // apps/web/src/graphql/modules/issue/issue.module.ts
 // Issue / Bounty module — Homepage backend (B-1 · B-2 · B-3)
 // - issues(query): filter + sort + cursor pagination
@@ -26,6 +27,7 @@ import { detectSimilarIssuesInBackground } from "../../../lib/services/similar-i
 import { UserRef } from "../user/user.module";
 import { AttachmentRef } from "../chat/chat.module";
 import { z } from "zod";
+import { notifyIssueAccessChanged } from "../../../socket/handlers";
 import {
   ISSUE_CATEGORIES,
   ISSUE_STATUSES,
@@ -351,7 +353,7 @@ const CreateIssueSchema = z.object({
           deadline > Date.now() && deadline <= Date.now() + ESCROW_CONSTANTS.MAX_DELIVERY_DAYS * DAY_MS
         );
       },
-      { message: "deliveryDeadline must be in the future and within 180 days" },
+      { message: "The delivery deadline must be in the future and within 180 days" },
     )
     .nullish(),
   requiredSkills: z.array(z.string().min(1).max(40)).max(10).nullish(),
@@ -667,6 +669,7 @@ const PUBLISH_BLOCK_MESSAGES = {
   ISSUE_NOT_DRAFT: "This bounty is already published",
   ISSUE_EXPIRED: "This bounty has expired. Change its expiry date before publishing",
   DELIVERY_DEADLINE_PASSED: "The delivery deadline has passed. Change it before publishing",
+  SOURCE_SECURITY_PENDING: "Review and complete source security checks before publishing",
 } as const;
 
 export function publishBlockReason(
@@ -689,11 +692,16 @@ builder.mutationField("publishIssue", (t) =>
     resolve: async (_root, args, ctx) => {
       const user = requireAuth(ctx);
       const id = String(args.id);
-      const issue = await ctx.db.issue.findUnique({ where: { id }, select: { clientId: true, isDraft: true, expiresAt: true, deliveryDeadline: true } });
-      const reason = issue ? publishBlockReason(issue, user.id, new Date()) : "NOT_FOUND";
-      if (reason) throw gqlError(PUBLISH_BLOCK_MESSAGES[reason], reason);
-      const published = await ctx.db.issue.updateMany({ where: { id, clientId: user.id, isDraft: true }, data: { isDraft: false, publishedAt: new Date() } });
-      if (published.count !== 1) throw gqlError(PUBLISH_BLOCK_MESSAGES.ISSUE_NOT_DRAFT, "ISSUE_NOT_DRAFT");
+      await ctx.db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM issues WHERE id = ${id} FOR UPDATE`;
+        const issue = await tx.issue.findUnique({ where: { id }, select: { clientId: true, isDraft: true, expiresAt: true, deliveryDeadline: true } });
+        const reason = issue ? publishBlockReason(issue, user.id, new Date()) : "NOT_FOUND";
+        if (reason) throw gqlError(PUBLISH_BLOCK_MESSAGES[reason], reason);
+        const source = await tx.sourceSnapshot.findUnique({ where: { issueId: id } });
+        if (source && !sourceReleased(source)) throw gqlError(PUBLISH_BLOCK_MESSAGES.SOURCE_SECURITY_PENDING, "SOURCE_SECURITY_PENDING");
+        const published = await tx.issue.updateMany({ where: { id, clientId: user.id, isDraft: true }, data: { isDraft: false, publishedAt: new Date() } });
+        if (published.count !== 1) throw gqlError(PUBLISH_BLOCK_MESSAGES.ISSUE_NOT_DRAFT, "ISSUE_NOT_DRAFT");
+      });
       detectSimilarIssuesInBackground(ctx.db, id, user);
       return ctx.db.issue.findUniqueOrThrow({ where: { id }, include: ISSUE_INCLUDE });
     },
@@ -708,6 +716,8 @@ const UpdateIssueSchema = CreateIssueSchema.partial()
     tokenId: z.string().min(1).optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Change at least one field");
+
+const CLEARABLE_ISSUE_FIELDS = new Set(["timeEstimate", "expiresAt", "githubRepo"]);
 
 builder.mutationField("updateIssue", (t) =>
   t.fieldWithInput({
@@ -741,7 +751,7 @@ builder.mutationField("updateIssue", (t) =>
         throw gqlError("A bounty that has been taken cannot be edited", "ISSUE_NOT_EDITABLE");
 
       const raw = Object.fromEntries(
-        Object.entries(args.input).filter(([key, value]) => key !== "id" && value !== null),
+        Object.entries(args.input).filter(([key, value]) => key !== "id" && (value !== null || CLEARABLE_ISSUE_FIELDS.has(key))),
       );
       const input = parseOrThrow(UpdateIssueSchema, raw);
       // Đổi token thì ngân sách được quy đổi theo token mới; không đổi thì dùng token hiện tại
@@ -765,16 +775,22 @@ builder.mutationField("updateIssue", (t) =>
       const deadline =
         input.deliveryDeadline != null ? new Date(input.deliveryDeadline) : current.deliveryDeadline;
 
-      // Sửa thực chất (ngân sách, token, deadline, repo) làm tăng termsVersion (BE-16)
+      const description = input.description === undefined
+        ? undefined
+        : (await guardMessage(input.description, { issueId: current.id })).content;
+      const categoryChanged = input.category !== undefined && input.category !== current.category;
       const material =
         bountyRaw !== issueBountyRaw(current) ||
         (input.tokenId !== undefined && input.tokenId !== current.tokenId) ||
         deadline?.getTime() !== current.deliveryDeadline?.getTime() ||
-        (input.githubRepo !== undefined && input.githubRepo !== current.githubRepo);
+        (input.githubRepo !== undefined && input.githubRepo !== current.githubRepo) ||
+        (input.title !== undefined && input.title !== current.title) ||
+        (description !== undefined && description !== current.description) ||
+        categoryChanged;
 
       const updateData: Prisma.IssueUncheckedUpdateManyInput = {};
       if (input.title !== undefined) updateData.title = input.title;
-      if (input.description !== undefined) updateData.description = (await guardMessage(input.description, { issueId: current.id })).content;
+      if (description !== undefined) updateData.description = description;
       if (input.category !== undefined) updateData.category = input.category;
       if (input.bountyAmount !== undefined)
         updateData.bountyAmount = formatTokenAmount(bountyRaw, token.decimals);
@@ -782,17 +798,29 @@ builder.mutationField("updateIssue", (t) =>
       if (input.requiredSkills != null) updateData.requiredSkills = input.requiredSkills;
       if (input.difficulty !== undefined) updateData.difficulty = input.difficulty;
       if (input.timeEstimate !== undefined) updateData.timeEstimate = input.timeEstimate;
-      if (input.expiresAt != null) updateData.expiresAt = new Date(input.expiresAt);
+      if (input.expiresAt !== undefined) updateData.expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
       if (input.deliveryDeadline != null) updateData.deliveryDeadline = deadline;
       if (input.githubRepo !== undefined) updateData.githubRepo = input.githubRepo;
       if (material) updateData.termsVersion = { increment: 1 };
 
-      const updated = await ctx.db.issue.updateMany({
-        where: { id: current.id, clientId: user.id, status: IssueStatus.OPEN },
+      const update = {
+        where: { id: current.id, clientId: user.id, status: IssueStatus.OPEN, termsVersion: current.termsVersion, updatedAt: current.updatedAt },
         data: updateData,
-      });
-      if (updated.count !== 1)
+      };
+      const updated = categoryChanged
+        ? await ctx.db.$transaction(async (tx) => {
+            const result = await tx.issue.updateMany(update);
+            if (result.count === 1) {
+              await tx.testCase.updateMany({ where: { issueId: current.id }, data: { isApproved: false } });
+            }
+            return result;
+          })
+        : await ctx.db.issue.updateMany(update);
+      if (updated.count !== 1) {
+        const latest = await ctx.db.issue.findUnique({ where: { id: current.id }, select: { status: true } });
+        if (latest?.status === IssueStatus.OPEN) throw gqlError("This bounty changed in another tab. Refresh and try again.", "CONFLICT");
         throw gqlError("This bounty was just taken and can no longer be edited", "ISSUE_NOT_EDITABLE");
+      }
       return ctx.db.issue.findUniqueOrThrow({
         where: { id: current.id },
         include: ISSUE_INCLUDE,
@@ -837,6 +865,7 @@ builder.mutationField("cancelIssue", (t) =>
       });
 
       if (!result) return null;
+      notifyIssueAccessChanged(result.issue.id);
 
       await Promise.all(
         result.pendingApplicantIds.map((devId) =>

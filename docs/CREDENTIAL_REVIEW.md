@@ -35,7 +35,7 @@ Trường mới trên `Credential`: `rejectReason`, chỉ chủ hồ sơ và adm
 
 ## Thay đổi database
 
-`20261212130000_credential_review`: thêm `PENDING` vào enum `CredentialStatus`, `CREDENTIAL_REVIEWED` vào enum `NotificationType`, và cột `credentials.rejectReason` (có thể null). Không đổi dữ liệu cũ. Cột `attachmentId` và upload `CREDENTIAL` đã có trong migration của PR #88.
+`20261216120000_credential_review`: thêm `PENDING` vào enum `CredentialStatus`, `CREDENTIAL_REVIEWED` vào enum `NotificationType`, và cột `credentials.rejectReason` (có thể null). Không đổi dữ liệu cũ. Cột `attachmentId` và upload `CREDENTIAL` đã có trong migration của PR #88.
 
 ## Kiểm thử
 

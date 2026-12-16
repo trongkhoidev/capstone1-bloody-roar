@@ -1,27 +1,47 @@
 "use client";
 
 import { useToastState } from "@/lib/toast";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { uploadFile } from "@/lib/upload";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { uploadFile, uploadType } from "@/lib/upload";
 import { io, type Socket } from "socket.io-client";
-import { Check, CircleHelp, FileText, Paperclip, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
+import { Check, CircleHelp, FileText, KeyRound, Paperclip, Pin, Send, ShieldCheck, X, ChevronUp } from "lucide-react";
 import Image from "next/image";
-import { CHAT_FILE_TYPES } from "@bloody-roar/shared/constants";
+import Link from "next/link";
+import * as Dialog from "@radix-ui/react-dialog";
+import { CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES } from "@bloody-roar/shared/constants";
+import { formatFileSize } from "@bloody-roar/shared/utils";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
 import type { ChatMessagePayload } from "@bloody-roar/shared/types";
 import { ChatCatchUp } from "./chat-catch-up";
+import { VoiceCall } from "./voice-call";
+import { chatPrompts } from "@bloody-roar/shared/chat-prompts";
+import { issueStatus } from "@/lib/issue-status";
+
+const CONTEXT_QUERY = `query ChatContext($id: ID!, $page: ID!, $issueId: String!) { conversation(id: $id) { canWrite issue { clientId status deliveryDeadline escrow { deliveryDeadline } reservation { deliveryDeadline } latestSubmission { status changesRequested } } } issue(id: $page) { id } testCases(issueId: $issueId) { title isApproved } }`;
+type ContextIssue = { clientId: string; status: string; deliveryDeadline: string | null; escrow: { deliveryDeadline: string } | null; reservation: { deliveryDeadline: string } | null; latestSubmission: { status: string; changesRequested: boolean } | null };
+type ChatContext = { clientId: string; status: string; deliveryDeadline: string | null; delivered: boolean; criteria: string[]; canWrite: boolean; canOpenIssue: boolean };
 
 const CHAT_QUERY = `
   query TaskMessages($conversationId: ID!, $after: String) {
     messages(conversationId: $conversationId, first: 50, after: $after) {
       edges { cursor node {
-        id content type wasModified conversationId issueId senderId replyToId createdAt
+        id content type wasModified conversationId issueId senderId replyToId createdAt pinnedById
         sender { name avatar }
         attachments { id fileName fileUrl fileSize fileMime }
       } }
       pageInfo { hasNextPage startCursor }
+    }
+  }
+`;
+const CAN_PIN_QUERY = `query CanPinMessages($conversationId: ID!) { canPinMessages(conversationId: $conversationId) }`;
+const PINNED_QUERY = `
+  query PinnedMessages($conversationId: ID!) {
+    pinnedMessages(conversationId: $conversationId) {
+      id content type wasModified conversationId issueId senderId replyToId createdAt pinnedById
+      sender { name avatar }
+      attachments { id fileName fileUrl fileSize fileMime }
     }
   }
 `;
@@ -30,11 +50,12 @@ type HistoryMessage = {
   conversationId?: string | null;
   id: string;
   content: string;
-  type: "TEXT" | "FILE" | "SYSTEM";
+  type: "TEXT" | "FILE" | "SYSTEM" | "SECRET";
   wasModified: boolean;
   issueId: string;
   senderId: string;
   replyToId?: string | null;
+  pinnedById?: string | null;
   createdAt: string;
   sender: { name?: string | null; avatar?: string | null };
   attachments: Array<{ id: string; fileName: string; fileUrl: string; fileSize: number; fileMime: string }>;
@@ -47,7 +68,7 @@ type HistoryResponse = {
   };
 };
 
-type DisplayMessage = ChatMessagePayload & { fileSize?: number; fileMime?: string };
+type DisplayMessage = ChatMessagePayload;
 type ConnectionState = "connecting" | "joining" | "ready" | "offline";
 
 function mergeMessages(...groups: DisplayMessage[][]): DisplayMessage[] {
@@ -57,6 +78,12 @@ function mergeMessages(...groups: DisplayMessage[][]): DisplayMessage[] {
     const difference = new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime();
     return difference || left.id.localeCompare(right.id);
   });
+}
+
+function withPin(message: DisplayMessage, pinnedById: string | null | undefined): DisplayMessage {
+  const next = { ...message };
+  delete next.pinnedById;
+  return pinnedById ? { ...next, pinnedById } : next;
 }
 
 function toDisplayMessage(node: HistoryMessage): DisplayMessage {
@@ -72,6 +99,7 @@ function toDisplayMessage(node: HistoryMessage): DisplayMessage {
     conversationId: node.conversationId ?? "",
     wasModified: node.wasModified,
     ...(node.replyToId ? { replyToId: node.replyToId } : {}),
+    ...(node.pinnedById ? { pinnedById: node.pinnedById } : {}),
     ...(attachment ? {
       attachmentId: attachment.id,
       fileUrl: attachment.fileUrl,
@@ -116,6 +144,43 @@ function FileReport({ attachmentId }: { attachmentId: string }) {
   );
 }
 
+function SecretReveal({ messageId }: { messageId: string }) {
+  const [value, setValue] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const reveal = async () => {
+    setError(null);
+    try {
+      setValue((await graphqlRequest<{ revealSecretMessage: string }>(`mutation RevealSecret($id: ID!) { revealSecretMessage(id: $id) }`, { id: messageId })).revealSecretMessage);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not reveal this secret.");
+    }
+  };
+  return (
+    <div className="text-sm leading-6">
+      <p className="flex items-center gap-1.5 font-medium"><KeyRound className="h-3.5 w-3.5" />Secret</p>
+      {value === null
+        ? <button type="button" onClick={() => void reveal()} className="text-xs underline underline-offset-2">Reveal</button>
+        : <>
+          <p className="mt-1 whitespace-pre-wrap break-all font-mono text-xs">{value}</p>
+          <div className="mt-1 flex gap-3 text-xs">
+            <button type="button" onClick={() => { setError(null); void navigator.clipboard.writeText(value).then(() => setCopied(true), () => setError("Copy failed, select the text instead.")); }} className="underline underline-offset-2">{copied ? "Copied" : "Copy"}</button>
+            <button type="button" onClick={() => { setValue(null); setCopied(false); }} className="underline underline-offset-2">Hide</button>
+          </div>
+        </>}
+      {error && <p role="alert" className="text-xs">{error}</p>}
+    </div>
+  );
+}
+
+const INLINE_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const CHAT_FILE_ERRORS: Record<string, string> = {
+  FILE_TYPE_NOT_ALLOWED: "This file type can't be sent in chat.",
+  FILE_TOO_LARGE: "Chat files must be 10 MB or smaller.",
+  FILE_CONTENT_MISMATCH: "The file content doesn't match its type.",
+  FILE_CONTAINS_SECRET: "This file looks like it contains a secret, so it can't be sent in chat.",
+};
+
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
 }
@@ -129,19 +194,44 @@ export function ChatRoom({
   conversationId,
   issueTitle,
   readOnly = false,
+  readOnlyReason,
   kind,
+  header,
 }: {
   issueId: string;
   conversationId: string;
   issueTitle?: string;
   readOnly?: boolean;
+  readOnlyReason?: string;
   kind?: "ISSUE_WORK" | "APPLICATION";
+  header?: React.ReactNode;
 }) {
   const user = useAuthStore((state) => state.user);
   const [socket, setSocket] = useState<Socket | null>(null);
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [content, setContent] = useState("");
   const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [secretMode, setSecretMode] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [brokenImages, setBrokenImages] = useState<Set<string>>(() => new Set());
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<DisplayMessage | null>(null);
+  const [dragTarget, setDragTarget] = useState<"attach" | "send" | null>(null);
+  const [showPinned, setShowPinned] = useState(false);
+  const [pins, setPins] = useState<DisplayMessage[]>([]);
+  const [canPin, setCanPin] = useState(false);
+  const [jumpTarget, setJumpTarget] = useState<{ id: string } | null>(null);
+  const jumpPages = useRef(0);
+  const jumpLoading = useRef(false);
+  const touched = useRef<string[]>([]);
+  const shown = useRef<DisplayMessage[]>([]);
+  const viewerOpener = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!pendingFile || !INLINE_IMAGE_TYPES.includes(pendingFile.type)) return setPreviewUrl(null);
+    const url = URL.createObjectURL(pendingFile);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [pendingFile]);
   const [isSending, setIsSending] = useState(false);
   const [, setError] = useToastState("error");
   const [connection, setConnection] = useState<ConnectionState>("connecting");
@@ -152,7 +242,31 @@ export function ChatRoom({
   const pendingScrollAdjustment = useRef<{ height: number; top: number } | null>(null);
   const stickToBottom = useRef(true);
   const historyGeneration = useRef(0);
+  const latestLoad = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [context, setContext] = useState<ChatContext | null>(null);
+  const [contextVersion, setContextVersion] = useState(0);
+  const [contextFailed, setContextFailed] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    void graphqlRequest<{ conversation: { canWrite: boolean; issue: ContextIssue }; issue: { id: string } | null; testCases: Array<{ title: string; isApproved: boolean }> }>(CONTEXT_QUERY, { id: conversationId, page: issueId, issueId })
+      .then(({ conversation: { canWrite, issue }, issue: page, testCases }) => {
+        if (!active) return;
+        setContextFailed(false);
+        const submission = issue.latestSubmission;
+        setContext({
+          clientId: issue.clientId, status: issue.status, canWrite, canOpenIssue: Boolean(page),
+          deliveryDeadline: issue.escrow?.deliveryDeadline ?? issue.reservation?.deliveryDeadline ?? issue.deliveryDeadline,
+          delivered: submission?.status === "SUBMITTED" && !submission.changesRequested,
+          criteria: testCases.filter((c) => c.isApproved).map((c) => c.title),
+        });
+      })
+      .catch(() => { if (active) setContextFailed(true); });
+    return () => { active = false; };
+  }, [conversationId, issueId, user, contextVersion]);
 
   useEffect(() => {
     if (!user) return;
@@ -160,24 +274,49 @@ export function ChatRoom({
     const client = io({ transports: ["websocket", "polling"], withCredentials: true });
     setSocket(client);
     const controller = new AbortController();
-    const received: string[] = [];
-    const loadLatest = () => {
-      const since = received.length, generation = ++historyGeneration.current;
-      return graphqlRequest<HistoryResponse>(CHAT_QUERY, { conversationId, after: null }, controller.signal)
-        .then((response) => {
-          if (!active || generation !== historyGeneration.current) return;
-          const history = response.messages.edges.map(({ node }) => toDisplayMessage(node));
-          const fresh = new Set(received.slice(since));
-          setMessages((current) => mergeMessages(history, current.filter((message) => fresh.has(message.id))));
-          setHasOlderMessages(response.messages.pageInfo.hasNextPage);
-          setHistoryCursor(response.messages.pageInfo.startCursor ?? null);
-          const latest = history.at(-1);
-          if (latest) void graphqlRequest(`mutation Read($id: ID!, $message: ID!) { markConversationRead(conversationId: $id, throughMessageId: $message) }`, { id: conversationId, message: latest.id }).catch(() => undefined);
-        })
-        .catch((reason) => {
-          if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load chat history.");
-        });
+    const received = touched.current;
+    const loadLatest = async (replace = true) => {
+      const since = received.length;
+      const oldest = Math.min(...shown.current.map((message) => Date.parse(message.createdAt)));
+      let generation = replace ? ++historyGeneration.current : historyGeneration.current;
+      const load = ++latestLoad.current;
+      try {
+        let response = await graphqlRequest<HistoryResponse>(CHAT_QUERY, { conversationId, after: null }, controller.signal);
+        const history = response.messages.edges.map(({ node }) => toDisplayMessage(node));
+        for (let pages = 0; load === latestLoad.current && !replace && response.messages.pageInfo.hasNextPage && Date.parse(history[0]?.createdAt ?? "") > oldest; pages += 1) {
+          const cursor = response.messages.pageInfo.startCursor;
+          if (!cursor || pages >= 10) { replace = true; generation = ++historyGeneration.current; break; }
+          response = await graphqlRequest<HistoryResponse>(CHAT_QUERY, { conversationId, after: cursor }, controller.signal);
+          history.unshift(...response.messages.edges.map(({ node }) => toDisplayMessage(node)));
+        }
+        if (!active || generation !== historyGeneration.current || load !== latestLoad.current) return;
+        const fresh = new Set(received.slice(since));
+        const syncedFrom = response.messages.pageInfo.hasNextPage ? Date.parse(history[0]?.createdAt ?? "") : -Infinity;
+        setMessages((current) => mergeMessages(replace ? [] : current.filter((message) => Date.parse(message.createdAt) < syncedFrom), history, current.filter((message) => fresh.has(message.id))));
+        setHasOlderMessages(response.messages.pageInfo.hasNextPage);
+        setHistoryCursor(response.messages.pageInfo.startCursor ?? null);
+        const latest = history.at(-1);
+        if (latest) void graphqlRequest(`mutation Read($id: ID!, $message: ID!) { markConversationRead(conversationId: $id, throughMessageId: $message) }`, { id: conversationId, message: latest.id }).catch(() => undefined);
+      } catch (reason) {
+        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load chat history.");
+      }
     };
+    const loadPins = () => {
+      const since = received.length;
+      void graphqlRequest<{ canPinMessages: boolean }>(CAN_PIN_QUERY, { conversationId }, controller.signal)
+        .then((response) => { if (active) setCanPin(response.canPinMessages); })
+        .catch(() => undefined);
+      return graphqlRequest<{ pinnedMessages: HistoryMessage[] }>(PINNED_QUERY, { conversationId }, controller.signal)
+        .then((response) => {
+          if (!active) return;
+          const fresh = new Set(received.slice(since)), loaded = response.pinnedMessages.map(toDisplayMessage);
+          const pinnedBy = new Map(loaded.map((message) => [message.id, message.pinnedById]));
+          setPins((current) => mergeMessages(loaded, current.filter((message) => fresh.has(message.id))));
+          setMessages((current) => current.map((message) => fresh.has(message.id) ? message : withPin(message, pinnedBy.get(message.id))));
+        })
+        .catch(() => undefined);
+    };
+    let joined = false;
 
     client.on("connect", () => {
       if (!active) return;
@@ -191,6 +330,9 @@ export function ChatRoom({
           return;
         }
         setConnection("ready");
+        void loadPins();
+        if (joined) { void loadLatest(false); setContextVersion((version) => version + 1); }
+        joined = true;
         if (kind === "ISSUE_WORK") client.emit("task:join", issueId, () => undefined);
       });
     });
@@ -203,7 +345,12 @@ export function ChatRoom({
       setConnection("offline");
       setError(event.message || "Chat connection failed.");
     });
-    client.on("message:modified", (message) => { if (active && message.conversationId === conversationId) setMessages((current) => mergeMessages(current, [message])); });
+    client.on("message:modified", (message) => {
+      if (!active || message.conversationId !== conversationId) return;
+      received.push(message.id);
+      setMessages((current) => mergeMessages(current, [message]));
+      setPins((current) => mergeMessages(current, [message]));
+    });
     client.on("message:new", (message) => {
       if (!active || message.conversationId !== conversationId) return;
       received.push(message.id);
@@ -211,7 +358,8 @@ export function ChatRoom({
       if (document.visibilityState === "visible") void graphqlRequest(`mutation Read($id: ID!, $message: ID!) { markConversationRead(conversationId: $id, throughMessageId: $message) }`, { id: conversationId, message: message.id }).catch(() => undefined);
     });
 
-    if (kind === "ISSUE_WORK") client.on("escrow:invalidate", () => { if (active) void loadLatest(); });
+    if (kind === "ISSUE_WORK") client.on("escrow:invalidate", () => { if (active) { void loadLatest(); void loadPins(); } });
+    client.on("conversation:changed", () => { if (active) { setContextVersion((version) => version + 1); void loadPins(); } });
     void loadLatest();
 
     return () => {
@@ -225,6 +373,7 @@ export function ChatRoom({
   useLayoutEffect(() => {
     const container = scrollContainerRef.current;
     const adjustment = pendingScrollAdjustment.current;
+    shown.current = messages;
     if (!container) return;
     if (adjustment) {
       container.scrollTop = container.scrollHeight - adjustment.height + adjustment.top;
@@ -235,7 +384,7 @@ export function ChatRoom({
   }, [messages]);
 
   const loadOlderMessages = useCallback(async () => {
-    if (!historyCursor || isLoadingHistory) return;
+    if (!historyCursor || isLoadingHistory) return false;
     setIsLoadingHistory(true);
     setError(null);
     if (scrollContainerRef.current) {
@@ -247,32 +396,50 @@ export function ChatRoom({
     try {
       const generation = historyGeneration.current;
       const response = await graphqlRequest<HistoryResponse>(CHAT_QUERY, { conversationId, after: historyCursor });
-      if (generation !== historyGeneration.current) { pendingScrollAdjustment.current = null; return; }
+      if (generation !== historyGeneration.current) { pendingScrollAdjustment.current = null; return false; }
       const older = response.messages.edges.map(({ node }) => toDisplayMessage(node));
       setMessages((current) => mergeMessages(older, current));
       setHasOlderMessages(response.messages.pageInfo.hasNextPage);
       setHistoryCursor(response.messages.pageInfo.startCursor ?? null);
+      return true;
     } catch (reason) {
       pendingScrollAdjustment.current = null;
       setError(reason instanceof Error ? reason.message : "Could not load older messages.");
+      return false;
     } finally {
       setIsLoadingHistory(false);
     }
   }, [historyCursor, isLoadingHistory, conversationId, setError]);
+  useEffect(() => {
+    if (!jumpTarget) return;
+    const target = document.getElementById(`message-${jumpTarget.id}`);
+    if (target) { target.scrollIntoView({ behavior: "smooth", block: "center" }); setJumpTarget(null); return; }
+    if (isLoadingHistory || jumpLoading.current) return;
+    if (!hasOlderMessages || !historyCursor || jumpPages.current >= 20) { setJumpTarget(null); setError("Could not find that pinned message in the history."); return; }
+    jumpPages.current += 1;
+    jumpLoading.current = true;
+    void loadOlderMessages().then((loaded) => {
+      jumpLoading.current = false;
+      setJumpTarget((current) => loaded && current ? { ...current } : null);
+    });
+  }, [jumpTarget, messages, hasOlderMessages, historyCursor, isLoadingHistory, loadOlderMessages, setError]);
 
-  const send = useCallback(async (event: FormEvent) => {
-    event.preventDefault();
-    if (connection !== "ready" || !socket?.connected || !user || (!content.trim() && !pendingFile) || isSending) return;
+  const send = useCallback(async (event?: FormEvent, dropped?: File) => {
+    event?.preventDefault();
+    const attached = dropped ?? pendingFile;
+    const text = dropped ? "" : content.trim();
+    if (connection !== "ready" || !socket?.connected || !user || (!text && !attached) || isSending) return;
     setIsSending(true);
     setError(null);
+    if (!dropped) setFileError(null);
     try {
-      const file = pendingFile ? await uploadFile(pendingFile, "CHAT", issueId, conversationId) : null;
-      const messageContent = file ? `Shared a file: ${pendingFile!.name}` : content.trim();
+      const file = attached ? await uploadFile(attached, "CHAT", issueId, conversationId) : null;
+      const messageContent = text || `Shared a file: ${attached!.name}`;
       await new Promise<void>((resolve, reject) => {
         const timeout = window.setTimeout(() => reject(new Error("Chat server did not confirm the message. Try again.")), 15000);
         socket.emit("message:send", {
-          content: messageContent,
-          type: file ? "FILE" : "TEXT",
+          content: secretMode && !file ? content : messageContent,
+          type: file ? "FILE" : secretMode ? "SECRET" : "TEXT",
           issueId,
           conversationId,
           clientMessageId: crypto.randomUUID(),
@@ -283,24 +450,75 @@ export function ChatRoom({
           else resolve();
         });
       });
-      setContent("");
-      setPendingFile(null);
+      if (!dropped) {
+        setContent("");
+        setSecretMode(false);
+        setPendingFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      }
       stickToBottom.current = true;
-      if (fileInputRef.current) fileInputRef.current.value = "";
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not send message.");
+      const fileReason = CHAT_FILE_ERRORS[(reason as { code?: string }).code ?? ""];
+      if (fileReason) setFileError(fileReason);
+      else setError(reason instanceof Error ? reason.message : "Could not send message.");
     } finally {
       setIsSending(false);
     }
-  }, [connection, content, issueId, conversationId, isSending, pendingFile, socket, user, setError]);
+  }, [connection, content, issueId, conversationId, isSending, pendingFile, secretMode, socket, user, setError]);
 
   if (!user) return <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 text-sm text-[hsl(var(--foreground-muted))]">Connect your wallet to open task chat.</div>;
 
   const statusLabel = connection === "ready" ? "Room ready" : connection === "joining" ? "Joining room" : connection === "connecting" ? "Connecting" : "Reconnecting";
-  const sendDisabled = readOnly || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
+  const locked = context ? !context.canWrite : readOnly;
+  const conversationStarted = hasOlderMessages || messages.some((message) => message.type !== "SYSTEM");
+  const criteriaCount = context && <><span className="mono">{context.criteria.length}</span> {context.criteria.length === 1 ? "criterion" : "criteria"}</>;
+  const prompts = context && !locked && connection === "ready" && !secretMode && !content.trim() && !pendingFile && !conversationStarted
+    ? chatPrompts({ kind: kind ?? "ISSUE_WORK", status: context.status, delivered: context.delivered, asClient: context.clientId === user.id, criteria: context.criteria }) : [];
+  const canDrop = !locked && !secretMode && connection === "ready" && !isSending;
+  const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer.types).includes("Files");
+  const dropZone = (target: "attach" | "send") => ({
+    onDragOver: (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = canDrop ? "copy" : "none";
+      if (canDrop) setDragTarget(target);
+    },
+    onDragLeave: (event: DragEvent) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragTarget(null); },
+    onDrop: (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setDragTarget(null);
+      const file = event.dataTransfer.files[0];
+      if (!canDrop || !file) return;
+      const refused = !CHAT_FILE_TYPES.includes(uploadType(file) as never) ? CHAT_FILE_ERRORS.FILE_TYPE_NOT_ALLOWED : file.size > CHAT_MAX_FILE_SIZE_BYTES ? CHAT_FILE_ERRORS.FILE_TOO_LARGE : null;
+      setFileError(refused ?? (event.dataTransfer.files.length > 1 ? "Only one file can be sent at a time." : null));
+      if (refused) return;
+      if (target === "attach") setPendingFile(file);
+      else void send(undefined, file);
+    },
+  });
+  const togglePin = async (message: DisplayMessage) => {
+    const action = message.pinnedById ? "unpinMessage" : "pinMessage";
+    const since = touched.current.length;
+    try {
+      const result = await graphqlRequest<Record<string, { pinnedById: string | null }>>(`mutation Pin($id: ID!) { ${action}(messageId: $id) { pinnedById } }`, { id: message.id });
+      if (touched.current.slice(since).includes(message.id)) return;
+      touched.current.push(message.id);
+      const pinnedById = result[action]?.pinnedById;
+      const apply = (current: DisplayMessage[]) => current.map((item) => item.id === message.id ? withPin(item, pinnedById) : item);
+      setMessages(apply);
+      setPins((current) => mergeMessages(current, apply([message])));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update the pin.");
+    }
+  };
+  const pinned = mergeMessages(pins, messages).filter((message) => message.pinnedById && !message.isDeleted);
+  const sendDisabled = locked || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
 
   return (
-    <section className="overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm" aria-label="Task chat">
+    <section onDragOver={(event) => { if (hasFiles(event)) event.preventDefault(); }} onDrop={(event) => { if (hasFiles(event)) { event.preventDefault(); setDragTarget(null); } }} className="overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm" aria-label="Task chat">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[hsl(var(--border))] px-4 py-3.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[hsl(var(--background-secondary))] text-sm font-semibold text-[hsl(var(--foreground-muted))]" aria-hidden="true">BR</span>
@@ -308,12 +526,26 @@ export function ChatRoom({
             <h2 className="truncate text-sm font-semibold">{issueTitle || "Task conversation"}</h2>
             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]">
               <span className={`h-1.5 w-1.5 rounded-full ${connection === "ready" ? "bg-[hsl(var(--success))]" : "bg-[hsl(var(--warning))]"}`} />
-              {statusLabel} · private workroom
+              {statusLabel} · {kind === "APPLICATION" ? "Application chat" : "Work room"}
             </p>
+            {context && <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[color:var(--ink-3)]">
+              <span className={`badge ${issueStatus(context.status).badge}`}>{issueStatus(context.status).label}</span>
+              {context.deliveryDeadline && <span>Due {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(context.deliveryDeadline))}</span>}
+              {context.canOpenIssue ? <Link href={`/issues/${issueId}?tab=overview&checks=open`} className="text-[color:var(--link)] underline-offset-2 hover:text-[color:var(--link-h)] hover:underline">{criteriaCount}</Link> : <span>{criteriaCount}</span>}
+            </p>}
+            {contextFailed && <p role="alert" className="mt-1 text-xs text-[color:var(--bad)]">Could not load the bounty status.</p>}
           </div>
         </div>
-        <span title="Messages are saved to the task and can only be read by its participants." className="flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]"><ShieldCheck className="h-4 w-4" /> Protected chat</span>
+        <div className="flex flex-wrap items-center gap-3">
+          {kind === "ISSUE_WORK" && !locked && connection === "ready" && socket && <VoiceCall socket={socket} conversationId={conversationId} />}
+          <span title="Messages are saved to the task and can only be read by its participants." className="flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]"><ShieldCheck className="h-4 w-4" /> Protected chat</span>
+        </div>
       </header>
+      {header}
+      {pinned.length > 0 && <div className="border-b border-[hsl(var(--border))] px-4 py-2 text-xs sm:px-5">
+        <button type="button" aria-expanded={showPinned} onClick={() => setShowPinned((open) => !open)} className="flex items-center gap-1.5 font-medium"><Pin className="h-3.5 w-3.5" />Pinned ({pinned.length})</button>
+        {showPinned && <ul className="mt-1.5 space-y-1">{pinned.map((item) => <li key={item.id}><button type="button" onClick={() => { jumpPages.current = 0; setJumpTarget({ id: item.id }); }} className="block w-full truncate text-left text-[hsl(var(--foreground-muted))] hover:underline">{item.type === "SECRET" ? "Secret" : item.content || item.fileName || "Attachment"}</button></li>)}</ul>}
+      </div>}
       {kind === "ISSUE_WORK" && <ChatCatchUp conversationId={conversationId} />}
 
       <div
@@ -322,7 +554,9 @@ export function ChatRoom({
           const element = event.currentTarget;
           stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 72;
         }}
-        className="h-[min(58vh,520px)] min-h-[300px] space-y-4 overflow-y-auto bg-[hsl(var(--background))] px-3 py-4 sm:px-5"
+        {...dropZone("send")}
+        className={`h-[min(58vh,520px)] min-h-[300px] space-y-4 overflow-y-auto bg-[hsl(var(--background))] px-3 py-4 sm:px-5 ${dragTarget === "send" ? "ring-2 ring-inset ring-[hsl(var(--primary))]" : ""}`}
+        aria-label="Messages"
         aria-live="polite"
         aria-relevant="additions text"
       >
@@ -336,7 +570,7 @@ export function ChatRoom({
           );
           const own = message.senderId === user.id;
           return (
-            <article key={message.id} data-message-type={message.type} className={`flex items-end gap-2.5 ${own ? "justify-end" : "justify-start"}`}>
+            <article key={message.id} id={`message-${message.id}`} data-message-type={message.type} className={`flex items-end gap-2.5 ${own ? "justify-end" : "justify-start"}`}>
               {!own && <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--card))] text-[10px] font-semibold text-[hsl(var(--foreground-muted))] ring-1 ring-[hsl(var(--border))]">
                 {message.senderAvatar ? <Image src={message.senderAvatar} alt="" width={28} height={28} unoptimized className="h-full w-full object-cover" /> : initials(message.senderName || "Member")}
               </span>}
@@ -346,10 +580,16 @@ export function ChatRoom({
                   <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
                 </div>
                 <div className={`rounded-2xl px-3.5 py-2.5 ${own ? "rounded-br-md bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]" : "rounded-bl-md border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))]"}`}>
-                  <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>
-                  {message.fileUrl && <a className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs underline-offset-2 hover:underline ${own ? "border-current/25 bg-current/10" : "border-[hsl(var(--border))] text-[hsl(var(--foreground))]"}`} href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || "Open attachment"}</span></a>}
+                  {message.type === "SECRET" && !message.isDeleted ? <SecretReveal messageId={message.id} /> : <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>}
+                  {message.fileUrl && (message.fileMime && INLINE_IMAGE_TYPES.includes(message.fileMime) && !brokenImages.has(message.id)
+                    ? <button type="button" className="mt-2 block" onClick={(event) => { viewerOpener.current = event.currentTarget; setViewing(message); }} aria-label={`View ${message.fileName || "shared image"}`}><Image src={message.fileUrl} alt={message.fileName || "Shared image"} width={480} height={360} unoptimized onError={() => setBrokenImages((current) => new Set(current).add(message.id))} className="h-auto max-h-80 w-auto max-w-full rounded-lg object-contain" /></button>
+                    : <a className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs underline-offset-2 hover:underline ${own ? "border-current/25 bg-current/10" : "border-[hsl(var(--border))] text-[hsl(var(--foreground))]"}`} href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || "Open attachment"}</span>{message.fileSize != null && <span className="shrink-0 opacity-75">{formatFileSize(message.fileSize)}</span>}</a>)}
                   {message.wasModified && <p className={`mt-2 flex items-center gap-1 text-[10px] ${own ? "opacity-75" : "text-[hsl(var(--warning))]"}`}><ShieldCheck className="h-3 w-3" />Sensitive details masked</p>}
                 </div>
+                {(message.pinnedById || (!locked && canPin && !message.isDeleted)) && <div className={`mt-1 flex items-center gap-1 px-1 text-[10px] text-[hsl(var(--foreground-muted))] ${own ? "justify-end" : ""}`}>
+                  {message.pinnedById && <Pin className="h-3 w-3" aria-label="Pinned" />}
+                  {!locked && canPin && !message.isDeleted && <button type="button" onClick={() => void togglePin(message)} className="underline-offset-2 hover:underline">{message.pinnedById ? "Unpin" : "Pin"}</button>}
+                </div>}
                 {!own && message.attachmentId && <FileReport attachmentId={message.attachmentId} />}
                 {own && <p className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] text-[hsl(var(--foreground-subtle))]"><Check className="h-3 w-3" />Sent</p>}
               </div>
@@ -358,22 +598,41 @@ export function ChatRoom({
         })}
       </div>
 
-      {readOnly ? <p className="border-t border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-4 py-3 text-xs text-[hsl(var(--foreground-muted))]">Read-only now. The bounty is complete, or a dispute is under review.</p> : <>
-        {pendingFile && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]"><span className="truncate">Attached: {pendingFile.name}</span><button type="button" onClick={() => { setPendingFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Remove attachment"><X className="h-3.5 w-3.5" /></button></div>}
-        <form onSubmit={send} className="flex items-end gap-2 border-t border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 sm:gap-3 sm:p-4">
-          <input ref={fileInputRef} type="file" accept={CHAT_FILE_TYPES.join(",")} className="hidden" onChange={(event) => setPendingFile(event.target.files?.[0] ?? null)} aria-label="Attach file" />
-          <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label="Attach a file"><Paperclip /></Button>
-          <textarea value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection === "ready" ? "Write a message…" : "Connecting to the private room…"} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-y rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
+      {locked ? <p className="border-t border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-4 py-3 text-xs text-[hsl(var(--foreground-muted))]" data-testid="chat-read-only">{(readOnly && readOnlyReason) || "Read-only now. The bounty is complete, or a dispute is under review."}</p> : <>
+        {(pendingFile || fileError) && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]">{previewUrl && pendingFile && <Image src={previewUrl} alt={`Preview of ${pendingFile.name}`} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded object-cover" />}<span className="min-w-0 flex-1">{pendingFile && <span className="block truncate">Attached: {pendingFile.name} · {formatFileSize(pendingFile.size)}</span>}{fileError && <span role="alert" className="block text-[color:var(--bad)]">{fileError}</span>}</span><button type="button" onClick={() => { setPendingFile(null); setFileError(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Remove attachment"><X className="h-3.5 w-3.5" /></button></div>}
+        {prompts.length > 0 && <div role="group" aria-label="Suggested questions" className="flex flex-wrap gap-2 border-t border-[color:var(--line)] px-3 pt-3 sm:px-4">
+          {prompts.map((prompt) => <Button key={prompt} type="button" size="sm" variant="outline" className="h-auto max-w-full whitespace-normal py-1 text-left text-xs" onClick={() => { setContent(prompt); textareaRef.current?.focus(); }}>{prompt}</Button>)}
+        </div>}
+        <form onSubmit={send} {...dropZone("attach")} className={`flex items-end gap-2 border-t border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 sm:gap-3 sm:p-4 ${dragTarget === "attach" ? "ring-2 ring-inset ring-[hsl(var(--primary))]" : ""}`}>
+          <input ref={fileInputRef} type="file" accept={CHAT_FILE_TYPES.join(",")} className="hidden" onChange={(event) => { setPendingFile(event.target.files?.[0] ?? null); setFileError(null); }} aria-label="Attach file" />
+          {!secretMode && <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label="Attach a file"><Paperclip /></Button>}
+          {kind === "ISSUE_WORK" && !pendingFile && <Button type="button" variant={secretMode ? "default" : "ghost"} size="icon" disabled={connection !== "ready" || isSending} onClick={() => setSecretMode((on) => !on)} aria-pressed={secretMode} aria-label="Send as secret" title="Send as secret: encrypted, shown only when revealed"><KeyRound /></Button>}
+          <textarea ref={textareaRef} value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection !== "ready" ? "Connecting to the private room…" : secretMode ? "Paste a key or password. Only the two of you can reveal it." : "Write a message…"} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-none overflow-y-auto field-sizing-content rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
           <Button type="submit" size="icon" disabled={sendDisabled} aria-label="Send message" title="Send message"><Send /></Button>
         </form>
-        <p className="px-4 pb-3 text-[10px] text-[hsl(var(--foreground-subtle))]">Press Enter to send · Shift + Enter for a new line</p>
+        <p className="px-4 pb-3 text-[10px] text-[hsl(var(--foreground-subtle))]">{dragTarget ? "Drop on the message box to attach · drop on the messages to send now" : "Press Enter to send · Shift + Enter for a new line"}</p>
       </>}
+      <Dialog.Root open={Boolean(viewing)} onOpenChange={(open) => { if (!open) setViewing(null); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80" />
+          <Dialog.Content aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); viewerOpener.current?.focus(); }} className="fixed left-1/2 top-1/2 z-50 flex max-h-[95vh] max-w-[95vw] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-xl bg-[hsl(var(--card))] p-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-3">
+              <Dialog.Title className="min-w-0 truncate text-sm font-medium">{viewing?.fileName || "Shared image"}</Dialog.Title>
+              <div className="flex shrink-0 items-center gap-2 text-xs">
+                <a href={viewing?.fileUrl} download={viewing?.fileName} className="underline-offset-2 hover:underline">Download</a>
+                <Dialog.Close className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Close image"><X className="h-4 w-4" /></Dialog.Close>
+              </div>
+            </div>
+            {viewing?.fileUrl && <Image src={viewing.fileUrl} alt={viewing.fileName || "Shared image"} width={1600} height={1200} unoptimized className="h-auto max-h-[80vh] w-auto max-w-[90vw] object-contain" />}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </section>
   );
 }
 
 
-export function IssueChatRoom({ issueId, ...props }: { issueId: string; issueTitle?: string; readOnly?: boolean }) {
+export function IssueChatRoom({ issueId, ...props }: { issueId: string; issueTitle?: string; readOnly?: boolean; readOnlyReason?: string; header?: React.ReactNode }) {
   const [id, setId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { let active = true; setId(null); setError(null); void graphqlRequest<{ workConversation: string }>(`mutation WorkRoom($issue: ID!) { workConversation(issueId: $issue) }`, { issue: issueId }).then((r) => { if (active) setId(r.workConversation); }).catch((e) => { if (active) setError(e.message); }); return () => { active = false; }; }, [issueId]);

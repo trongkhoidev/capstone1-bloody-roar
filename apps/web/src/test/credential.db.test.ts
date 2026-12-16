@@ -153,12 +153,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("self-reported credentials", () 
     const rejected = await prisma.credential.create({ data: { ...data, status: "REJECTED" } });
     const revoked = await prisma.credential.create({ data: { ...data, status: "REVOKED" } });
     const privateProfile = profile.replace("credentials {", "credentials(includeUnverified: true) {");
+    expect((await as(owner, privateProfile, { id: owner.id })).data?.user).toMatchObject({
+      credentials: expect.arrayContaining([expect.objectContaining({ id: verified.id, evidenceUrl: "https://example.com/old" })]),
+    });
     expect((await as(null, privateProfile, { id: owner.id })).data?.user).toMatchObject({
-      profileScore: 0.1, credentials: [{ id: verified.id, status: "VERIFIED", evidenceUrl: "https://example.com/old" }],
+      profileScore: 0.1, credentials: [{ id: verified.id, status: "VERIFIED", evidenceUrl: null }],
     });
     expect((await as(owner, privateProfile, { id: owner.id })).data?.user).toHaveProperty("credentials.length", 3);
     const edit = (id: string, url: string) => as(owner, update, { id, title: data.title, url });
     expect((await edit(verified.id, "https://example.com/old")).data?.updateCredential).toMatchObject({ status: "VERIFIED" });
+    await as(owner, update, { id: verified.id, title: "Cloud Developer II", url: "https://example.com/old" });
+    expect((await as(null, profile, { id: owner.id })).data?.user).toMatchObject({ credentials: [{ id: verified.id, evidenceUrl: null }] });
     expect((await edit(verified.id, "https://example.com/new")).data?.updateCredential).toMatchObject({ status: "SELF_REPORTED" });
     expect((await edit(rejected.id, "https://example.com/rejected")).data?.updateCredential).toMatchObject({ status: "REJECTED" });
     expect((await edit(revoked.id, "https://example.com/revoked")).data?.updateCredential).toMatchObject({ status: "REVOKED" });

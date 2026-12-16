@@ -8,6 +8,7 @@
 @import "../styles/claude-design.css";
 /* Explicit source glob keeps responsive and arbitrary utilities in the build. */
 @source "../**/*.{ts,tsx}";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* =============================================================================
    DESIGN TOKENS — CSS Custom Properties
@@ -176,8 +177,8 @@
 
   /* Selection */
   ::selection {
-    background-color: hsl(var(--primary) / 0.3);
-    color: hsl(var(--foreground));
+    background-color: var(--link);
+    color: var(--surface);
   }
 
   /* Scrollbar */

@@ -267,6 +267,22 @@ test("accepts a late deposit while the issue is still open (QĐ-17)", async () =
   expect((await prisma.issue.findUniqueOrThrow({ where: { id: s.issue.id } })).status).toBe("IN_PROGRESS");
 });
 
+test("a late deposit made under older terms is held for review even when the issue is open (US-204)", async () => {
+  const s = await scenario({ reservationStatus: "EXPIRED", issueStatus: "OPEN" });
+  await prisma.issue.update({ where: { id: s.issue.id }, data: { termsVersion: 2 } });
+  const eventMeta = meta(s.escrowIdHash);
+
+  await apply(s.effect(), eventMeta);
+
+  const reservation = await prisma.fundingReservation.findUniqueOrThrow({ where: { id: s.reservation.id } });
+  expect(reservation.status).toBe("MISMATCHED");
+  expect(reservation.amountRaw.toFixed()).toBe("100000000");
+  expect(await prisma.issue.findUniqueOrThrow({ where: { id: s.issue.id } })).toMatchObject({ status: "OPEN", developerId: null });
+  expect(await prisma.escrowProjection.findUnique({ where: { escrowIdHash: s.escrowIdHash } })).toBeNull();
+  const notice = await prisma.notification.findFirstOrThrow({ where: { userId: client.id, dedupeKey: { startsWith: `${eventMeta.chainEventId}:` } } });
+  expect(notice.data).toMatchObject({ reasons: "terms" });
+});
+
 test("a late deposit does not reopen an issue that another reservation holds", async () => {
   const s = await scenario({ reservationStatus: "EXPIRED", issueStatus: "AWAITING_FUNDING" });
   const eventMeta = meta(s.escrowIdHash);

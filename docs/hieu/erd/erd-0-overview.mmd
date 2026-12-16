@@ -1,0 +1,244 @@
+erDiagram
+  User {
+    String id PK
+  }
+  Session {
+    String id PK
+    String userId FK "ref User"
+  }
+  AuthChallenge {
+    String id PK
+  }
+  Attestation {
+    String id PK
+    String developerId FK "ref User"
+  }
+  Review {
+    String id PK
+    String issueId FK, UK "ref Issue"
+    String clientId FK "ref User"
+    String developerId FK "ref User"
+  }
+  Location {
+    String id PK
+  }
+  Skill {
+    String id PK
+  }
+  Issue {
+    String id PK
+    String tokenId FK "ref Token"
+    String clientId FK "ref User"
+    String developerId FK "ref User; nullable"
+  }
+  Token {
+    String id PK
+  }
+  Application {
+    String id PK
+    String issueId FK "ref Issue"
+    String developerId FK "ref User"
+    String reuseOfIssueId FK "ref Issue; nullable"
+  }
+  IssueComment {
+    String id PK
+    String issueId FK "ref Issue"
+    String userId FK "ref User"
+  }
+  IssueView {
+    String id PK
+    String issueId FK "ref Issue"
+    String userId FK "ref User"
+  }
+  IssueSimilarity {
+    String id PK
+    String issueId FK "ref Issue"
+    String similarIssueId FK "ref Issue"
+    String developerId FK "ref User"
+  }
+  TestCase {
+    String id PK
+    String issueId FK "ref Issue"
+  }
+  Submission {
+    String id PK
+    String issueId FK "ref Issue"
+    String developerId FK "ref User"
+  }
+  SourceSnapshot {
+    String id PK
+    String issueId FK, UK "ref Issue"
+  }
+  TestRun {
+    String id PK
+    String issueId FK "ref Issue"
+    String submissionId FK "ref Submission; nullable"
+  }
+  Conversation {
+    String id PK
+    String issueId FK "ref Issue"
+    String applicationId FK, UK "ref Application; nullable"
+  }
+  ConversationParticipant {
+    String conversationId PK, FK "ref Conversation"
+    String userId PK, FK "ref User"
+  }
+  Message {
+    String id PK
+    String conversationId FK "ref Conversation"
+    String issueId FK "ref Issue"
+    String senderId FK "ref User"
+  }
+  Attachment {
+    String id PK
+    String conversationId FK "ref Conversation; nullable"
+    String issueId FK "ref Issue; nullable"
+    String messageId FK "ref Message; nullable"
+    String uploaderId FK "ref User"
+  }
+  Notification {
+    String id PK
+    String userId FK "ref User"
+  }
+  FundingReservation {
+    String id PK
+    String issueId FK "ref Issue (logical)"
+    String applicationId FK "ref Application (logical)"
+    String clientId FK "ref User (logical)"
+    String developerId FK "ref User (logical)"
+  }
+  TransactionIntent {
+    String id PK
+    String userId FK "ref User (logical)"
+    String issueId FK "ref Issue (logical); nullable"
+  }
+  ChainEvent {
+    String id PK
+    String escrowIdHash FK "ref EscrowProjection (logical); nullable"
+  }
+  ProjectionCheckpoint {
+    Int chainId PK
+    String contractAddress PK
+  }
+  EscrowProjection {
+    String id PK
+    String issueId FK, UK "ref Issue (logical); nullable"
+    String reservationId FK, UK "ref FundingReservation (logical); nullable"
+  }
+  SettlementProposal {
+    String id PK
+    String escrowIdHash FK "ref EscrowProjection (logical)"
+  }
+  RulingRecord {
+    String id PK
+    String escrowIdHash FK "ref EscrowProjection (logical)"
+  }
+  ClaimableBalance {
+    Int chainId PK
+    String contractAddress PK
+    String address PK
+  }
+  ContractConfig {
+    Int chainId PK
+    String contractAddress PK
+  }
+  ReconciliationFinding {
+    String id PK
+    String escrowIdHash FK "ref EscrowProjection (logical); nullable"
+  }
+  Dispute {
+    String id PK
+    String issueId FK, UK "ref Issue"
+    String raisedById FK "ref User"
+    String resolvedById FK "ref User; nullable"
+  }
+  EvidenceManifest {
+    String id PK
+    String disputeId FK "ref Dispute (logical); nullable"
+    String issueId FK "ref Issue (logical)"
+    String submittedById FK "ref User (logical)"
+  }
+  RulingDraft {
+    String id PK
+    String issueId FK "ref Issue (logical)"
+    String draftedById FK "ref User (logical)"
+  }
+  AILog {
+    String id PK
+    String issueId FK "ref Issue (logical); nullable"
+    String disputeId FK "ref Dispute (logical); nullable"
+  }
+  AdminLog {
+    String id PK
+  }
+  GithubWebhookDelivery {
+    String deliveryId PK
+  }
+  User ||--o{ Session : "userId"
+  Token ||--o{ Issue : "tokenId"
+  User ||--o{ Issue : "clientId"
+  User |o--o{ Issue : "developerId"
+  Issue ||--o{ IssueSimilarity : "issueId"
+  Issue ||--o{ IssueSimilarity : "similarIssueId"
+  User ||--o{ IssueSimilarity : "developerId"
+  Issue ||--o{ Application : "issueId"
+  User ||--o{ Application : "developerId"
+  Issue |o--o{ Application : "reuseOfIssueId"
+  Conversation ||--o{ Message : "conversationId"
+  Issue ||--o{ Message : "issueId"
+  User ||--o{ Message : "senderId"
+  Conversation |o--o{ Attachment : "conversationId"
+  Issue |o--o{ Attachment : "issueId"
+  Message |o--o{ Attachment : "messageId"
+  User ||--o{ Attachment : "uploaderId"
+  Issue ||--o| Dispute : "issueId"
+  User ||--o{ Dispute : "raisedById"
+  User |o--o{ Dispute : "resolvedById"
+  Issue ||--o{ TestCase : "issueId"
+  Issue ||--o{ Submission : "issueId"
+  User ||--o{ Submission : "developerId"
+  Issue ||--o| Review : "issueId"
+  User ||--o{ Review : "clientId"
+  User ||--o{ Review : "developerId"
+  Issue ||--o{ IssueComment : "issueId"
+  User ||--o{ IssueComment : "userId"
+  User ||--o{ Attestation : "developerId"
+  User ||--o{ Notification : "userId"
+  Issue ||--o{ IssueView : "issueId"
+  User ||--o{ IssueView : "userId"
+  Issue ||--o| SourceSnapshot : "issueId"
+  Issue ||--o{ TestRun : "issueId"
+  Submission |o--o{ TestRun : "submissionId"
+  Issue ||--o{ Conversation : "issueId"
+  Application |o--o| Conversation : "applicationId"
+  Conversation ||--o{ ConversationParticipant : "conversationId"
+  User ||--o{ ConversationParticipant : "userId"
+  Issue ||..o{ FundingReservation : "issueId"
+  Application ||..o{ FundingReservation : "applicationId"
+  User ||..o{ FundingReservation : "clientId"
+  User ||..o{ FundingReservation : "developerId"
+  User ||..o{ TransactionIntent : "userId"
+  Issue |o..o{ TransactionIntent : "issueId"
+  Issue |o..o| EscrowProjection : "issueId"
+  FundingReservation |o..o| EscrowProjection : "reservationId"
+  EscrowProjection |o..o{ ChainEvent : "escrowIdHash"
+  EscrowProjection ||..o{ RulingRecord : "escrowIdHash"
+  EscrowProjection ||..o{ SettlementProposal : "escrowIdHash"
+  EscrowProjection |o..o{ ReconciliationFinding : "escrowIdHash"
+  Dispute |o..o{ EvidenceManifest : "disputeId"
+  Issue ||..o{ EvidenceManifest : "issueId"
+  Issue ||..o{ RulingDraft : "issueId"
+  User ||..o{ RulingDraft : "draftedById"
+  User ||..o{ EvidenceManifest : "submittedById"
+  Issue |o..o{ AILog : "issueId"
+  Dispute |o..o{ AILog : "disputeId"
+  classDef ge8f0fe fill:#e8f0fe,stroke:#455
+  class User,Session,AuthChallenge,Attestation,Review,Location,Skill ge8f0fe
+  classDef gfff4dc fill:#fff4dc,stroke:#455
+  class Issue,Token,Application,IssueComment,IssueView,IssueSimilarity,TestCase,Submission,SourceSnapshot,TestRun gfff4dc
+  classDef ge6f6ea fill:#e6f6ea,stroke:#455
+  class Conversation,ConversationParticipant,Message,Attachment,Notification ge6f6ea
+  classDef gf3e8fd fill:#f3e8fd,stroke:#455
+  class FundingReservation,TransactionIntent,ChainEvent,ProjectionCheckpoint,EscrowProjection,SettlementProposal,RulingRecord,ClaimableBalance,ContractConfig,ReconciliationFinding gf3e8fd
+  classDef gfde8e8 fill:#fde8e8,stroke:#455
+  class Dispute,EvidenceManifest,RulingDraft,AILog,AdminLog,GithubWebhookDelivery gfde8e8

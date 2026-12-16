@@ -1,3 +1,4 @@
+import { sourceUploadType } from "@bloody-roar/shared/source-upload";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -6,7 +7,7 @@ import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { ALLOWED_FILE_TYPES, CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_BYTES } from "@bloody-roar/shared";
 import { tokenFromRequest, verifyJWT } from "@/lib/auth";
-import { prisma, type AttachmentPurpose } from "@bloody-roar/database";
+import { prisma, type AttachmentPurpose, type CredentialStatus } from "@bloody-roar/database";
 import { accessibleConversation } from "@/lib/conversations";
 import { canReadConversation } from "@/lib/chat-access";
 import { canReadIssueChat } from "@/lib/chat-access";
@@ -52,18 +53,25 @@ export async function POST(request: Request) {
     issueId?: string;
     conversationId?: string;
   } | null;
-  const fileName = typeof body?.fileName === "string" ? safeFileName(body.fileName) : "";
-  const fileType = body?.fileType;
+  if (body?.purpose === "SOURCE" && (typeof body.fileName !== "string" || /[\\/:\x00-\x1f]/.test(body.fileName) || body.fileName.length > FILE_NAME_LIMIT)) return NextResponse.json({ error: "Invalid source file name" }, { status: 400 });
+  const fileName = typeof body?.fileName === "string" ? body.purpose === "SOURCE" ? body.fileName : safeFileName(body.fileName) : "";
+  const fileType = body?.purpose === "SOURCE" ? sourceUploadType(fileName) : body?.fileType;
   const fileSize = body?.fileSize;
+  if (body?.purpose === "CHAT" && !CHAT_FILE_TYPES.includes(fileType as never)) {
+    return NextResponse.json({ error: "This file type can't be sent in chat", code: "FILE_TYPE_NOT_ALLOWED" }, { status: 400 });
+  }
+  if (body?.purpose === "CHAT" && Number(fileSize) > CHAT_MAX_FILE_SIZE_BYTES) {
+    return NextResponse.json({ error: "Chat files must be 10 MB or smaller", code: "FILE_TOO_LARGE" }, { status: 400 });
+  }
   if (
     !fileName ||
     typeof fileType !== "string" ||
-    !ALLOWED_FILE_TYPES.includes(fileType as never)
+    (body?.purpose !== "SOURCE" && !ALLOWED_FILE_TYPES.includes(fileType as never))
   ) {
     return NextResponse.json({ error: "File type is not supported" }, { status: 400 });
   }
   if (!Number.isInteger(fileSize) || !fileSize || fileSize <= 0 || fileSize > MAX_FILE_SIZE_BYTES) {
-    return NextResponse.json({ error: "File must be smaller than 50 MB" }, { status: 400 });
+    return NextResponse.json({ error: body?.purpose === "SOURCE" ? "Source upload exceeds 50 MiB. Compress it and remove node_modules, .venv and build output." : "File must be smaller than 50 MB" }, { status: 400 });
   }
   const purpose = body?.purpose;
   if (typeof purpose !== "string" || !UPLOAD_PURPOSES.includes(purpose as UploadPurpose)) {
@@ -79,12 +87,6 @@ export async function POST(request: Request) {
   if (purpose === "CREDENTIAL" && (!["application/pdf", "image/png", "image/jpeg"].includes(fileType) || fileSize > AVATAR_MAX_BYTES)) {
     return NextResponse.json({ error: "Credential files must be a PDF, PNG or JPG up to 5 MB" }, { status: 400 });
   }
-  if (purpose === "CHAT" && !CHAT_FILE_TYPES.includes(fileType as never)) {
-    return NextResponse.json({ error: "This file type can't be sent in chat", code: "FILE_TYPE_NOT_ALLOWED" }, { status: 400 });
-  }
-  if (purpose === "CHAT" && fileSize > CHAT_MAX_FILE_SIZE_BYTES) {
-    return NextResponse.json({ error: "Chat files must be 10 MB or smaller", code: "FILE_TOO_LARGE" }, { status: 400 });
-  }
 
   // Delivery and evidence belong to one task; only its client or developer may attach them.
   let issueId: string | null = null;
@@ -97,8 +99,8 @@ export async function POST(request: Request) {
     });
     if (!issue || (issue.clientId !== user.id && issue.developerId !== user.id))
       return NextResponse.json({ error: "You cannot upload to this task" }, { status: 403 });
-    if (purpose === "SOURCE" && (issue.clientId !== user.id || issue.status !== "OPEN" || fileType !== "application/zip"))
-      return NextResponse.json({ error: "Only the owner of an open task can upload source ZIPs" }, { status: 403 });
+    if (purpose === "SOURCE" && (issue.clientId !== user.id || issue.status !== "OPEN"))
+      return NextResponse.json({ error: "Only the owner of an open task can upload source files" }, { status: 403 });
     issueId = body.issueId;
   }
 
@@ -171,11 +173,27 @@ export async function PUT(request: Request) {
   }
   const fileType = request.headers.get("content-type") || "application/octet-stream";
   const contentLength = Number(request.headers.get("content-length") || 0);
-  if (!ALLOWED_FILE_TYPES.includes(fileType as never) || contentLength > MAX_FILE_SIZE_BYTES) {
+  const pending = await prisma.attachment.findFirst({ where: { uploaderId: user.id, fileUrl: { endsWith: `/api/uploads?key=${encodeURIComponent(key)}` }, status: "PENDING" } });
+  if (!pending) return NextResponse.json({ error: "Pending upload not found" }, { status: 403 });
+  if ((pending.purpose === "SOURCE" ? !sourceUploadType(pending.fileName) : !ALLOWED_FILE_TYPES.includes(fileType as never)) || contentLength > MAX_FILE_SIZE_BYTES) {
     return NextResponse.json({ error: "File type or size is not supported" }, { status: 400 });
   }
-  const bytes = new Uint8Array(await request.arrayBuffer());
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_FILE_SIZE_BYTES) {
+  const reader = request.body?.getReader();
+  if (!reader) return NextResponse.json({ error: "Upload body is required" }, { status: 400 });
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) break;
+    received += next.value.byteLength;
+    if (received > Math.min(MAX_FILE_SIZE_BYTES, pending.fileSize)) {
+      await reader.cancel();
+      return NextResponse.json({ error: "Upload exceeds the declared size" }, { status: 413 });
+    }
+    chunks.push(next.value);
+  }
+  const bytes = Buffer.concat(chunks, received);
+  if (bytes.byteLength === 0 || bytes.byteLength !== pending.fileSize || bytes.byteLength > MAX_FILE_SIZE_BYTES) {
     return NextResponse.json({ error: "File must be smaller than 50 MB" }, { status: 400 });
   }
   const localPath = localUploadPath(key);
@@ -188,15 +206,16 @@ export async function PUT(request: Request) {
 
 // Who may download an attachment, by purpose (P1-30b). Guests can only see avatars and public issue images.
 async function canDownload(
-  attachment: { purpose: AttachmentPurpose | null; issueId: string | null; uploaderId: string },
+  attachment: { purpose: AttachmentPurpose | null; issueId: string | null; uploaderId: string; credential?: { evidencePublic: boolean; status: CredentialStatus } | null },
   issue: { id: string; clientId: string; developerId: string | null; status: string; hiddenAt: Date | null } | null,
   user: { id: string; role: string } | null,
 ): Promise<boolean> {
   switch (attachment.purpose) {
     case "AVATAR":
     case "COMMENT_IMAGE":
-    case "CREDENTIAL":
       return true;
+    case "CREDENTIAL":
+      return Boolean((attachment.credential?.evidencePublic && ["SELF_REPORTED", "VERIFIED"].includes(attachment.credential.status)) || (user && (user.id === attachment.uploaderId || user.role === "ADMIN")));
     case "ISSUE_IMAGE":
       if (!attachment.issueId) return Boolean(user && user.id === attachment.uploaderId);
       if (!issue) return false;
@@ -204,7 +223,7 @@ async function canDownload(
       if (!issue.hiddenAt) return true;
       return Boolean(user && (user.role === "ADMIN" || issue.clientId === user.id || issue.developerId === user.id));
     case "SOURCE":
-      return Boolean(user && issue && (issue.clientId === user.id || issue.developerId === user.id));
+      return false;
     case "DELIVERY":
       return Boolean(user && issue && (issue.clientId === user.id || issue.developerId === user.id));
     case "EVIDENCE": {
@@ -230,6 +249,7 @@ export async function GET(request: Request) {
     where: { fileUrl: { endsWith: storedPath } },
     orderBy: { messageId: { sort: "asc", nulls: "last" } },
     include: {
+      credential: { select: { evidencePublic: true, status: true } },
       issue: { select: ISSUE_SELECT },
       conversation: { include: { issue: true, application: true, participants: true } },
       message: { select: { issue: { select: ISSUE_SELECT }, conversation: { include: { issue: true, application: true, participants: true } } } },
@@ -242,6 +262,8 @@ export async function GET(request: Request) {
   if (attachment.status === "PENDING" && user?.id !== attachment.uploaderId) {
     return NextResponse.json({ error: "File not found" }, { status: 404 });
   }
+
+  if (attachment.purpose === "SOURCE") return NextResponse.json({ error: "Use the reviewed source snapshot download" }, { status: 403 });
 
   const issue = attachment.message?.issue ?? attachment.issue;
   const conversation = attachment.message?.conversation ?? attachment.conversation;

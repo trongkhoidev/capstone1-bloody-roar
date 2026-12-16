@@ -61,6 +61,7 @@ function fakeDb(
   options: { issue?: Record<string, unknown>; criteria?: typeof criteria } = {},
 ) {
   const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([{ isBanned: false }, { isBanned: false }]),
     conversation: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: "room-1" }) },
     conversationParticipant: { deleteMany: vi.fn(), upsert: vi.fn() },
     issue: {
@@ -300,6 +301,7 @@ function cancelDb(status = "AWAITING_FUNDING", count = 1) {
       }),
     },
     issue: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
   };
   return {
     tx,
@@ -414,7 +416,8 @@ describe("the direct-assignment mutation is removed (BE-23)", () => {
 
 it("binds executable code into the reservation hash without changing the terms format", async () => {
   const selectWithCode = async (code: string) => {
-    const database = fakeDb({ criteria: [{ ...criteria[0]!, testFilePath: "__bloodyroar__/fix.test.ts", testCode: code }] });
+    const criterion = { ...criteria[0]!, testFilePath: "__bloodyroar__/fix.test.ts", testCode: code, expectBaseFail: true, baseStatus: "failed", baseFailureKind: "ASSERTION" };
+    const database = fakeDb({ criteria: [criterion] });
     const result = await execute(SELECT, { user: client, db: database }, selectVariables());
     expect(result.errors).toBeUndefined();
     return (result.data?.selectDeveloper as { termsHash: string }).termsHash;

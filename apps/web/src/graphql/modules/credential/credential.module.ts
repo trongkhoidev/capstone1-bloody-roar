@@ -23,6 +23,9 @@ const EvidenceFile = builder.objectRef<Attachment>("CredentialEvidenceFile").imp
   }),
 });
 
+const evidenceVisible = (credential: Credential, ctx: GraphQLContext) =>
+  (credential.evidencePublic && publicCredentialStatuses.includes(credential.status)) || ctx.user?.id === credential.developerId;
+
 export const CredentialRef = builder.objectRef<Credential>("Credential").implement({
   fields: (t) => ({
     id: t.exposeID("id"),
@@ -30,12 +33,16 @@ export const CredentialRef = builder.objectRef<Credential>("Credential").impleme
     status: t.field({ type: Status, resolve: (credential) => credential.status }),
     title: t.exposeString("title"),
     issuer: t.exposeString("issuer"),
-    evidenceUrl: t.exposeString("evidenceUrl", { nullable: true }),
+    evidenceUrl: t.string({
+      nullable: true,
+      resolve: (credential, _args, ctx) => evidenceVisible(credential, ctx) ? credential.evidenceUrl : null,
+    }),
     evidenceFile: t.field({
       type: EvidenceFile,
       nullable: true,
-      resolve: (credential, _args, ctx) =>
-        credential.attachmentId ? ctx.db.attachment.findUnique({ where: { id: credential.attachmentId } }) : null,
+      resolve: (credential, _args, ctx) => credential.attachmentId && evidenceVisible(credential, ctx)
+        ? ctx.db.attachment.findUnique({ where: { id: credential.attachmentId } })
+        : null,
     }),
     rejectReason: t.string({
       nullable: true,
@@ -80,7 +87,7 @@ const DeleteCredentialPayload = builder.objectRef<{ id: string; profileScore: nu
   }),
 });
 
-export const publicCredentialStatuses = [CredentialStatus.SELF_REPORTED, CredentialStatus.VERIFIED];
+export const publicCredentialStatuses: CredentialStatus[] = [CredentialStatus.SELF_REPORTED, CredentialStatus.VERIFIED];
 
 export async function profileScore(db: Pick<Prisma.TransactionClient, "credential">, developerId: string) {
   const count = await db.credential.count({ where: { developerId, status: { in: publicCredentialStatuses } } });
@@ -117,7 +124,7 @@ async function credentialData(
       throw gqlError("Upload the evidence file again", "BAD_USER_INPUT");
     }
   }
-  return { ...input, evidenceUrl: url?.href ?? null, attachmentId, kind: args.kind };
+  return { ...input, evidenceUrl: url?.href ?? null, attachmentId, kind: args.kind, evidencePublic: true };
 }
 
 function credentialWriteError(error: unknown): never {
@@ -191,8 +198,9 @@ builder.mutationFields((t) => {
         const backToSelfReported = current.status === "VERIFIED" || (current.status === "PENDING" && !data.attachmentId);
         const status = toReview ? CredentialStatus.PENDING : backToSelfReported ? CredentialStatus.SELF_REPORTED : current.status;
         const reset = status !== current.status && { reviewedById: null, reviewedAt: null, rejectReason: null };
+        const evidencePublic = current.evidencePublic || current.evidenceUrl !== data.evidenceUrl || current.attachmentId !== data.attachmentId;
 
-        return ctx.db.credential.update({ where, data: { ...data, status, ...reset } }).catch(credentialWriteError);
+        return ctx.db.credential.update({ where, data: { ...data, evidencePublic, status, ...reset } }).catch(credentialWriteError);
       },
     }),
     deleteCredential: t.field({

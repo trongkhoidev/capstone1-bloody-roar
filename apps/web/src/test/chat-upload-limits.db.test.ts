@@ -61,7 +61,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("chat upload type and size limit
   };
 
   it("refuses chat presigns for SVG and zip with FILE_TYPE_NOT_ALLOWED", async () => {
-    for (const type of ["image/svg+xml", "application/zip", "text/html"]) {
+    for (const type of ["image/svg+xml", "application/zip", "text/html", "application/x-msdownload"]) {
       const response = await start(type, 100);
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ code: "FILE_TYPE_NOT_ALLOWED" });
@@ -69,9 +69,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("chat upload type and size limit
   });
 
   it("refuses chat presigns over 10 MB with FILE_TOO_LARGE", async () => {
-    const response = await start("image/png", 10 * MB + 1);
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ code: "FILE_TOO_LARGE" });
+    for (const size of [10 * MB + 1, 60 * MB]) {
+      const response = await start("application/pdf", size);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "FILE_TOO_LARGE", error: "Chat files must be 10 MB or smaller" });
+    }
   });
 
   it("still presigns an allowed chat file and leaves other purposes unchanged", async () => {

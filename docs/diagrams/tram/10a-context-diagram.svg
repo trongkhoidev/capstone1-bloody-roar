@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" viewBox="0 0 1600 1200"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1f2328"/></marker><marker id="arrowStart" viewBox="0 0 10 10" refX="0.5" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#1f2328"/></marker></defs><rect width="100%" height="100%" fill="#ffffff"/><ellipse cx="800" cy="520" rx="190" ry="80" fill="#e8f1fd" stroke="#1f2328" stroke-width="1.8"/>
+<rect x="39.0" y="122.0" width="190" height="64" fill="#c9d1da"/><rect x="35.0" y="118.0" width="190" height="64" fill="#eef2f7" stroke="#1f2328" stroke-width="1.6"/>
+<rect x="39.0" y="492.0" width="190" height="64" fill="#c9d1da"/><rect x="35.0" y="488.0" width="190" height="64" fill="#eef2f7" stroke="#1f2328" stroke-width="1.6"/>
+<rect x="39.0" y="862.0" width="190" height="64" fill="#c9d1da"/><rect x="35.0" y="858.0" width="190" height="64" fill="#eef2f7" stroke="#1f2328" stroke-width="1.6"/>
+<rect x="1379.0" y="122.0" width="190" height="64" fill="#c9d1da"/><rect x="1375.0" y="118.0" width="190" height="64" fill="#eef2f7" stroke="#1f2328" stroke-width="1.6"/>
+<rect x="1379.0" y="492.0" width="190" height="64" fill="#c9d1da"/><rect x="1375.0" y="488.0" width="190" height="64" fill="#eef2f7" stroke="#1f2328" stroke-width="1.6"/>
+<rect x="1379.0" y="862.0" width="190" height="64" fill="#c9d1da"/><rect x="1375.0" y="858.0" width="190" height="64" fill="#eef2f7" stroke="#1f2328" stroke-width="1.6"/>
+<rect x="689.0" y="36.0" width="230" height="60" fill="#c9d1da"/><rect x="685.0" y="32.0" width="230" height="60" fill="#eef2f7" stroke="#1f2328" stroke-width="1.6"/>
+<rect x="689.0" y="974.0" width="230" height="60" fill="#c9d1da"/><rect x="685.0" y="970.0" width="230" height="60" fill="#eef2f7" stroke="#1f2328" stroke-width="1.6"/>
+<path d="M225.0,140.0 L670.0,140.0 L670.0,461.7" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M650.0,470.9 L650.0,160.0 L225.0,160.0" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M225.0,505.0 L613.4,505.0" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M613.4,535.0 L225.0,535.0" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M225.0,880.0 L650.0,880.0 L650.0,569.1" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M670.0,578.3 L670.0,900.0 L225.0,900.0" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M1375.0,140.0 L930.0,140.0 L930.0,461.7" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M950.0,470.9 L950.0,160.0 L1375.0,160.0" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M1375.0,505.0 L986.6,505.0" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M986.6,535.0 L1375.0,535.0" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M1375.0,880.0 L950.0,880.0 L950.0,569.1" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M930.0,578.3 L930.0,900.0 L1375.0,900.0" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M785.0,440.2 L785.0,92.0" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M815.0,92.0 L815.0,440.2" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M785.0,599.8 L785.0,970.0" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<path d="M815.0,970.0 L815.0,599.8" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<rect x="250.0" y="1075.0" width="1100" height="105" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.4"/>
+<ellipse cx="480" cy="1117" rx="62" ry="26" fill="#e8f1fd" stroke="#1f2328" stroke-width="1.8"/>
+<path d="M735.0,1117.0 L865.0,1117.0" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arrow)"/>
+<rect x="1064.0" y="1096.0" width="120" height="50" fill="#c9d1da"/><rect x="1060.0" y="1092.0" width="120" height="50" fill="#eef2f7" stroke="#1f2328" stroke-width="1.6"/>
+<text x="800.0" y="514.3" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="bold" text-anchor="middle" fill="#1f2328">BLOODY-ROAR</text>
+<text x="800.0" y="538.0" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="bold" text-anchor="middle" fill="#1f2328">SYSTEM</text>
+<text x="130.0" y="154.6" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#1f2328">Client</text>
+<text x="130.0" y="524.5" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#1f2328">Admin</text>
+<text x="130.0" y="894.5" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#1f2328">Developer</text>
+<text x="1470.0" y="146.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2328">GitHub</text>
+<text x="1470.0" y="162.3" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2328">(OAuth + GitHub App)</text>
+<text x="1470.0" y="516.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2328">Base Sepolia (L2)</text>
+<text x="1470.0" y="532.4" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2328">Escrow contract + USDC</text>
+<text x="1470.0" y="886.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2328">AI Providers</text>
+<text x="1470.0" y="902.4" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2328">(Groq / Gemini)</text>
+<text x="800.0" y="58.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2328">Supabase Storage</text>
+<text x="800.0" y="74.3" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2328">(S3-compatible)</text>
+<text x="800.0" y="996.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2328">Arbiter Safe</text>
+<text x="800.0" y="1012.4" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2328">(2-of-3 multisig)</text>
+<text x="240.0" y="63.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Post bounty &amp; acceptance criteria</text>
+<text x="240.0" y="79.3" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Select developer</text>
+<text x="240.0" y="95.6" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Fund escrow (approve + deposit USDC)</text>
+<text x="240.0" y="111.8" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Approve work / request changes</text>
+<text x="240.0" y="128.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Raise dispute &amp; submit evidence</text>
+<text x="240.0" y="180.3" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Applicants &amp; bounty status</text>
+<text x="240.0" y="196.6" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Deliverables &amp; PR status</text>
+<text x="240.0" y="212.8" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Escrow / payment status, notifications</text>
+<text x="240.0" y="460.6" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Manage users &amp; bounties (ban, role, hide)</text>
+<text x="240.0" y="476.9" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Request AI dispute analysis</text>
+<text x="240.0" y="493.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Draft ruling</text>
+<text x="240.0" y="555.4" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Platform activity &amp; audit log</text>
+<text x="240.0" y="571.6" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">AI dispute analysis report</text>
+<text x="240.0" y="819.4" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Sign in (SIWE), browse &amp; apply</text>
+<text x="240.0" y="835.6" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Chat, submit work / PR link</text>
+<text x="240.0" y="851.9" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Claim payout</text>
+<text x="240.0" y="868.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Raise dispute &amp; submit evidence</text>
+<text x="240.0" y="920.4" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Bounty details &amp; selection result</text>
+<text x="240.0" y="936.6" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Review feedback</text>
+<text x="240.0" y="952.9" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Payment &amp; dispute status</text>
+<text x="1360.0" y="111.8" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">OAuth identity</text>
+<text x="1360.0" y="128.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Pull request status (webhook)</text>
+<text x="1360.0" y="180.3" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">OAuth authorization request</text>
+<text x="1360.0" y="476.9" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Escrow events</text>
+<text x="1360.0" y="493.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Transaction confirmations</text>
+<text x="1360.0" y="555.4" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Prepared escrow transactions</text>
+<text x="1360.0" y="571.6" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Contract state reads</text>
+<text x="1360.0" y="835.6" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Redaction result</text>
+<text x="1360.0" y="851.9" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">BDD test cases</text>
+<text x="1360.0" y="868.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Dispute analysis</text>
+<text x="1360.0" y="920.4" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Chat text, bounty text,</text>
+<text x="1360.0" y="936.6" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">dispute evidence (prompts)</text>
+<text x="777.0" y="286.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Upload files</text>
+<text x="777.0" y="302.4" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">&amp; evidence</text>
+<text x="823.0" y="286.1" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Private</text>
+<text x="823.0" y="302.4" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">file URLs</text>
+<text x="777.0" y="758.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Ruling draft</text>
+<text x="777.0" y="774.2" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">&amp; evidence</text>
+<text x="777.0" y="790.5" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="end" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">summary</text>
+<text x="823.0" y="758.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">Signed</text>
+<text x="823.0" y="774.2" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">ruling</text>
+<text x="823.0" y="790.5" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#1f2328" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">(2-of-3)</text>
+
+
+<text x="480.0" y="1167.5" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" text-anchor="middle" fill="#1f2328">System</text>
+<text x="800.0" y="1167.5" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" text-anchor="middle" fill="#1f2328">Interaction</text>
+
+<text x="1120.0" y="1167.5" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" text-anchor="middle" fill="#1f2328">Actor / External system</text></svg>

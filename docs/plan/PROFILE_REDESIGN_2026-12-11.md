@@ -38,6 +38,10 @@ Thiết kế tham chiếu: `docs/testcase/1 · Edit profile (sticky save bar).pn
 
 Commit `b1b6d92` (US-2.4, trongkhoi) đã cố ý bỏ việc duyệt credential, và `credential.db.test.ts` khẳng định không có `adminCredentials` hay `reviewCredential`. Vì vậy P1 chỉ làm lại tab Credentials, giữ nguyên BE và công thức `min(số credential SELF_REPORTED hoặc VERIFIED, 10) / 10`. Các bước 3, 5, 6 và quyết định 5 đến 8 bên dưới tạm hoãn cho đến khi nhóm đồng ý.
 
+## Cập nhật 2026-12-13: quyền xem bằng chứng
+
+Credential có cột `evidencePublic` (mặc định `false`). Credential nộp hoặc sửa qua form mới (form ghi rõ "Links and files are public on your profile") được đặt `true`, nên link và file hiện công khai. Credential lưu trước đó, khi UI còn ghi "Only you can see this link", giữ `false`: chỉ chủ sở hữu thấy link. File `CREDENTIAL` tải công khai khi credential gắn với nó có `evidencePublic`, còn lại chỉ người upload và ADMIN. Danh sách skill tách sang PR riêng.
+
 ## Các bước
 
 | # | Mức | Commit | Phạm vi |

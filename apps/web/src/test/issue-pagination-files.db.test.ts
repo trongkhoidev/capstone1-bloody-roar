@@ -78,4 +78,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("issue pagination and attachment
     const result = await execute(`query($id: ID!) { issue(id: $id) { attachments { id } } }`, { user: null, db: prisma }, { id: issues[0] });
     expect(result.errors).toBeUndefined(); expect((result.data?.issue as { attachments: Array<{ id: string }> }).attachments.map((a) => a.id)).toEqual([valid.id]);
   }, 60_000);
+  it("lets only the owner remove an image from a draft", async () => {
+    const DETACH = `mutation($issue: ID!, $attachment: ID!) { detachIssueImage(issueId: $issue, attachmentId: $attachment) }`;
+    const image = await prisma.attachment.create({ data: { uploaderId: owner.id, issueId: issues[2]!, fileName: "draft.png", fileUrl: "local/draft.png", fileSize: 20, fileMime: "image/png", purpose: "ISSUE_IMAGE", status: "ATTACHED" } });
+    expect((await execute(DETACH, { user: owner, db: prisma }, { issue: issues[2], attachment: image.id })).errors?.[0]?.extensions?.code).toBe("ISSUE_NOT_EDITABLE");
+    await prisma.issue.update({ where: { id: issues[2]! }, data: { isDraft: true } });
+    expect((await execute(DETACH, { user: outsider, db: prisma }, { issue: issues[2], attachment: image.id })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+    expect((await execute(DETACH, { user: owner, db: prisma }, { issue: issues[1], attachment: image.id })).errors?.[0]?.extensions?.code).toBe("ISSUE_NOT_EDITABLE");
+    expect((await execute(DETACH, { user: owner, db: prisma }, { issue: issues[2], attachment: image.id })).data?.detachIssueImage).toBe(true);
+    const result = await execute(`query($id: ID!) { issue(id: $id) { attachments { id } } }`, { user: owner, db: prisma }, { id: issues[2] });
+    expect((result.data?.issue as { attachments: unknown[] }).attachments).toEqual([]);
+    expect((await execute(DETACH, { user: owner, db: prisma }, { issue: issues[2], attachment: image.id })).data?.detachIssueImage).toBe(false);
+  }, 60_000);
 });

@@ -208,6 +208,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
     expect((await save(brief)).data?.saveIssueBrief).toMatchObject({ errors: [expect.stringContaining("src/missing.ts")], briefHash: null });
     expect((await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).brief).toBeNull();
     await prisma.testCase.create({ data: { issueId, title: "Approved", description: "Approved acceptance criterion", given: "inputs", when: "fee is calculated", then: "it succeeds", isApproved: true } });
+    const worded = { ...brief, focusFiles: ["src/cart.ts"], examples: [{ id: "EX-1", input: "fee(100)", expected: "fee returns two and a half", actual: "2" }] };
+    expect((await save(worded)).data?.saveIssueBrief).toMatchObject({ errors: ["EX-1: Correct result must be a code value such as 32, null or \"some text\". Put text in quotes."], briefHash: null });
+    expect((await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).brief).toBeNull();
     const valid = { ...brief, focusFiles: ["src/cart.ts"] };
     const expected = BugBrief.parse({ ...valid, logs: "Email [REDACTED]" });
     const saved = await save(valid);

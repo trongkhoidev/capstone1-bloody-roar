@@ -76,13 +76,20 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
   const [session, setSession] = useState<string | null>(null);
   const [ignoreImages, setIgnoreImages] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(() => !expected.trim());
+  useEffect(() => { if (outcome) setDetailsOpen(true); }, [outcome]);
+  const initialExpected = useRef(expected);
   const [legacyDraft, setLegacyDraft] = useState<LegacyDraft | null>(null);
   const [recovering, setRecovering] = useState(false);
   const [message, setMessage] = useState("");
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(0);
   const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
+  const autoPending = useRef<string | null>(null);
+  useEffect(() => () => {
+    if (autoPending.current) { window.localStorage.removeItem(autoPending.current); started.current = false; }
+    controller.current?.abort();
+  }, []);
   const kept = focus && stored ? stored.examples : [];
   const room = MAX_EXAMPLES - kept.length;
   const legacyNeedsInfo = legacy && needsInfo?.length ? needsInfo : null;
@@ -137,8 +144,9 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     const abort = new AbortController();
     controller.current = abort;
     setMessage("");
-    await task(abort.signal).catch((error: unknown) => {
+    await task(abort.signal).then(() => { if (!abort.signal.aborted) autoPending.current = null; }, (error: unknown) => {
       if (abort.signal.aborted) return;
+      autoPending.current = null;
       setPhase("idle");
       setMessage(error instanceof Error ? error.message : "Could not prepare the tests. Try again.");
     });
@@ -189,13 +197,14 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
   start.current = generateFresh;
   const started = useRef(false);
   useEffect(() => {
-    if (!autoStart || started.current || focus || recoveryId || legacyNeedsInfo || stored || legacy || !expected.trim()) return;
+    if (!autoStart || started.current || focus || recoveryId || legacyNeedsInfo || stored || legacy || !initialExpected.current.trim()) return;
     const key = `br:testgen:auto:${issueId}:${autoStart}`;
     if (window.localStorage.getItem(key) || window.localStorage.getItem(storageKey(issueId))) return;
     started.current = true;
     window.localStorage.setItem(key, "1");
+    autoPending.current = key;
     start.current();
-  }, [autoStart, issueId, focus, recoveryId, legacyNeedsInfo, stored, legacy, expected]);
+  }, [autoStart, issueId, focus, recoveryId, legacyNeedsInfo, stored, legacy]);
   const answerClarify = (pairs: ClientAnswer[]) => {
     const given = [...answers, ...pairs].slice(-9);
     setAnswers(given);
@@ -310,8 +319,8 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       <ul className="mono list-disc pl-5 text-xs">{legacyNeedsInfo.map((item) => <li key={item.exampleId}>{item.exampleId}: your code returns {item.received || "something else"}{item.clientActual ? `, the brief says ${item.clientActual}` : ""}</li>)}</ul>
       <Button type="button" className="h-11" onClick={fixLegacy}>Fix current results</Button>
     </div> : null}
-    <details open={!!outcome || !expected.trim()} className="rounded-lg border border-[var(--line)] px-4 py-2">
-      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">Add details for AI (optional)</summary>
+    <details open={detailsOpen} onToggle={(e) => setDetailsOpen(e.currentTarget.open)} className="rounded-lg border border-[var(--line)] px-4 py-2">
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">{ready ? "Add details for AI (optional)" : "Add details for AI"}</summary>
       <label htmlFor="expected-result" className="block text-[15px] font-semibold">What should happen instead?</label>
       <p className="mb-2 text-sm text-[var(--ink-2)]">AI starts from your bounty description. Add concrete values here if it missed something.</p>
       <textarea id="expected-result" rows={4} maxLength={2000} className={`${field} mb-2 py-3 leading-6`} placeholder="e.g. fee(100) returns 2.5, not 2." value={expected} onChange={(e) => setExpected(e.target.value)} />
@@ -441,8 +450,8 @@ export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { d
             <legend className="px-1 text-xs font-semibold text-[var(--ink-3)]">EX-{i + 1}</legend>
             <label className="block text-xs font-medium">Input or scenario<input maxLength={500} value={e.input} onChange={(ev) => setExample(i, { input: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
             <div className="grid gap-2 sm:grid-cols-2">
-              <label className="block text-xs font-medium">Correct result<input maxLength={500} value={e.expected} onChange={(ev) => setExample(i, { expected: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
-              <label className="block text-xs font-medium">Your code returns now<input maxLength={500} value={e.actual} placeholder="Required" onChange={(ev) => setExample(i, { actual: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
+              <label className="block text-xs font-medium">Correct result<input maxLength={500} value={e.expected} placeholder="A code value, e.g. 32 or 'text'" onChange={(ev) => setExample(i, { expected: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
+              <label className="block text-xs font-medium">Your code returns now<input maxLength={500} value={e.actual} placeholder="Required, e.g. None, null or 0" onChange={(ev) => setExample(i, { actual: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
             </div>
             {examples.length > 1 && <Button type="button" variant="link" className="h-11 px-0 text-[var(--bad)]" onClick={() => setExamples((old) => old.filter((_, j) => j !== i))}>Remove example</Button>}
           </fieldset>)}

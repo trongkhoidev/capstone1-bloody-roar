@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BugBrief, briefGaps, briefHash, checkBrief, cleanQuestions } from "@bloody-roar/shared/testgen";
+import { BugBrief, briefGaps, briefHash, briefLiteralErrors, checkBrief, cleanQuestions } from "@bloody-roar/shared/testgen";
 
 const draft = {
   kind: "BUG",
@@ -53,6 +53,17 @@ describe("brief readiness and clarifying questions", () => {
   it("rejects an example whose expected and actual results match when saving", () => {
     const same = BugBrief.parse({ ...draft, examples: [{ id: "EX-1", input: "fee(100)", expected: "2", actual: "2" }] });
     expect(checkBrief(same, { fileTree: [{ path: "src/fee.ts" }], skeleton: null }).errors).toEqual(["EX-1 has the same expected and actual result"]);
+  });
+
+  it("rejects worded example values that no test literal can match", () => {
+    const worded = BugBrief.parse({ ...draft, examples: [{ id: "EX-1", input: "transcribe(wav_1s)", expected: "model nhận max_new_tokens=32", actual: "max_new_tokens không được truyền (None)" }] });
+    expect(briefLiteralErrors(worded, "PYTEST")).toEqual([
+      "EX-1: Correct result must be a code value such as 32, None or 'some text'. Put text in quotes.",
+      "EX-1: Your code returns now must be a code value such as 32, None or 'some text'. Put text in quotes.",
+    ]);
+    const coded = BugBrief.parse({ ...draft, examples: [{ id: "EX-1", input: "transcribe(wav_1s)", expected: "32", actual: "None" }, { id: "EX-2", input: "label()", expected: "'two words'", actual: "word" }] });
+    expect(briefLiteralErrors(coded, "PYTEST")).toEqual([]);
+    expect(briefLiteralErrors(worded, null)).toEqual([]);
   });
 
   it("drops questions whose options are invented files or examples without values", () => {

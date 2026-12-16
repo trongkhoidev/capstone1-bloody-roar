@@ -7,13 +7,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { acceptanceCriteria } from "@bloody-roar/shared/testgen/focus";
 
 const { request, push, mock } = vi.hoisted(() => ({
-  mock: { source: null as unknown },
+  mock: { source: null as unknown, images: [] as unknown[] },
   request: vi.fn(async (query: string, _variables?: { input: { description: string } }): Promise<unknown> => {
     if (query.includes("mutation CreateIssue")) return { createIssue: { id: "new-issue", title: "A valid title", status: "OPEN" } };
     if (query.includes("mutation UpdateIssue")) return { updateIssue: { id: "new-issue" } };
     if (query.includes("mutation PublishIssue")) return { publishIssue: { id: "new-issue" } };
     if (query.includes("mutation DraftCriteria")) return { generateTestCases: [] };
     if (query.includes("query Source")) return { issueSource: mock.source };
+    if (query.includes("query DraftImages")) return { issue: { attachments: mock.images } };
+    if (query.includes("mutation DetachIssueImage")) return { detachIssueImage: true };
     if (query.includes("query TaskTestCases")) return { testCases: [] };
     return { tokens: [{ id: "token", symbol: "USDC", name: "USD", decimals: 6, chainId: 1 }] };
   }),
@@ -41,6 +43,7 @@ describe("post bounty wizard", () => {
     request.mockClear();
     push.mockClear();
     mock.source = null;
+    mock.images = [];
     window.localStorage.clear();
     useAuthStore.setState({ user: { id: "u", role: "CLIENT" } as never, status: "authenticated" });
   });
@@ -88,6 +91,20 @@ describe("post bounty wizard", () => {
     renderForm();
     await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).not.toBeDisabled());
     expect(screen.getByLabelText("titleLabel")).toHaveValue("");
+  });
+
+  it("drops a restored draft and starts an empty bounty", async () => {
+    window.localStorage.setItem(draftStorageKey("u"), JSON.stringify({ title: "A valid issue title", description: "A sufficiently detailed scope for this bounty.", draftId: "old-issue" }));
+    renderForm();
+    await waitFor(() => expect(screen.getByLabelText("titleLabel")).toHaveValue("A valid issue title"));
+    fireEvent.click(screen.getByRole("button", { name: "Start a new bounty" }));
+    await waitFor(() => expect(screen.getByLabelText("titleLabel")).toHaveValue(""));
+    expect(screen.queryByRole("button", { name: "Start a new bounty" })).toBeNull();
+    await fillStepOne();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("heading", { name: "Draft criteria with AI" })).toBeTruthy();
+    expect(calls("mutation CreateIssue")).toHaveLength(1);
+    expect(calls("mutation UpdateIssue")).toHaveLength(0);
   });
 
   it("starts a new draft when the saved one can no longer be edited", async () => {
@@ -194,11 +211,22 @@ describe("post bounty wizard", () => {
     await waitFor(() => expect(window.localStorage.getItem(draftStorageKey("u"))).toContain("Round half up."));
     first.unmount();
     renderForm();
-    await waitFor(() => expect(screen.getByLabelText("titleLabel")).toHaveValue("A valid issue title"));
-    fireEvent.click(screen.getByRole("button", { name: /Source and criteria/ }));
     expect(await screen.findByLabelText("Note for AI (optional)")).toHaveValue("Round half up.");
+    expect(screen.queryByLabelText("titleLabel")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Draft criteria with AI" }));
     await waitFor(() => expect(calls("mutation DraftCriteria")[0]?.[1]).toEqual({ issueId: "new-issue", hint: "Round half up." }));
+  });
+
+  it("shows a restored draft's saved images, lists them before publishing and removes one", async () => {
+    mock.images = [{ id: "img1", fileName: "image.png", fileUrl: "https://files.test/image.png" }];
+    window.localStorage.setItem(draftStorageKey("u"), JSON.stringify({ title: "A valid issue title", description: "A sufficiently detailed scope for this bounty.", draftId: "new-issue", step: 3 }));
+    renderForm();
+    expect(await screen.findByText(/1 image will be public with this bounty: image.png/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Describe/ }));
+    expect(await screen.findByRole("img", { name: "image.png" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Remove image.png" }));
+    await waitFor(() => expect(screen.queryByRole("img", { name: "image.png" })).toBeNull());
+    expect(calls("mutation DetachIssueImage")[0]?.[1]).toEqual({ issue: "new-issue", attachment: "img1" });
   });
 
   it("loads the saved source when a restored draft goes straight to review", async () => {

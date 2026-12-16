@@ -280,6 +280,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("OUTPUT_TRUNCATED");
   });
 
+  it("keeps the first round's rejections and gives the retry more room when it is cut off", async () => {
+    visionKeys(false);
+    reply({ calls: [{ ...call, expected: 30 }] });
+    completeAI.mockResolvedValueOnce({ text: "{\"calls\": [", finishReason: "length" });
+    const result = await data(await analyze(admin()));
+    expect(result.reason).toBe("PROBES_REJECTED");
+    expect(result.failures.map((f: { error: string }) => f.error)).toEqual([expect.stringContaining("expected: Expected string, received number"), expect.stringMatching(/^OUTPUT_TRUNCATED: .*at most 3 short probes/)]);
+    expect(completeAI.mock.calls.map(([args]) => args.maxTokens)).toEqual([2500, 4000]);
+  });
+
   it("repairs an interrupted provider response before accepting its complete-looking probes", async () => {
     visionKeys(false);
     completeAI.mockResolvedValueOnce({ text: JSON.stringify({ calls: [call] }), finishReason: "content_filter" });

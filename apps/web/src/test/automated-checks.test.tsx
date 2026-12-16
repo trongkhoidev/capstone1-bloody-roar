@@ -671,3 +671,31 @@ it("reads the bounty and runs the code by itself once per source snapshot", asyn
   await screen.findByRole("button", { name: "Generate tests" });
   expect(analyses()).toHaveLength(1);
 });
+
+it("never starts AI while the owner types into an empty expected result", async () => {
+  mock();
+  cleanup();
+  render(<TestCasePanel issueId="auto" owner issueStatus="OPEN" category="BUG_FIX" source={{ ...source, id: "s1" }} issue={{ description: "", imageCount: 0, skills: [] }} />);
+  const box = await screen.findByLabelText("What should happen instead?");
+  for (const text of ["a", "ab", "abc"]) fireEvent.change(box, { target: { value: text } });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.getByLabelText("What should happen instead?")).toBe(box);
+  expect(box).toHaveValue("abc");
+  expect(box.closest("details")).toHaveAttribute("open");
+  expect(request.mock.calls.some(([query]) => String(query).includes("AnalyzeBugForTests"))).toBe(false);
+});
+
+it("starts AI once on open when the bounty already describes the result", async () => {
+  mock();
+  cleanup();
+  render(<TestCasePanel issueId="auto2" owner issueStatus="OPEN" category="BUG_FIX" source={{ ...source, id: "s1" }} issue={issue} />);
+  await examples();
+  expect(request.mock.calls.filter(([query]) => String(query).includes("AnalyzeBugForTests"))).toHaveLength(1);
+});
+
+it("finishes the opening AI run under StrictMode's mount, unmount and mount", async () => {
+  mock();
+  cleanup();
+  render(<React.StrictMode><TestCasePanel issueId="auto3" owner issueStatus="OPEN" category="BUG_FIX" source={{ ...source, id: "s1" }} issue={issue} /></React.StrictMode>);
+  await examples();
+});

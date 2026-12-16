@@ -917,3 +917,17 @@ builder.mutationField("attachIssueFile", (t) => t.field({
     });
   },
 }));
+
+builder.mutationField("detachIssueImage", (t) => t.boolean({
+  description: "Remove an image from a draft bounty",
+  args: { issueId: t.arg.id({ required: true }), attachmentId: t.arg.id({ required: true }) },
+  resolve: async (_root, args, ctx) => {
+    const user = requireAuth(ctx), issueId = String(args.issueId);
+    const issue = await ctx.db.issue.findUnique({ where: { id: issueId }, select: { clientId: true, isDraft: true } });
+    if (!issue) throw gqlError("Bounty not found", "NOT_FOUND");
+    if (issue.clientId !== user.id) throw gqlError("Only the bounty owner can remove images", "FORBIDDEN");
+    if (!issue.isDraft) throw gqlError("Images can only be removed before publishing", "ISSUE_NOT_EDITABLE");
+    const removed = await ctx.db.attachment.updateMany({ where: { id: String(args.attachmentId), issueId, purpose: "ISSUE_IMAGE", status: "ATTACHED" }, data: { status: "REJECTED" } });
+    return removed.count > 0;
+  },
+}));

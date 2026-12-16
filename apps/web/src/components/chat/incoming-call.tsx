@@ -9,7 +9,7 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { ACCEPT_WINDOW_MS, callRooms } from "./voice-call";
 import { useCallTone } from "./call-tone";
 
-type Ringing = { conversationId: string; callerName: string; callId: string; rang: { at?: number } };
+type Ringing = { conversationId: string; callerName: string; callId: string; rang: { at?: number }; heardAt: number };
 
 export function IncomingCall() {
   const userId = useAuthStore((state) => state.user?.id);
@@ -21,11 +21,11 @@ export function IncomingCall() {
     if (!userId) return;
     const client = io({ withCredentials: true });
     socket.current = client;
-    client.on("call:incoming", (data: Omit<Ringing, "rang">) => {
+    client.on("call:incoming", (data: Omit<Ringing, "rang" | "heardAt">) => {
       const known = callRooms.ringing.get(data.conversationId);
-      const rang = known && known.callId === data.callId ? known.rang : {};
-      callRooms.ringing.set(data.conversationId, { callerName: data.callerName, callId: data.callId, rang });
-      if (!callRooms.mounted.has(data.conversationId)) setRinging({ ...data, rang });
+      const { rang, heardAt } = known && known.callId === data.callId ? known : { rang: {}, heardAt: Date.now() };
+      callRooms.ringing.set(data.conversationId, { callerName: data.callerName, callId: data.callId, rang, heardAt });
+      if (!callRooms.mounted.has(data.conversationId)) setRinging({ ...data, rang, heardAt });
     });
     client.on("call:ended", (data: { conversationId: string }) => {
       if (callRooms.accept?.conversationId === data.conversationId) callRooms.accept = null;

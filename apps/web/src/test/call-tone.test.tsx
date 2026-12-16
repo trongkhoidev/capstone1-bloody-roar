@@ -311,6 +311,23 @@ describe("call tones", () => {
     expect(sound.open()).toBe(0);
   });
 
+  it("stops ringing in the room once the call expires while both sockets are offline", () => {
+    vi.useFakeTimers();
+    const sound = audio();
+    const { socket, roomHandlers } = roomSocket();
+    render(<IncomingCall />);
+    render(<VoiceCall socket={socket} conversationId="conv" />);
+    act(() => handlers.get("call:incoming")?.(incoming));
+    act(() => roomHandlers.get("call:incoming")?.(incoming));
+    act(() => { handlers.get("disconnect")?.(undefined); roomHandlers.get("disconnect")?.(undefined); });
+    act(() => { vi.advanceTimersByTime(50_000); });
+    const rung = sound.starts.length;
+    act(() => { vi.advanceTimersByTime(6000); });
+    expect(sound.starts).toHaveLength(rung);
+    expect(sound.open()).toBe(0);
+    expect(screen.getByRole("button", { name: /Call/ })).toBeInTheDocument();
+  });
+
   it("forgets a call declined from the banner so opening the room does not ring it again", () => {
     const sound = audio();
     const { socket } = roomSocket();

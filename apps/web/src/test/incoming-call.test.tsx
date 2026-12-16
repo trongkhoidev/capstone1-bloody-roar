@@ -84,7 +84,7 @@ describe("incoming call anywhere in the app", () => {
     vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => new Promise<MediaStream>((resolve) => { grant = resolve; }) } });
     vi.stubGlobal("RTCPeerConnection", class { addTrack() {} close() {} });
     const roomEmit = vi.fn();
-    callRooms.ringing.set("conv", { callerName: "Client Co", callId: "call-1", rang: {} });
+    callRooms.ringing.set("conv", { callerName: "Client Co", callId: "call-1", rang: {}, heardAt: Date.now() });
     callRooms.accept = { conversationId: "conv", callId: "call-1", until: Date.now() + 45_000 };
     render(<VoiceCall socket={{ emit: roomEmit, on: vi.fn(), off: vi.fn() } as unknown as Socket} conversationId="conv" />);
     await act(async () => { grant({ getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream); });
@@ -147,7 +147,7 @@ describe("incoming call anywhere in the app", () => {
   it("does not answer from an Accept that has expired", () => {
     vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn(() => new Promise(() => undefined)) } });
     const roomEmit = vi.fn();
-    callRooms.ringing.set("conv", { callerName: "Client Co", callId: "call-1", rang: {} });
+    callRooms.ringing.set("conv", { callerName: "Client Co", callId: "call-1", rang: {}, heardAt: Date.now() });
     callRooms.accept = { conversationId: "conv", callId: "call-1", until: Date.now() - 1 };
     render(<VoiceCall socket={{ emit: roomEmit, on: vi.fn(), off: vi.fn() } as unknown as Socket} conversationId="conv" />);
     expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();

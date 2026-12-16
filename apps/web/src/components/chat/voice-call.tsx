@@ -18,7 +18,7 @@ const ICE_SERVERS = ((): RTCIceServer[] => {
     return DEFAULT_ICE_SERVERS;
   }
 })();
-export const callRooms = { mounted: new Set<string>(), accept: null as { conversationId: string; callId: string; until: number } | null, ringing: new Map<string, { callerName: string; callId: string; rang: { at?: number } }>() };
+export const callRooms = { mounted: new Set<string>(), accept: null as { conversationId: string; callId: string; until: number } | null, ringing: new Map<string, { callerName: string; callId: string; rang: { at?: number }; heardAt: number }>() };
 export const ACCEPT_WINDOW_MS = 45_000;
 const ENDED_REASON = { declined: "The other party declined the call.", "no-answer": "No answer." };
 type CallState = "idle" | "calling" | "ringing" | "connecting" | "live";
@@ -180,7 +180,7 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
       if (outgoing.current) cleanup();
       setCaller(data.callerName);
       const known = callRooms.ringing.get(conversationId);
-      const pending = known && known.callId === data.callId ? known : { callerName: data.callerName, callId: data.callId, rang: {} };
+      const pending = known && known.callId === data.callId ? known : { callerName: data.callerName, callId: data.callId, rang: {}, heardAt: Date.now() };
       callRooms.ringing.set(conversationId, pending);
       setRang(pending.rang);
       setState("ringing");
@@ -226,6 +226,16 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
       cleanup();
     };
   }, [socket, conversationId, cleanup, hangUp, setError, setInfo]);
+
+  useEffect(() => {
+    if (state !== "ringing") return;
+    const heardAt = callRooms.ringing.get(conversationId)?.heardAt ?? Date.now();
+    const timer = setTimeout(() => {
+      callRooms.ringing.delete(conversationId);
+      cleanup();
+    }, Math.max(0, heardAt + ACCEPT_WINDOW_MS - Date.now()));
+    return () => clearTimeout(timer);
+  }, [state, conversationId, cleanup]);
 
   useEffect(() => {
     if (state !== "connecting") return;

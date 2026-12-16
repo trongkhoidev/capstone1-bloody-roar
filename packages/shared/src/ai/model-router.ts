@@ -108,7 +108,7 @@ function buildProviders(task: AIWorkload): AIProvider[] {
       name: "deepseek",
       endpoint: "https://api.deepseek.com/chat/completions",
       apiKey: process.env.DEEPSEEK_API_KEY,
-      model: modelOverride("DEEPSEEK", task) || (task === "REVIEW" ? "" : "deepseek-flash"),
+      model: modelOverride("DEEPSEEK", task) || (task === "REVIEW" ? "deepseek-v4-pro" : "deepseek-flash"),
     });
   }
 

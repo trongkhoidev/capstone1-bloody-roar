@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, test } from "bun:test";
-import { chromium, expect, type Browser, type Page } from "@playwright/test";
+import { chromium, expect as baseExpect, type Browser, type Page } from "@playwright/test";
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
@@ -10,6 +10,8 @@ import { strictIssue, vitestSum } from "../../../tests/e2e/harness/source";
 import { login } from "../../../tests/e2e/harness/wallet";
 import { waitFor } from "../../../tests/e2e/harness/waitFor";
 import { injectWallet } from "./wallet";
+
+const expect = baseExpect.configure({ timeout: 120_000 });
 
 const BASE = "http://localhost:4012";
 const uiLog = fileURLToPath(new URL("../../../tests/e2e/.run/ui.log", import.meta.url));

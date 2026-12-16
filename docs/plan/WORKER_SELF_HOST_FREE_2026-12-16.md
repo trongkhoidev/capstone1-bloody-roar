@@ -10,7 +10,7 @@ Railway không cấp Docker socket, không cho chạy Docker-in-Docker hay privi
 
 ## Ràng buộc trong code (đã kiểm)
 
-- **Web và worker phải ở cùng một máy.** Worker ghi snapshot source vào `SNAPSHOT_DIR` (mặc định `.data/snapshots`, `apps/worker/src/jobs/source-snapshot.ts:224`). Web đọc lại chính thư mục đó trên đĩa (`apps/web/src/lib/source-archive.ts:12`) để:
+- **Web và worker phải ở cùng một máy.** Worker ghi snapshot source vào `SNAPSHOT_DIR` (mặc định `.data/snapshots`, `apps/worker/src/jobs/source-snapshot.ts:224`). Web đọc lại chính thư mục đó trên đĩa (`apps/web/src/lib/source-archive.ts:14`) để:
   - phục vụ `/api/source-snapshots/:id` (tải source);
   - đưa nội dung file vào AI testgen/clarify (`focusedSourceContext`, `sourceFileReader`).
   Nếu tách máy, tải source trả 404 và AI không thấy nội dung file. Vì vậy cả hai cách dưới đây đều chạy web + worker trên cùng một máy.

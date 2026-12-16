@@ -8,7 +8,7 @@ import { DescriptionMarkdown } from "@/components/ui/description-markdown";
 import { useRouter, useSearchParams } from "next/navigation";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat, chatReadOnlyReason } from "@/lib/chat-access";
-import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, Users, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, Package, Lock, X, UserX, PackageCheck, Send, Star, ClipboardCheck, Undo2, Flag } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, Users, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, FileUp, Package, Lock, X, UserX, PackageCheck, Send, Star, ClipboardCheck, Undo2, Flag } from "lucide-react";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -1117,7 +1117,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             <input
                               type="file"
                               multiple
-                              style={{ display: "block", marginTop: 6, fontSize: 12 }}
+                              className="peer sr-only"
                               disabled={isWorking}
                               onChange={async (e) => {
                                 const picked = Array.from(e.target.files ?? []);
@@ -1128,6 +1128,9 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                                 e.target.value = "";
                               }}
                             />
+                            <span className="btn btn-o self-start peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--link)] peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
+                              <FileUp size={18} aria-hidden="true" />Upload files
+                            </span>
                             {deliveryFiles.length > 0 && <span className="mut"> {deliveryFiles.length} file(s) attached</span>}
                           </FormField>
                           {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}

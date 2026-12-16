@@ -76,7 +76,7 @@ const ACTIONS_QUERY = `
   query IssueActions($id: ID!) {
     issue(id: $id) {
       viewerCapabilities { canApply canSelect canFund canSubmit canRelease canRequestChanges canDispute canProposeSettlement canRevokeSettlement canAcceptSettlement canSubmitEvidence canChallengeRuling canFinalizeRuling canFinalizeArbiterTimeoutSplit canClaimMissedDeliveryRefund canClaimReviewTimeout similarFixIssueId canDeclineReuseOffer reuseOfferUntil }
-      escrow { availableActions { action reasonDisabled } }
+      escrow { settlementClientBps availableActions { action reasonDisabled } }
     }
   }
 `;
@@ -114,7 +114,7 @@ type DetailTab = (typeof DETAIL_TABS)[number];
 type ReservationRow = { id: string; status: string; chainId: number; contractAddress: string; tokenAddress: string; escrowKey: string; termsHash: string; amountRaw: string; deliveryDeadline: string; clientWallet: string; developerWallet: string };
 
 type ViewerCapabilities = { canApply?: boolean; canSelect: boolean; canFund: boolean; canSubmit: boolean; canRelease: boolean; canRequestChanges: boolean; canDispute: boolean; canProposeSettlement: boolean; canRevokeSettlement: boolean; canAcceptSettlement: boolean; canSubmitEvidence: boolean; canChallengeRuling: boolean; canFinalizeRuling: boolean; canFinalizeArbiterTimeoutSplit: boolean; canClaimMissedDeliveryRefund: boolean; canClaimReviewTimeout: boolean; similarFixIssueId?: string | null; canDeclineReuseOffer?: boolean; reuseOfferUntil?: string | null };
-type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
+type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; settlementClientBps?: number | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
 
 type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" | "bountyDecimals"> & {
   bountyAmount: { formatted: string; raw: string; decimals: number };
@@ -269,7 +269,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       setIssue((current) => current?.id === issueId ? {
         ...current,
         viewerCapabilities: actions.viewerCapabilities ?? null,
-        escrow: current.escrow ? { ...current.escrow, availableActions: actions.escrow?.availableActions ?? [] } : null,
+        escrow: current.escrow ? { ...current.escrow, settlementClientBps: actions.escrow?.settlementClientBps ?? null, availableActions: actions.escrow?.availableActions ?? [] } : null,
       } : current);
     } catch {
       if (isCurrent() && actionRequest.current === request) setActionsUnavailable(true);
@@ -562,11 +562,19 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const openNewVersion = () => { setSeenLatestId(latestDelivery?.id ?? null); setDeliveryChanged(false); };
 
   // Runs one prepare mutation from ESCROW_ACTIONS: the server builds the call, the wallet sends it.
-  const runEscrowAction = async (action: EscrowAction, percent?: string) => {
+  const runEscrowAction = async (action: EscrowAction, bps?: number) => {
     setIsWorking(true); setError(null); setNotice(null);
     try {
+      if (action.action === "acceptSettlement") {
+        const latest = (await graphqlRequest<{ issue: Pick<IssueDetail, "escrow"> | null }>(ACTIONS_QUERY, { id: issueId })).issue?.escrow?.settlementClientBps ?? null;
+        if (latest !== bps) {
+          setIssue((current) => current?.escrow ? { ...current, escrow: { ...current.escrow, settlementClientBps: latest } } : current);
+          setError("The proposal changed since you opened this page. Check the new split and accept again.");
+          return;
+        }
+      }
       const variables: Record<string, unknown> = action.needsPercent
-        ? { issue: issueId, bps: Math.round(Number(percent) * 100) }
+        ? { issue: issueId, bps }
         : { issue: issueId };
       const prepared = await graphqlRequest<Record<string, PreparedStep>>(action.mutation, variables);
       await sendTracked([prepared[action.field]!]);
@@ -1190,7 +1198,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   available={issue.escrow?.availableActions}
                   canSubmitEvidence={Boolean(issue.viewerCapabilities?.canSubmitEvidence)}
                   isWorking={isWorking}
-                  onRun={(action, percent) => void runEscrowAction(action, percent)}
+                  settlement={{ principalRaw, decimals: issue.bountyDecimals, symbol: issue.token.symbol, clientBps: issue.escrow?.settlementClientBps ?? null }}
+                  onRun={(action, bps) => void runEscrowAction(action, bps)}
                   onSubmitEvidence={submitCounterpartyEvidence}
                 />
               )}

@@ -183,7 +183,8 @@ builder.mutationField("selectDeveloper", (t) =>
               if (!criteria.some((criterion) => criterion.isApproved))
                 throw gqlError("At least one approved criterion is required", "NO_APPROVED_CRITERIA");
 
-              if (issue.sourceSnapshot && issue.sourceSnapshot.status !== "FAILED" && !criteria.some((criterion) => criterion.isApproved && criterion.testCode))
+              const snapshot = issue.sourceSnapshot;
+              if (snapshot && snapshot.status !== "FAILED" && !(snapshot.status === "READY" && !snapshot.framework) && !criteria.some((criterion) => criterion.isApproved && criterion.testCode))
                 throw gqlError("An approved criterion with test code is required", "NO_EXECUTABLE_TESTS");
 
               if (criteria.some((criterion) => criterion.isApproved && !testApprovalEligible(criterion, issue)))

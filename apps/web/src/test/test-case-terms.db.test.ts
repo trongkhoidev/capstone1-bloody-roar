@@ -159,6 +159,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("select requires an approved exe
     await prisma.fundingReservation.deleteMany({ where: { issueId: plain.id } });
     await prisma.issue.delete({ where: { id: plain.id } });
   }, 60_000);
+  it("selects an issue whose ready source has no supported test framework on a text-only approved criterion", async () => {
+    const plain = await prisma.issue.create({ data: { title: "No framework", description: "Source without a runner", category: "BUG_FIX", clientId: client.id, tokenId, bountyAmount: "100", requiredSkills: [] } });
+    await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId: plain.id, status: "READY", framework: null, sha256: "f".repeat(64), storagePath: "fixture.zip", fileTree: [{ path: "main.go", size: 42 }], skeleton: {} } });
+    await prisma.testCase.create({ data: { issueId: plain.id, title: "Text only", description: "Manual check", given: "a fee", when: "computed", then: "it is right", isApproved: true } });
+    const application = await prisma.application.create({ data: { issueId: plain.id, developerId: developer.id, status: "PENDING" } });
+    const deadline = new Date(Date.now() + 30 * 86400_000).toISOString();
+    const result = await execute(SELECT, { user: client, db: prisma }, { issue: plain.id, application: application.id, deadline });
+    expect(result.errors).toBeUndefined();
+    await prisma.notification.deleteMany({ where: { userId: { in: [client.id, developer.id] } } });
+    await prisma.fundingReservation.deleteMany({ where: { issueId: plain.id } });
+    await prisma.issue.delete({ where: { id: plain.id } });
+  }, 60_000);
   it("selects an issue whose source failed to load on a text-only approved criterion", async () => {
     const failed = await prisma.issue.create({ data: { title: "Failed source", description: "Source did not load", category: "BUG_FIX", clientId: client.id, tokenId, bountyAmount: "100", requiredSkills: [] } });
     await prisma.sourceSnapshot.create({ data: { issueId: failed.id, status: "FAILED", sha256: "e".repeat(64), storagePath: "fixture.zip", fileTree: [], skeleton: {} } });
@@ -208,6 +220,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("save issue brief on PostgreSQL"
     expect((await save(brief)).data?.saveIssueBrief).toMatchObject({ errors: [expect.stringContaining("src/missing.ts")], briefHash: null });
     expect((await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).brief).toBeNull();
     await prisma.testCase.create({ data: { issueId, title: "Approved", description: "Approved acceptance criterion", given: "inputs", when: "fee is calculated", then: "it succeeds", isApproved: true } });
+    const worded = { ...brief, focusFiles: ["src/cart.ts"], examples: [{ id: "EX-1", input: "fee(100)", expected: "fee returns two and a half", actual: "2" }] };
+    expect((await save(worded)).data?.saveIssueBrief).toMatchObject({ errors: ["EX-1: Correct result must be a code value such as 32, null or \"some text\". Put text in quotes."], briefHash: null });
+    expect((await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).brief).toBeNull();
     const valid = { ...brief, focusFiles: ["src/cart.ts"] };
     const expected = BugBrief.parse({ ...valid, logs: "Email [REDACTED]" });
     const saved = await save(valid);

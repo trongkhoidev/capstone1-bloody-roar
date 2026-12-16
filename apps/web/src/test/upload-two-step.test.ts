@@ -85,6 +85,14 @@ describe("two-step upload", () => {
     expect(state.db.attachmentCreate?.mock.calls[0]?.[0].data).toMatchObject({ purpose: "ISSUE_IMAGE", status: "PENDING", issueId: null, uploaderId: "client-1" });
   });
 
+  it("builds the file URL from NEXT_PUBLIC_APP_URL, not the address the server is bound to", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://demo.example.test");
+    const request = new Request("https://0.0.0.0:4000/api/uploads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fileName: "avatar.webp", fileType: "image/webp", fileSize: 5350, purpose: "AVATAR" }) });
+    const body = await (await startUpload(request)).json();
+    expect(body.fileUrl).toMatch(/^https:\/\/demo\.example\.test\/api\/uploads\?key=/);
+    expect(state.db.attachmentCreate?.mock.calls[0]?.[0].data.fileUrl).toBe(body.fileUrl);
+  });
+
   it("stores delivery attachments against the task and refuses outsiders with 403", async () => {
     const ok = await startUpload(json({ fileName: "out.zip", fileType: "application/zip", fileSize: 10, purpose: "DELIVERY", issueId: "issue-1" }));
     expect(ok.status).toBe(200);
@@ -98,6 +106,15 @@ describe("two-step upload", () => {
   it("refuses chat purposes, which travel through the socket, and oversized avatars", async () => {
     expect((await startUpload(json({ fileName: "a.png", fileType: "image/png", fileSize: 10, purpose: "CHAT" }))).status).toBe(400);
     expect((await startUpload(json({ fileName: "a.png", fileType: "image/png", fileSize: 6 * 1024 * 1024, purpose: "AVATAR" }))).status).toBe(400);
+  });
+
+  it("accepts PDF, PNG and JPG credential evidence up to 5 MB without a task", async () => {
+    for (const fileType of ["application/pdf", "image/png", "image/jpeg"]) {
+      expect((await startUpload(json({ fileName: "proof", fileType, fileSize: 5 * 1024 * 1024, purpose: "CREDENTIAL" }))).status).toBe(200);
+    }
+    expect(state.db.attachmentCreate?.mock.calls[0]?.[0].data).toMatchObject({ purpose: "CREDENTIAL", issueId: null, uploaderId: "client-1" });
+    expect((await startUpload(json({ fileName: "proof.zip", fileType: "application/zip", fileSize: 10, purpose: "CREDENTIAL" }))).status).toBe(400);
+    expect((await startUpload(json({ fileName: "proof.pdf", fileType: "application/pdf", fileSize: 5 * 1024 * 1024 + 1, purpose: "CREDENTIAL" }))).status).toBe(400);
   });
 
   it("completes an upload whose bytes match, records the SHA-256 and marks it ATTACHED", async () => {

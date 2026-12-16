@@ -4,14 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IssueDetailView } from "../components/marketplace/issue-detail-view";
 
-const { request, replace, session, uploadFile } = vi.hoisted(() => ({ request: vi.fn(), replace: vi.fn(), uploadFile: vi.fn(), session: { user: { id: "client", role: "CLIENT", walletAddress: "0x1111111111111111111111111111111111111111" } } }));
+const { request, replace, session, uploadFile, source } = vi.hoisted(() => ({ request: vi.fn(), replace: vi.fn(), uploadFile: vi.fn(), source: { current: null as { status: string; framework?: string | null } | null }, session: { user: { id: "client", role: "CLIENT", walletAddress: "0x1111111111111111111111111111111111111111" } } }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace }), usePathname: () => "/issues/issue", useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("../lib/upload", () => ({ uploadFile }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
 vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light", t: (key: string) => key === "comments" ? "Discussion" : key }) }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), disconnect: vi.fn() }) }));
-vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => <input aria-label="Repository URL" /> }));
+vi.mock("../components/issues/source-panel", () => ({ SourcePanel: ({ onSourceChange }: { onSourceChange?: (value: { status: string; framework?: string | null } | null) => void }) => { React.useEffect(() => { if (source.current) onSourceChange?.(source.current); }, [onSourceChange]); return <input aria-label="Repository URL" />; } }));
 vi.mock("../components/issues/test-run-panel", () => ({ TestRunPanel: () => null }));
 vi.mock("../components/chat/chat-room", () => ({ IssueChatRoom: () => null }));
 
@@ -29,7 +29,7 @@ async function showIssue() {
 }
 
 beforeEach(() => {
-  noChecks = true; cases = []; session.user = { ...session.user, id: "client", role: "CLIENT" };
+  noChecks = true; cases = []; source.current = null; session.user = { ...session.user, id: "client", role: "CLIENT" };
   window.localStorage.clear();
   request.mockReset();
   replace.mockReset();
@@ -197,6 +197,29 @@ describe("workroom discussion and bounty management", () => {
     view.rerender(<QueryClientProvider client={client}><IssueDetailView issueId="issue" /></QueryClientProvider>);
     expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true");
     await waitFor(() => expect(document.getElementById("test-case-heading")).toHaveFocus());
+  });
+
+  it("focuses the checks from the Chat tab after they were loaded once before (US-194)", async () => {
+    let release = () => {};
+    let gate = Promise.resolve();
+    const handler = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string) => {
+      if (query.includes("TaskTestCases")) await gate;
+      return handler(query);
+    });
+    window.history.replaceState(null, "", "/issues/issue?tab=overview");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderIssue(client);
+    await waitFor(() => expect(document.getElementById("test-case-heading")).not.toBeNull());
+    gate = new Promise<void>((resolve) => { release = resolve; });
+    window.history.pushState(null, "", "/issues/issue?tab=chat");
+    view.rerender(<QueryClientProvider client={client}><IssueDetailView issueId="issue" /></QueryClientProvider>);
+    expect(await screen.findByRole("tab", { name: /bounty chat/i })).toHaveAttribute("aria-selected", "true");
+    window.history.pushState(null, "", "/issues/issue?tab=overview&checks=open");
+    view.rerender(<QueryClientProvider client={client}><IssueDetailView issueId="issue" /></QueryClientProvider>);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); release(); });
+    await waitFor(() => expect(document.getElementById("test-case-heading")).toHaveFocus());
+    expect(new URLSearchParams(window.location.search).get("checks")).toBeNull();
   });
 
   it("waits for the checks to load before focusing them, then drops the link parameter", async () => {
@@ -399,18 +422,56 @@ describe("set up checks for the bounty owner", () => {
     expect(window.location.search).toBe("");
   });
 
-  it("notes manual review next to developer selection while no check is approved", async () => {
+  function withApplicant() {
     const handler = request.getMockImplementation()!;
     request.mockImplementation(async (query: string, variables?: { includeApplications?: boolean }) => {
       const result = await handler(query);
+      if (query.includes("query IssueActions")) return { issue: { ...result.issue, viewerCapabilities: { canSelect: true } } };
       if (!query.includes("query IssueDetail") || !variables?.includeApplications) return result;
-      return { issue: { ...result.issue, ownerApplications: [{ id: "app", status: "PENDING", message: "Applicant cover note", developer: person("developer") }] } };
+      return { issue: { ...result.issue, viewerCapabilities: { canSelect: true }, ownerApplications: [{ id: "app", status: "PENDING", message: "Applicant cover note", developer: person("developer") }] } };
     });
+  }
+
+  it("blocks developer selection while no check is approved", async () => {
+    withApplicant();
     await showIssue();
     const applicants = (await screen.findByRole("heading", { name: "Review Applicants" })).closest("section")!;
-    await waitFor(() => expect(applicants).toHaveTextContent("No approved checks yet. Submissions will be reviewed manually."));
+    await waitFor(() => expect(applicants).toHaveTextContent("No approved checks yet. Approve one before selecting a developer."));
+    expect(within(applicants).queryByRole("button", { name: "Select developer" })).not.toBeInTheDocument();
+    expect(within(applicants).getByRole("button", { name: "Reject" })).toBeVisible();
     fireEvent.click(within(applicants).getByRole("button", { name: "Set up checks" }));
     await waitFor(() => expect(screen.getByLabelText("Repository URL")).toHaveFocus());
+  });
+
+  it("blocks developer selection on a source-backed bounty until an approved check has test code", async () => {
+    source.current = { status: "READY", framework: "VITEST" };
+    cases = [{ ...criterion, isApproved: true, testCode: null as unknown as string, testFilePath: null as unknown as string }];
+    withApplicant();
+    await showIssue();
+    const applicants = (await screen.findByRole("heading", { name: "Review Applicants" })).closest("section")!;
+    await waitFor(() => expect(applicants).toHaveTextContent("No approved test with code yet. Approve one before selecting a developer."));
+    expect(within(applicants).queryByRole("button", { name: "Select developer" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("Approve a test with code, then select a developer.");
+  });
+
+  it("allows developer selection on text-only checks when the source has no supported test framework", async () => {
+    source.current = { status: "READY", framework: null };
+    cases = [{ ...criterion, isApproved: true, testCode: null as unknown as string, testFilePath: null as unknown as string }];
+    withApplicant();
+    await showIssue();
+    const applicants = (await screen.findByRole("heading", { name: "Review Applicants" })).closest("section")!;
+    await waitFor(() => expect(within(applicants).getByRole("button", { name: "Select developer" })).toBeVisible());
+  });
+
+  it("allows developer selection once an approved check has test code", async () => {
+    source.current = { status: "READY", framework: "VITEST" };
+    noChecks = false;
+    cases = [{ ...criterion, isApproved: true }];
+    withApplicant();
+    await showIssue();
+    const applicants = (await screen.findByRole("heading", { name: "Review Applicants" })).closest("section")!;
+    await waitFor(() => expect(within(applicants).getByRole("button", { name: "Select developer" })).toBeVisible());
+    expect(applicants).not.toHaveTextContent("Approve one before selecting a developer.");
   });
 });
 

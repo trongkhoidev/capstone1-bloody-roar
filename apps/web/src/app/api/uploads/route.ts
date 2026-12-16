@@ -7,7 +7,7 @@ import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { ALLOWED_FILE_TYPES, CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_BYTES } from "@bloody-roar/shared";
 import { tokenFromRequest, verifyJWT } from "@/lib/auth";
-import { prisma, type AttachmentPurpose } from "@bloody-roar/database";
+import { prisma, type AttachmentPurpose, type CredentialStatus } from "@bloody-roar/database";
 import { accessibleConversation } from "@/lib/conversations";
 import { canReadConversation } from "@/lib/chat-access";
 import { canReadIssueChat } from "@/lib/chat-access";
@@ -22,7 +22,7 @@ const FILE_NAME_LIMIT = 160;
 const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
 // The browser shrinks avatars to 256px WebP (~20 KB); anything bigger or in another format is refused.
 const PROFILE_AVATAR_MAX_BYTES = 256 * 1024;
-const UPLOAD_PURPOSES = ["ISSUE_IMAGE", "DELIVERY", "EVIDENCE", "AVATAR", "COMMENT_IMAGE", "SOURCE", "CHAT"] as const;
+const UPLOAD_PURPOSES = ["ISSUE_IMAGE", "DELIVERY", "EVIDENCE", "AVATAR", "COMMENT_IMAGE", "SOURCE", "CHAT", "CREDENTIAL"] as const;
 type UploadPurpose = (typeof UPLOAD_PURPOSES)[number];
 
 const INLINE_CHAT_IMAGES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -84,6 +84,9 @@ export async function POST(request: Request) {
   if (purpose === "AVATAR" && (!["image/webp", "image/jpeg", "image/png"].includes(fileType) || fileSize > PROFILE_AVATAR_MAX_BYTES)) {
     return NextResponse.json({ error: "Avatars must be a JPG, PNG or WebP image up to 256 KB" }, { status: 400 });
   }
+  if (purpose === "CREDENTIAL" && (!["application/pdf", "image/png", "image/jpeg"].includes(fileType) || fileSize > AVATAR_MAX_BYTES)) {
+    return NextResponse.json({ error: "Credential files must be a PDF, PNG or JPG up to 5 MB" }, { status: 400 });
+  }
 
   // Delivery and evidence belong to one task; only its client or developer may attach them.
   let issueId: string | null = null;
@@ -114,7 +117,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "S3 storage is not configured" }, { status: 503 });
   }
 
-  const origin = new URL(request.url).origin;
+  const origin = process.env.NEXT_PUBLIC_APP_URL ?? new URL(request.url).origin;
   const fileUrl = `${origin}/api/uploads?key=${encodeURIComponent(key)}`;
   const attachment = await prisma.$transaction(async (tx) => purpose === "CHAT" && !(await chatQuotaAllows(tx, user.id, fileSize)) ? null : tx.attachment.create({
     data: {
@@ -203,7 +206,7 @@ export async function PUT(request: Request) {
 
 // Who may download an attachment, by purpose (P1-30b). Guests can only see avatars and public issue images.
 async function canDownload(
-  attachment: { purpose: AttachmentPurpose | null; issueId: string | null; uploaderId: string },
+  attachment: { purpose: AttachmentPurpose | null; issueId: string | null; uploaderId: string; credential?: { evidencePublic: boolean; status: CredentialStatus } | null },
   issue: { id: string; clientId: string; developerId: string | null; status: string; hiddenAt: Date | null } | null,
   user: { id: string; role: string } | null,
 ): Promise<boolean> {
@@ -211,6 +214,8 @@ async function canDownload(
     case "AVATAR":
     case "COMMENT_IMAGE":
       return true;
+    case "CREDENTIAL":
+      return Boolean((attachment.credential?.evidencePublic && ["SELF_REPORTED", "VERIFIED"].includes(attachment.credential.status)) || (user && (user.id === attachment.uploaderId || user.role === "ADMIN")));
     case "ISSUE_IMAGE":
       if (!attachment.issueId) return Boolean(user && user.id === attachment.uploaderId);
       if (!issue) return false;
@@ -244,6 +249,7 @@ export async function GET(request: Request) {
     where: { fileUrl: { endsWith: storedPath } },
     orderBy: { messageId: { sort: "asc", nulls: "last" } },
     include: {
+      credential: { select: { evidencePublic: true, status: true } },
       issue: { select: ISSUE_SELECT },
       conversation: { include: { issue: true, application: true, participants: true } },
       message: { select: { issue: { select: ISSUE_SELECT }, conversation: { include: { issue: true, application: true, participants: true } } } },

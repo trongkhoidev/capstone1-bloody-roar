@@ -2413,3 +2413,32 @@ select.inp {
 @media (max-width: 639px) {
   .top .tb-r > .btn { display: none; }
 }
+
+.profile-cover {
+  height: 112px;
+}
+
+.profile-hero {
+  position: relative;
+  isolation: isolate;
+}
+
+.profile-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("/brand/profile-cover.png") center / cover no-repeat;
+}
+
+.dark .profile-hero::before {
+  filter: invert(1) hue-rotate(180deg) brightness(1.1);
+}
+
+.profile-empty {
+  border: 1px dashed var(--line-2);
+  border-radius: 8px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--ink-2);
+}

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { detectFramework, sourceContext } from "../src/jobs/source-snapshot";
@@ -18,6 +18,58 @@ test("rejects ZIP traversal before extracting any file", async () => {
     const zip = path.join(dir, "bad.zip"), destination = path.join(dir, "work"); await mkdir(destination);
     await command(["python3", "-c", 'import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],"w"); z.writestr("../escape", "secret"); z.close()', zip], dir);
     await expect(extractArchive(zip, destination)).rejects.toThrow("Unsafe archive");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("materializes an internal archive link and rejects an invalid target with its path", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "br-link-test-"));
+  try {
+    const archive = path.join(dir, "source.tar.gz"), destination = path.join(dir, "work");
+    await mkdir(destination);
+    const create = await command(["python3", "-c", `import io,sys,tarfile
+with tarfile.open(sys.argv[1], 'w:gz') as tar:
+ data=b'[project]\\nname="demo"\\n'
+ item=tarfile.TarInfo('project/pyproject.toml'); item.size=len(data); item.mode=0o755; tar.addfile(item,io.BytesIO(data))
+ link=tarfile.TarInfo('project/benchmarks/pyproject.toml'); link.type=tarfile.SYMTYPE; link.linkname='../pyproject.toml'; tar.addfile(link)`, archive], dir);
+    expect(create.code).toBe(0);
+    await extractArchive(archive, destination);
+    expect(await Bun.file(path.join(destination, "project/benchmarks/pyproject.toml")).text()).toBe('[project]\nname="demo"\n');
+    expect((await stat(path.join(destination, "project/benchmarks/pyproject.toml"))).mode & 0o111).toBe(0o111);
+    const bad = path.join(dir, "bad.tar.gz");
+    const createBad = await command(["python3", "-c", `import sys,tarfile
+with tarfile.open(sys.argv[1], 'w:gz') as tar:
+ link=tarfile.TarInfo('project/benchmarks/pyproject.toml'); link.type=tarfile.SYMTYPE; link.linkname='../pyproject.toml\\n'; tar.addfile(link)`, bad], dir);
+    expect(createBad.code).toBe(0);
+    await expect(extractArchive(bad, destination)).rejects.toThrow(/project\/benchmarks\/pyproject.toml/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}, 30_000);
+
+test("materializes an internal ZIP link as regular file content", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "br-zip-link-"));
+  try {
+    const archive = path.join(dir, "source.zip"), destination = path.join(dir, "work");
+    await mkdir(destination);
+    const create = await command(["python3", "-c", `import sys,zipfile
+with zipfile.ZipFile(sys.argv[1], 'w') as z:
+ z.writestr('project/pyproject.toml', '[project]')
+ link=zipfile.ZipInfo('project/benchmarks/pyproject.toml'); link.external_attr=(0o120777<<16); z.writestr(link, '../pyproject.toml')`, archive], dir);
+    expect(create.code).toBe(0);
+    await extractArchive(archive, destination);
+    expect(await Bun.file(path.join(destination, "project/benchmarks/pyproject.toml")).text()).toBe("[project]");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test.each(["../../outside", "../missing.toml", "../other-link.toml"])("rejects an unresolved archive link target %s", async (target) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "br-bad-link-"));
+  try {
+    const archive = path.join(dir, "source.tar.gz"), destination = path.join(dir, "work");
+    await mkdir(destination);
+    const create = await command(["python3", "-c", `import sys,tarfile
+with tarfile.open(sys.argv[1], 'w:gz') as tar:
+ for name,link in [('project/benchmarks/pyproject.toml',sys.argv[2]),('project/other-link.toml','benchmarks/pyproject.toml')]:
+  item=tarfile.TarInfo(name); item.type=tarfile.SYMTYPE; item.linkname=link; tar.addfile(item)`, archive, target], dir);
+    expect(create.code).toBe(0);
+    await expect(extractArchive(archive, destination)).rejects.toThrow(/project\/benchmarks\/pyproject.toml/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -146,7 +198,8 @@ test.each([true, false])("does not overwrite a replacement while finishing an ol
 }, 120_000);
 
 test.each([
-  ["symlink", `i=zipfile.ZipInfo('link'); i.external_attr=(0o120777<<16); z.writestr(i,'/etc/passwd'); z.writestr('requirements.txt','pytest')`, "The archive contains a symlink or special file. Upload regular files only."],
+  ["symlink", `i=zipfile.ZipInfo('link'); i.external_attr=(0o120777<<16); z.writestr(i,'/etc/passwd'); z.writestr('requirements.txt','pytest')`, "The archive contains an unsafe link or special file: 'link' -> '/etc/passwd'. Replace it with a regular file."],
+  ["github symlink", `i=zipfile.ZipInfo('link'); i.external_attr=(0o120777<<16); z.writestr(i,'/etc/passwd'); z.writestr('requirements.txt','pytest')`, "The archive contains an unsafe link or special file: 'link' -> '/etc/passwd'. Replace it with a regular file."],
   ["parent path", `z.writestr('../escape.txt','x'); z.writestr('requirements.txt','pytest')`, "The archive has a path outside the project folder. Remove absolute and ../ paths, then upload again."],
   ["absolute path", `z.writestr('/tmp/escape.txt','x'); z.writestr('requirements.txt','pytest')`, "The archive has a path outside the project folder. Remove absolute and ../ paths, then upload again."],
   ["case-only duplicate", `z.writestr('billing/Rates.py','A=1'); z.writestr('billing/rates.py','A=2'); z.writestr('requirements.txt','pytest')`, "The archive lists the same file more than once. Create the archive again."],
@@ -163,7 +216,7 @@ test.each([
     const zip = path.join(upload, "source.zip");
     if (entries) expect((await command(["python3", "-c", `import sys,zipfile\nz=zipfile.ZipFile(sys.argv[1],'w')\n${entries}\nz.close()`, zip], dir)).code).toBe(0);
     else await writeFile(zip, "not a zip");
-    const snapshot = { id: "snapshot", issueId: "issue", attachmentId: "attachment", attachments: [], requestedAt: new Date(), repoUrl: null, issue: { title: "t", description: "d", clientId: "owner" } };
+    const snapshot = { id: "snapshot", issueId: "issue", attachmentId: "attachment", attachments: [], requestedAt: new Date(), repoUrl: kind === "github symlink" ? "https://github.com/networkx/networkx" : null, ...(kind === "github symlink" ? { storagePath: zip, sha256: createHash("sha256").update(await readFile(zip)).digest("hex") } : {}), issue: { title: "t", description: "d", clientId: "owner" } };
     const failed: Array<Record<string, unknown>> = [], warnings: unknown[] = [];
     const db = {
       $queryRaw: async () => [{ id: snapshot.id }],
@@ -181,7 +234,11 @@ test.each([
     const error = String(failed[0]!.error);
     expect(error).toBe(message);
     for (const leak of ["Traceback", snapshotDir, tmpdir(), "archive.py"]) expect(error).not.toContain(leak);
-    expect(error.replace(" need vitest or pytest", "").replace("../", "")).not.toContain("/");
+    if (kind !== "symlink" && kind !== "github symlink") expect(error.replace(" need vitest or pytest", "").replace("../", "")).not.toContain("/");
+    if (kind === "symlink" || kind === "github symlink") {
+      expect((failed[0]!.securityReport as { findings: Array<{ path: string }>; issues: string[] }).findings[0]!.path).toBe("link");
+      expect((failed[0]!.securityReport as { issues: string[] }).issues).toContain("Archive extraction stopped before malware scanning.");
+    }
     expect(warnings).toHaveLength(1);
   } finally { await rm(dir, { recursive: true, force: true }); await rm(upload, { recursive: true, force: true }); }
 }, 60_000);

@@ -43,8 +43,17 @@ const config: HardhatUserConfig = {
   etherscan: {
     apiKey: {
       baseSepolia: process.env.BASESCAN_API_KEY || "",
+      localhost: "blockscout",
     },
     customChains: [
+      {
+        network: "localhost",
+        chainId: 31337,
+        urls: {
+          apiURL: process.env.EXPLORER_API_URL || "http://127.0.0.1:8081/api",
+          browserURL: process.env.EXPLORER_URL || "http://127.0.0.1:8081",
+        },
+      },
       {
         network: "baseSepolia",
         chainId: 84532,

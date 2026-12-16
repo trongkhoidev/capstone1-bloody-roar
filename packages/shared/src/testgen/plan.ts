@@ -29,7 +29,7 @@ const unsupported: string[] = ["property", "metamorphic", "differential"];
 const obligationId = z.string().regex(/^O-\d{1,2}$/);
 
 const ExpectedSource = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("example"), example: z.string().regex(/^EX-[1-5]$/) }).strict(),
+  z.object({ type: z.literal("example"), example: z.string().regex(/^EX-[1-8]$/) }).strict(),
   z.object({ type: z.literal("rule"), quote: text(400), appliesWhen: text(300), derivation: z.string().trim().min(1).max(300).optional() }).strict(),
   z.object({ type: z.literal("open"), question: text(300), readings: z.array(z.object({ expected: z.string().trim().min(1).max(500), because: text(300) }).strict()).min(2).max(3) }).strict(),
 ]);
@@ -44,7 +44,7 @@ const BoundaryContract = z.object({
 export const PlanCandidate = z.object({
   boundary: BoundaryContract.optional(),
   id: z.string().regex(/^SC-[1-9]\d?$/),
-  seed: z.string().regex(/^EX-[1-5]$/).optional(),
+  seed: z.string().regex(/^EX-[1-8]$/).optional(),
   criterion: z.number().int().min(1).max(20).optional(),
   obligation: obligationId,
   partition: text(120),

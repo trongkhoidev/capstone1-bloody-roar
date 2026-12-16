@@ -60,6 +60,12 @@ export type ServerToClientEvents = {
 
   // Escrow
   "escrow:status": (data: EscrowStatusPayload) => void;
+
+  // Voice call
+  "call:incoming": (data: { conversationId: string; callerName: string; callId: string }) => void;
+  "call:accepted": (data: { conversationId: string }) => void;
+  "call:signal": (data: { conversationId: string; signal: CallSignal }) => void;
+  "call:ended": (data: { conversationId: string; reason?: "declined" | "no-answer" }) => void;
 };
 
 export type ClientToServerEvents = {
@@ -71,7 +77,20 @@ export type ClientToServerEvents = {
   // Room management
   "task:join": (issueId: string, callback: (err?: string) => void) => void;
   "task:leave": (issueId: string, callback: (err?: string) => void) => void;
+
+  // Voice call
+  "call:invite": (conversationId: string, callback?: (err?: string) => void) => void;
+  "call:accept": (conversationId: string, callId: string, callback?: (err?: string) => void) => void;
+  "call:decline": (conversationId: string, callback?: (err?: string) => void) => void;
+  "call:end": (conversationId: string, callback?: (err?: string) => void) => void;
+  "call:connected": (conversationId: string, callback?: (err?: string) => void) => void;
+  "call:signal": (conversationId: string, signal: CallSignal, callback?: (err?: string) => void) => void;
 };
+
+export interface CallSignal {
+  description?: { type: "offer" | "answer" | "pranswer" | "rollback"; sdp?: string };
+  candidate?: { candidate?: string; sdpMid?: string | null; sdpMLineIndex?: number | null; usernameFragment?: string | null };
+}
 
 export interface ChatMessagePayload {
   conversationId?: string;

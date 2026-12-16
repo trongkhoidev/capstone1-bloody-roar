@@ -50,12 +50,16 @@ test("moves the standard-library imports of a Python scenario body into imports 
   expect(lifted.imports).toEqual([...base.imports, { file: "python:datetime", names: ["datetime", "date"] }, { file: "python-module:sqlite3", names: ["sqlite3"] }]);
   expect(lifted.body).toBe("db = sqlite3.connect(':memory:')\nreturn rebuild(datetime(2026, 1, 1))");
   expect(canonicalScenario(lifted, "PYTEST", py)).toEqual(lifted);
+  expect(canonicalScenario({ ...base, body: "import io, wave\nimport struct\nreturn rebuild(io.BytesIO())" }, "PYTEST", py).imports.slice(1)).toEqual([{ file: "python-module:io", names: ["io"] }, { file: "python-module:wave", names: ["wave"] }, { file: "python-module:struct", names: ["struct"] }]);
   for (const module of ["copy", "heapq", "bisect", "statistics"]) expect(canonicalScenario({ ...base, body: `import ${module}\nreturn 1` }, "PYTEST", py).imports.at(-1)).toEqual({ file: `python-module:${module}`, names: [module] });
   const refused = (body: string) => () => canonicalScenario({ ...base, body }, "PYTEST", py);
   expect(refused("import os\nreturn 1")).toThrow("SCENARIO_BODY");
+  expect(refused("import io, os\nreturn 1")).toThrow("SCENARIO_BODY");
   expect(refused("from os import path\nreturn 1")).toThrow("SCENARIO_BODY");
   expect(refused("def f():\n    import math\n    return math.pi\nreturn f()")).toThrow("SCENARIO_BODY");
   expect(refused("from datetime import datetime\nreturn rebuild(datetime(1, 1, 1))")).not.toThrow();
+  expect(refused("class Fake:\n    def __init__(self):\n        self.calls = []\nreturn rebuild(Fake())")).not.toThrow();
+  for (const dunder of ["return rebuild.__class__", "return ().__class__.__subclasses__()", "return __import__('os')", "return __builtins__"]) expect(refused(dunder)).toThrow("SCENARIO_BODY");
   expect(canonicalScenario({ ...base, body: "input = 3\nvars = [input]\ncompile = 1\nreturn rebuild(vars)" }, "PYTEST", py).body).toContain("input = 3");
   expect(() => canonicalScenario({ ...replay, body: "import sqlite3\nreturn 1" }, "VITEST", tree)).toThrow("SCENARIO_BODY");
   const python = callHarness({ ...base, body: "import sqlite3\nfrom datetime import datetime\nreturn rebuild(datetime(1, 1, 1))" }, "PYTEST", py);

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { prisma } from "@bloody-roar/database";
 import { computeTermsHash, keccakUtf8, REUSE_LICENCE_TERMS, type Hex } from "@bloody-roar/shared/escrow";
-import { BugBrief, briefHash } from "@bloody-roar/shared/testgen";
+import { BugBrief, briefHash, usesStrictHelper } from "@bloody-roar/shared/testgen";
 import { execute, loadSchema } from "./graphql-execute";
 import { releasedSourceSecurity } from "./helpers/source-security";
 const mock = vi.hoisted(() => ({ token: "" }));
@@ -143,7 +143,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("select requires an approved exe
     expect(await prisma.fundingReservation.count({ where: { issueId } })).toBe(0);
   }, 60_000);
   it("selects once an approved criterion carries test code", async () => {
-    await prisma.testCase.create({ data: { issueId, title: "Executable", description: "Runs", given: "a fee", when: "computed", then: "it is right", source: "AI", testCode: "test()", testFilePath: "__bloodyroar__/fee.test.ts", isApproved: true, baseStatus: "failed", expectBaseFail: true } });
+    expect(usesStrictHelper(STRICT_CODE, "__bloodyroar__/fee.test.ts")).toBe(true);
+    await prisma.testCase.create({ data: { issueId, title: "Executable", description: "Runs", given: "a fee", when: "computed", then: "it is right", source: "AI", testCode: STRICT_CODE, testFilePath: "__bloodyroar__/fee.test.ts", isApproved: true, baseStatus: "failed", expectBaseFail: true } });
     const deadline = new Date(Date.now() + 30 * 86400_000).toISOString();
     const result = await execute(SELECT, { user: client, db: prisma }, { issue: issueId, application: applicationId, deadline });
     expect(result.errors?.[0]?.extensions?.code).not.toBe("NO_EXECUTABLE_TESTS");

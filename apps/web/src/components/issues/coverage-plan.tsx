@@ -31,6 +31,8 @@ const reasons: Record<string, string> = {
 const whyWaiting: Record<string, string> = {
   DERIVATION_REQUIRES_REVIEW: "The calculation matches your examples, but you still need to confirm this input and result.",
   NO_DERIVATION: "The rule applies, but we cannot calculate the result yet.", DERIVATION_UNBOUND: "The calculation uses a number your brief does not state.", DERIVATION_UNCHECKED: "The calculation could not be checked.",
+  BOUNDARY_SOURCE_UNVERIFIED: "The boundary rule is not quoted from your brief.", BOUNDARY_UNITS_UNBOUND: "Your brief does not tie the boundary value to its units.",
+  BOUNDARY_CLOCK_REQUIRED: "This boundary depends on time, and the test cannot control the clock.", BOUNDARY_CONTRADICTION: "The boundary says inclusive and exclusive at once.",
 };
 
 export function CoveragePlanCard({ view, busy, onConfirm, onGenerate }: { view: PlanView; busy: boolean; onConfirm: (candidateId: string, expected: string) => Promise<void>; onGenerate?: (() => void) | undefined }) {
@@ -64,7 +66,7 @@ export function CoveragePlanCard({ view, busy, onConfirm, onGenerate }: { view: 
         const value = values[decision.id] ?? view.confirmations[decision.id] ?? decision.proposed ?? "";
         return <form key={decision.id} className="space-y-2 rounded-md border border-[var(--line)] bg-[var(--surface)] p-3" onSubmit={(event) => { event.preventDefault(); void onConfirm(decision.id, value); }}>
           <p className="break-words"><span className="mono">{decision.id} · {targetLabel(item.target)}</span></p>
-          <p>{decision.question ?? `Is the expected result ${decision.proposed}? ${whyWaiting[decision.reason ?? ""] ?? ""}`}</p>
+          <p>{decision.question ?? `${decision.proposed === undefined ? "What is the expected result?" : `Is the expected result ${decision.proposed}?`} ${whyWaiting[decision.reason ?? ""] ?? ""}`}</p>
           {decision.readings?.map((reading) => <button key={reading.expected} type="button" className="mr-2 rounded border border-[var(--line)] px-2 py-1 text-xs" onClick={() => setValues({ ...values, [decision.id]: reading.expected })}>{reading.expected}: {reading.because}</button>)}
           <div className="flex items-center gap-2"><input aria-label={`Expected result for ${decision.id}`} className="mono w-48 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 py-1 text-xs" value={value} onChange={(event) => setValues({ ...values, [decision.id]: event.target.value })} />
             <Button type="submit" size="sm" variant="outline" disabled={busy || !value.trim()}>Confirm value</Button></div>

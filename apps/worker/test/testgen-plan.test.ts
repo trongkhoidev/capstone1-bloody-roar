@@ -295,6 +295,25 @@ test("boundary audit rejects ungrounded units, conflicting comparison and missin
   expect(CoveragePlan.safeParse({ ...plan, candidates: [{ ...item, boundary: { ...item.boundary, units: "" } }] }).success).toBe(false);
 });
 
+test("a boundary audit gap shows the proposed value and a client confirmation clears it", () => {
+  const plan = searchPlan();
+  const item = plan.candidates[0]!;
+  item.technique = "boundary";
+  item.boundary = { quote: "threshold 60 seconds inclusive", threshold: "60", units: "seconds", domain: "pending records", comparison: "gte", values: ["59", "60", "61"], representation: "integer seconds", expectedBehavior: "inclusive at 60 seconds", oracleBasis: "client contract", wrongBehavior: "stop polling at threshold", clock: "not_applicable" };
+  const input = { plan, brief: searchBrief(), framework: "VITEST" as const, fileTree: searchTree, texts: [{ where: "brief.description", text: "no boundary words here" }] };
+  expect(status(reviewPlan(input), item.id)).toMatchObject({ status: "needs_info", reason: "BOUNDARY_SOURCE_UNVERIFIED", proposed: item.expected });
+  expect(status(reviewPlan({ ...input, confirmations: { [item.id]: "7" } }), item.id)).toMatchObject({ status: "eligible", basis: "client", expected: "7" });
+});
+
+test("numeric boundary threshold and values are kept as strings", () => {
+  const valid = searchPlan();
+  const candidate = { ...valid.candidates[0], technique: "boundary", boundary: { quote: "threshold 60 seconds inclusive", threshold: 60, units: "seconds", domain: "pending records", comparison: "gte", values: [59, 60, 61], representation: "integer seconds", expectedBehavior: "inclusive at 60 seconds", oracleBasis: "client contract", wrongBehavior: "stop polling at threshold", clock: "not_applicable" } };
+  const parsed = parseCoveragePlan(JSON.stringify({ ...valid, candidates: [candidate] }));
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.plan?.candidates[0]?.boundary).toMatchObject({ threshold: "60", values: ["59", "60", "61"] });
+  expect(parseCoveragePlan(JSON.stringify({ ...valid, candidates: [{ ...candidate, boundary: { ...candidate.boundary, threshold: null } }] })).plan?.candidates).toEqual([]);
+});
+
 test("all sixty rejections remain visible when the prose gap budget is full", () => {
   const valid = searchPlan();
   const parsed = parseCoveragePlan(JSON.stringify({ ...valid, gaps: Array.from({ length: 20 }, () => ({ text: "Existing planner gap" })), candidates: Array.from({ length: 60 }, (_, i) => ({ ...valid.candidates[0], id: `SC-${i + 1}`, expected: 30 })) }));

@@ -59,9 +59,11 @@ async function submitPath(spec: SourceSpec) {
   expect(await claimable(f.prisma, f.developer.walletAddress)).toBe(100_000_000n);
   expect(await claimable(f.prisma, fee.walletAddress)).toBe(10_000_000n);
   const developerBefore = await tokenBalance(f, f.developer.walletAddress);
+  const feeBefore = await tokenBalance(f, fee.walletAddress);
   await claimFunds(f, f.developer);
   await claimFunds(f, fee);
   expect(await tokenBalance(f, f.developer.walletAddress) - developerBefore).toBe(100_000_000n);
+  expect(await tokenBalance(f, fee.walletAddress) - feeBefore).toBe(10_000_000n);
   expect(escrowBefore - await tokenBalance(f, process.env.ESCROW_ADDRESS!)).toBe(110_000_000n);
   expect((await f.prisma.issue.findUniqueOrThrow({ where: { id: f.issueId } })).status).toBe("COMPLETED");
 }

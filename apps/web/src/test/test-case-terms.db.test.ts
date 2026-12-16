@@ -142,18 +142,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("select requires an approved exe
     expect(result.errors?.[0]?.extensions?.code).toBe("NO_EXECUTABLE_TESTS");
     expect(await prisma.fundingReservation.count({ where: { issueId } })).toBe(0);
   }, 60_000);
-  it("selects once an approved criterion carries test code", async () => {
-    expect(usesStrictHelper(STRICT_CODE, "__bloodyroar__/fee.test.ts")).toBe(true);
-    await prisma.testCase.create({ data: { issueId, title: "Executable", description: "Runs", given: "a fee", when: "computed", then: "it is right", source: "AI", testCode: STRICT_CODE, testFilePath: "__bloodyroar__/fee.test.ts", isApproved: true, baseStatus: "failed", expectBaseFail: true } });
-    const deadline = new Date(Date.now() + 30 * 86400_000).toISOString();
-    const result = await execute(SELECT, { user: client, db: prisma }, { issue: issueId, application: applicationId, deadline });
-    expect(result.errors?.[0]?.extensions?.code).not.toBe("NO_EXECUTABLE_TESTS");
-    expect(result.errors?.[0]?.extensions?.code).not.toBe("TEST_NEEDS_STRICT_HELPER");
-  }, 60_000);
   const LOOSE_CODE = 'import { expect, it } from "vitest";\nit("[TC:{{ID}}]", () => { expect(fee(100)).toBe(__BR_EXPECT__); });';
+  it("selects the same issue after its approved criterion switches to a strict comparison", async () => {
+    expect(usesStrictHelper(STRICT_CODE, "__bloodyroar__/fee.test.ts")).toBe(true);
+    const criterion = await prisma.testCase.create({ data: { issueId, title: "Executable", description: "Runs", given: "a fee", when: "computed", then: "it is right", source: "AI", testCode: LOOSE_CODE, testFilePath: "__bloodyroar__/fee.test.ts", isApproved: true, baseStatus: "failed", baseFailureKind: "ASSERTION", expectBaseFail: true } });
+    const deadline = new Date(Date.now() + 30 * 86400_000).toISOString();
+    const rejected = await execute(SELECT, { user: client, db: prisma }, { issue: issueId, application: applicationId, deadline });
+    expect(rejected.errors?.[0]?.extensions?.code).toBe("TEST_NEEDS_STRICT_HELPER");
+    expect(await prisma.fundingReservation.count({ where: { issueId } })).toBe(0);
+    await prisma.testCase.update({ where: { id: criterion.id }, data: { testCode: STRICT_CODE } });
+    const result = await execute(SELECT, { user: client, db: prisma }, { issue: issueId, application: applicationId, deadline });
+    expect(result.errors).toBeUndefined();
+    expect(await prisma.fundingReservation.findMany({ where: { issueId }, select: { status: true } })).toEqual([{ status: "AWAITING_FUNDING" }]);
+    expect((await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).status).toBe("AWAITING_FUNDING");
+  }, 60_000);
   const selectWith = async (criteria: { title: string; testCode?: string }[]) => {
     const plain = await prisma.issue.create({ data: { title: "Strict gate", description: "Strict gate", category: "BUG_FIX", clientId: client.id, tokenId, bountyAmount: "100", requiredSkills: [] } });
-    for (const criterion of criteria) await prisma.testCase.create({ data: { issueId: plain.id, description: "Runs", given: "a fee", when: "computed", then: "it is right", isApproved: true, ...criterion, ...(criterion.testCode ? { source: "AI", testFilePath: "__bloodyroar__/fee.test.ts", baseStatus: "failed", expectBaseFail: true } : {}) } });
+    for (const criterion of criteria) await prisma.testCase.create({ data: { issueId: plain.id, description: "Runs", given: "a fee", when: "computed", then: "it is right", isApproved: true, ...criterion, ...(criterion.testCode ? { source: "AI", testFilePath: "__bloodyroar__/fee.test.ts", baseStatus: "failed", baseFailureKind: "ASSERTION", expectBaseFail: true } : {}) } });
     const application = await prisma.application.create({ data: { issueId: plain.id, developerId: developer.id, status: "PENDING" } });
     const deadline = new Date(Date.now() + 30 * 86400_000).toISOString();
     const result = await execute(SELECT, { user: client, db: prisma }, { issue: plain.id, application: application.id, deadline });
@@ -186,7 +191,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("select requires an approved exe
   }, 60_000);
   it("does not refuse strict or text-only criteria for a loose comparison", async () => {
     const strict = await selectWith([{ title: "Strict fee", testCode: STRICT_CODE }]);
-    expect(strict.result.errors?.[0]?.extensions?.code).not.toBe("TEST_NEEDS_STRICT_HELPER");
+    expect(strict.result.errors).toBeUndefined();
+    expect(strict.reservations).toBe(1);
     const text = await selectWith([{ title: "Text only" }]);
     expect(text.result.errors).toBeUndefined();
   }, 60_000);

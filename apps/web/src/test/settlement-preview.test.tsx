@@ -13,6 +13,7 @@ describe("settlement split preview", () => {
     panel(["acceptSettlement"], 5000);
     const summary = screen.getByRole("group", { name: "Proposed settlement" });
     expect(summary.textContent).toContain("Client share: 50% of the bounty (unused fee is refunded)");
+    expect(summary.textContent).toContain("The other party proposed");
     expect(summary.textContent).toContain("Client receives66.55 mUSDC");
     expect(summary.textContent).toContain("Developer receives60.5 mUSDC");
     expect(summary.textContent).toContain("Platform fee6.05 mUSDC");
@@ -21,6 +22,7 @@ describe("settlement split preview", () => {
   it("shows the proposer the split next to Revoke", () => {
     panel(["revokeSettlement"], 10000);
     const summary = screen.getByRole("group", { name: "Proposed settlement" });
+    expect(summary.textContent).toContain("You proposed");
     expect(summary.textContent).toContain("Client receives133.1 mUSDC");
     expect(summary.textContent).toContain("Developer receives0 mUSDC");
     expect(summary.textContent).toContain("Platform fee0 mUSDC");

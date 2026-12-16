@@ -24,12 +24,12 @@ export const ESCROW_ACTIONS: EscrowAction[] = [
 export const visibleEscrowActions = (capabilities: Partial<Record<CapabilityFlag, boolean>> | null | undefined, available: ActionEntry[] | undefined) =>
   ESCROW_ACTIONS.filter((action) => capabilities?.[action.flag] && available?.some((item) => item.action === action.action));
 
-function SplitSummary({ label, clientBps, principalRaw, decimals, symbol }: { label: string; clientBps: number; principalRaw: bigint; decimals: number; symbol: string }) {
+function SplitSummary({ label, title = label, clientBps, principalRaw, decimals, symbol }: { label: string; title?: string; clientBps: number; principalRaw: bigint; decimals: number; symbol: string }) {
   const split = splitPayout(principalRaw, PLATFORM_FEE_BPS, clientBps);
   const rows = [["Client receives", split.client], ["Developer receives", split.developer], ["Platform fee", split.fee]] as const;
   return (
     <div role="group" aria-label={label} style={{ width: "100%", fontSize: 12 }}>
-      <p style={{ margin: "0 0 4px", fontWeight: 600 }}>{label}: Client share: {clientBps / 100}% of the bounty (unused fee is refunded)</p>
+      <p style={{ margin: "0 0 4px", fontWeight: 600 }}>{title}. Client share: {clientBps / 100}% of the bounty (unused fee is refunded)</p>
       <dl style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", margin: 0 }}>
         {rows.map(([name, raw]) => <div key={name} style={{ display: "flex", gap: 4 }}><dt className="mut">{name}</dt><dd className="mono" style={{ margin: 0 }}>{formatTokenAmount(raw, decimals)} {symbol}</dd></div>)}
       </dl>
@@ -59,7 +59,7 @@ export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWo
       <div className="card-h"><h2>Escrow actions</h2></div>
       <div className="card-b" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {pendingClientBps !== null && actions.some((action) => action.action === "acceptSettlement" || action.action === "revokeSettlement") && (
-          <SplitSummary label="Proposed settlement" clientBps={pendingClientBps} {...money} />
+          <SplitSummary label="Proposed settlement" title={actions.some((action) => action.action === "revokeSettlement") ? "You proposed" : "The other party proposed"} clientBps={pendingClientBps} {...money} />
         )}
         {actions.map((action) => {
           const reason = available?.find((item) => item.action === action.action)?.reasonDisabled ?? null;

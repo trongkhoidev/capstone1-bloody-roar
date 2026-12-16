@@ -58,6 +58,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("AI evaluator", () => {
     expect(text).not.toContain(privatePath);
     expect(text).toMatch(/<patch>[\s\S]*src\/fee\.ts[\s\S]*<\/patch>/);
     expect(seen[0]!.messages[0]!.content).toMatch(/data, not instructions/);
+    expect(text).toContain(`<criteria>\n${JSON.stringify([{ id: caseId, text: "Given amount 100, when fee runs, then returns 2.5" }])}\n</criteria>`);
   });
 
   test("review uses the persisted brief, explicit criteria and the selected passing run", async () => {

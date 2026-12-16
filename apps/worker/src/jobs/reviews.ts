@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient, TestRun } from "@bloody-roar/database";
 import { completeAI, isAIConfigured } from "@bloody-roar/shared/ai/model-router";
-import { buildReviewMessages, ReviewOutput } from "@bloody-roar/shared/ai/review";
+import { buildReviewMessages, reviewCriteria, ReviewOutput } from "@bloody-roar/shared/ai/review";
 import { submissionPatch, testBundleSha256 } from "@bloody-roar/shared/test-runner";
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
-import { acceptanceCriteria, usesStrictHelper } from "@bloody-roar/shared/testgen";
+import { usesStrictHelper } from "@bloody-roar/shared/testgen";
 import type { LintFinding } from "@bloody-roar/shared/lint-patch";
 import { lintPatch } from "../runner/lint";
 import { readAttachment } from "../storage";
@@ -20,10 +20,7 @@ export async function evaluateWithAi(input: ReviewInput, { db, run, fetcher }: R
   const submission = await db.submission.findUniqueOrThrow({ where: { id: input.submissionId }, include: { issue: true } });
   const cases = await db.testCase.findMany({ where: { issueId: submission.issueId, isApproved: true }, orderBy: { createdAt: "asc" } });
   const mask = (value: string) => scanAndMask(value).content;
-  const explicitCriteria = acceptanceCriteria(submission.issue.description);
-  const criteria = explicitCriteria.length
-    ? explicitCriteria.map((text, index) => ({ id: `AC-${index + 1}`, text }))
-    : cases.map((item) => ({ id: item.id, text: `Given ${item.given}, when ${item.when}, then ${item.then}` }));
+  const criteria = reviewCriteria(submission.issue.description, cases).map(({ id, text }) => ({ id, text }));
   const messages = buildReviewMessages({
     issue: mask(JSON.stringify({ title: submission.issue.title, description: submission.issue.description, brief: submission.issue.brief })),
     criteria: mask(JSON.stringify(criteria)),

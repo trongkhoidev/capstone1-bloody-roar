@@ -1,5 +1,13 @@
 import { z } from "zod";
 import type { AIMessage } from "./model-router";
+import { acceptanceCriteria } from "../testgen/focus";
+
+export function reviewCriteria(description: string, cases: Array<{ id: string; title: string; given: string; when: string; then: string }>) {
+  const explicit = acceptanceCriteria(description);
+  return explicit.length
+    ? explicit.map((text, index) => ({ id: `AC-${index + 1}`, label: `AC-${index + 1}`, text }))
+    : cases.map((item) => ({ id: item.id, label: item.title, text: `Given ${item.given}, when ${item.when}, then ${item.then}` }));
+}
 
 export const ReviewOutput = z.object({
   criteria: z.array(z.object({

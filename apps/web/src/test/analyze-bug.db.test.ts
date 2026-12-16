@@ -372,6 +372,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     expect(result.failures[0].error).toContain("args.0:");
     expect(completeAI.mock.calls[0]![0].messages[0].content).toContain(JSON.stringify({ file: "src/example.ts", export: "format_text", args: [JSON.stringify("Hello World")] }));
     expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("args.0:");
+    expect(completeAI.mock.calls[0]![0].messages[0].content).not.toContain("asyncio.run");
   });
 
   it("keeps the field path when canonical import lifting exceeds the scenario schema", async () => {
@@ -386,6 +387,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
       expect(result.calls).toEqual([]);
       expect(result.failures[0].error).toContain("imports:");
       expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("imports:");
+      expect(completeAI.mock.calls[0]![0].messages[0].content).toContain("The body already runs inside an async function: call async code with await. Never import asyncio or call asyncio.run.");
     } finally {
       await prisma.sourceSnapshot.update({ where: { issueId }, data: { framework: source.framework, fileTree: source.fileTree! } });
     }

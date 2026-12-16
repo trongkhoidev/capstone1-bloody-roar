@@ -171,6 +171,7 @@ jobs:
         with:
           name: worker-input-shards
           path: apps/worker/shards.json
+          overwrite: true
 
   worker-shard:
     needs: worker-input-shards
@@ -242,7 +243,7 @@ jobs:
           bun run test --update-timings --timings=.bun-test-timings/next/${{ matrix.shard }}.json \
             $(jq -r '.[${{ matrix.shard }} - 1].files[] | "./" + .' shards.json)
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: worker-timings-${{ matrix.shard }}
           path: apps/worker/.bun-test-timings/next/${{ matrix.shard }}.json

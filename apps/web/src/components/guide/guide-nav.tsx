@@ -5,7 +5,7 @@ import { BookOpen, CircleHelp, ClipboardCheck, ClipboardList, Compass, FileText,
 
 const GROUPS = [
   { label: "Start here", icon: BookOpen, items: [{ id: "overview", title: "Overview", icon: MapIcon }, { id: "account", title: "Account & roles", icon: Settings }] },
-  { label: "When you post", icon: ClipboardList, items: [{ id: "post-a-bounty", title: "Posting a bounty", icon: PlusCircle }, { id: "source-checks", title: "Source & checks", icon: GitBranch }, { id: "select-fund", title: "Select & fund", icon: Lock }, { id: "review", title: "Review a delivery", icon: ClipboardCheck }] },
+  { label: "When you post", icon: ClipboardList, items: [{ id: "post-a-bounty", title: "Posting a bounty", icon: PlusCircle }, { id: "source-checks", title: "Criteria & checks", icon: GitBranch }, { id: "select-fund", title: "Select & fund", icon: Lock }, { id: "review", title: "Review a delivery", icon: ClipboardCheck }] },
   { label: "When you solve", icon: UserCheck, items: [{ id: "find-apply", title: "Find & apply", icon: Compass }, { id: "submit-work", title: "Submit your code", icon: Send }, { id: "get-paid", title: "Get paid", icon: Wallet }] },
   { label: "Reference", icon: FileText, items: [{ id: "rules", title: "Escrow rules", icon: Scale }, { id: "disputes", title: "Disputes", icon: Flag }, { id: "faq", title: "FAQ", icon: CircleHelp }] },
 ];
@@ -55,4 +55,28 @@ export function GuideNav() {
       })}
     </nav>
   );
+}
+
+export function GuideSpotlight() {
+  useEffect(() => {
+    const reset = () => {
+      document.querySelectorAll(".g-lit").forEach((node) => node.classList.remove("g-lit"));
+      document.querySelectorAll(".g-sec[data-lit]").forEach((node) => node.removeAttribute("data-lit"));
+    };
+    const light = (event: Event) => {
+      const hit = event.target instanceof Element ? event.target.closest("[data-step], .g-spot[data-pin]") : null;
+      const section = hit?.closest(".g-sec");
+      reset();
+      if (!hit || !section) return;
+      const n = hit.getAttribute("data-step") ?? hit.getAttribute("data-pin");
+      section.setAttribute("data-lit", "");
+      section.querySelectorAll(`[data-step="${n}"], .g-spot[data-pin="${n}"]`).forEach((node) => node.classList.add("g-lit"));
+    };
+    document.addEventListener("pointerover", light);
+    return () => {
+      document.removeEventListener("pointerover", light);
+      reset();
+    };
+  }, []);
+  return null;
 }

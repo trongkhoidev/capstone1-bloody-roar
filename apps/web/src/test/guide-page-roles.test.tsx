@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import GuidePage from "../app/guide/page";
 
@@ -30,7 +30,7 @@ it("illustrates posting a bounty and submitting work", async () => {
   session.user = null;
   render(await GuidePage());
   expect(screen.getAllByRole("figure").length).toBeGreaterThanOrEqual(4);
-  expect(screen.getByRole("figure", { name: /post a bounty form/i })).toBeInTheDocument();
+  expect(screen.getByRole("figure", { name: /step 1 of post a bounty/i })).toBeInTheDocument();
   expect(screen.getByRole("figure", { name: /submit your delivery/i })).toBeInTheDocument();
 });
 
@@ -42,14 +42,29 @@ it("shows an icon on every sidebar entry and group", async () => {
   for (const group of ["Start here", "When you post", "When you solve", "Reference"]) expect(within(nav).getByText(group).querySelector("svg")).not.toBeNull();
 });
 
-it("orders the base check before approval and requires a patch file when tests run", async () => {
+it("describes the current checks flow and the approval rule before selecting", async () => {
   session.user = null;
   const { container } = render(await GuidePage());
-  const steps = [...container.querySelectorAll("#source-checks li b")].map((step) => step.textContent);
-  const base = steps.indexOf("Run the base check");
-  const approve = steps.indexOf("Approve the criteria");
-  expect(base).toBeGreaterThan(-1);
-  expect(approve).toBeGreaterThan(base);
-  expect(container.querySelector("#source-checks")?.textContent).not.toMatch(/runs the approved tests/i);
+  const steps = [...container.querySelectorAll("#source-checks [data-step] > div > b")].map((step) => step.textContent);
+  expect(steps).toEqual(["Add the source", "Generate tests", "Confirm the list", "Approve the tests"]);
+  expect(container.querySelector("#source-checks")?.textContent).toMatch(/at least one approved criterion before you can select a developer/i);
   expect(container.querySelector("#submit-work")?.textContent).toMatch(/\.patch or \.diff file is required/i);
+  expect(container.querySelector("#account")?.textContent).toMatch(/Continue with MetaMask/);
+});
+
+it("lights up the matching part of a figure when a step is hovered", async () => {
+  session.user = null;
+  const { container } = render(await GuidePage());
+  const section = container.querySelector("#source-checks")!;
+  const step = section.querySelector<HTMLElement>('[data-step="3"]')!;
+  fireEvent.pointerOver(step);
+  expect(section.hasAttribute("data-lit")).toBe(true);
+  expect(section.querySelector('.g-spot[data-pin="3"]')).toHaveClass("g-lit");
+  expect(section.querySelector('.g-spot[data-pin="2"]')).not.toHaveClass("g-lit");
+  fireEvent.pointerOver(section.querySelector("h2")!);
+  expect(section.hasAttribute("data-lit")).toBe(false);
+  for (const id of ["post-a-bounty", "source-checks", "select-fund", "submit-work"]) {
+    const scope = container.querySelector(`#${id}`)!;
+    for (const item of scope.querySelectorAll("[data-step]")) expect(scope.querySelector(`.g-spot[data-pin="${item.getAttribute("data-step")}"]`)).not.toBeNull();
+  }
 });

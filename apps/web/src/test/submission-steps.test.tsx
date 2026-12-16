@@ -86,6 +86,9 @@ describe("delivery summary input (US-196)", () => {
 describe("developer submission steps (US-39)", () => {
   it("shows four steps and keeps Prepare locked until the current draft passes", async () => {
     const form = await openDelivery();
+    const upload = within(form).getByLabelText(/Upload files/);
+    expect(upload).toHaveAttribute("type", "file");
+    expect(upload).toHaveAttribute("multiple");
     const steps = within(form).getAllByRole("listitem").map((item) => item.textContent);
     expect(steps).toEqual([expect.stringContaining("Upload patch"), expect.stringContaining("Run tests"), expect.stringContaining("Prepare"), expect.stringContaining("Sign")]);
     const prepare = within(form).getByRole("button", { name: "Prepare submission" });

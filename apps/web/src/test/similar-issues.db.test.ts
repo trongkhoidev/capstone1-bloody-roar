@@ -140,6 +140,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("similar issue detection on test
 
     // Nothing listens on this port: the real router fails after the publish has returned.
     vi.stubEnv("AI_BASE_URL", "http://127.0.0.1:9");
+    vi.stubEnv("ISSUE_DAILY_LIMIT", "100");
     const created = await execute(`mutation($input: CreateIssueInput!) { createIssue(input: $input) { id status } }`,
       { user: { ...(await client()), isBanned: false }, db: prisma },
       { input: { title: "Safari wallet login spins after SIWE", description: `${LOGIN_BUG} Reported again on a new project.`, category: "BUG_FIX", bountyAmount: "100", tokenId, requiredSkills: ["react"] } });

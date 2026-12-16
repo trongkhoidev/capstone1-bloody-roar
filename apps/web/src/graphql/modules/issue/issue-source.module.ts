@@ -2,7 +2,7 @@ import { validateSourceBatch } from "@bloody-roar/shared/source-upload";
 import { sourceReleased, type SecurityReport } from "@bloody-roar/shared/source-security";
 import { z } from "zod";
 import { Prisma } from "@bloody-roar/database";
-import { validSourceRef, validSourceRepo, retryableSource } from "@bloody-roar/shared/source-request";
+import { normalizeSourceRepo, validSourceRef, validSourceRepo, retryableSource } from "@bloody-roar/shared/source-request";
 import { builder } from "../../builder";
 import { requireAuth } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
@@ -78,7 +78,7 @@ builder.queryField("issueSource", (t) => t.prismaField({
   },
 }));
 const inputSchema = z.object({
-  repoUrl: z.string().refine(validSourceRepo, "Use the root URL of a public GitHub repository").optional(),
+  repoUrl: z.string().refine(validSourceRepo, "Use the root URL of a public GitHub repository").transform(normalizeSourceRepo).optional(),
   ref: z.string().refine(validSourceRef, "Invalid branch or tag").optional(), attachmentId: z.string().min(1).optional(), attachmentIds: z.array(z.string().min(1)).min(1).max(20).optional(),
 }).refine((v) => Boolean(v.repoUrl) !== Boolean(v.attachmentId || v.attachmentIds) && (!v.ref || v.repoUrl), "Choose either a GitHub repository or source files");
 builder.mutationField("setIssueSource", (t) => t.prismaField({

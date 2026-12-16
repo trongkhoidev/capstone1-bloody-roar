@@ -58,6 +58,8 @@ Tài liệu này chạy tay từng dịch vụ (không qua harness). Mọi lện
 
    Worker kiểm cấu hình chuỗi khi khởi động và thoát nếu không khớp (P1-32).
 
+   Worker đọc signature ClamAV ở `.data/clamav` của repo. Một git worktree không có thư mục này, nên mọi source đều `INCOMPLETE`. Khi chạy worker từ worktree, trỏ `SOURCE_GUARD_SIGNATURES` tới một thư mục signature có sẵn, ví dụ `SOURCE_GUARD_SIGNATURES=/Users/admin/demo-run/.data/clamav bun run worker:start`.
+
 6. Chạy web:
 
    ```bash

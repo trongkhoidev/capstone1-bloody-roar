@@ -2,6 +2,7 @@
 
 import { validateSourceBatch } from "@bloody-roar/shared/source-upload";
 import type { SecurityReport } from "@bloody-roar/shared/source-security";
+import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { validSourceRef, validSourceRepo } from "@bloody-roar/shared/source-request";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,7 @@ export type Source = {
   commitSha: string | null;
   error: string | null;
 };
-type Props = { issueId: string; repository?: string | null; editable: boolean; bare?: boolean; onSourceChange?: (source: Source | null) => void };
+type Props = { issueId: string; repository?: string | null; editable: boolean; bare?: boolean; autoPrepare?: boolean; onSourceChange?: (source: Source | null) => void };
 const fields = "securityStatus securityReport acknowledgement id attempt requestedAt updatedAt affectedTestCount affectedDraftCount affectedRunCount canRetry errorCode status framework repoUrl ref commitSha error downloadUrl archiveName fileTree { path }";
 export const SOURCE_QUERY = `query Source($id: ID!) { issueSource(issueId: $id) { ${fields} } }`;
 const prepare = `mutation SetSource($id: ID!, $repo: String, $ref: String, $files: [ID!], $expectedId: ID, $expectedAttempt: Int, $expectNone: Boolean) {
@@ -56,7 +57,7 @@ export function SourcePanel(props: Props) {
   return <ScopedSourcePanel key={JSON.stringify([props.issueId, actor])} {...props} actor={actor} />;
 }
 
-function ScopedSourcePanel({ issueId, repository, editable, bare, onSourceChange, actor }: Props & { actor: string }) {
+function ScopedSourcePanel({ issueId, repository, editable, bare, autoPrepare, onSourceChange, actor }: Props & { actor: string }) {
   const { t } = useUiPreferences();
   const auth = useAuthStoreApi();
   const panelId = useId();
@@ -129,6 +130,12 @@ function ScopedSourcePanel({ issueId, repository, editable, bare, onSourceChange
   const useCustom = custom ?? Boolean(source?.ref && source.ref !== "HEAD");
   const ref = useCustom ? (version ?? (source?.ref === "HEAD" ? "" : source?.ref) ?? "").trim() : "HEAD";
   const busy = saving || !loaded;
+  const bad = !github ? null : repo.trim() && !validSourceRepo(repo.trim()) ? "repo" : useCustom && ref && (!validSourceRef(ref) || ref === "HEAD") ? "ref" : null;
+  const shownInvalid = invalid ?? bad;
+  const shownError = formError || (bad === "repo" ? t(repo.includes("/tree/") ? "sourceTree" : "sourceRepoInvalid") : bad === "ref" ? t("sourceRefInvalid") : "");
+  const stages: Array<[string, boolean]> = [["Upload", !!source], ["Security check", !!source?.securityStatus && source.securityStatus !== "PENDING"], ["Detect framework", source?.status === "READY"]];
+  const stageAt = stages.findIndex(([, done]) => !done);
+  const retryable = Boolean(editable && source?.status === "FAILED" && source.canRetry);
   const save = async (isRetry = false) => {
     if (busy || writing.current || !editable || !current()) return;
     setFormError(""); setInvalid(null);
@@ -169,6 +176,14 @@ function ScopedSourcePanel({ issueId, repository, editable, bare, onSourceChange
       if (current()) setSaving(false);
     }
   };
+  const autoSave = useRef(save);
+  autoSave.current = save;
+  const prepared = useRef(false);
+  useEffect(() => {
+    if (!autoPrepare || prepared.current || !editable || !loaded || source || !repository || !validSourceRepo(repository.trim())) return;
+    prepared.current = true;
+    void autoSave.current();
+  }, [autoPrepare, editable, loaded, source, repository]);
   if (!editable && !source && !readError) return null;
   const longWait = waiting && source?.updatedAt && Date.now() - Date.parse(source.updatedAt) >= 120_000;
   let report: SecurityReport | null = null;
@@ -179,7 +194,10 @@ function ScopedSourcePanel({ issueId, repository, editable, bare, onSourceChange
   return <section className={bare ? "space-y-3 text-sm" : "mt-4 space-y-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] p-5 text-sm"} aria-labelledby={panelId}>
     <h3 id={panelId} className="font-semibold">{t("sourceTitle")}</h3>
     {!source && loaded && <p className="text-[var(--ink-3)]">{t("sourceEmpty")}</p>}
-    <p role="status" aria-atomic="true" className="font-medium">{source && t(statusKeys[source.status as keyof typeof statusKeys])}</p>
+    <p role="status" aria-atomic="true" className="font-medium">{waiting && <Loader2 aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin" />}{source && t(statusKeys[source.status as keyof typeof statusKeys])}</p>
+    {waiting && <ol aria-label="Source preparation" className="space-y-1.5">{stages.map(([label, done], i) => <li key={label} aria-current={i === stageAt ? "step" : undefined} className={`flex items-center gap-2 ${done || i === stageAt ? "text-[var(--ink)]" : "text-[var(--ink-3)]"}`}>
+      <span aria-hidden className="mono w-4">{done ? "✓" : i === stageAt ? "…" : "○"}</span>{label}{done && <span className="sr-only"> (done)</span>}
+    </li>)}</ol>}
     {source && <div className="space-y-1 break-words text-[var(--ink-2)]">
       <p>{[source.repoUrl ?? source.archiveName ?? "Uploaded source", source.repoUrl && (source.ref ?? "HEAD"), source.framework?.toLowerCase()].filter(Boolean).join(" · ")} {source.commitSha && <code className="mono">@ {source.commitSha.slice(0, 12)}</code>}</p>
       {source.commitSha && <details><summary className="cursor-pointer">{t("sourceFullSha")}</summary><code className="mono break-all">{source.commitSha}</code></details>}
@@ -187,7 +205,7 @@ function ScopedSourcePanel({ issueId, repository, editable, bare, onSourceChange
       {longWait && <p className="text-[var(--warn)]">{t("sourceLong")} {t("sourceUpdated")} <time dateTime={source.updatedAt!}>{new Date(source.updatedAt!).toLocaleString()}</time></p>}
       {source.downloadUrl && <a className="text-[var(--link)] underline" href={source.downloadUrl}>{t("sourceDownload")}</a>}
     </div>}
-    {source?.securityStatus && <div className="space-y-2 rounded-md border border-[var(--line)] p-3">
+    {source?.securityStatus && (source.status !== "FAILED" || report || source.errorCode?.startsWith("SECURITY_")) && <div className="space-y-2 rounded-md border border-[var(--line)] p-3">
       <p role="status" className={source.securityStatus === "BLOCKED" ? "text-[var(--bad)]" : "text-[var(--ink-2)]"}>{active(source) ? "Checking source — you can continue editing the bounty" : securityLabels[source.securityStatus]}</p>
       <p className="text-xs text-[var(--ink-3)]">Checks cover this snapshot, not Git history. They cannot guarantee absence of malware.</p>
       {report?.issues.map(issue => <p key={issue} className="text-[var(--warn)]">{issue}</p>)}
@@ -211,24 +229,24 @@ function ScopedSourcePanel({ issueId, repository, editable, bare, onSourceChange
     {source?.status === "FAILED" && <p role="alert" className="text-[var(--bad)]">{issueError ? t(issueError) : [source.error, t(fallback)].filter(Boolean).join(" ")} {!issueError && source.id && <span>{t("sourceSupport")} <code className="mono">{source.id}/{source.attempt}</code></span>}</p>}
     {readError && <p role="alert" className="text-[var(--bad)]">{t("sourceReadError")}</p>}
     {(readError || waiting || source?.status === "FAILED") && <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => void load()}>{t("sourceCheck")}</Button>}
-    {editable && source?.status === "FAILED" && source.canRetry && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void save(true)}>{t("sourceRetry")}</Button>}
+    {retryable && <Button type="button" size="sm" disabled={busy} onClick={() => void save(true)}>{t("sourceRetry")}</Button>}
     {editable && <form className="space-y-3 rounded-md border border-[var(--line)] bg-[var(--surface-2)] p-4" onChange={() => { setFormError(""); setInvalid(null); setConfirmation(false); }} onSubmit={e => { e.preventDefault(); void save(); }} noValidate>
       <fieldset className="flex gap-4" disabled={busy}><legend className="mb-1 font-medium">{t("sourceChoose")}</legend>
         <label className="inline-flex items-center gap-2"><input type="radio" name={panelId + "-source"} checked={github} onChange={() => setMode("github")} /> {t("sourceGitHub")}</label>
         <label className="inline-flex items-center gap-2"><input type="radio" name={panelId + "-source"} checked={!github} onChange={() => setMode("zip")} /> {t("sourceZip")}</label>
       </fieldset>
       {github ? <>
-        <label className="block">{t("sourceRepo")}<input ref={repoInput} className={inputClass} type="url" disabled={busy} value={repo} placeholder="https://github.com/owner/repo" aria-invalid={invalid === "repo"} aria-describedby={invalid === "repo" ? panelId + "-error" : undefined} onChange={e => setUrl(e.target.value)} /></label>
+        <label className="block">{t("sourceRepo")}<input ref={repoInput} className={inputClass} type="url" disabled={busy} value={repo} placeholder="https://github.com/owner/repo" aria-invalid={shownInvalid === "repo"} aria-describedby={shownInvalid === "repo" ? panelId + "-error" : undefined} onChange={e => setUrl(e.target.value)} /></label>
         <fieldset className="flex flex-wrap gap-x-4 gap-y-1" disabled={busy}><legend className="mb-1 font-medium">{t("sourceVersion")}</legend>
           <label className="inline-flex items-center gap-2"><input type="radio" name={panelId + "-ref"} checked={!useCustom} onChange={() => setCustom(false)} /> {t("sourceDefault")}</label>
           <label className="inline-flex items-center gap-2"><input type="radio" name={panelId + "-ref"} checked={useCustom} onChange={() => setCustom(true)} /> {t("sourceCustom")}</label>
         </fieldset>
-        {useCustom && <label className="block">{t("sourceRefName")}<input ref={refInput} className={inputClass} disabled={busy} value={version ?? (source?.ref === "HEAD" ? "" : source?.ref) ?? ""} placeholder="feature/cart" aria-invalid={invalid === "ref"} aria-describedby={invalid === "ref" ? panelId + "-error" : undefined} onChange={e => setVersion(e.target.value)} /></label>}
+        {useCustom && <label className="block">{t("sourceRefName")}<input ref={refInput} className={inputClass} disabled={busy} value={version ?? (source?.ref === "HEAD" ? "" : source?.ref) ?? ""} placeholder="feature/cart" aria-invalid={shownInvalid === "ref"} aria-describedby={shownInvalid === "ref" ? panelId + "-error" : undefined} onChange={e => setVersion(e.target.value)} /></label>}
       </> : <label className="block">{t("sourceZipFile")}<input key={source?.requestedAt} type="file" multiple className="source-zip-input" disabled={busy} onChange={e => setFiles(Array.from(e.target.files ?? []))} /></label>}
-      {formError && <p id={panelId + "-error"} role="alert" className="text-[var(--bad)]">{formError}</p>}
+      {shownError && <p id={panelId + "-error"} role="alert" className="text-[var(--bad)]">{shownError}</p>}
       {confirmation && source && <p role="alert" className="text-[var(--warn)]">{t("sourceImpact").replace("{tests}", String(source.affectedTestCount ?? 0)).replace("{drafts}", String(source.affectedDraftCount ?? 0)).replace("{runs}", String(source.affectedRunCount ?? 0))}</p>}
       {!github && !files.length && <p id={panelId + "-zip-hint"} className="text-xs text-[var(--ink-3)]">{t("sourceZipFirst")}</p>}
-      <Button type="submit" isLoading={saving} disabled={busy || (github ? !repo.trim() : !files.length)} aria-describedby={!github && !files.length ? panelId + "-zip-hint" : undefined}>{t(confirmation ? "sourceConfirm" : source ? "sourceReplace" : github ? "sourcePrepareGit" : "sourcePrepareZip")}</Button>
+      <Button type="submit" variant={retryable ? "outline" : "default"} isLoading={saving} disabled={busy || !!bad || (github ? !repo.trim() : !files.length)} aria-describedby={!github && !files.length ? panelId + "-zip-hint" : undefined}>{t(confirmation ? "sourceConfirm" : source ? "sourceReplace" : github ? "sourcePrepareGit" : "sourcePrepareZip")}</Button>
       {confirmation && <Button type="button" variant="ghost" disabled={saving} onClick={() => setConfirmation(false)}>{t("sourceCancel")}</Button>}
     </form>}
   </section>;

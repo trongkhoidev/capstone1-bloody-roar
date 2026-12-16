@@ -266,6 +266,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     try {
       const { issue: actions } = await graphqlRequest<{ issue: Pick<IssueDetail, "viewerCapabilities" | "escrow"> | null }>(ACTIONS_QUERY, { id: issueId });
       if (!actions || !isCurrent() || actionRequest.current !== request) return;
+      if (actions.escrow && !actions.escrow.chainTime) setActionsUnavailable(true);
       setIssue((current) => current?.id === issueId ? {
         ...current,
         viewerCapabilities: actions.viewerCapabilities ?? null,
@@ -1177,12 +1178,12 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     requiresTests={requiresTests}
                     newVersion={newVersion}
                     onOpenNewVersion={openNewVersion}
-                    review={isClient && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canRelease && actionOf("releaseFunds") ? {
+                    review={isClient && issue.status === "IN_PROGRESS" && ((issue.viewerCapabilities?.canRelease && actionOf("releaseFunds")) || issue.viewerCapabilities?.canRequestChanges) ? {
                       isWorking,
                       reviewDeadline: issue.escrow?.deliveryHash ? issue.escrow.reviewDeadline ?? null : null,
                       reviewClosesAt: issue.escrow?.reviewDeadline && issue.escrow.chainOffsetMs != null ? Date.parse(issue.escrow.reviewDeadline) - issue.escrow.chainOffsetMs : null,
                       requestChangesClosed: issue.viewerCapabilities?.canRequestChanges === false,
-                      releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? null,
+                      releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? (issue.viewerCapabilities?.canRelease ? null : "Release is unavailable until the escrow can be checked. Try again in a moment."),
                       notes: reviewNotes,
                       onNotesChange: setReviewNotes,
                       onRequestChanges: (sub) => void reviewDelivery(sub.id, false),

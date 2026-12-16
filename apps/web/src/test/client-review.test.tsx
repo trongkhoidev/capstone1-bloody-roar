@@ -92,6 +92,19 @@ describe("client review of deliveries (US-38)", () => {
     expect(screen.getAllByText("Automated checks are a signal, not a guarantee.")).toHaveLength(2);
   });
 
+  it("keeps Request changes when the chain RPC is down and only blocks release (US-203)", async () => {
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      const result = await base(query, variables);
+      if (!query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, viewerCapabilities: { canRelease: false, canRequestChanges: true }, escrow: { chainTime: null, availableActions: [] } } };
+    });
+    await openDeliveries();
+    expect(screen.getByText("Bounty actions could not be loaded.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Request changes/ })).toBeEnabled();
+    expect(releaseButton()).toBeDisabled();
+  });
+
   it("requires the client to check every approved criterion even when AI marks them all met", async () => {
     loadCriteria = async () => ({ testCases: [...approvedCases, draftCase] });
     await openDeliveries();

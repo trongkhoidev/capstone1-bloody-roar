@@ -492,6 +492,16 @@ it("keeps edits in the legacy brief when Escape is pressed", () => {
   expect(screen.getByRole("dialog")).toBeVisible();
 });
 
+it("hides a server error in the legacy brief once the user edits it", () => {
+  const draft = { actual: "Current result", expected: "Expected result", steps: [], examples: [{ id: "EX-1", input: "a 30 second clip", expected: "thirty two", actual: "None" }], focusFiles: [], files: [] };
+  const { rerender } = render(<LegacyBriefDialog draft={draft} busy={false} error="EX-1: Correct result must be a code value" onClose={() => undefined} onSubmit={() => undefined} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("EX-1: Correct result must be a code value");
+  fireEvent.change(screen.getByLabelText("Correct result"), { target: { value: "32" } });
+  expect(screen.queryByRole("alert")).toBeNull();
+  rerender(<LegacyBriefDialog draft={draft} busy={false} error="EX-1: Your code returns now must be a code value" onClose={() => undefined} onSubmit={() => undefined} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("Your code returns now");
+});
+
 it("closes an untouched legacy brief with Escape", () => {
   const close = vi.fn();
   render(<LegacyBriefDialog draft={{ actual: "Current result", expected: "Expected result", steps: [], examples: [], focusFiles: [], files: [] }} busy={false} error="" onClose={close} onSubmit={() => undefined} />);

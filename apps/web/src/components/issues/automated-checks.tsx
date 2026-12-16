@@ -420,6 +420,9 @@ export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { d
   const [files, setFiles] = useState(draft.focusFiles.slice(0, 3));
   const first = useRef<HTMLElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const form = JSON.stringify([actual, expectedText, steps, examples, files]);
+  const [shown, setShown] = useState({ error, form });
+  if (shown.error !== error) setShown({ error, form });
   const dirty = actual !== draft.actual || expectedText !== draft.expected || steps !== draft.steps.join("\n") || JSON.stringify(examples) !== JSON.stringify(draft.examples) || JSON.stringify(files) !== JSON.stringify(draft.focusFiles.slice(0, 3));
   const stepList = steps.split("\n").map((s) => s.trim()).filter(Boolean);
   const choices = [...new Set([...draft.files, ...draft.focusFiles])];
@@ -465,7 +468,7 @@ export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { d
           </label>)}</div>
         </fieldset>
       </div>
-      {error && <p role="alert" className="px-6 pb-2 text-sm text-[var(--bad)]">{error}</p>}
+      {error && shown.form === form && <p role="alert" className="px-6 pb-2 text-sm text-[var(--bad)]">{error}</p>}
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--line)] px-6 py-4">
         {reason && <p id="legacy-reason" className="mr-auto text-sm text-[var(--ink-3)]">{reason}</p>}
         <Button type="button" variant="outline" className="h-11" onClick={onClose}>Cancel</Button>

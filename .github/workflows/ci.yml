@@ -5,6 +5,7 @@ name: ci
 
 on:
   push:
+    branches: [main, demo/kihodev]
   pull_request:
 
 permissions:

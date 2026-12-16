@@ -171,7 +171,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("clarifying questions, scenarios
     const result = await analyze();
     expect(completeAI).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({ reason: "PROBES_REJECTED", calls: [] });
-    expect(result.failures).toEqual([{ label: "rebuild(1)", error: expect.stringContaining("snapshot") }]);
+    expect(result.failures).toEqual([{ label: "rebuild(1)", error: expect.stringContaining("snapshot") }, expect.objectContaining({ label: expect.any(String) })]);
     completeAI.mockReset();
     reply({ calls: [bad, { file: "src/account.mjs", export: "rebuild", args: ["1"] }] });
     expect((await analyze()).calls).toHaveLength(1);

@@ -34,7 +34,7 @@ function issueRow(overrides: Record<string, unknown> = {}) {
 }
 
 function fakeDb(row = issueRow()) {
-  return {
+  const db = {
     token: {
       findUnique: vi.fn().mockResolvedValue(usdc),
       findFirst: vi.fn().mockResolvedValue(usdc),
@@ -50,7 +50,9 @@ function fakeDb(row = issueRow()) {
       groupBy: vi.fn().mockResolvedValue([]),
     },
     application: { findMany: vi.fn().mockResolvedValue([]) },
+    $executeRaw: vi.fn().mockResolvedValue(1),
   };
+  return Object.assign(db, { $transaction: vi.fn(async (fn: (client: typeof db) => unknown) => fn(db)) });
 }
 
 const CREATE_ISSUE = `mutation($input: CreateIssueInput!) {

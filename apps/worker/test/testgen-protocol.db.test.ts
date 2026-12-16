@@ -75,7 +75,7 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("retain
     const tests = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id } });
     expect(tests.map(row => row.criterionRef).sort()).toEqual(["EX-1", "SC-2"]);
     const stored = await prisma.testPlan.findUniqueOrThrow({ where: { issueId: fixture.issue.id } });
-    expect(stored.plan).toMatchObject({ gaps: expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining("candidates.0.expected") })]) });
+    expect(stored.plan).toMatchObject({ gaps: [], rejectedCandidates: expect.arrayContaining([expect.objectContaining({ reason: expect.stringContaining("candidates.0.expected") })]) });
     expect(provider.requests[1]?.prompt).toContain("candidates.0.expected");
   } finally { await fixture.cleanup(); }
 }, 300_000);
@@ -121,7 +121,7 @@ test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("keeps 
     const tests = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id } });
     expect(tests.map(row => row.criterionRef).sort()).toEqual(["EX-1", "SC-2"]);
     const stored = await prisma.testPlan.findUniqueOrThrow({ where: { issueId: fixture.issue.id } });
-    expect(stored.plan).toMatchObject({ obligations: valid.obligations, gaps: expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining("Repair exceeded plan limits") })]) });
+    expect(stored.plan).toMatchObject({ obligations: valid.obligations, gaps: [], repairDiagnostics: [expect.stringContaining("Repair exceeded plan limits")] });
   } finally { await fixture.cleanup(); }
 }, 300_000);
 

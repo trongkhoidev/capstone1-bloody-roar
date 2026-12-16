@@ -3,6 +3,7 @@
 import { useToastState } from "@/lib/toast";
 import dynamic from "next/dynamic";
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ImagePlus, MessageCircle, Send, X, LogIn, Reply } from "lucide-react";
@@ -65,7 +66,7 @@ function CommentItem({ comment, ownerId, onReply, busy }: { comment: IssueCommen
       <div className="min-w-0 flex-1">
         <div className="w-fit max-w-full rounded-2xl rounded-tl-md border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-            <strong className="text-[var(--ink)] [overflow-wrap:anywhere]">{comment.user.name || `${comment.user.walletAddress.slice(0, 6)}…${comment.user.walletAddress.slice(-4)}`}</strong>
+            <Link href={`/users/${comment.user.id}`} className="hover:underline"><strong className="text-[var(--ink)] [overflow-wrap:anywhere]">{comment.user.name || `${comment.user.walletAddress.slice(0, 6)}…${comment.user.walletAddress.slice(-4)}`}</strong></Link>
             {(comment.user.role === "ADMIN" || comment.user.id === ownerId) && <span className="rounded-full bg-[var(--tag-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--tag-ink)]">{comment.user.role === "ADMIN" ? "Admin" : "Owner"}</span>}
           </div>
           <p className="mt-0.5 whitespace-pre-wrap text-sm leading-6 text-[var(--ink-2)] [overflow-wrap:anywhere]"><CommentBody text={comment.body} /></p>

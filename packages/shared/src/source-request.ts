@@ -1,6 +1,11 @@
+export function normalizeSourceRepo(url: string) {
+  return url.trim().replace(/\/+$/, "").replace(/\.git$/i, "");
+}
+
 export function validSourceRepo(url: string) {
-  return /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(url)
-    && !url.endsWith(".git") && !url.split("/").some((part) => part === "." || part === "..");
+  const repo = normalizeSourceRepo(url);
+  return /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)
+    && !repo.split("/").some((part) => part === "." || part === "..");
 }
 
 export function validSourceRef(ref: string) {

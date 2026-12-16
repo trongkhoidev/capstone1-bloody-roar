@@ -116,8 +116,8 @@ export default async function GuidePage() {
         </Section>
 
         <Section id="select-fund" title="Select a developer and fund the escrow">
-          <p>Applications appear on the bounty page. Open a developer&apos;s profile to see skills, reputation and past work, or press {ui("Message")} to ask questions first. Then press {ui("Select developer")}.</p>
-          <p>You now have {ui("24 hours")} to fund. Press {ui("Fund escrow")} and sign in your wallet: first an approval for USDC, then the deposit. The bounty moves to {ui("In progress")} and the developer can start.</p>
+          <p>Applications appear on the bounty page. Open a developer&apos;s profile to see skills, reputation and past work, or press {ui("Message")} to ask questions first. Then press {ui("Select developer")}; your wallet opens right away to fund the escrow.</p>
+          <p>Sign in your wallet: first the funding terms, then an approval for USDC, then the deposit. If you close the wallet, you have {ui("24 hours")} to press {ui("Fund escrow")} and finish. The bounty moves to {ui("In progress")} and the developer can start.</p>
           <EscrowFigure />
         </Section>
 

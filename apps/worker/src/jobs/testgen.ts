@@ -112,7 +112,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
       const source = meta ? { candidate: meta.candidate, source: meta.candidate.expectedSource } : null;
       await tx.testCase.create({ data: {
         id, testCode,
-        issueId: run.issueId, title: test.title, description: meta ? `${meta.candidate.reason} Tells apart: ${meta.candidate.hypothesis}`.slice(0, 1000) : test.then, given: test.given, when: test.when, then: test.then,
+        issueId: run.issueId, title: test.title, description: meta?.candidate.why ?? meta?.candidate.reason ?? test.then, given: test.given, when: test.when, then: test.then,
         testFilePath: test.testFilePath, source: "AI", expectBaseFail: !guard, baseStatus: guard ? "passed" : "failed", baseFailureKind: guard ? null : "ASSERTION",
         generationRunId: run.id, criterionRef: test.exampleId, validation: {
           version: 1,
@@ -120,7 +120,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
             templateVersion: "plan-v1", kind: example.kind, call: example.call, probeId: example.probeId, example, planId, planSha256,
             plan: {
               obligation: meta.candidate.obligation, partition: meta.candidate.partition, technique: meta.candidate.technique, condition: meta.candidate.condition,
-              observable: meta.candidate.observable, hypothesis: meta.candidate.hypothesis, reason: meta.candidate.reason, seed: meta.candidate.seed, criterion: meta.candidate.criterion,
+              observable: meta.candidate.observable, hypothesis: meta.candidate.hypothesis, reason: meta.candidate.why ?? meta.candidate.reason ?? test.then, seed: meta.candidate.seed, criterion: meta.candidate.criterion,
               boundary: meta.candidate.boundary, provenance: meta.decision.provenance, basis: meta.decision.basis, where: meta.decision.where, derivation: meta.decision.basis === "derived" ? meta.decision.detail : undefined,
               expectedSource: source!.source.type, quote: source!.source.type === "rule" ? source!.source.quote : undefined,
             },
@@ -367,6 +367,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
       let parsed = parseCoveragePlan(response, finishReason);
       if (parsed.errors.length) {
         const kept = parsed.plan;
+        const initialErrors = parsed.errors;
         log.warn({ runId: run.id, finishReason, errors: parsed.errors.map(mask), excerpt: mask(response).slice(-1000) }, "Coverage candidates failed protocol validation");
         history.push({ role: "assistant", content: mask(response) }, { role: "user", content: mask(`Repair these exact validation errors: ${parsed.errors.join("\n").slice(0, 4000)}. expected must be a STRING containing a source literal, never a JSON number or boolean. Return the full plan JSON again; preserve valid candidates and their obligations.`) });
         try {
@@ -381,8 +382,18 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
           const faults = [...kept.faults, ...(parsed.plan?.faults ?? []).filter(item => !kept.faults.some(original => original.id === item.id))];
           const added = (parsed.plan?.candidates ?? []).filter(candidate => !kept.candidates.some(item => item.id === candidate.id) && !(kept.rejectedCandidates ?? []).some(item => item.id === candidate.id && item.target && JSON.stringify(item.target) !== JSON.stringify(candidate.target)) && obligations.some(item => item.id === candidate.obligation) && (!candidate.fault || faults.some(item => item.id === candidate.fault)));
           const rejectedCandidates = [...(kept.rejectedCandidates ?? []).filter(item => !item.id || !added.some(candidate => candidate.id === item.id)), ...(parsed.plan?.rejectedCandidates ?? [])].filter((item, i, all) => all.findIndex(other => other.id === item.id && other.reason === item.reason) === i);
-          const merged = CoveragePlan.safeParse({ ...kept, obligations, faults, rejectedCandidates, repairDiagnostics: [...(kept.repairDiagnostics ?? []), ...(parsed.errors.length ? [`Repair: ${parsed.errors.length} validation failures. ${parsed.errors.join("; ")}`.slice(0, 1500)] : [])].slice(0, 3), candidates: [...kept.candidates, ...added].slice(0, 60), gaps: [...rejectedCandidates.map(item => ({ text: `${item.id ?? "Unidentified candidate"}: ${item.reason}`.slice(0, 300) })), ...kept.gaps.filter(gap => !gap.text.startsWith("candidates.")), ...(parsed.plan?.gaps ?? []).filter(gap => !gap.text.startsWith("candidates."))].slice(0, 20) });
-          parsed.plan = merged.success ? merged.data : { ...kept, gaps: [{ text: "Repair exceeded plan limits. Original valid candidates were retained; reduce the repaired obligations and faults." }, ...kept.gaps].slice(0, 20) };
+          const repairDiagnostics = [...(kept.repairDiagnostics ?? [])];
+          if (parsed.errors.length) repairDiagnostics.push(`Repair: ${parsed.errors.length} validation failures. ${parsed.errors.join("; ")}`.slice(0, 1500));
+          const gaps = [...kept.gaps, ...(parsed.plan?.gaps ?? [])].filter((gap, i, all) => all.findIndex(other => other.text === gap.text) === i);
+          const merged = CoveragePlan.safeParse({
+            ...kept, obligations, faults, rejectedCandidates, repairDiagnostics: repairDiagnostics.slice(0, 3),
+            candidates: [...kept.candidates, ...added].slice(0, 60), gaps: gaps.slice(0, 3),
+            questions: parsed.plan?.questions ?? kept.questions,
+            cases: [...(kept.cases ?? []), ...(parsed.plan?.cases ?? []).filter(row => added.some(item => item.id === row.id))],
+          });
+          parsed.plan = merged.success ? merged.data : { ...kept, repairDiagnostics: ["Repair exceeded plan limits. Original valid candidates were retained."] };
+        } else if (parsed.plan) {
+          parsed.plan.repairDiagnostics = initialErrors.slice(0, 3);
         }
       }
       if (!parsed.plan) throw new Error(parsed.errors.join("; ").slice(0, 1500));
@@ -429,13 +440,14 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
         return null;
       }
       const same = sameValue(canonicalLiteral(probe.actual, framework), decision.expected!, framework);
-      if (candidate.kind === "bug" && same) return drop("NOT_REPRODUCED", "The current code already returns the expected value");
-      if (candidate.kind === "guard" && !same) {
+      const kind = same && decision.provenance === "client_criteria" ? "guard" : candidate.kind;
+      if (kind === "bug" && same) return drop("NOT_REPRODUCED", "The current code already returns the expected value");
+      if (kind === "guard" && !same) {
         examples.set(candidate.id, { id: candidate.id, status: "needs_info", reason: "GUARD_DIFFERS" });
         needsInfo.push({ exampleId: candidate.id, received: mask(probe.actual), clientActual: decision.expected! });
         return null;
       }
-      return DerivedExample.parse({ id: candidate.id, kind: candidate.kind, call, probeId: probe.id, actualSource: "probe", actual: probe.actual, expected: decision.expected });
+      return DerivedExample.parse({ id: candidate.id, kind, call, probeId: probe.id, actualSource: "probe", actual: probe.actual, expected: decision.expected });
     };
 
     const runCoverage = async () => {
@@ -449,6 +461,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
       planId = prepared.id;
       planSha256 = planContentHash(prepared.plan);
       const review = reviewPlan({ plan: prepared.plan, brief: confirmed!, framework, fileTree: source.fileTree, texts: planTexts(confirmed!, issue.description), confirmations: prepared.confirmations });
+      if (review.diagnostics?.length) log.warn({ runId: run.id, diagnostics: review.diagnostics.map(mask) }, "Coverage plan diagnostics");
       finalSelection = review.selected;
       const candidates = new Map(prepared.plan.candidates.map((item) => [item.id, item]));
       const existing = await db.testCase.findMany({ where: { issueId: run.issueId, source: "AI", criterionRef: { in: review.selected } } });
@@ -477,7 +490,9 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
           derived.set(id, example);
           metas.set(id, { candidate, decision });
           caseIds.set(id, randomUUID());
-          cases.push({ ...planCallTest(example, prepared.id, framework, source.fileTree), title: `${id} ${candidate.partition}`.slice(0, 160), given: candidate.condition });
+          const test = planCallTest(example, prepared.id, framework, source.fileTree);
+          const purpose = candidate.why ?? candidate.partition;
+          cases.push({ ...test, title: purpose ? `${id} ${purpose}`.slice(0, 160) : test.title, given: candidate.condition ?? test.given });
         }
         if (!cases.length) continue;
         for (const { exampleId } of cases) examples.set(exampleId, { id: exampleId, status: "checking" });

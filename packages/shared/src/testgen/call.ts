@@ -55,6 +55,7 @@ export function canonicalScenario(input: ScenarioTarget, framework: TestgenFrame
   }
   const lifted: ScenarioTarget["imports"] = [];
   let body = parsed.body.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").replace(/\s+$/, "");
+  if (framework === "PYTEST") body = body.replace(/^[ ]*import asyncio[ ]*(?:\n|$)/gm, "").replace(/\basyncio\.run\(/g, "await (");
   if (framework === "PYTEST") body = body.replace(/^(?:import (\w+(?:, *\w+)+)|import (\w+)|from ([\w.]+) import ([\w, ]+?))[ ]*$\n?/gm, (line, list: string | undefined, bare: string | undefined, from: string | undefined, names: string | undefined) => {
     if (list) {
       const modules = list.split(",").map(name => name.trim());

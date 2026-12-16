@@ -128,16 +128,8 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: apps/web
         run: bun x playwright install --with-deps chromium
-      - name: Build the runner images
-        run: |
-          docker build -t bloodyroar-test-runner:4 -f apps/worker/runner/Dockerfile apps/worker/runner
-          docker build -t bloodyroar-test-runner-python:4 -f apps/worker/runner/Dockerfile.python apps/worker/runner
-          docker build -t bloodyroar-lint-runner:1 -f apps/worker/runner/Dockerfile.lint apps/worker/runner
-          docker build -t bloodyroar-source-guard:1 -f apps/worker/guard/Dockerfile .
-      - name: Update source scanner signatures
-        run: |
-          mkdir -p .data/clamav && chmod 777 .data/clamav
-          docker run --rm --user 0:0 -v "$PWD/.data/clamav:/var/lib/clamav" --entrypoint freshclam bloodyroar-source-guard:1 --stdout
+      - name: Build the runner images and update scanner signatures
+        run: apps/worker/runner/build-images.sh
       - name: Run Hardhat E2E
         env:
           TEST_DATABASE_URL: postgresql://postgres@localhost:5432/bloody_roar_e2e_test?schema=public
@@ -227,16 +219,8 @@ jobs:
         run: bun run db:generate
       - name: Migrate the test database
         run: bun run --cwd packages/database db:migrate:prod
-      - name: Build the runner images
-        run: |
-          docker build -t bloodyroar-test-runner:4 -f apps/worker/runner/Dockerfile apps/worker/runner
-          docker build -t bloodyroar-test-runner-python:4 -f apps/worker/runner/Dockerfile.python apps/worker/runner
-          docker build -t bloodyroar-lint-runner:1 -f apps/worker/runner/Dockerfile.lint apps/worker/runner
-          docker build -t bloodyroar-source-guard:1 -f apps/worker/guard/Dockerfile .
-      - name: Update source scanner signatures
-        run: |
-          mkdir -p .data/clamav && chmod 777 .data/clamav
-          docker run --rm --user 0:0 -v "$PWD/.data/clamav:/var/lib/clamav" --entrypoint freshclam bloodyroar-source-guard:1 --stdout
+      - name: Build the runner images and update scanner signatures
+        run: apps/worker/runner/build-images.sh
       - name: Start Hardhat for reorg tests
         run: |
           bun run --cwd apps/contracts node --port 8546 > hardhat-reorg.log 2>&1 &

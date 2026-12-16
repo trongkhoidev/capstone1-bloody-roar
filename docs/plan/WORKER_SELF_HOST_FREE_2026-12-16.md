@@ -41,12 +41,7 @@ Lệnh `start` của web và worker đều đọc `../../.env`.
 3. Build image **ngay trên máy đó** (không kéo image amd64 sang máy ARM):
 
    ```bash
-   docker build -t bloodyroar-test-runner:4 -f apps/worker/runner/Dockerfile apps/worker/runner
-   docker build -t bloodyroar-test-runner-python:4 -f apps/worker/runner/Dockerfile.python apps/worker/runner
-   docker build -t bloodyroar-lint-runner:1 -f apps/worker/runner/Dockerfile.lint apps/worker/runner
-   docker build -t bloodyroar-source-guard:1 -f apps/worker/guard/Dockerfile .
-   mkdir -p .data/clamav && chmod 777 .data/clamav
-   docker run --rm --user 0:0 -v "$PWD/.data/clamav:/var/lib/clamav" --entrypoint freshclam bloodyroar-source-guard:1 --stdout
+   apps/worker/runner/build-images.sh
    ```
 
    Ngày 2026-12-16 đã kiểm registry: `node:22-bookworm-slim`, `python:3.12-slim`, `python:3.12-slim-bookworm`, `oven/bun:1` và `ghcr.io/gitleaks/gitleaks:v8.30.0` đều có bản `linux/arm64`. Không cần sửa Dockerfile.
@@ -75,7 +70,7 @@ RestartSec=30
 WantedBy=multi-user.target
 ```
 
-RUNBOOK yêu cầu chặn egress của container cài dependency tới dải IP nội bộ, loopback và endpoint metadata cloud. Trên Oracle, endpoint metadata là `169.254.169.254`: chặn bằng iptables trên chain `DOCKER-USER`.
+RUNBOOK yêu cầu chặn egress của container cài dependency tới dải IP nội bộ, loopback và endpoint metadata cloud. Trên Oracle, endpoint metadata là `169.254.169.254`: chặn bằng iptables trên chain `DOCKER-USER`. VM Oracle cũng dùng chính địa chỉ này làm DNS, và Docker chép DNS đó cho container; chặn xong thì bước cài dependency không phân giải được tên miền. Đặt `{"dns":["1.1.1.1","8.8.8.8"]}` trong `/etc/docker/daemon.json` rồi `systemctl restart docker` trước khi thêm rule.
 
 ## Cách (a): VM ARM Oracle Cloud Always Free
 

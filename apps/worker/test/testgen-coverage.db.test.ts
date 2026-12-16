@@ -11,7 +11,9 @@ test.skipIf(!enabled)("plans, probes each derived input, verifies in a batch and
   const fixture = await searchFixture();
   try {
     const run = await fixture.queue();
-    const ai = plannerAI(searchPlan());
+    const plan = searchPlan();
+    plan.impact.level = "high";
+    const ai = plannerAI(plan);
     await runTestGeneration(fixture.ctx, ai.complete);
     const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: run.id } });
     expect(result, result.error ?? "").toMatchObject({ status: "DONE", calls: 1, sandboxRuns: 13 });

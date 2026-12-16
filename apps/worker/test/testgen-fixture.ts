@@ -165,13 +165,13 @@ export async function failingOn(fixture: Fixture, name: string, source: string, 
   return cases.filter((row) => run.results.find((item) => item.testCaseId === row.id)?.status === "failed").map((row) => row.criterionRef).sort();
 }
 
-export const capacityTest = (total: number) =>
-  test.skipIf(!dockerTestsEnabled)(`runner capacity: ${total} distinct cases through batches, probes and the confirmation run (capacity only, not planner quality)`, async () => {
+export const capacityTest = (proposed: number, total = Math.min(25, proposed)) =>
+  test.skipIf(!dockerTestsEnabled)(`runner capacity: ${total} of ${proposed} distinct cases through batches, probes and the confirmation run (capacity only, not planner quality)`, async () => {
     const fixture = await bandFixture();
     try {
       const run = await fixture.queue();
       const started = Date.now();
-      await runTestGeneration(fixture.ctx, plannerAI(capacityPlan(total - 1, total === 5 ? "low" : "critical")).complete);
+      await runTestGeneration(fixture.ctx, plannerAI(capacityPlan(proposed - 1, total === 5 ? "low" : "critical")).complete);
       const seconds = Math.round((Date.now() - started) / 1000);
       const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: run.id } });
       const cases = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id } });

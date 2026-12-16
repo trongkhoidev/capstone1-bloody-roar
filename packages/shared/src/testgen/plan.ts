@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AIMessage } from "../ai/model-router";
 import { scanAndMask } from "../ai/scanner";
-import { BugBriefV2, ProbeTarget, sourceFilePaths, targetFiles } from "./brief";
+import { BugBriefV2, ProbeTarget, sourceFilePaths, targetFiles, targetLabel } from "./brief";
 import { canonicalLiteral, canonicalTarget, generateCallTest } from "./call";
 import { acceptanceCriteria, importedFiles, isSourceCode } from "./focus";
 import { completionOutputFailure, literalMatches, parseAIJson, type TestgenFramework } from "./generation";
@@ -18,8 +18,8 @@ export function planCallTest(example: DerivedExample, planId: string, framework:
   return { ...test, testFilePath: test.testFilePath.replace(/(\.test\.[jt]sx?|\.py)$/, (extension) => `_${planId.slice(-6).toLowerCase()}${extension}`) };
 }
 
-export const PLAN_TARGETS = { low: [5, 8], medium: [8, 15], high: [15, 30], critical: [20, 50] } as const;
-export const PLAN_MAX_CASES = 50;
+export const PLAN_TARGETS = { low: [3, 5], medium: [4, 8], high: [8, 15], critical: [12, 25] } as const;
+export const PLAN_MAX_CASES = PLAN_TARGETS.critical[1];
 export const PLAN_BATCH = 10;
 
 const text = (max: number) => z.string().trim().min(3).max(max);
@@ -30,18 +30,32 @@ const obligationId = z.string().regex(/^O-\d{1,2}$/);
 
 const ExpectedSource = z.discriminatedUnion("type", [
   z.object({ type: z.literal("example"), example: z.string().regex(/^EX-[1-8]$/) }).strict(),
-  z.object({ type: z.literal("rule"), quote: text(400), appliesWhen: text(300), derivation: z.string().trim().min(1).max(300).optional() }).strict(),
+  z.object({ type: z.literal("rule"), quote: text(400), appliesWhen: text(300).optional(), derivation: z.string().trim().min(1).max(300).optional() }).strict(),
   z.object({ type: z.literal("open"), question: text(300), readings: z.array(z.object({ expected: z.string().trim().min(1).max(500), because: text(300) }).strict()).min(2).max(3) }).strict(),
 ]);
 
 const boundaryLiteral = z.preprocess(value => typeof value === "number" ? String(value) : value, z.string().min(1).max(100));
 
 const BoundaryContract = z.object({
-  quote: text(400), threshold: boundaryLiteral, units: z.string().trim().min(1).max(80), domain: text(300),
-  comparison: z.enum(["lt", "lte", "gt", "gte", "eq"]), values: z.array(boundaryLiteral).min(1).max(3),
-  representation: text(120), expectedBehavior: text(300), oracleBasis: text(300), wrongBehavior: text(300),
-  clock: z.enum(["not_applicable", "ucyield-internal-v1"]),
+  quote: text(400), threshold: boundaryLiteral, comparison: z.enum(["lt", "lte", "gt", "gte", "eq"]),
+  units: z.string().trim().min(1).max(80).optional(), domain: text(300).optional(),
+  values: z.array(boundaryLiteral).min(1).max(20).optional(),
+  representation: text(120).optional(), expectedBehavior: text(300).optional(),
+  oracleBasis: text(300).optional(), wrongBehavior: text(300).optional(),
+  clock: z.enum(["not_applicable", "ucyield-internal-v1"]).optional(),
 }).strict();
+
+const why = z.string().trim().min(1).max(100);
+const callLabel = z.string().trim().min(1).max(8500);
+const question = z.object({
+  id: z.string().regex(/^Q-[1-9]\d?$/), text: text(300),
+  rows: z.array(z.object({ call: callLabel, proposed: z.string().trim().min(1).max(500) }).strict()).min(1).max(6),
+}).strict();
+const gap = z.object({ obligation: obligationId.optional(), text: text(300) }).strict();
+const gaps = z.union([
+  z.array(text(300)).max(3).transform(items => items.map((text): z.infer<typeof gap> => ({ text }))),
+  z.array(gap).max(20),
+]);
 
 export const PlanCandidate = z.object({
   boundary: BoundaryContract.optional(),
@@ -49,32 +63,37 @@ export const PlanCandidate = z.object({
   seed: z.string().regex(/^EX-[1-8]$/).optional(),
   criterion: z.number().int().min(1).max(20).optional(),
   obligation: obligationId,
-  partition: text(120),
+  why: why.optional(),
+  partition: text(120).optional(),
   kind: z.enum(["bug", "guard"]),
   target: ProbeTarget,
-  condition: text(300),
-  observable: text(200),
+  condition: text(300).optional(),
+  observable: text(200).optional(),
   expected: z.string().trim().min(1).max(500).optional(),
   expectedSource: ExpectedSource,
-  hypothesis: text(300),
+  hypothesis: text(300).optional(),
   fault: z.string().regex(/^F-\d{1,2}$/).optional(),
-  reason: text(300),
+  reason: text(300).optional(),
   technique: Technique,
 }).strict();
 export type PlanCandidate = z.infer<typeof PlanCandidate>;
 
 export const CoveragePlan = z.object({
+  clientSummary: text(400).refine(value => value.split(/(?<=[.!?。！？])\s+|\n+/u).length <= 2, "Use at most two sentences").optional(),
+  cases: z.array(PlanCandidate.pick({ id: true, criterion: true, kind: true, expected: true }).extend({ call: callLabel, why })).max(60).optional(),
+  questions: z.array(question).max(3).optional(),
   behavior: z.object({ summary: text(1000), validInputs: text(600), preconditions: text(600), observable: text(600) }).strict(),
   impact: z.object({ level: Severity, reasons: z.array(text(300)).min(1).max(5), affected: z.array(text(200)).max(8), evidence: z.array(text(300)).max(8), confidence: z.enum(["low", "medium", "high"]) }).strict(),
   obligations: z.array(z.object({ id: obligationId, text: text(300), priority: z.enum(["high", "medium", "low"]), technique: Technique }).strict()).min(1).max(30),
   faults: z.array(z.object({ id: z.string().regex(/^F-\d{1,2}$/), text: text(300) }).strict()).max(40).default([]),
   candidates: z.array(PlanCandidate).max(60),
-  gaps: z.array(z.object({ obligation: obligationId.optional(), text: text(300) }).strict()).max(20),
+  gaps,
   notRead: z.array(z.string().max(300)).max(20).default([]),
   read: z.array(z.string().max(500)).max(8).optional(),
   repairDiagnostics: z.array(z.string().max(1500)).max(3).optional(),
   rejectedCandidates: z.array(z.object({ id: z.string().regex(/^SC-[1-9]\d?$/).optional(), target: ProbeTarget.optional(), reason: z.string().max(1500) }).strict()).max(60).optional(),
 }).strict().superRefine((plan, ctx) => {
+  if ((plan.clientSummary || plan.cases || plan.questions) && plan.gaps.length > 3) ctx.addIssue({ code: "custom", message: "Use at most three gaps" });
   const ids = plan.candidates.map((item) => item.id);
   const known = new Set(plan.obligations.map((item) => item.id));
   if (new Set(ids).size !== ids.length) ctx.addIssue({ code: "custom", message: "Duplicate candidate IDs" });
@@ -96,6 +115,7 @@ export function parseCoveragePlan(reply: string, finishReason?: string | null): 
   if (!parsed.success) return { plan: null, errors: [explain(parsed.error)] };
   const errors: string[] = [];
   const rejectedCandidates = [...(parsed.data.rejectedCandidates ?? [])];
+  const cases: NonNullable<CoveragePlan["cases"]> = [];
   const candidates = parsed.data.candidates.flatMap((candidate, i) => {
     const reject = (reason: string) => {
       const id = candidate && typeof candidate === "object" && "id" in candidate ? PlanCandidate.shape.id.safeParse(candidate.id).data : undefined;
@@ -115,26 +135,51 @@ export function parseCoveragePlan(reply: string, finishReason?: string | null): 
     if (parsed.data.candidates.filter(other => other && typeof other === "object" && "id" in other && other.id === item.data.id).length > 1) {
       return reject(`candidates.${i}.id: Duplicate candidate ID ${item.data.id}`);
     }
+    const summary = parsed.data.cases?.find(row => row.id === item.data.id &&
+      row.call === targetLabel(item.data.target) && row.kind === item.data.kind &&
+      (item.data.expected === undefined || row.expected === item.data.expected));
+    if (summary) {
+      item.data.why ??= summary.why;
+      item.data.criterion ??= summary.criterion;
+      cases.push(summary);
+    }
     return [item.data];
   });
-  const plan = CoveragePlan.safeParse({ ...parsed.data, candidates, rejectedCandidates, gaps: [...parsed.data.gaps, ...errors.map(error => ({ text: error.slice(0, 300) }))].slice(0, 20) });
+  const plan = CoveragePlan.safeParse({ ...parsed.data, candidates, rejectedCandidates, ...(parsed.data.cases && { cases }) });
   return plan.success ? { plan: plan.data, errors } : { plan: null, errors: [...errors, explain(plan.error)] };
 }
 
 export type DecisionStatus = "eligible" | "needs_confirmation" | "needs_info" | "rejected" | "duplicate" | "conflict" | "deferred" | "unsupported";
 export type Decision = {
-  id: string; status: DecisionStatus; provenance?: "confirmed_input" | "reviewed_rule" | "ai_inference"; reason?: string; basis?: "example" | "derived" | "client"; expected?: string; where?: string;
+  id: string; status: DecisionStatus; provenance?: "confirmed_input" | "client_criteria" | "reviewed_rule" | "ai_inference"; reason?: string; basis?: "example" | "derived" | "client"; expected?: string; where?: string;
   question?: string; readings?: { expected: string; because: string }[]; proposed?: string; duplicateOf?: string; detail?: string;
 };
 export type PlanGap = { kind: "UNSUPPORTED_TECHNIQUE" | "UNCOVERED_OBLIGATION" | "OVER_TARGET" | "PLANNER"; text: string; obligation?: string };
 export type PlanReview = {
   severity: z.infer<typeof Severity>; range: [number, number]; seeds: string[]; decisions: Decision[]; selected: string[];
   criteria?: { index: number; text: string; seeds: string[] }[];
-  shortfall: { min: number; found: number; reasons: string[] } | null; gaps: PlanGap[];
+  shortfall: { min: number; found: number } | null; gaps: PlanGap[]; diagnostics?: string[];
 };
 
 const norm = (value: string) => value.toLowerCase().replace(/\s+/g, " ").trim();
 const numerals = (value: string) => new Set(value.match(/\d+(?:\.\d+)?/g) ?? []);
+function quotedPair(quote: string, input: string, expected: string, canonical: (value: string) => string | null) {
+  const number = /^-?\d+(?:\.\d+)?$/;
+  if (!number.test(input) || !number.test(expected)) return null;
+  for (const clause of quote.split(/[,;]|\.\s/)) {
+    const tokens = clause.match(/(?<![\w.])-?\d+(?:\.\d+)?(?!\w|\.\d)/g) ?? [];
+    const result = tokens.pop();
+    if (!result || canonical(result) !== expected || /[<>≤≥]|\b(?:below|under|above|over|less|more|least|most|fewer|up to)\b|dưới|trên|trở lên|trở xuống|ít nhất|tối đa|tối thiểu/i.test(clause)) continue;
+    const range = /(-?\d+(?:\.\d+)?)\s*[–—-]\s*(-?\d+(?:\.\d+)?)/.exec(clause);
+    if (range) {
+      const lower = canonical(range[1]!);
+      const upper = canonical(range[2]!);
+      if (tokens.length >= 2 && lower && upper && (input === lower || input === upper)) return [lower, upper];
+    } else if (tokens.some(value => canonical(value) === input)) return [input];
+  }
+  return null;
+}
+
 const rank = { high: 0, medium: 1, low: 2 };
 
 export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmations = {} }: {
@@ -148,6 +193,7 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
   const searchable = texts.map((item) => ({ where: item.where, text: norm(item.text) }));
   const seedKey = (call: ProbeTarget) => JSON.stringify(canonicalTarget(call, framework, fileTree));
   const decisions = new Map<string, Decision>();
+  const lookupRanges = new Map<string, { keys: string[]; lower: number; width: number }>();
 
   const decide = (item: PlanCandidate): Decision => {
     const out = (status: DecisionStatus, extra: Partial<Decision> = {}): Decision => ({ id: item.id, status, provenance: "ai_inference", ...extra });
@@ -165,9 +211,9 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
     const boundary = item.boundary;
     const boundaryGap = !boundary ? null
       : !searchable.some(entry => entry.text.includes(norm(boundary.quote))) ? "BOUNDARY_SOURCE_UNVERIFIED"
-      : !norm(boundary.quote).includes(norm(boundary.threshold)) || !norm(boundary.quote).includes(norm(boundary.units)) ? "BOUNDARY_UNITS_UNBOUND"
-      : boundary.clock !== "not_applicable" && (!("profile" in target) || target.profile !== boundary.clock) ? "BOUNDARY_CLOCK_REQUIRED"
-      : ["lt", "gt"].includes(boundary.comparison) && /inclusive/i.test(boundary.expectedBehavior) || ["lte", "gte"].includes(boundary.comparison) && /exclusive/i.test(boundary.expectedBehavior) ? "BOUNDARY_CONTRADICTION"
+      : !norm(boundary.quote).includes(norm(boundary.threshold)) || (boundary.units && !norm(boundary.quote).includes(norm(boundary.units))) ? "BOUNDARY_UNITS_UNBOUND"
+      : boundary.clock && boundary.clock !== "not_applicable" && (!("profile" in target) || target.profile !== boundary.clock) ? "BOUNDARY_CLOCK_REQUIRED"
+      : ["lt", "gt"].includes(boundary.comparison) && /inclusive/i.test(boundary.expectedBehavior ?? "") || ["lte", "gte"].includes(boundary.comparison) && /exclusive/i.test(boundary.expectedBehavior ?? "") ? "BOUNDARY_CONTRADICTION"
       : null;
     if (boundaryGap) return confirmed ? client() : out("needs_info", { reason: boundaryGap, ...(proposed !== null && { proposed }) });
     if (proposed === null) return confirmed ? client() : out("rejected", { reason: item.expected === undefined ? "NO_EXPECTED" : "EXPECTED_INVALID" });
@@ -182,9 +228,24 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
     const found = searchable.find((entry) => entry.text.includes(quote));
     if (!found) return out("rejected", { reason: "QUOTE_NOT_FOUND" });
     const pending = (reason: string) => confirmed ? client({ where: found.where }) : out("needs_confirmation", { reason, proposed, where: found.where });
-    if (!source.derivation) return pending("NO_DERIVATION");
     const allowed = new Set(["0", "1", ...numerals(source.quote)]);
-    if (derivationConstants(source.derivation).some((constant) => !allowed.has(constant))) return pending("DERIVATION_UNBOUND");
+    if (source.derivation && derivationConstants(source.derivation).some(constant => !allowed.has(constant))) return pending("DERIVATION_UNBOUND");
+    const criterion = texts.find(entry => /^criterion \d+$/.test(entry.where) &&
+      (!item.criterion || entry.where === `criterion ${item.criterion}`) && entry.text.trim() === source.quote);
+    const named = criterion && "args" in target && target.args.slice(1).every(arg => !/^["'].*["']$/.test(arg) || norm(criterion.text).includes(norm(arg.slice(1, -1))));
+    if (criterion && named && "args" in target && target.args[0]) {
+      const inputs = quotedPair(source.quote, target.args[0], proposed, canonical);
+      if (inputs) {
+        if (confirmed) return client({ where: criterion.where });
+        if (inputs.length > 1) {
+          const lower = Number(inputs[0]);
+          const keys = inputs.map(input => JSON.stringify({ ...target, args: [input, ...target.args.slice(1)] }));
+          lookupRanges.set(item.id, { keys, lower, width: Number(inputs[1]) - lower });
+        }
+        return out("eligible", { basis: "client", provenance: "client_criteria", expected: proposed, where: criterion.where });
+      }
+    }
+    if (!source.derivation) return pending("NO_DERIVATION");
     let computed: string;
     try {
       computed = derivedLiteral(evaluateDerivation(source.derivation, "body" in target ? [] : target.args), python);
@@ -200,7 +261,18 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
     if (reviewed) return confirmed ? client({ where: found.where }) : out("eligible", { basis: "derived", provenance: "reviewed_rule", expected: proposed, where: found.where, detail: source.derivation });
     return pending("DERIVATION_REQUIRES_REVIEW");
   };
-  for (const item of plan.candidates) decisions.set(item.id, decide(item));
+  let waiting = 0;
+  for (const item of plan.candidates) {
+    const decision = decide(item);
+    if (decision.status === "needs_info" || decision.status === "needs_confirmation") {
+      waiting++;
+      if (waiting > 5) {
+        decisions.set(item.id, { id: item.id, status: "deferred", reason: "asked in the next round" });
+        continue;
+      }
+    }
+    decisions.set(item.id, decision);
+  }
 
   const groups = new Map<string, { id: string; expected: string }[]>();
   for (const seed of brief.examples) groups.set(seedKey(seed.call), [{ id: seed.id, expected: canonicalLiteral(seed.expected, framework) }]);
@@ -217,10 +289,21 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
     if (earlier?.status === "eligible") Object.assign(earlier, { status: "conflict", reason: "CONFLICTING_EXPECTED", duplicateOf: item.id });
   }
 
+  for (const [id, { keys }] of lookupRanges) {
+    const decision = decisions.get(id)!;
+    if (decision.status !== "eligible") continue;
+    const matches = keys.flatMap(key => groups.get(key) ?? []).filter(member => same(member.expected, decision.expected!));
+    const representative = matches.find(member => member.id.startsWith("EX-")) ??
+      matches.find(member => decisions.get(member.id)?.status === "eligible");
+    if (representative && representative.id !== id) {
+      Object.assign(decision, { status: "duplicate", reason: "SAME_PARTITION", duplicateOf: representative.id });
+    }
+  }
+
   const order = (a: PlanCandidate, b: PlanCandidate) => priority.get(a.obligation)! - priority.get(b.obligation)! || index.get(a.id)! - index.get(b.id)!;
   const seen = new Map<string, string>();
   for (const item of eligible().sort(order)) {
-    const key = [item.obligation, norm(item.partition), item.fault ?? norm(item.hypothesis), norm(item.observable)].join("|");
+    const key = [item.obligation, norm(item.partition ?? item.why ?? targetLabel(item.target)), item.fault ?? norm(item.hypothesis ?? ""), norm(item.observable ?? "")].join("|");
     const first = seen.get(key);
     if (first) Object.assign(decisions.get(item.id)!, { status: "duplicate", reason: "SAME_PARTITION", duplicateOf: first });
     else seen.set(key, item.id);
@@ -230,22 +313,39 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
   const limit = Math.max(0, Math.min(range[1], PLAN_MAX_CASES) - brief.examples.length);
   const pool = eligible().sort(order);
   const chosen = new Set<string>();
-  for (const obligation of [...plan.obligations].sort((a, b) => rank[a.priority] - rank[b.priority])) {
+  const guard = pool.find(item => item.kind === "guard");
+  if (limit && guard && !brief.examples.some(example => example.kind === "guard")) chosen.add(guard.id);
+  const representatives = plan.obligations.flatMap(obligation => {
     const options = pool.filter((item) => item.obligation === obligation.id);
     const best = options.find((item) => item.kind === "bug") ?? options[0];
-    if (best && chosen.size < limit) chosen.add(best.id);
-  }
+    return best ? [best] : [];
+  });
+  const rankRanges = representatives.length > limit && representatives.every(item => lookupRanges.has(item.id));
+  representatives.sort((a, b) => {
+    const byPriority = priority.get(a.obligation)! - priority.get(b.obligation)!;
+    if (byPriority || !rankRanges) return byPriority;
+    const first = lookupRanges.get(a.id)!;
+    const second = lookupRanges.get(b.id)!;
+    return first.width - second.width || first.lower - second.lower;
+  });
+  for (const item of representatives) if (chosen.size < limit) chosen.add(item.id);
   for (const item of pool) if (chosen.size < limit) chosen.add(item.id);
   for (const item of pool) if (!chosen.has(item.id)) Object.assign(decisions.get(item.id)!, { status: "deferred", reason: "OVER_TARGET" });
   const selected = pool.filter((item) => chosen.has(item.id)).map((item) => item.id);
 
   const gaps: PlanGap[] = [
     ...plan.candidates.filter((item) => decisions.get(item.id)!.status === "unsupported").map((item) => ({ kind: "UNSUPPORTED_TECHNIQUE" as const, text: `${item.id}: ${item.technique} testing needs a runner that can express it`, obligation: item.obligation })),
-    ...(plan.repairDiagnostics ?? []).map(text => ({ kind: "PLANNER" as const, text })),
-    ...plan.candidates.filter(item => item.technique === "boundary" && !item.boundary).map(item => ({ kind: "PLANNER" as const, text: `${item.id}: boundary threshold, units, domain and comparison were not supplied; intended boundary coverage is unreviewed` })),
-    ...(plan.rejectedCandidates ?? []).map((item) => ({ kind: "PLANNER" as const, text: `${item.id ?? "Unidentified candidate"}: ${item.reason}` })),
-    ...plan.gaps.map((gap) => ({ kind: "PLANNER" as const, text: gap.text, ...(gap.obligation && { obligation: gap.obligation }) })),
   ];
+  const diagnostics = new Set([
+    ...(plan.repairDiagnostics ?? []),
+    ...plan.candidates.filter(item => item.technique === "boundary" && !item.boundary).map(item => `${item.id}: boundary threshold and comparison were not supplied`),
+    ...(plan.rejectedCandidates ?? []).map(item => `${item.id ?? "Unidentified candidate"}: ${item.reason}`),
+  ]);
+  for (const gap of plan.gaps) {
+    if (/^(?:SC-\d+: |Unidentified candidate: )?(?:candidates\.|OUTPUT_|Repair |REPAIR_)/.test(gap.text)) {
+      if (![...diagnostics].some(message => message.includes(gap.text))) diagnostics.add(gap.text);
+    } else gaps.push({ kind: "PLANNER", text: gap.text, ...(gap.obligation && { obligation: gap.obligation }) });
+  }
   const pending = new Set(plan.candidates.filter((item) => ["needs_info", "needs_confirmation", "conflict"].includes(decisions.get(item.id)!.status)).map((item) => item.obligation));
   const covered = new Set(plan.candidates.filter((item) => chosen.has(item.id)).map((item) => item.obligation));
   for (const obligation of plan.obligations) if (!covered.has(obligation.id) && !pending.has(obligation.id)) gaps.push({ kind: "UNCOVERED_OBLIGATION", text: `${obligation.id}: ${obligation.text}`, obligation: obligation.id });
@@ -255,8 +355,8 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
   const found = brief.examples.length + selected.length;
   return {
     severity: plan.impact.level, range, seeds: brief.examples.map((example) => example.id),
-    criteria: texts.filter((item) => /^criterion \d+$/.test(item.where)).map((item) => ({ index: Number(item.where.slice(10)), text: item.text, seeds: brief.examples.filter((example) => example.criterion === Number(item.where.slice(10))).map((example) => example.id) })), decisions: plan.candidates.map((item) => decisions.get(item.id)!), selected, gaps,
-    shortfall: found < range[0] ? { min: range[0], found, reasons: plan.gaps.length ? plan.gaps.map((gap) => gap.text) : ["The planner found no further cases grounded in the brief"] } : null,
+    criteria: texts.filter((item) => /^criterion \d+$/.test(item.where)).map((item) => ({ index: Number(item.where.slice(10)), text: item.text, seeds: brief.examples.filter((example) => example.criterion === Number(item.where.slice(10))).map((example) => example.id) })), decisions: plan.candidates.map((item) => decisions.get(item.id)!), selected, gaps, diagnostics: [...diagnostics],
+    shortfall: found < range[0] ? { min: range[0], found } : null,
   };
 }
 
@@ -287,7 +387,7 @@ export function coverageReport(plan: CoveragePlan, review: PlanReview, outcomes:
     needsInfo: new Set([...review.decisions.filter((item) => ["needs_info", "needs_confirmation", "conflict"].includes(item.status)).map((item) => item.id), ...ids.filter((id) => outcomes[id] === "needs_info")]).size,
     measuredBlockers: ids.filter((id) => outcomes[id] === "needs_info"),
     uncovered: plan.obligations.filter((item) => !coveredObligations.has(item.id)).sort((a, b) => rank[a.priority] - rank[b.priority]),
-    gaps: review.gaps, shortfall: review.shortfall, read: plan.read ?? [], notRead: plan.notRead,
+    gaps: review.gaps, diagnostics: review.diagnostics ?? [], shortfall: review.shortfall, read: plan.read ?? [], notRead: plan.notRead,
   };
 }
 
@@ -314,27 +414,30 @@ Work in this order and fill the json fields accordingly:
 1. behavior: the public behaviour of the code, its valid input domain, preconditions, and the observable result or state.
 2. impact: how bad a wrong result is, the affected components, and the evidence from the issue or code. level is low, medium, high or critical. confidence is how sure you are about the analysis; it is separate from the level. Name what you could not read in notRead.
 3. obligations: concrete things to test, such as "with two records that share a key the first one in confirmed order is returned". Never use generic labels such as "edge case". Give each a priority.
-4. Choose techniques per problem. Algorithms: equivalence partitions, values just below, at and just above a real boundary, empty, singleton, duplicates, order, tie-breaks only when the brief defines them. Business rules: decision tables for interacting conditions, state before and after, roles, retries, rounding when relevant. Do not test input outside the contract unless the brief says how it must behave. Never build the Cartesian product of all variables.
+4. Choose techniques per problem. Algorithms: equivalence partitions, empty, singleton, duplicates, order, tie-breaks only when the brief defines them. Business rules: decision tables for interacting conditions, state before and after, roles, retries, rounding when relevant. Do not test input outside the contract unless the brief says how it must behave. Never build the Cartesian product of all variables.
 For both obligations and candidates, technique must be one of: ${Technique.options.join(", ")}. Use these exact enum values, never prose labels such as "equivalence partitions" or "boundary values".
-5. candidates: propose cases, then keep a small set that covers the high-priority obligations first. Keep both cases that reproduce the bug (kind "bug", the current code returns a wrong value) and guards that protect behaviour a fix could break (kind "guard", the current code is already right). Add a second input from the same partition only if it protects another boundary, interaction, observable or a specific wrong handling; say which in "hypothesis".
-Target counts: low 5-8, medium 8-15, high 15-30, critical 20-50 cases in total including the brief examples; never more than 50. Try to find at least 5 valuable cases. If you can ground only 3, return 3 and explain the gaps in "gaps". Never repeat an input only to reach a count.
+5. Pick the fewest cases that tell a correct fix from a wrong one. Stop when another case would not catch a new wrong fix.
+Target counts: ${Object.entries(PLAN_TARGETS).map(([level, range]) => level + " " + range.join("-")).join(", ")} cases in total including brief examples. Never repeat a brief input or pad to reach the minimum. Prioritize changed rules and keep at least one unchanged guard.
+For a lookup table or ranges, test each changed range once at its lower edge, plus one unchanged range as a guard. Never one case per value. Use technique "partition" for table rows such as 4–5 → 2.5. Copy the ENTIRE matching acceptance criterion verbatim into expectedSource.quote, including all ranges on that line. For direct lookups expectedSource must have exactly {"type":"rule","quote":"<whole criterion>"} with no derivation. An isolated grading table correction is medium impact. Count EX examples toward the limit and skip ranges they already test.
+Use technique "boundary" only for an explicit threshold AND comparison in the criteria. Include boundary:{quote,threshold,comparison:"lt"|"lte"|"gt"|"gte"|"eq"} and units or clock only if specified. Never infer precision, tolerance or inclusive semantics.
 
-For technique boundary, include boundary:{quote,threshold,units,domain,comparison:"lt"|"lte"|"gt"|"gte"|"eq",values:[chosen source literals],representation,expectedBehavior,oracleBasis,wrongBehavior,clock:"not_applicable"|"ucyield-internal-v1"}. Quote the authoritative threshold and units. Never infer precision, tolerance, invalid-input handling or inclusive semantics. Missing contract details require client review. This metadata is a planning audit, not measured coverage.
-
-Each candidate: id SC-1, SC-2... (unique), obligation (O-n), partition (the equivalence class), kind, target, condition, observable, expected (a single literal), expectedSource, hypothesis (the specific wrong behaviour this case tells apart), fault (an F-n id from the plan's "faults" list: list each distinct wrong behaviour once as {"id":"F-1","text":"..."} and give two cases the same id only when they catch that same wrong behaviour), reason (why it belongs in the suite), technique. "seed" names a brief example EX-n it extends and "criterion" its acceptance criterion number, when there is one.
+Write clientSummary, why and questions in the language of the issue text. Use the same language for gaps. Summarize the bug in one short sentence (aim for 120 characters). Leave test counts and outcomes to the server.
+Each cases entry: {"id":"SC-1","criterion":1,"kind":"bug","call":"fn(4)","expected":"2.5","why":"short purpose"}. Use unique SC-n ids. kind is bug for a wrong current result or guard for correct behavior. why is at most 100 characters. Use the original criterion number when available.
+For each case include a matching technical candidate with the same id, criterion, kind and expected, plus obligation (O-n), target, expectedSource, technique and optional fault (F-n from faults), seed (EX-n) or boundary. Omit partition, condition, observable, hypothesis and reason from candidates. List each distinct fault once.
+Group uncertain expected results by rule in questions, never ask one question per value. At most 3 questions, 1-6 rows each. Each row must match a candidate call and proposed literal exactly. Use fn(arg1, arg2) or the scenario title as call. Return [] if nothing needs clarification.
 target is either {"file":"src/x.ts","export":"fn","args":["[1,2]","2"]} (each arg one source literal in the project language) or a scenario {"title":"...","imports":[{"file":"src/x.ts","names":["fn"]}],"body":"... return value"} when state must be built first. Use only files and exports from <repository_content>.
 expected must be a JSON string containing a source literal, for example "True" for a Python boolean or "30" for a number. Scenario title is at most 120 characters; use at most 4 imports with at most 8 names each. Body is at most 2000 characters and 40 lines, returns the relevant value, and contains no import, require, file, network, process or environment access. Declare snapshot imports in imports using exact file paths. If a renderer, clock or external fixture is missing, report a gap instead of an import-only test.
 expectedSource, in this order of preference:
-- {"type":"rule","quote":"<text copied verbatim from the brief description or expected result>","appliesWhen":"<why the quote applies to this input>","derivation":"<expression>"}. The derivation is checked arithmetically by the server, but remains an AI inference requiring client review even if every seed agrees. It may use numbers, strings, [lists], + - * / %, parentheses, $1 $2 for the target's own arguments, and floor ceil trunc abs min max sum len indexOf lastIndexOf count includes eq lt lte gt gte if(condition, then, else). Write the formula for the whole function so it also reproduces every confirmed example of that function: a formula that disagrees with a confirmed example is sent to the client instead of being trusted. Every other number in it must appear in the quote. Omit derivation when the result cannot be computed that way; the client then confirms the value.
+- {"type":"rule","quote":"<text copied verbatim from the acceptance criterion, brief description or expected result>","derivation":"<expression>"}. The derivation is checked arithmetically by the server, but remains an AI inference requiring client review even if every seed agrees. It may use numbers, strings, [lists], + - * / %, parentheses, $1 $2 for the target's own arguments, and floor ceil trunc abs min max sum len indexOf lastIndexOf count includes eq lt lte gt gte if(condition, then, else). Write the formula for the whole function so it also reproduces every confirmed example of that function: a formula that disagrees with a confirmed example is sent to the client instead of being trusted. Every other number in it must appear in the quote. Omit derivation when the result cannot be computed that way; the client confirms values not already stated for this input in a criterion.
 - {"type":"example","example":"EX-n"} only for the exact input of that example.
-- {"type":"open","question":"...","readings":[{"expected":"...","because":"..."},{"expected":"...","because":"..."}]} when two readings of the brief give different expected values. Omit expected.
+- {"type":"open","question":"...","readings":[{"expected":"...","because":"..."},{"expected":"...","because":"..."}]} when two readings of the brief give different expected values. Omit expected for an open question and propose one of its readings.
 The current output of the code is never a source for expected. Do not use property-based, metamorphic or differential techniques unless you must; the runner cannot run them and they are reported as gaps.
 
 Reply with json only:
-Schema limits: behavior.summary at most 1000 characters, behavior.validInputs/preconditions/observable 600; impact.reasons 300 each, affected/evidence 200 each. obligations[].text, faults[].text, candidates[].condition/hypothesis/reason and gaps[].text: at most 300 characters. candidates[].partition 120, observable 200, expected 500. notRead entries at most 300 characters each. At most 30 obligations, 40 faults, 20 gaps and 20 notRead entries. Keep prose concise and preserve these limits during repair.
-{"behavior":{"summary":"","validInputs":"","preconditions":"","observable":""},"impact":{"level":"medium","reasons":[""],"affected":[""],"evidence":[""],"confidence":"medium"},"obligations":[{"id":"O-1","text":"","priority":"high","technique":"duplicate"}],"faults":[{"id":"F-1","text":"..."}],"candidates":[],"gaps":[{"obligation":"O-1","text":""}],"notRead":[""]}`;
+Schema limits: behavior.summary at most 1000 characters, behavior.validInputs/preconditions/observable 600; impact.reasons 300 each, affected/evidence 200 each. obligations[].text, faults[].text and gaps[].text: at most 300 characters. expected 500. At most 30 obligations, 40 faults, 3 client-facing gaps (plain strings only) and 20 notRead entries. Keep these limits during repair.
+{"clientSummary":"...","behavior":{"summary":"","validInputs":"","preconditions":"","observable":""},"impact":{"level":"medium","reasons":[""],"affected":[""],"evidence":[""],"confidence":"medium"},"obligations":[{"id":"O-1","text":"","priority":"high","technique":"partition"}],"faults":[{"id":"F-1","text":"..."}],"cases":[],"candidates":[],"questions":[{"id":"Q-1","text":"...","rows":[{"call":"fn(4)","proposed":"2.5"}]}],"gaps":[],"notRead":[]}`;
 
-export const PLAN_MESSAGE = "Task: PLAN. Produce the coverage plan for the confirmed brief. Reply with json only.";
+export const PLAN_MESSAGE = "Task: PLAN. Return only additional candidates beyond the confirmed examples. Check your total against the severity limit. Reply with json only.";
 
 export function buildPlanMessages({ context, brief, issue, framework }: { context: string; brief: BugBriefV2; issue: { title: string; description: string }; framework: TestgenFramework }): AIMessage[] {
   const mask = (value: string) => scanAndMask(value).content;

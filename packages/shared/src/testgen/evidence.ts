@@ -60,6 +60,12 @@ export function hasStableEvidence(test: {
 export const savedTemplate = z.object({ templateVersion: z.literal("legacy-generated-v1"), briefHash: z.string(), sourceSha256: z.string(), template: GeneratedTests.shape.cases.element });
 const budgetEvidence = stableEvidence.omit({ confirmation: true }).extend({ rerun: z.literal("budget") });
 
+function trustedPlanValue(plan?: { basis?: string; provenance?: string }) {
+  return plan?.provenance === "confirmed_input" && (plan.basis === "client" || plan.basis === "example") ||
+    plan?.provenance === "client_criteria" && plan.basis === "client" ||
+    plan?.provenance === "reviewed_rule" && plan.basis === "derived";
+}
+
 export function rebuildBudgetTest(test: Parameters<typeof hasStableEvidence>[0] & { isApproved: boolean; source: string | null }, issue: {
   briefHash: string | null; brief: unknown; testPlan?: { id: string; plan: unknown } | null; sourceSnapshot: { status: string; sha256: string | null; framework: TestgenFramework | null; fileTree: unknown } | null;
 }) {
@@ -79,7 +85,7 @@ export function rebuildBudgetTest(test: Parameters<typeof hasStableEvidence>[0] 
     const example = stored ? (stored.success ? stored.data : undefined) : brief.data.examples.find(item => item.id === e.exampleId);
     if (e.templateVersion === "legacy-generated-v1" || (stored && example?.id !== e.exampleId) || !example || example.probeId !== e.probeId || example.kind !== e.kind) return null;
     const saved = test.validation as { planId?: unknown; plan?: { basis?: string; provenance?: string } };
-    if (stored && (!(saved.plan?.provenance === "confirmed_input" && ["client", "example"].includes(saved.plan?.basis ?? "") || saved.plan?.provenance === "reviewed_rule" && saved.plan?.basis === "derived"))) return null;
+    if (stored && (!trustedPlanValue(saved.plan))) return null;
     const planId = saved.planId;
     if (stored && (!issue.testPlan || issue.testPlan.id !== planId || (test.validation as { planSha256?: string }).planSha256 !== planContentHash(issue.testPlan.plan))) return null;
     try { template = stored ? planCallTest(example as DerivedExample, String(planId), source.framework, source.fileTree) : generateCallTest(example, source.framework, source.fileTree); } catch { return null; }
@@ -103,7 +109,7 @@ export function testApprovalEligible(test: Parameters<typeof hasStableEvidence>[
   if ("version" in brief.data && checkCallBrief(brief.data, source).errors.length) return false;
   const validation = test.validation as { templateVersion: string; example?: unknown; planId?: string; planSha256?: string; plan?: { basis?: string; provenance?: string } };
   if (validation.templateVersion === "plan-v1") {
-    if (!(validation.plan?.provenance === "confirmed_input" && ["client", "example"].includes(validation.plan?.basis ?? "") || validation.plan?.provenance === "reviewed_rule" && validation.plan?.basis === "derived")) return false;
+    if (!trustedPlanValue(validation.plan)) return false;
     if (!issue.testPlan || validation.planId !== issue.testPlan.id || validation.planSha256 !== planContentHash(issue.testPlan.plan)) return false;
     const example = DerivedExample.safeParse(validation.example);
     if (!example.success || literalTypesDiffer(example.data.actual, example.data.expected, source.framework)) return false;

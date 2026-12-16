@@ -1,11 +1,35 @@
 import { expect, test } from "bun:test";
 import { prisma } from "@bloody-roar/database";
-import { hasStableEvidence } from "@bloody-roar/shared/testgen";
+import { hasStableEvidence, testApprovalEligible } from "@bloody-roar/shared/testgen";
 import { runTestGeneration } from "../src/jobs/testgen";
-import { bandDescription, capacityPlan, feeDescription, feePlan } from "./testgen-plan-fixtures";
-import { bandFixture, casesOf, feeFixture, plannerAI, refs } from "./testgen-fixture";
+import { bandDescription, bandFile, bandSeed, bandSources, capacityPlan, feeDescription, feePlan } from "./testgen-plan-fixtures";
+import { bandFixture, casesOf, coverageFixture, feeFixture, plannerAI, refs } from "./testgen-fixture";
 
 const enabled = Boolean(process.env.TEST_DATABASE_URL && process.env.DOCKER_TESTS);
+
+test.skipIf(!enabled)("a quoted range that already returns the stated value becomes a verified guard", async () => {
+  const quote = "8–10 points return 7";
+  const fixture = await coverageFixture({
+    files: { [bandFile]: bandSources.baseline }, seeds: [bandSeed],
+    description: `${bandDescription}\n### Acceptance criteria\n- ${quote}`,
+  });
+  try {
+    const plan = capacityPlan(1, "low");
+    const { id, obligation, target, expected } = plan.candidates[0]!;
+    plan.candidates = [{
+      id, obligation, target, expected, criterion: 1, kind: "bug", technique: "partition",
+      why: "Lower edge of the score range", expectedSource: { type: "rule", quote },
+    }];
+    const run = await fixture.queue();
+    await runTestGeneration(fixture.ctx, plannerAI(plan).complete);
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(result.status, result.error ?? JSON.stringify(result.examples)).toBe("DONE");
+    const issue = await prisma.issue.findUniqueOrThrow({ where: { id: fixture.issue.id }, include: { testPlan: true, sourceSnapshot: true } });
+    const guard = (await casesOf(fixture)).find(row => row.criterionRef === id);
+    expect(guard).toMatchObject({ expectBaseFail: false, validation: { plan: { provenance: "client_criteria" }, kind: "guard" } });
+    expect(testApprovalEligible(guard!, issue)).toBe(true);
+  } finally { await fixture.cleanup(); }
+}, 300_000);
 
 test.skipIf(!enabled)("two runs racing on one issue leave exactly one case per candidate", async () => {
   const fixture = await bandFixture();
@@ -65,6 +89,7 @@ test.skipIf(!enabled)("a client answer that pushes a case out of the selection r
   const fixture = await bandFixture();
   try {
     const plan = capacityPlan(8, "low");
+    plan.impact.level = "medium";
     plan.obligations[7]!.priority = "high";
     const last = plan.candidates[7]!;
     last.expected = undefined;

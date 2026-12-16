@@ -32,7 +32,7 @@ it("illustrates posting a bounty and submitting work", async () => {
   session.user = null;
   render(await GuidePage());
   expect(screen.getAllByRole("figure").length).toBeGreaterThanOrEqual(4);
-  expect(screen.getByRole("figure", { name: /step 1 of post a bounty/i })).toBeInTheDocument();
+  expect(screen.getByRole("figure", { name: /post a bounty, step 1/i })).toBeInTheDocument();
   expect(screen.getByRole("figure", { name: /submit your delivery/i })).toBeInTheDocument();
 });
 

@@ -2884,8 +2884,26 @@ select.inp {
 }
 
 .g-spot {
+  position: relative;
   border-radius: 8px;
   transition: opacity 0.2s ease, box-shadow 0.2s ease;
+}
+
+.g-pin {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 1;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--surface);
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--bg);
 }
 
 .g-sec[data-lit] .g-spot:not(.g-lit) { opacity: 0.35; }
@@ -3023,3 +3041,27 @@ select.inp {
 }
 
 .g-hero .g-fig { margin-top: 28px; }
+
+.g-list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.g-list li {
+  position: relative;
+  padding-left: 18px;
+}
+
+.g-list li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.7em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand);
+}

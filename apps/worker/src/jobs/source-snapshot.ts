@@ -178,10 +178,10 @@ export const sourceSnapshotJob: Job = {
       await chmod(temp, 0o777);
       await mkdir(work);
       if (snapshot.storagePath && snapshot.sha256) {
+        commitSha = snapshot.commitSha;
         const bytes = await readFile(snapshot.storagePath);
         if (createHash("sha256").update(bytes).digest("hex") !== snapshot.sha256) throw new Error("Source checksum mismatch");
         await extractArchive(snapshot.storagePath, work);
-        commitSha = snapshot.commitSha;
       } else if (snapshot.repoUrl) {
         if (!validSourceRepo(snapshot.repoUrl)) throw new Error("Invalid GitHub URL");
         commitSha = await resolveSourceRef(snapshot.repoUrl, snapshot.ref || "HEAD", run);

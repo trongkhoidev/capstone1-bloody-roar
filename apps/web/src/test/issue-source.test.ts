@@ -56,6 +56,13 @@ describe("snapshot file tree", () => {
   });
 });
 
+it.each(["https://github.com/example/project.git", "https://github.com/example/project/", " https://github.com/example/project.git "])("stores %j as the canonical repository URL", async (repoUrl) => {
+  const db = database();
+  const result = await execute(`mutation($repoUrl: String) { setIssueSource(issueId: "issue", repoUrl: $repoUrl) { status } }`, { user: owner, db }, { repoUrl });
+  expect(result.errors).toBeUndefined();
+  expect(db.tx.sourceSnapshot.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ repoUrl: "https://github.com/example/project" }) }));
+});
+
 it("returns the active source attempt for duplicate requests without invalidating terms", async () => {
   const db = database();
   Object.assign(await db.sourceSnapshot.findUnique(), { status: "PROCESSING", repoUrl: "https://github.com/example/project", ref: "HEAD", attempt: 2 });

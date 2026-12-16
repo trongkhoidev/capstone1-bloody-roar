@@ -34,6 +34,8 @@ type CreateResponse = { createIssue: { id: string; title: string; status: string
 const UPDATE_ISSUE = `mutation UpdateIssue($input: UpdateIssueInput!) { updateIssue(input: $input) { id } }`;
 const CHECK_SCOPE = `mutation CheckIssueScope($issueId: String!) { checkIssueScope(issueId: $issueId) { status ambiguities openQuestions difficulty } }`;
 const DRAFT_CRITERIA = `mutation DraftCriteria($issueId: String!, $hint: String) { generateTestCases(issueId: $issueId, hint: $hint) { id } }`;
+const DRAFT_IMAGES = `query DraftImages($id: ID!) { issue(id: $id) { attachments { id fileName fileUrl } } }`;
+const DETACH_IMAGE = `mutation DetachIssueImage($issue: ID!, $attachment: ID!) { detachIssueImage(issueId: $issue, attachmentId: $attachment) }`;
 const PUBLISH_ISSUE = `mutation PublishIssue($id: ID!) { publishIssue(id: $id) { id } }`;
 type ScopeCheck = { status: "OK" | "AI_UNAVAILABLE"; ambiguities: string[]; openQuestions: string[]; difficulty: string | null };
 export const draftStorageKey = (userId: string) => `bloody-roar:new-bounty:${userId}`;
@@ -54,10 +56,11 @@ const CATEGORY_NAMES: Record<(typeof ISSUE_CATEGORIES)[number], string> = {
 
 export function CreateIssueForm() {
   const userId = useAuthStore((state) => state.user?.id);
-  return <IssueWizard key={userId ?? "guest"} />;
+  const [fresh, setFresh] = useState(0);
+  return <IssueWizard key={`${userId ?? "guest"}:${fresh}`} onDiscard={() => setFresh((n) => n + 1)} />;
 }
 
-function IssueWizard() {
+function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
@@ -82,6 +85,7 @@ function IssueWizard() {
   const [loadingTokens, setLoadingTokens] = useState(true);
   const [saving, setSaving] = useState(false);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
+  const [savedImages, setSavedImages] = useState<Array<{ id: string; fileName: string; fileUrl: string }>>([]);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [step, setStep] = useState(1);
   const [savedInput, setSavedInput] = useState<string | null>(null);
@@ -100,6 +104,7 @@ function IssueWizard() {
   const previews = useMemo(() => imageFiles.map((file) => URL.createObjectURL(file)), [imageFiles]);
   useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
   const [, setError] = useToastState("error");
+  const [imageError, setImageError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const criteriaLines = criteria.split("\n").map((line) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "")).filter(Boolean);
   const descriptionHasCriteria = acceptanceCriteria(description).length > 0;
@@ -163,6 +168,7 @@ function IssueWizard() {
         if (typeof saved.draftId === "string") setCreatedId(saved.draftId);
         if (typeof saved.savedInput === "string") setSavedInput(saved.savedInput);
         if (typeof saved.hint === "string") setHint(saved.hint.slice(0, MAX_HINT));
+        if (typeof saved.draftId === "string" && (saved.step === 2 || saved.step === 3)) setStep(saved.step);
       }
     } catch {
       window.localStorage.removeItem(storageKey);
@@ -173,17 +179,20 @@ function IssueWizard() {
   useEffect(() => {
     if (!restored || !storageKey) return;
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify({ title, description, criteria, category, amount, skills, difficulty, timeEstimate, deadline, githubRepo, draftId: createdId, savedInput, hint }));
+      window.localStorage.setItem(storageKey, JSON.stringify({ title, description, criteria, category, amount, skills, difficulty, timeEstimate, deadline, githubRepo, draftId: createdId, savedInput, hint, step }));
     } catch {
       return;
     }
-  }, [restored, storageKey, title, description, criteria, category, amount, skills, difficulty, timeEstimate, deadline, githubRepo, createdId, savedInput, hint]);
+  }, [restored, storageKey, title, description, criteria, category, amount, skills, difficulty, timeEstimate, deadline, githubRepo, createdId, savedInput, hint, step]);
 
   useEffect(() => {
     if (!createdId) return;
     let active = true;
     void graphqlRequest<{ issueSource: Source | null }>(SOURCE_QUERY, { id: createdId })
       .then((result) => { if (active) setSource((current) => current ?? result.issueSource); })
+      .catch(() => undefined);
+    void graphqlRequest<{ issue: { attachments: typeof savedImages } | null }>(DRAFT_IMAGES, { id: createdId })
+      .then((result) => { if (active) setSavedImages(result.issue?.attachments ?? []); })
       .catch(() => undefined);
     return () => {
       active = false;
@@ -193,7 +202,17 @@ function IssueWizard() {
   const addImages = (files: File[]) => {
     const picked = files.filter((file) => file.type.startsWith("image/") && file.size <= 5 * 1024 * 1024);
     if (picked.length < files.length) setError("Only images up to 5 MB can be attached.");
-    setImageFiles((current) => [...current, ...picked].slice(0, MAX_IMAGES));
+    setImageFiles((current) => [...current, ...picked].slice(0, MAX_IMAGES - savedImages.length));
+  };
+
+  const removeSavedImage = async (attachment: string) => {
+    if (!createdId) return;
+    try {
+      await graphqlRequest(DETACH_IMAGE, { issue: createdId, attachment });
+      setSavedImages((current) => current.filter((image) => image.id !== attachment));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not remove the image.");
+    }
   };
 
   const saveDraft = async () => {
@@ -250,18 +269,19 @@ function IssueWizard() {
       }
       setCreatedId(id);
       setSavedInput(serialized);
-      const failed: string[] = [];
+      const failed: File[] = [];
       for (const file of imageFiles) {
         try {
           const { attachmentId } = await uploadFile(file, "ISSUE_IMAGE");
           await graphqlRequest(ATTACH_ISSUE_FILE, { issue: id, attachment: attachmentId });
         } catch {
-          failed.push(file.name);
+          failed.push(file);
         }
       }
-      setImageFiles([]);
-      if (failed.length) setError(`Draft saved, but these images failed to upload: ${failed.join(", ")}.`);
-      return id;
+      setImageFiles(failed);
+      if (imageFiles.length) setSavedImages((await graphqlRequest<{ issue: { attachments: typeof savedImages } | null }>(DRAFT_IMAGES, { id })).issue?.attachments ?? []);
+      setImageError(failed.length ? `Draft saved, but ${failed.map((file) => file.name).join(", ")} could not be uploaded. Continue to try again, or remove the image.` : null);
+      return failed.length ? null : id;
     } catch (reason) {
       if (reason instanceof GraphQLRequestError && ["FORBIDDEN", "NOT_FOUND", "ISSUE_NOT_EDITABLE"].includes(reason.code ?? "")) {
         setCreatedId(null);
@@ -409,6 +429,13 @@ function IssueWizard() {
           </p>
         </div>
       </div>
+
+      {createdId && <div className="banner bn-info" role="note">
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+          <span>You are editing a saved draft. It stays private until you publish.</span>
+          <Button type="button" variant="outline" onClick={() => { if (storageKey) window.localStorage.removeItem(storageKey); onDiscard(); }}>Start a new bounty</Button>
+        </div>
+      </div>}
 
       <ol className="stepper" aria-label="Steps">
         {STEPS.map((label, index) => {
@@ -600,14 +627,22 @@ function IssueWizard() {
               }}
             />
           </label>
+          {imageError && <span role="alert" className="err">{imageError}</span>}
           <p style={{ fontSize: 12, color: "var(--ink-3)", marginTop: 4 }}>Images only, 5 MB each. Paste a screenshot into the box above, or choose files. The first image is the cover in the marketplace.</p>
-          {previews.length > 0 && (
+          {savedImages.length + previews.length > 0 && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+              {savedImages.map((image) => (
+                <div key={image.id} style={{ position: "relative" }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={image.fileUrl} alt={image.fileName} style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }} />
+                  <button type="button" aria-label={`Remove ${image.fileName}`} onClick={() => void removeSavedImage(image.id)} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
+                </div>
+              ))}
               {previews.map((url, index) => (
                 <div key={url} style={{ position: "relative" }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={url} alt={imageFiles[index]?.name ?? ""} style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }} />
-                  <button type="button" aria-label="Remove image" onClick={() => setImageFiles((current) => current.filter((_, i) => i !== index))} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
+                  <button type="button" aria-label="Remove image" onClick={() => { setImageError(null); setImageFiles((current) => current.filter((_, i) => i !== index)); }} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
                 </div>
               ))}
             </div>
@@ -742,9 +777,9 @@ function IssueWizard() {
       {step === 2 && createdId && <>
         <SourcePanel issueId={createdId} repository={githubRepo.trim() || null} editable onSourceChange={setSource} />
 
-        <section className="form" aria-labelledby="criteria-ai-heading">
+        {category === "BUG_FIX" && source?.status === "READY" && source.framework ? <p role="status" className="hint">This bug fix has runnable source. In the next step, fill in the bug brief and AI writes runnable tests from it.</p> : <section className="form" aria-labelledby="criteria-ai-heading">
           <h2 id="criteria-ai-heading" style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Draft criteria with AI</h2>
-          <p className="hint">Add a short note if you like. AI drafts acceptance criteria in words, which you review in the next step. For a bug fix with runnable source, the bug brief in the next step chooses the files.</p>
+          <p className="hint">Add a short note if you like. AI drafts acceptance criteria in words, which you review in the next step.</p>
 
           <div className="field">
             <label htmlFor="criteria-hint">Note for AI (optional)</label>
@@ -759,7 +794,7 @@ function IssueWizard() {
             {draftState === "done" && <span role="status" className="badge b-open">Drafts ready to review in the next step</span>}
             {draftState === "unavailable" && <span role="status" className="badge b-prog">AI unavailable. Add criteria by hand in the next step.</span>}
           </div>
-        </section>
+        </section>}
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between" }}>
           <Button type="button" variant="outline" onClick={() => setStep(1)}><ArrowLeft />Back</Button>
@@ -768,9 +803,11 @@ function IssueWizard() {
       </>}
 
       {step === 3 && createdId && <>
-        <TestCasePanel key={criteriaKey} issueId={createdId} owner issueStatus="OPEN" category={category} source={source} onExecutableChange={setExecutable} onApprovedCountChange={setApprovedCount} />
+        <TestCasePanel key={criteriaKey} issueId={createdId} owner issueStatus="OPEN" category={category} source={source} issue={{ description: submittedDescription, imageCount: savedImages.length, skills }} onExecutableChange={setExecutable} onApprovedCountChange={setApprovedCount} />
 
-        {approvedCount !== null && !executable && <div className="banner" role="note">This bounty has no automated checks. Submissions will be reviewed by hand.</div>}
+        {approvedCount !== null && !executable && <div className="banner bn-info" role="note"><span>This bounty has no automated checks. Submissions will be reviewed by hand.</span></div>}
+
+        {savedImages.length > 0 && <div className="banner bn-info" role="note"><span>{savedImages.length === 1 ? "1 image" : `${savedImages.length} images`} will be public with this bounty: {savedImages.map((image) => image.fileName).join(", ")}. You can remove images in step 1.</span></div>}
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between", alignItems: "center" }}>
           <Button type="button" variant="outline" onClick={() => setStep(2)}><ArrowLeft />Back</Button>

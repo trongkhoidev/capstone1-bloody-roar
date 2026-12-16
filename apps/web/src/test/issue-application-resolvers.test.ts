@@ -11,7 +11,7 @@ function userWithRole(role: Role, id = `${role.toLowerCase()}-1`) {
 }
 
 function fakeDb() {
-  return {
+  const db = {
     issue: {
       findMany: vi.fn().mockResolvedValue([]),
       count: vi.fn().mockResolvedValue(0),
@@ -27,7 +27,9 @@ function fakeDb() {
       }),
     },
     notification: { create: vi.fn().mockResolvedValue({}) },
+    $executeRaw: vi.fn().mockResolvedValue(1),
   };
+  return Object.assign(db, { $transaction: vi.fn(async (fn: (client: typeof db) => unknown) => fn(db)) });
 }
 
 describe("issues DEADLINE sort", () => {

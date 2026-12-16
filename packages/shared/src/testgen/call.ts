@@ -42,9 +42,9 @@ export function canonicalCall(input: CallTarget, framework: TestgenFramework, fi
 }
 
 const blockedJs = /\b(?:import|require|process|globalThis|global|eval|Function|module|exports|__dirname|__filename|Deno|Bun|fetch|setInterval|constructor|prototype)\b|child_process|node:|\bfs\b|\.br-|BR_RUN_NONCE|\bbr[A-Z]\w*/;
-const blockedPy = /\b(?:import|exec|eval|globals|locals|getattr|setattr|delattr|os|sys|subprocess|builtins|breakpoint|asyncio)\b|__(?!name__)\w+__|\.br-|BR_RUN_NONCE|\bbr_\w*/;
+const blockedPy = /\b(?:import|exec|eval|globals|locals|getattr|setattr|delattr|os|sys|subprocess|builtins|breakpoint|asyncio)\b|__(?!(?:name|init)__)\w+__|\.br-|BR_RUN_NONCE|\bbr_\w*/;
 
-export const PYTHON_STDLIB = ["datetime", "decimal", "fractions", "collections", "dataclasses", "enum", "math", "json", "re", "itertools", "functools", "operator", "string", "typing", "zoneinfo", "sqlite3", "copy", "heapq", "bisect", "statistics"];
+export const PYTHON_STDLIB = ["datetime", "decimal", "fractions", "collections", "dataclasses", "enum", "math", "json", "re", "itertools", "functools", "operator", "string", "typing", "zoneinfo", "sqlite3", "copy", "heapq", "bisect", "statistics", "io", "wave", "struct"];
 const stdlibModule = (file: string) => /^python(?:-module)?:/.test(file) ? file.slice(file.indexOf(":") + 1) : null;
 
 export function canonicalScenario(input: ScenarioTarget, framework: TestgenFramework, fileTree: unknown): ScenarioTarget {
@@ -55,7 +55,14 @@ export function canonicalScenario(input: ScenarioTarget, framework: TestgenFrame
   }
   const lifted: ScenarioTarget["imports"] = [];
   let body = parsed.body.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").replace(/\s+$/, "");
-  if (framework === "PYTEST") body = body.replace(/^(?:import (\w+)|from ([\w.]+) import ([\w, ]+?))[ ]*$\n?/gm, (line, bare: string | undefined, from: string | undefined, names: string | undefined) => {
+  if (framework === "PYTEST") body = body.replace(/^[ ]*import asyncio[ ]*(?:\n|$)/gm, "").replace(/\basyncio\.run\(/g, "await (");
+  if (framework === "PYTEST") body = body.replace(/^(?:import (\w+(?:, *\w+)+)|import (\w+)|from ([\w.]+) import ([\w, ]+?))[ ]*$\n?/gm, (line, list: string | undefined, bare: string | undefined, from: string | undefined, names: string | undefined) => {
+    if (list) {
+      const modules = list.split(",").map(name => name.trim());
+      if (!modules.every(module => PYTHON_STDLIB.includes(module))) return line;
+      for (const module of modules) if (!parsed.imports.some(item => item.file === `python-module:${module}`)) lifted.push({ file: `python-module:${module}`, names: [module] });
+      return "";
+    }
     const module = bare ?? from!;
     let file = bare ? `python-module:${module}` : `python:${module}`;
     if (!PYTHON_STDLIB.includes(module)) {

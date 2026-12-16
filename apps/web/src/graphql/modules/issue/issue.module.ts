@@ -638,10 +638,16 @@ builder.mutationField("createIssue", (t) =>
       const bountyRaw = parseTokenAmountInput(input.bountyAmount, token);
       assertBountyRange(bountyRaw, token);
 
-      const created = await ctx.db.issue.create({
+      const description = (await guardMessage(input.description)).content;
+      const created = await ctx.db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`issue-create:${user.id}`}))`;
+        const recent = await tx.issue.count({ where: { clientId: user.id, createdAt: { gte: new Date(Date.now() - 86_400_000) } } });
+        const limit = Number(process.env.ISSUE_DAILY_LIMIT ?? 5);
+        if (recent >= limit) throw gqlError(`You can post up to ${limit} bounties a day. Try again tomorrow.`, "RATE_LIMITED");
+        return tx.issue.create({
         data: {
           title: input.title,
-          description: (await guardMessage(input.description)).content,
+          description,
           category: input.category,
           bountyAmount: formatTokenAmount(bountyRaw, token.decimals),
           tokenId: input.tokenId,
@@ -657,6 +663,7 @@ builder.mutationField("createIssue", (t) =>
           publishedAt: input.isDraft ? null : new Date(),
         },
         include: ISSUE_INCLUDE,
+      });
       });
       if (!created.isDraft) detectSimilarIssuesInBackground(ctx.db, created.id, user);
       return created;
@@ -908,5 +915,19 @@ builder.mutationField("attachIssueFile", (t) => t.field({
       if (!moved.count) throw gqlError("This file was just attached elsewhere", "INVALID_ATTACHMENT");
       return tx.attachment.findUniqueOrThrow({ where: { id: attachmentId } });
     });
+  },
+}));
+
+builder.mutationField("detachIssueImage", (t) => t.boolean({
+  description: "Remove an image from a draft bounty",
+  args: { issueId: t.arg.id({ required: true }), attachmentId: t.arg.id({ required: true }) },
+  resolve: async (_root, args, ctx) => {
+    const user = requireAuth(ctx), issueId = String(args.issueId);
+    const issue = await ctx.db.issue.findUnique({ where: { id: issueId }, select: { clientId: true, isDraft: true } });
+    if (!issue) throw gqlError("Bounty not found", "NOT_FOUND");
+    if (issue.clientId !== user.id) throw gqlError("Only the bounty owner can remove images", "FORBIDDEN");
+    if (!issue.isDraft) throw gqlError("Images can only be removed before publishing", "ISSUE_NOT_EDITABLE");
+    const removed = await ctx.db.attachment.updateMany({ where: { id: String(args.attachmentId), issueId, purpose: "ISSUE_IMAGE", status: "ATTACHED" }, data: { status: "REJECTED" } });
+    return removed.count > 0;
   },
 }));

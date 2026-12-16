@@ -16,6 +16,14 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
+it("shows the rejected archive path and that malware scanning did not run", async () => {
+  const message = "The archive contains an unsafe link or special file: 'project/benchmarks/pyproject.toml' -> '../pyproject.toml\\n'. Replace it with a regular file.";
+  request.mockResolvedValue({ issueSource: { ...snapshot, status: "FAILED", securityStatus: "BLOCKED", errorCode: "SECURITY_BLOCKED", error: message, securityReport: JSON.stringify({ issues: ["Archive extraction stopped before malware scanning."], findings: [{ kind: "unsafe_archive", severity: "CRITICAL", confidence: "HIGH", path: "project/benchmarks/pyproject.toml", message, action: "Replace the link with a regular file.", engine: "br-extractor", rule: "archive-structure", evidence: "[redacted]" }] }) } });
+  render(<SourcePanel issueId="issue1" editable />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("project/benchmarks/pyproject.toml");
+  expect(screen.getByText("Archive extraction stopped before malware scanning.")).toBeVisible();
+});
+
 it("uses the bounty repository and HEAD by default and saves once", async () => {
   request.mockResolvedValueOnce({ issueSource: null }).mockResolvedValue({ setIssueSource: { ...snapshot, status: "PENDING" } });
   const view = render(<SourcePanel issueId="issue1" editable />);
@@ -51,16 +59,15 @@ it("uploads only the selected ZIP with one primary action", async () => {
 it("keeps invalid input for correction and never sends it", async () => {
   render(<SourcePanel issueId="issue1" repository={repo + "/tree/feature/cart"} editable />);
   const button = screen.getByRole("button", { name: "Prepare from GitHub" });
-  await waitFor(() => expect(button).toBeEnabled());
-  fireEvent.click(button);
+  await waitFor(() => expect(request).toHaveBeenCalled());
+  expect(button).toBeDisabled();
   expect(screen.getByRole("alert")).toHaveTextContent(/enter the branch or tag separately/i);
   const input = screen.getByLabelText("Repository URL");
   expect(input).toHaveValue(repo + "/tree/feature/cart");
-  expect(input).toHaveFocus();
   fireEvent.change(input, { target: { value: repo } });
   fireEvent.click(screen.getByLabelText("Another branch or tag"));
   fireEvent.change(screen.getByLabelText("Branch or tag name"), { target: { value: "feature/*" } });
-  fireEvent.click(button);
+  expect(button).toBeDisabled();
   expect(screen.getByRole("alert")).toHaveTextContent(/valid branch or tag/);
   expect(request.mock.calls.some(([query]) => query.includes("mutation"))).toBe(false);
 });
@@ -132,7 +139,7 @@ it("uses the failed attempt for retry and hides edit actions from readers", asyn
   const failed = { ...snapshot, status: "FAILED", attempt: 2, errorCode: "TIMEOUT", canRetry: true };
   request.mockResolvedValue({ issueSource: failed });
   const view = render(<SourcePanel issueId="i" editable />);
-  const retry = await screen.findByRole("button", { name: "Retry preparation" });
+  const retry = await screen.findByRole("button", { name: "Try again" });
   request.mockResolvedValueOnce({ retryIssueSource: { ...snapshot, status: "PENDING", attempt: 3 } });
   fireEvent.click(retry);
   await screen.findByText(/Waiting for a worker/);
@@ -168,7 +175,7 @@ it.each([
   request.mockResolvedValue({ issueSource: { ...snapshot, repoUrl: errorCode.startsWith("ZIP") ? null : repo, status: "FAILED", errorCode, canRetry: false } });
   render(<SourcePanel issueId="i" editable />);
   expect(await screen.findByRole("alert")).toHaveTextContent(expected);
-  expect(screen.queryByRole("button", { name: "Retry preparation" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   if (label) expect(screen.getByLabelText(label)).toHaveFocus();
 });
 
@@ -196,5 +203,61 @@ it.each(["BLOCKED", "INCOMPLETE"])("offers no owner override for %s and keeps re
   await screen.findByText(securityStatus === "BLOCKED" ? "Source blocked — replace the source" : "Security checks incomplete");
   expect(screen.queryByRole("button", { name: "I understand — share this source" })).toBeNull();
   expect(screen.getByLabelText("Repository URL")).toBeEnabled();
-  if (securityStatus === "INCOMPLETE") expect(screen.getByRole("button", { name: "Retry preparation" })).toBeEnabled();
+  if (securityStatus === "INCOMPLETE") expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+});
+
+it("does not call a failure with no scan report a security result", async () => {
+  request.mockResolvedValue({ issueSource: { ...snapshot, repoUrl: null, status: "FAILED", securityStatus: "INCOMPLETE", securityReport: null, errorCode: "UNKNOWN", canRetry: true } });
+  render(<SourcePanel issueId="issue1" editable />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Support reference/);
+  expect(screen.queryByText("Security checks incomplete")).toBeNull();
+});
+
+it.each(["PENDING", "PROCESSING"])("lists the preparation stages while %s", async (status) => {
+  request.mockResolvedValue({ issueSource: { ...snapshot, status, requestedAt: new Date().toISOString() } });
+  render(<SourcePanel issueId="issue1" editable />);
+  expect(await screen.findByRole("list", { name: "Source preparation" })).toBeVisible();
+  expect(screen.queryByRole("progressbar")).toBeNull();
+});
+
+it("marks the framework stage as current once the security check passed", async () => {
+  request.mockResolvedValue({ issueSource: { ...snapshot, status: "PROCESSING", securityStatus: "PASSED", requestedAt: new Date().toISOString() } });
+  render(<SourcePanel issueId="issue1" editable />);
+  const current = (await screen.findByText("Detect framework")).closest("li");
+  expect(current).toHaveAttribute("aria-current", "step");
+  expect(screen.getByText("Upload").closest("li")).not.toHaveAttribute("aria-current");
+  expect(screen.getByText("Security check").closest("li")).not.toHaveAttribute("aria-current");
+});
+
+it("flags a malformed repository while typing and blocks submit", async () => {
+  render(<SourcePanel issueId="issue1" editable />);
+  const input = await screen.findByLabelText("Repository URL");
+  fireEvent.change(input, { target: { value: "not a repo" } });
+  expect(screen.getByRole("alert")).toHaveTextContent(/Enter a full repository URL/);
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByRole("button", { name: "Prepare from GitHub" })).toBeDisabled();
+});
+
+it("makes Try again the only primary button after a failure", async () => {
+  request.mockResolvedValue({ issueSource: { ...snapshot, status: "FAILED", errorCode: "TIMEOUT", canRetry: true } });
+  render(<SourcePanel issueId="issue1" editable />);
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  const primary = screen.getAllByRole("button").filter((button) => (button.getAttribute("class") ?? "").includes("bg-[hsl(var(--primary))]"));
+  expect(primary).toEqual([retry]);
+});
+
+it("prepares the bounty repository on its own once, only when asked to", async () => {
+  request.mockResolvedValueOnce({ issueSource: null }).mockResolvedValue({ setIssueSource: { ...snapshot, status: "PENDING" } });
+  render(<SourcePanel issueId="issue1" repository={repo} editable autoPrepare />);
+  await waitFor(() => expect(request.mock.calls.filter(([q]) => q.includes("mutation")).map(([, vars]) => vars)).toEqual([{ id: "issue1", repo, ref: "HEAD", files: null, expectNone: true }]));
+  await screen.findByText(/Waiting for a worker/);
+  expect(request.mock.calls.filter(([q]) => q.includes("mutation"))).toHaveLength(1);
+});
+
+it("does not prepare on its own without autoPrepare or without a repository", async () => {
+  render(<SourcePanel issueId="issue1" repository={repo} editable />);
+  render(<SourcePanel issueId="issue2" editable autoPrepare />);
+  await screen.findAllByRole("button", { name: "Prepare from GitHub" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(request.mock.calls.filter(([q]) => q.includes("mutation"))).toHaveLength(0);
 });

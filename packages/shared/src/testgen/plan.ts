@@ -34,9 +34,11 @@ const ExpectedSource = z.discriminatedUnion("type", [
   z.object({ type: z.literal("open"), question: text(300), readings: z.array(z.object({ expected: z.string().trim().min(1).max(500), because: text(300) }).strict()).min(2).max(3) }).strict(),
 ]);
 
+const boundaryLiteral = z.preprocess(value => typeof value === "number" ? String(value) : value, z.string().min(1).max(100));
+
 const BoundaryContract = z.object({
-  quote: text(400), threshold: z.string().min(1).max(100), units: z.string().trim().min(1).max(80), domain: text(300),
-  comparison: z.enum(["lt", "lte", "gt", "gte", "eq"]), values: z.array(z.string().min(1).max(100)).min(1).max(3),
+  quote: text(400), threshold: boundaryLiteral, units: z.string().trim().min(1).max(80), domain: text(300),
+  comparison: z.enum(["lt", "lte", "gt", "gte", "eq"]), values: z.array(boundaryLiteral).min(1).max(3),
   representation: text(120), expectedBehavior: text(300), oracleBasis: text(300), wrongBehavior: text(300),
   clock: z.enum(["not_applicable", "ucyield-internal-v1"]),
 }).strict();

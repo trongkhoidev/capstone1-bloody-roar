@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { completeAI, isAIConfigured, type AIRouterDependencies } from "../ai/model-router";
+import { completeAI, isAIConfigured, type AIRouterDependencies, type AIWorkload } from "../ai/model-router";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -225,6 +225,41 @@ describe("DeepSeek provider", () => {
       expect(body).not.toHaveProperty("thinking");
       expect(body).not.toHaveProperty("reasoning_effort");
     }
+  });
+});
+
+describe("review workload", () => {
+  const textTasks = ["GUARD", "TESTGEN", "DEBATE", "SIMILARITY", "SUMMARY"] as const;
+  const modelFor = async (task: AIWorkload) => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] })));
+    const result = await completeAI({ task, messages: [{ role: "user", content: "x" }] }, { fetcher, audit: async () => undefined });
+    return `${result.provider}:${JSON.parse(String(fetcher.mock.calls[0]![1].body)).model}`;
+  };
+  const deepseekOnly = () => {
+    for (const name of ["AI_BASE_URL", "GROQ_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_MODEL_REVIEW", ...textTasks.map((task) => `DEEPSEEK_MODEL_${task}`)]) vi.stubEnv(name, "");
+    vi.stubEnv("DEEPSEEK_API_KEY", "deepseek-test-key");
+  };
+
+  it("routes REVIEW to deepseek-v4-pro and keeps every other DeepSeek task on deepseek-flash", async () => {
+    deepseekOnly();
+    expect(isAIConfigured("REVIEW")).toBe(true);
+    expect(await modelFor("REVIEW")).toBe("deepseek:deepseek-v4-pro");
+    for (const task of textTasks) expect(await modelFor(task)).toBe("deepseek:deepseek-flash");
+  });
+
+  it("lets DEEPSEEK_MODEL_REVIEW override the REVIEW default", async () => {
+    deepseekOnly();
+    vi.stubEnv("DEEPSEEK_MODEL_REVIEW", "deepseek-review-override");
+    expect(await modelFor("REVIEW")).toBe("deepseek:deepseek-review-override");
+  });
+
+  it("keeps Groq and OpenAI REVIEW models when DeepSeek is not set", async () => {
+    for (const name of ["AI_BASE_URL", "DEEPSEEK_API_KEY", "GROQ_MODEL_REVIEW", "OPENAI_MODEL_REVIEW"]) vi.stubEnv(name, "");
+    vi.stubEnv("GROQ_API_KEY", "g");
+    vi.stubEnv("OPENAI_API_KEY", "o");
+    expect(await modelFor("REVIEW")).toBe("groq:openai/gpt-oss-20b");
+    vi.stubEnv("GROQ_API_KEY", "");
+    expect(await modelFor("REVIEW")).toBe("openai:gpt-4.1");
   });
 });
 

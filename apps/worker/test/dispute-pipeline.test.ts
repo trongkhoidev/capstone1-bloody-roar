@@ -32,7 +32,10 @@ const answer = (model: string) => ({
   agreement: [], disagreements: [], questionsForAdmin: [],
 });
 
-function analyze(reply: (model: string) => unknown = answer, options: { models?: typeof models & { geminiFallback?: string } } = {}) {
+function analyze(
+  reply: (model: string) => unknown = answer,
+  options: { models?: typeof models & { geminiFallback?: string }; retryDelaysMs?: [number, number] } = {},
+) {
   const requests: Request[] = [];
   const fetcher = async (_url: unknown, init?: RequestInit) => {
     const request = JSON.parse(String(init?.body)) as Request;
@@ -41,7 +44,11 @@ function analyze(reply: (model: string) => unknown = answer, options: { models?:
     if (result instanceof Response) return result;
     return Response.json({ choices: [{ message: { content: typeof result === "string" ? result : JSON.stringify(result) } }] });
   };
-  return { requests, result: runDisputeAnalysis(evidence, { models: options.models ?? models, timeoutMs: 5000, fetcher: fetcher as typeof fetch }) };
+  const result = runDisputeAnalysis(evidence, {
+    models: options.models ?? models, timeoutMs: 5000,
+    retryDelaysMs: options.retryDelaysMs ?? [1, 1], fetcher: fetcher as typeof fetch,
+  });
+  return { requests, result };
 }
 
 test("reviewers see identical evidence and the judge sees only anonymous, verified reviews", async () => {
@@ -128,7 +135,7 @@ test.each([-1, 10001, 1.5])("rejects invalid judge split %d after one retry", as
   expect(requests.filter(r => r.model === models.pro)).toHaveLength(2);
 });
 
-test("retries bad JSON and incomplete or duplicate criterion coverage once", async () => {
+test("retries bad JSON and incomplete or duplicate criterion coverage", async () => {
   let first = true;
   const { result, requests } = analyze(model => {
     const report = answer(model);
@@ -137,7 +144,8 @@ test("retries bad JSON and incomplete or duplicate criterion coverage once", asy
     return report;
   });
   expect((await result).degraded).toBe(true);
-  expect(requests).toHaveLength(5);
+  expect(requests.filter(r => r.model === models.flash)).toHaveLength(2);
+  expect(requests.filter(r => r.model === models.gemini)).toHaveLength(3);
 });
 
 test("a busy reviewer gets one more try before the report degrades", async () => {
@@ -149,8 +157,9 @@ test("a busy reviewer gets one more try before the report degrades", async () =>
   expect(requests.map(r => r.model)).toEqual([models.flash, models.gemini, models.gemini, models.pro]);
 });
 
+const withFallback = { ...models, geminiFallback: "fake-gemini-lite" };
+
 test("an overloaded Gemini model is retried on the fallback model, which the report names", async () => {
-  const withFallback = { ...models, geminiFallback: "fake-gemini-lite" };
   const { result, requests } = analyze(model => model === models.gemini
     ? Response.json([{ error: { code: 503, message: "high demand" } }], { status: 503 })
     : answer(model), { models: withFallback });
@@ -161,10 +170,57 @@ test("an overloaded Gemini model is retried on the fallback model, which the rep
   expect(JSON.stringify(requests[3]!.messages)).not.toContain(withFallback.geminiFallback);
 });
 
-test("a reviewer that stays busy degrades the report after two tries", async () => {
-  const { result, requests } = analyze(model => model === models.gemini
+test.each([
+  { busyModel: models.flash, attempts: 2 },
+  { busyModel: models.gemini, attempts: 3 },
+])("$busyModel exhausting its quota degrades the report after $attempts tries", async ({ busyModel, attempts }) => {
+  const { result, requests } = analyze(model => model === busyModel
     ? Response.json({ error: { code: 429, message: "quota" } }, { status: 429 })
     : answer(model));
   expect(await result).toMatchObject({ degraded: true });
-  expect(requests.filter(r => r.model === models.gemini)).toHaveLength(2);
+  expect(requests.filter(r => r.model === busyModel)).toHaveLength(attempts);
+});
+
+const overloaded = () => new Response("high demand", { status: 503 });
+
+test("reviewer B recovers on the second fallback request", async () => {
+  let liteAttempts = 0;
+  const { result, requests } = analyze(model => {
+    if (model === models.gemini || (model === withFallback.geminiFallback && ++liteAttempts === 1)) return overloaded();
+    return answer(model);
+  }, { models: withFallback });
+  const report = await result;
+  expect(report.degraded).toBe(false);
+  expect(requests.map(r => r.model)).toEqual([models.flash, models.gemini, withFallback.geminiFallback, withFallback.geminiFallback, models.pro]);
+  expect(report.reviews[1]).toMatchObject({ model: withFallback.geminiFallback, error: null });
+});
+
+test("three overloaded requests report the last Gemini model and reason", async () => {
+  const { result, requests } = analyze(model => model === models.flash || model === models.pro ? answer(model) : overloaded(),
+    { models: withFallback });
+  const report = await result;
+  expect(report.degraded).toBe(true);
+  expect(requests.map(r => r.model)).toEqual([models.flash, models.gemini, withFallback.geminiFallback, withFallback.geminiFallback, models.pro]);
+  expect(report.reviews[1]?.model).toBe(withFallback.geminiFallback);
+  expect(report.reviews[1]?.error).toContain("high demand");
+});
+
+test("reviewer B schema errors identify the field without exposing the response", async () => {
+  const { result } = analyze(model => {
+    if (model === models.gemini) return overloaded();
+    if (model === withFallback.geminiFallback) return { ...answer(model), confidenceScore: "fake-google" };
+    return answer(model);
+  }, { models: withFallback });
+  const review = (await result).reviews[1]!;
+  expect(review.error).toContain("confidenceScore");
+  expect(review.error).not.toContain("fake-google");
+  expect(review.error!.length).toBeLessThanOrEqual(200);
+  expect(review.model).toBe(withFallback.geminiFallback);
+});
+
+test("a fallback delay beyond the dispute deadline leaves time for the judge", async () => {
+  const { result, requests } = analyze(model => model === models.flash || model === models.pro ? answer(model) : overloaded(),
+    { models: withFallback, retryDelaysMs: [1, 10000] });
+  expect((await result).reviews[1]?.model).toBe(withFallback.geminiFallback);
+  expect(requests.map(r => r.model)).toEqual([models.flash, models.gemini, withFallback.geminiFallback, models.pro]);
 });

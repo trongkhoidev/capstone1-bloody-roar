@@ -1,4 +1,4 @@
-import { HandCoins, X } from "lucide-react";
+import { AlertTriangle, HandCoins, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { graphqlRequest } from "@/lib/graphql-client";
 
@@ -95,7 +95,7 @@ export function ReleaseDialog({ issueId, deliveryHash, developerShare, platformF
                 </li>)}
               </ul>
             </fieldset>)}
-          {newVersion && <p className="banner bn-warn m-0">A newer version was submitted. Cancel and review it first.</p>}
+          {newVersion && <p className="banner bn-warn m-0"><AlertTriangle size={16} aria-hidden="true" /><span>A newer version was submitted. Cancel and review it first.</span></p>}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn btn-o btn-sm" ref={cancel} onClick={onCancel}><X aria-hidden="true" />Cancel</button>
             <button type="button" className="btn btn-ok btn-sm" disabled={!canConfirm} onClick={onConfirm}><HandCoins aria-hidden="true" />Confirm release</button>

@@ -1178,7 +1178,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               Submit for review
                             </button>
                           </div>
-                          {preparedSubmit && <p className="banner bn-warn" style={{ margin: 0 }}>You cannot change this delivery after you sign.</p>}
+                          {preparedSubmit && <p className="banner bn-warn" style={{ margin: 0 }}><AlertTriangle size={16} aria-hidden="true" /><span>You cannot change this delivery after you sign.</span></p>}
                           {reasonLine("submitWork")}
                         </form>
                       </div>

@@ -65,6 +65,19 @@ describe("TestRunPanel (US-39)", () => {
     expect(runQueries()).toBe(after);
   });
 
+  it("keeps polling after a network error while a run is active, then clears the error", async () => {
+    runs = [run("RUNNING")];
+    await show();
+    await screen.findByText("Running checks");
+    request.mockImplementationOnce(async () => { throw new Error("Network error"); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(await screen.findByText("Network error")).toBeInTheDocument();
+    runs = [run("PASSED", [{ testCaseId: "case-1", status: "passed" }])];
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(await screen.findByText("All checks passed")).toBeInTheDocument();
+    expect(screen.queryByText("Network error")).toBeNull();
+  });
+
   it("lists the risky-API flags of the latest run in plain words", async () => {
     runs = [{ ...run("PASSED", [{ testCaseId: "case-1", status: "passed" }]), flags: ["FORCED_EXIT", "PROC_SELF"] }];
     await show();

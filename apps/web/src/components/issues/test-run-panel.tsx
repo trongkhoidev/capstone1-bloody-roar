@@ -29,18 +29,18 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, onPassed }
   const load = useCallback(async () => {
     const data = await graphqlRequest<{ testRuns: Run[] }>(`query Runs($issue: ID!, $submission: ID) { testRuns(issueId: $issue, submissionId: $submission) { id kind status results flags log createdAt } }`, { issue: issueId, submission: submissionId ?? null })
       .catch((e: unknown) => { setError(e instanceof Error ? e.message : "Could not load the checks."); return null; });
-    if (!data) return null;
-    setRuns(data.testRuns); onPassed?.(submittable(data.testRuns[0]));
+    if (!data) return undefined;
+    setError(null); setRuns(data.testRuns); onPassed?.(submittable(data.testRuns[0]));
     return data.testRuns[0]?.status ?? null;
   }, [issueId, submissionId, onPassed]);
 
   useEffect(() => {
     let active = true, timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async () => {
-      const status = await load();
-      if (active && status && ACTIVE.includes(status)) timer = setTimeout(() => void tick(), POLL_MS);
+    const tick = async (previous: string | null) => {
+      const loaded = await load(), status = loaded === undefined ? previous : loaded;
+      if (active && status && ACTIVE.includes(status)) timer = setTimeout(() => void tick(status), POLL_MS);
     };
-    void tick();
+    void tick(null);
     return () => { active = false; clearTimeout(timer); };
   }, [load, poll]);
 

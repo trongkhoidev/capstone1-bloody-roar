@@ -5,13 +5,15 @@ import { ChatRoom } from "../components/chat/chat-room";
 import { AdminView } from "../components/admin/admin-view";
 import { GraphQLRequestError } from "../lib/graphql-client";
 
-const { request, session, listeners } = vi.hoisted(() => ({
+const { request, session, listeners, nav } = vi.hoisted(() => ({
+  nav: { params: new URLSearchParams("tab=reports") },
   request: vi.fn(),
   session: { user: { id: "dev", role: "DEVELOPER" }, status: "authenticated" },
   listeners: {} as Record<string, (payload: unknown) => void>,
 }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => nav.params, usePathname: () => "/admin" }));
 vi.mock("socket.io-client", () => ({ io: () => ({ connected: true, emit: vi.fn(), on: (event: string, handler: (payload: unknown) => void) => { listeners[event] = handler; }, disconnect: vi.fn() }) }));
 
 const fileNode = (id: string, senderId: string, fileName: string) => ({
@@ -20,7 +22,7 @@ const fileNode = (id: string, senderId: string, fileName: string) => ({
 });
 const history = { messages: { edges: [fileNode("m1", "client", "theirs.txt"), fileNode("m2", "dev", "mine.txt")].map((node) => ({ cursor: node.id, node })), pageInfo: { hasNextPage: false, startCursor: null } } };
 
-afterEach(() => { cleanup(); request.mockReset(); session.user.role = "DEVELOPER"; });
+afterEach(() => { cleanup(); request.mockReset(); session.user.role = "DEVELOPER"; nav.params = new URLSearchParams("tab=reports"); });
 
 async function renderRoom(report: () => Promise<unknown>) {
   request.mockImplementation(async (query: string) => query.includes("TaskMessages") ? history : query.includes("reportAttachment") ? report() : {});
@@ -67,6 +69,7 @@ function renderAdmin(reports: (vars?: { after?: string }) => Promise<unknown>) {
     if (query.includes("AdminStats")) return { adminStats: { users: 0, openTasks: 0, activeTasks: 0, completedTasks: 0, openDisputes: 0, completedBounties: [] } };
     if (query.includes("AdminDisputes")) return { adminDisputes: [{ id: "d1", issueId: "task", status: "OPEN", reason: "Dispute fixture", createdAt: "2026-12-05T10:00:00Z" }] };
     if (query.includes("AdminIssues")) return { adminIssues: [] };
+    if (query.includes("AdminOps")) return { indexerStatus: [], contractConfig: [], reconciliationFindings: [], stuckIntents: [] };
     return { adminUsers: [] };
   });
   render(<AdminView />);
@@ -83,6 +86,7 @@ describe("admin file reports (US-97)", () => {
   });
 
   it("keeps the rest of the admin page when reports fail to load", async () => {
+    nav.params = new URLSearchParams();
     renderAdmin(async () => { throw new Error("reports down"); });
     expect(await screen.findByText("Dispute fixture")).toBeInTheDocument();
   });

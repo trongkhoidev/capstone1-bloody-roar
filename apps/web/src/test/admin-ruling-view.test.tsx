@@ -1,13 +1,16 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { AdminView } from "../components/admin/admin-view";
 
-const { request, state, send } = vi.hoisted(() => ({
-  request: vi.fn(), send: vi.fn(),
+const { request, state, send, nav } = vi.hoisted(() => ({
+  request: vi.fn(), send: vi.fn(), nav: { params: new URLSearchParams("tab=disputes&dispute=dispute") },
   state: { user: { id: "admin", role: "ADMIN", walletAddress: "0xAbC0000000000000000000000000000000000001" }, status: "authenticated" },
 }));
 vi.mock("../lib/web3/send-prepared", () => ({ walletSigner: async () => ({ sendTransaction: send }) }));
 vi.mock("../lib/graphql-client", () => ({ graphqlRequest: request }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => nav.params, usePathname: () => "/admin" }));
+const openTab = (query: string) => { nav.params = new URLSearchParams(query); };
+beforeEach(() => openTab("tab=disputes&dispute=dispute"));
 vi.mock("../lib/store/use-auth-store", () => ({
   useAuthStore: (select: (state: unknown) => unknown) => select(state),
 }));
@@ -75,9 +78,8 @@ it("renders version 2 and legacy reports and polls pending disputes until comple
       }
       return { adminStats: { users: 0, openTasks: 0, activeTasks: 0, completedTasks: 0, openDisputes: 2, completedBounties: [] }, adminUsers: [], adminIssues: [], adminReports: [] };
     });
+    openTab("tab=disputes&dispute=d1");
     await act(async () => { render(<AdminView />); });
-    expect(screen.getByText("Earlier report")).toBeInTheDocument();
-    expect(screen.getByText("Legacy finding")).toBeInTheDocument();
     expect(screen.getByText(/QUEUED/)).toBeInTheDocument();
     expect(screen.getByText("Queue AI analysis")).toBeDisabled();
     await act(() => vi.advanceTimersByTimeAsync(5000));
@@ -87,12 +89,19 @@ it("renders version 2 and legacy reports and polls pending disputes until comple
       "Check the boundary cases", "Test logs", "Was the patch reproduced?", "32.50% client", "67.50% developer", "82% confidence"]) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
-    expect(screen.getAllByText("Re-run AI analysis")).toHaveLength(2);
+    expect(screen.getAllByText("Re-run AI analysis")).toHaveLength(1);
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(polls).toBe(3);
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("shows a legacy single-model report", async () => {
+  request.mockReset().mockImplementation(rulingRequest("0xABC0000000000000000000000000000000000001", { aiReport: JSON.stringify({ summary: "Earlier report", findings: [{ finding: "Legacy finding" }] }) }));
+  render(<AdminView />);
+  expect(await screen.findByText("Earlier report")).toBeInTheDocument();
+  expect(screen.getByText("Legacy finding")).toBeInTheDocument();
 });
 
 const drafted = { decisionHash: "hash", safeTransactionJson: "{}", to: "0xescrow", data: "0xdeadbeef" };
@@ -156,24 +165,36 @@ it.each([
   expect(screen.getByText(label)).toBeInTheDocument();
 });
 
-it("orders disputes by the nearest milestone and warns when one is under 3 days away", async () => {
-  const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
-  request.mockReset().mockImplementation(async (query: string) => {
-    if (query.includes("AdminDisputes")) return { adminDisputes: [
-      { id: "far", issueId: "i1", status: "OPEN", reason: "Far dispute", escrowPhase: "DISPUTED", evidenceResponseDeadline: days(-1), rulingClosesAt: days(20), arbiterTimeoutAt: days(30) },
-      { id: "none", issueId: "i3", status: "OPEN", reason: "Undated dispute" },
-      { id: "near", issueId: "i2", status: "OPEN", reason: "Near dispute", escrowPhase: "DISPUTED", evidenceResponseDeadline: days(-2), rulingClosesAt: days(2), arbiterTimeoutAt: days(30) },
-    ] };
-    return { adminStats: { users: 0, openTasks: 0, activeTasks: 0, completedTasks: 0, openDisputes: 3, completedBounties: [] }, adminUsers: [], adminIssues: [], adminReports: [] };
-  });
+const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+const queue = async (query: string) => {
+  if (query.includes("AdminDisputes")) return { adminDisputes: [
+    { id: "far", issueId: "i1", status: "OPEN", reason: "Far dispute", escrowPhase: "DISPUTED", evidenceResponseDeadline: days(-1), rulingClosesAt: days(20), arbiterTimeoutAt: days(30) },
+    { id: "none", issueId: "i3", status: "OPEN", reason: "Undated dispute" },
+    { id: "near", issueId: "i2", status: "OPEN", reason: "Near dispute", escrowPhase: "DISPUTED", evidenceResponseDeadline: days(-2), rulingClosesAt: days(2), arbiterTimeoutAt: days(30) },
+    { id: "done", issueId: "i4", status: "RESOLVED", reason: "Closed dispute", escrowPhase: "RESOLVED" },
+  ] };
+  return { adminStats: { users: 0, openTasks: 0, activeTasks: 0, completedTasks: 0, openDisputes: 3, completedBounties: [] }, adminUsers: [], adminIssues: [], adminReports: [] };
+};
+
+it("orders the dispute queue by the nearest deadline and warns when one is under 3 days away", async () => {
+  openTab("tab=disputes");
+  request.mockReset().mockImplementation(queue);
   render(<AdminView />);
   await screen.findByText("Near dispute");
-  const reasons = screen.getAllByText(/ dispute$/).map((node) => node.textContent);
-  expect(reasons).toEqual(["Near dispute", "Far dispute", "Undated dispute"]);
+  expect(screen.getAllByText(/ dispute$/).map((node) => node.textContent)).toEqual(["Near dispute", "Far dispute", "Undated dispute"]);
   expect(screen.getAllByText("Due within 3 days")).toHaveLength(1);
-  expect(screen.getAllByText(/Evidence deadline/)).toHaveLength(2);
   expect(screen.getAllByText(/Ruling window closes/)).toHaveLength(2);
-  expect(screen.getAllByText(/Auto 50\/50 split/)).toHaveLength(2);
+  expect(screen.getAllByRole("link", { name: "Open" })[0]).toHaveAttribute("href", "/admin?tab=disputes&dispute=near");
+  fireEvent.click(screen.getByRole("button", { name: /Resolved/ }));
+  expect(screen.getAllByText(/ dispute$/).map((node) => node.textContent)).toEqual(["Closed dispute"]);
+});
+
+it("lists every contract milestone on the dispute console", async () => {
+  openTab("tab=disputes&dispute=near");
+  request.mockReset().mockImplementation(queue);
+  render(<AdminView />);
+  await screen.findByText("Near dispute");
+  for (const label of ["Evidence deadline", "Ruling window closes", "Auto 50/50 split"]) expect(screen.getByText(label)).toBeInTheDocument();
 });
 
 it("hides the AI analysis button on a resolved dispute", async () => {
@@ -201,6 +222,7 @@ const issuesRequest = (hidden: boolean, delay = false) => async (query: string) 
 };
 
 it.each([[false, "Hide", "Unhide"], [true, "Unhide", "Hide"]] as const)("with hidden=%s shows only the %s button", async (hidden, shown, absent) => {
+  openTab("tab=bounties");
   request.mockReset().mockImplementation(issuesRequest(hidden));
   render(<AdminView />);
   await screen.findByText("Parser task");
@@ -209,6 +231,7 @@ it.each([[false, "Hide", "Unhide"], [true, "Unhide", "Hide"]] as const)("with hi
 });
 
 it("shows a skeleton instead of the empty states while the data loads", async () => {
+  openTab("tab=bounties");
   request.mockReset().mockImplementation(issuesRequest(false, true));
   const { container } = render(<AdminView />);
   await act(async () => {});

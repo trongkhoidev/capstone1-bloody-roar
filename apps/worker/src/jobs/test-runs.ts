@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
-import { createNotificationIdempotent } from "@bloody-roar/database";
+import { createNotificationIdempotent, TEST_PROGRESS_CHANNEL } from "@bloody-roar/database";
 import { executableCases, submissionPatch, testBundleSha256 } from "@bloody-roar/shared/test-runner";
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
 import { classifyFailure, passedEnough } from "@bloody-roar/shared/test-verdict";
@@ -12,7 +12,7 @@ import { usesStrictHelper } from "@bloody-roar/shared/testgen";
 import { patchLines, scanPatch } from "@bloody-roar/shared/patch-scan";
 import { sensitiveSourceFile } from "@bloody-roar/shared/source-privacy";
 import { readAttachment } from "../storage";
-import { dependencyCacheDir, runInSandbox } from "../runner/sandbox";
+import { type LiveCase, dependencyCacheDir, runInSandbox } from "../runner/sandbox";
 import { notifyNotificationCreated } from "../indexer/notify";
 import type { Job } from "../runtime/scheduler";
 
@@ -24,7 +24,7 @@ const testRunBody: Record<string, string> = {
 };
 
 export const testRunsJob: Job = {
-  name: "test-runs", everyMs: 5_000,
+  name: "test-runs", everyMs: 1_000,
   async run({ db, config, now, log }) {
     if (!config.testRunnerEnabled) return;
     // Allow the five-minute install and ten-minute test timeout, plus five minutes for recovery.
@@ -34,9 +34,10 @@ export const testRunsJob: Job = {
       return rows[0] ? tx.testRun.update({ where: { id: rows[0].id }, data: { status: "RUNNING", startedAt: now() } }) : null;
     });
     if (!run) return;
+    const payload = JSON.stringify({ issueId: run.issueId, runId: run.id });
     const temp = await mkdtemp(path.join(tmpdir(), "br-patch-"));
     try {
-      const source = await db.sourceSnapshot.findUnique({ where: { issueId: run.issueId } });
+      const source = await db.sourceSnapshot.findUnique({ where: { issueId: run.issueId }, include: { issue: { select: { clientId: true } } } });
       const cases = await executableCases(db, run.issueId, run.kind === "SUBMISSION");
       if (!source?.storagePath || !source.framework || source.status !== "READY" || !sourceReleased(source)) throw new Error("Source is not ready");
       if (!cases.length || testBundleSha256(cases) !== run.bundleSha256) throw new Error("Criteria changed");
@@ -67,14 +68,50 @@ export const testRunsJob: Job = {
         if (cases.some((item) => item.testCode && item.testFilePath && !usesStrictHelper(item.testCode, item.testFilePath))) flags.push("LOOSE_COMPARISON");
         patchPath = path.join(temp, "submission.patch"); await writeFile(patchPath, bytes);
       }
-      const result = await runInSandbox({ onSecurityReport: observeSourceSecurity(db, source), snapshotPath: source.storagePath, ...(patchPath ? { patchPath } : { cacheDir: dependencyCacheDir(config.snapshotDir, source.sha256!, source.framework) }), files: cases.map((c) => ({ id: c.id, path: c.testFilePath ?? "", code: c.testCode! })), framework: source.framework, installCommand: source.installCommand ?? "" });
+      const casesById = new Map<string, LiveCase>(cases.map(c => [c.id, { testCaseId: c.id, status: "pending" }]));
+      let phase = "Preparing source";
+      let writes = Promise.resolve();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const publish = () => {
+        timer = undefined;
+        const results = { phase, cases: [...casesById.values()] };
+        writes = writes.then(() => db.$transaction(async tx => {
+          const changed = await tx.testRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { results } });
+          if (changed.count) await tx.$executeRaw`SELECT pg_notify(${TEST_PROGRESS_CHANNEL}, ${payload})`;
+        })).catch(() => { log.warn({ runId: run.id }, "Could not publish test progress"); });
+      };
+      const result = await runInSandbox({
+        onPhase(next) {
+          clearTimeout(timer);
+          phase = next;
+          publish();
+        },
+        onCase(item) {
+          casesById.set(item.testCaseId, item);
+          timer ??= setTimeout(publish, 100);
+        },
+        onSecurityReport: observeSourceSecurity(db, source),
+        snapshotPath: source.storagePath, scanOwner: source.issue.clientId,
+        ...(patchPath && { patchPath }),
+        ...(config.snapshotDir && { cacheDir: dependencyCacheDir(config.snapshotDir, source.sha256!, source.framework) }),
+        files: cases.map(c => ({ id: c.id, path: c.testFilePath ?? "", code: c.testCode! })),
+        framework: source.framework,
+        installCommand: source.installCommand ?? "",
+      });
+      clearTimeout(timer);
+      await writes;
+      log.info({ runId: run.id, cache: result.cache, timings: result.timings, queueMs: run.startedAt!.getTime() - run.createdAt.getTime() }, "Checks completed");
+      const results = result.status === "timeout" || result.status === "error"
+        ? { phase, cases: [...casesById.values()].filter(c => c.status !== "running" && c.status !== "pending") }
+        : result.results;
       const completed = await db.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM issues WHERE id = ${run.issueId} FOR UPDATE`;
         const currentSource = await tx.sourceSnapshot.findUnique({ where: { issueId: run.issueId } });
         const currentCases = await executableCases(tx, run.issueId, run.kind === "SUBMISSION");
         if (currentSource?.sha256 !== source.sha256 || testBundleSha256(currentCases) !== run.bundleSha256) throw new Error("Criteria or source changed");
-        const changed = await tx.testRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: result.status.toUpperCase() as "PASSED" | "FAILED" | "ERROR" | "TIMEOUT", results: result.results, flags, log: result.log, finishedAt: now() } });
+        const changed = await tx.testRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: result.status.toUpperCase() as "PASSED" | "FAILED" | "ERROR" | "TIMEOUT", results, flags, log: result.log, finishedAt: now() } });
         if (!changed.count) return false;
+        await tx.$executeRaw`SELECT pg_notify(${TEST_PROGRESS_CHANNEL}, ${payload})`;
         if (run.kind === "BASE_CHECK") {
           for (const item of cases) {
             const verdict = result.results.find((r) => r.testCaseId === item.id);

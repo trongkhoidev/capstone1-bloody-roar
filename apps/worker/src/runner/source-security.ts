@@ -27,8 +27,8 @@ export async function scanSource(root: string, image = guardImage, ownerId?: str
 }
 export type SourceSecurityObserver = (report: SecurityReport) => Promise<void>;
 
-export async function assertExecutableSource(root: string, observer?: SourceSecurityObserver) {
-  const report = await scanSource(root);
+export async function assertExecutableSource(root: string, observer?: SourceSecurityObserver, ownerId?: string) {
+  const report = await scanSource(root, undefined, ownerId);
   await observer?.(report);
   if (!["PASSED", "WARNING"].includes(securityDecision(report.findings, report.complete)) || report.findings.some(f => f.kind === "suspicious_script")) throw new Error("Source security guard does not permit execution");
   return report;

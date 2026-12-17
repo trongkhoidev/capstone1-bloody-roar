@@ -23,6 +23,23 @@ def _install():
     results = []
     state = dict(started=time.perf_counter(), collected=None)
 
+    def progress(nodeid, status, **details):
+        marker = re.search(r"\[TC:([^\]]+)\]", nodeid)
+        if marker:
+            event = dict(nonce=nonce, path=nodeid.split("::")[0], testCaseId=marker.group(1), status=status, **details)
+            _write(4, ("case " + _dumps(event) + "\n").encode())
+
+    def pytest_runtest_logstart(nodeid, location):
+        state["case_start"] = time.perf_counter()
+        state["offset"] = len(results)
+        progress(nodeid, "running")
+
+    def pytest_runtest_logfinish(nodeid, location):
+        reports = results[state["offset"]:]
+        if reports:
+            report = reports[-1]
+            progress(nodeid, report["status"], message=report["message"], durationMs=(time.perf_counter()-state["case_start"])*1000)
+
     def pytest_collection_finish(session):
         state["collected"] = time.perf_counter()
 
@@ -50,6 +67,6 @@ def _install():
         while data:
             data = data[_write(4, data):]
 
-    return pytest_collection_finish, pytest_runtest_makereport, pytest_sessionfinish
+    return pytest_runtest_logstart, pytest_runtest_logfinish, pytest_collection_finish, pytest_runtest_makereport, pytest_sessionfinish
 
-pytest_collection_finish, pytest_runtest_makereport, pytest_sessionfinish = _install()
+pytest_runtest_logstart, pytest_runtest_logfinish, pytest_collection_finish, pytest_runtest_makereport, pytest_sessionfinish = _install()

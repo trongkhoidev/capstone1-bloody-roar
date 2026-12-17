@@ -40,6 +40,24 @@ describe("TestRunPanel (US-39)", () => {
     expect(screen.queryByText(/SUBMISSION/)).toBeNull();
   });
 
+  it("shows partial results without unlocking the draft", async () => {
+    const onPassed = vi.fn();
+    const progress = JSON.stringify({ phase: "Running tests", cases: [
+      { testCaseId: "case-1", status: "passed" }, { testCaseId: "case-2", status: "running" },
+    ] });
+    runs = [Object.assign(run("RUNNING"), { progress })];
+    await show({ canRun: true, onPassed });
+    expect(screen.getByRole("progressbar")).toHaveAttribute("value", "1");
+    expect(screen.getByText("Passed")).toBeInTheDocument();
+    expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(onPassed).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByText("View test log")).toBeNull();
+    runs = [run("PASSED", [{ testCaseId: "case-1", status: "passed" }, { testCaseId: "case-2", status: "passed" }])];
+    await act(async () => { window.dispatchEvent(new CustomEvent("test-run:progress", { detail: "run" })); });
+    expect(screen.getByText("All checks passed")).toBeInTheDocument();
+    expect(onPassed).toHaveBeenLastCalledWith(true);
+  });
+
   it("stops polling once the latest run has finished", async () => {
     runs = [run("PASSED", [{ testCaseId: "case-1", status: "passed" }])];
     await show();

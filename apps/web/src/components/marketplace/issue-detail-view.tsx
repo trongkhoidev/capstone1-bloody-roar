@@ -342,7 +342,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   useEffect(() => {
     if (!user) return;
     const socket = io({ withCredentials: true, transports: ["websocket"] });
-    socket.emit("task:join", issueId);
+    socket.on("connect", () => socket.emit("task:join", issueId));
+    socket.on("test-run:progress", ({ runId }) => window.dispatchEvent(new CustomEvent("test-run:progress", { detail: runId })));
     socket.on("escrow:invalidate", () => { stopChain(); void load(); void refreshSubmissions().catch(() => undefined); });
     return () => { socket.disconnect(); };
   }, [user, issueId, load, stopChain, refreshSubmissions]);

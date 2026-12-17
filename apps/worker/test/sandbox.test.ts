@@ -65,12 +65,16 @@ test.skipIf(!process.env.DOCKER_TESTS)("Docker runs base red, fixed patch green,
     const snapshotPath = path.join(root, "base.tar.gz");
     expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
     const input = { snapshotPath, files: [{ id: "fix", path: "__bloodyroar__/sum.test.ts", code: 'import {test,expect} from "vitest"; import {sum} from "../sum"; test("[TC:fix] addition",()=>expect(sum(2,3)).toBe(5));' }], framework: "VITEST" as const, installCommand: "bun install --ignore-scripts", timeoutMs: 60_000 };
-    const red = await runInSandbox(input);
+    const updates: unknown[] = [];
+    const cacheDir = path.join(root, "deps-cache", "fixture");
+    const red = await runInSandbox({ ...input, cacheDir, onCase: item => updates.push(item) });
+    expect(updates).toContainEqual(expect.objectContaining({ testCaseId: "fix", status: "failed" }));
     expect(red.status, red.log).toBe("failed");
     expect(red.results).toMatchObject([{ testCaseId: "fix", status: "failed" }]);
     const patchPath = path.join(root, "fix.patch");
     await writeFile(patchPath, 'diff --git a/sum.ts b/sum.ts\n--- a/sum.ts\n+++ b/sum.ts\n@@ -1 +1 @@\n-export const sum = (a: number, b: number) => a - b;\n+export const sum = (a: number, b: number) => a + b;\n');
-    const green = await runInSandbox({ ...input, patchPath });
+    const green = await runInSandbox({ ...input, patchPath, cacheDir });
+    expect(green.cache, green.log).toBe("warm");
     expect(green.status, green.log).toBe("passed");
     await writeFile(patchPath, (await readFile(patchPath, "utf8")).replace("=> a + b", "=> a * b"));
     expect((await runInSandbox({ ...input, patchPath })).status).toBe("failed");
@@ -92,14 +96,18 @@ test.skipIf(!process.env.DOCKER_TESTS)("Python sandbox runs pytest with a red ba
     const snapshotPath = path.join(root, "base.tar.gz");
     expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
     const input = { snapshotPath, files: [{ id: "py-fix", path: "__bloodyroar__/test_sum.py", code: 'import pytest\nfrom sum import add\n@pytest.mark.parametrize("a,b,expected", [(2,3,5)], ids=["TC:py-fix"])\ndef test_add(a,b,expected):\n    assert add(a,b)==expected\n' }], framework: "PYTEST" as const, installCommand: "pip install -r requirements.txt pytest", timeoutMs: 60_000 };
-    const red = await runInSandbox(input); expect(red.status, red.log).toBe("failed");
+    const updates: unknown[] = [];
+    const cacheDir = path.join(root, "deps-cache", "fixture");
+    const red = await runInSandbox({ ...input, cacheDir, onCase: item => updates.push(item) });
+    expect(updates).toContainEqual(expect.objectContaining({ testCaseId: "py-fix", status: "failed" })); expect(red.status, red.log).toBe("failed");
     expect(red.results).toMatchObject([{ testCaseId: "py-fix", status: "failed" }]);
     expect(red.log).toContain("Ignoring project pytest requirement: pytest-mock");
     expect(red.log).toContain("Ignoring project pytest requirement: pytest-asyncio");
     expect(red.log).not.toContain("Ignoring project pytest requirement: pytestish");
     const patchPath = path.join(root, "fix.patch");
     await writeFile(patchPath, 'diff --git a/sum.py b/sum.py\n--- a/sum.py\n+++ b/sum.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b\n+    return a + b\n');
-    const green = await runInSandbox({ ...input, patchPath }); expect(green.status, green.log).toBe("passed");
+    const green = await runInSandbox({ ...input, patchPath, cacheDir });
+    expect(green.cache, green.log).toBe("warm"); expect(green.status, green.log).toBe("passed");
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 300_000);
 

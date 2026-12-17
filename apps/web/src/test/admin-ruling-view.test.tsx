@@ -128,3 +128,11 @@ it("tells the admin which wallet is the arbiter when it is another wallet", asyn
   expect(await screen.findByText(/Arbiter is 0x9965.*connect that wallet or use the Safe JSON/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Send ruling from this wallet" })).toBeNull();
 });
+
+it("hides the ruling form and says why when the admin is a party to the task", async () => {
+  request.mockReset().mockImplementation(rulingRequest("0xABC0000000000000000000000000000000000001", { adminIsParty: true }));
+  render(<AdminView />);
+  await screen.findByText("Dispute fixture");
+  expect(screen.getByText(/another administrator must rule/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Draft ruling" })).toBeNull();
+});

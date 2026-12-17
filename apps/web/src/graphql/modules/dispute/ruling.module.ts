@@ -29,6 +29,9 @@ builder.mutationField("draftRuling", (t) => t.field({
     if (args.clientBps < 0 || args.clientBps > 10_000 || args.rationale.length < 20 || args.rationale.length > 10_000)
       throw gqlError("Invalid split or reason", "BAD_USER_INPUT");
     const issueId = String(args.issueId);
+    const issue = await ctx.db.issue.findUnique({ where: { id: issueId }, select: { clientId: true, developerId: true } });
+    if (issue && (issue.clientId === admin.id || issue.developerId === admin.id))
+      throw gqlError("An administrator cannot rule on their own task", "FORBIDDEN");
     const projection = await ctx.db.escrowProjection.findUnique({ where: { issueId } });
     if (!projection?.escrowKey) throw gqlError("This bounty has no escrow yet", "NOT_FOUND");
     const target = escrowTarget();

@@ -105,4 +105,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ruling drafts on test database"
     }
   }, 60_000);
 
+  it("refuses an admin who is the client or the developer of the task", async () => {
+    clock.now = new Date("2030-04-01T00:00:00Z");
+    await prisma.escrowProjection.update({ where: { escrowIdHash: escrowHash }, data: { phase: "DISPUTED", disputeRaisedAt: new Date("2030-03-25T00:00:00Z") } });
+    for (const party of ["clientId", "developerId"] as const) {
+      await prisma.issue.update({ where: { id: issueId }, data: { [party]: admin.id } });
+      expect((await run(admin, "INITIAL", 5000, "A different rationale for the party.")).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+      await prisma.issue.update({ where: { id: issueId }, data: { [party]: party === "clientId" ? client.id : developer.id } });
+    }
+    expect((await run(admin, "INITIAL", 5000, "A different rationale for the party.")).errors).toBeUndefined();
+  }, 60_000);
+
 });

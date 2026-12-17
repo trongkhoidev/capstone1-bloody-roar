@@ -79,6 +79,9 @@ export const MAX_PAGE_SIZE = 100;
 
 export const MAX_FILE_SIZE_MB = 50;
 export const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
+export const LARGE_UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
+export const maxUploadBytes = (purpose: string, fileName: string) =>
+  (purpose === "DELIVERY" || purpose === "EVIDENCE") && !/\.(patch|diff)$/i.test(fileName) ? LARGE_UPLOAD_MAX_BYTES : MAX_FILE_SIZE_BYTES;
 export const ALLOWED_FILE_TYPES = [
   // Images
   "image/jpeg",

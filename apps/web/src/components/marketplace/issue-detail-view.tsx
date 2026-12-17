@@ -1115,7 +1115,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               />
                             </FormField>
                           </div>
-                          <FormField label="Attach files (optional)" hint="Up to 50 MB each.">
+                          <FormField label="Attach files (optional)" hint="Up to 100 MB each; a .patch or .diff up to 50 MB.">
                             <input
                               type="file"
                               multiple

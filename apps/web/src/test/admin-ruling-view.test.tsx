@@ -182,3 +182,9 @@ it("hides the AI analysis button on a resolved dispute", async () => {
   await screen.findByText("Dispute fixture");
   expect(screen.queryByRole("button", { name: /AI analysis/ })).toBeNull();
 });
+
+it("says the AI is not configured when the analysis is unavailable", async () => {
+  request.mockReset().mockImplementation(rulingRequest("0xABC0000000000000000000000000000000000001", { aiStatus: "UNAVAILABLE" }));
+  render(<AdminView />);
+  expect(await screen.findByText("AI is not configured on this server")).toBeInTheDocument();
+});

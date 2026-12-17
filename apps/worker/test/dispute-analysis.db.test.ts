@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
@@ -220,10 +220,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("dispute analysis worker", () =>
     expect(await prisma.notification.count({ where: { dedupeKey: { startsWith: `dispute-ai:${disputeId}:` } } })).toBe(0);
   });
 
-  test("missing DEEPSEEK_API_KEY leaves the queue alone", async () => {
+  test("missing DEEPSEEK_API_KEY marks queued disputes unavailable and warns once", async () => {
     delete process.env.DEEPSEEK_API_KEY;
-    await run();
-    expect((await row()).aiStatus).toBe("QUEUED");
+    const warn = mock();
+    const context = { db: prisma, log: { warn }, now: () => now } as unknown as JobContext;
+    await disputeAnalysisJob.run(context);
+    await disputeAnalysisJob.run(context);
+    expect((await row()).aiStatus).toBe("UNAVAILABLE");
+    expect(warn).toHaveBeenCalledTimes(1);
     expect(request).not.toHaveBeenCalled();
   });
 

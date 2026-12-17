@@ -55,7 +55,7 @@ function DisputeReport({ dispute }: { dispute: AdminDispute }) {
   if (!report && !dispute.aiStatus && bps == null) return null;
   return <section aria-label="AI dispute analysis" className="space-y-3 break-words rounded-md border border-[var(--line)] bg-[var(--surface-2)] p-3 text-sm text-[var(--ink-2)]">
     {dispute.aiStatus && dispute.aiStatus !== "COMPLETED" && <p role="status" className="text-xs font-medium">
-      AI analysis · {dispute.aiStatus}{report && " · Showing previous report"}
+      {dispute.aiStatus === "UNAVAILABLE" ? "AI is not configured on this server" : `AI analysis · ${dispute.aiStatus}`}{report && " · Showing previous report"}
     </p>}
     {bps != null && <div className="flex flex-wrap items-center gap-3 text-xs">
       <strong className="text-[var(--ink)]">AI suggestion</strong>

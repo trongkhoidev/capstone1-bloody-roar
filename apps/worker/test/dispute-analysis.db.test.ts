@@ -145,6 +145,52 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("dispute analysis worker", () =>
     await prisma.rulingDraft.delete({ where: { decisionHash } });
   });
 
+  describe("evidence file contents", () => {
+    const stored = new Map<string, Uint8Array>();
+    const add = (name: string, body: Uint8Array | string, extra: { mime?: string; sha256?: string; size?: number } = {}) => {
+      const bytes = typeof body === "string" ? Buffer.from(body) : body;
+      const key = `evidence/${crypto.randomUUID()}`;
+      stored.set(key, bytes);
+      return { key, name, mime: extra.mime ?? "text/plain", size: extra.size ?? bytes.length, sha256: extra.sha256 ?? createHash("sha256").update(bytes).digest("hex") };
+    };
+    const attach = (files: ReturnType<typeof add>[]) => prisma.evidenceManifest.create({ data: {
+      issueId, disputeId, side: "CLIENT", submittedById: client.id, manifestHash: hex(32), storageKey: "extra",
+      manifest: { statement: { text: "More proof" }, files },
+    } });
+    beforeEach(async () => { await prisma.evidenceManifest.updateMany({ where: { issueId }, data: { manifest: { statement: { text: "Account" }, files: [] } } }); });
+    const read = async () => {
+      const { content } = await collectDisputeEvidence(prisma, disputeId, async url => stored.get(new URL(url, "http://localhost").searchParams.get("key")!) ?? Promise.reject(new Error("missing")));
+      return { content, evidence: JSON.parse(content.match(/<evidence>([\s\S]*?)<\/evidence>/)![1]!) as { unreadFiles: { name: string; reason: string }[] } };
+    };
+
+    test("includes verified, masked text files and lists what it could not read", async () => {
+      await attach([
+        add("run.log", "build failed at step 3\ncontact example@example.com"),
+        add("notes.md", "# Notes\nthe client changed scope", { mime: "application/octet-stream" }),
+        add("forged.txt", "forged body", { sha256: "0".repeat(64) }),
+        add("huge.txt", "x".repeat(60_000)),
+        add("shot.png", Buffer.from([137, 80, 78, 71]), { mime: "image/png" }),
+        add("spec.pdf", Buffer.from("%PDF"), { mime: "application/pdf" }),
+      ]);
+      const { content, evidence } = await read();
+      expect(content).toMatch(/<evidence_file>\s*run\.log\s[\s\S]*build failed at step 3[\s\S]*<\/evidence_file>/);
+      expect(content).toContain("the client changed scope");
+      expect(content).not.toMatch(/example@example.com|forged body/);
+      expect(evidence.unreadFiles).toEqual([
+        { name: "forged.txt", reason: "checksum mismatch" }, { name: "huge.txt", reason: "larger than 50 KB" },
+        { name: "shot.png", reason: "not a text file" }, { name: "spec.pdf", reason: "not a text file" },
+      ]);
+    });
+
+    test("stops reading text files after 200 KB in total", async () => {
+      await attach(Array.from({ length: 5 }, (_, index) => add(`part-${index}.txt`, `part-${index} `.padEnd(49_000, "y"))));
+      const { content, evidence } = await read();
+      for (const index of [0, 1, 2, 3]) expect(content).toContain(`part-${index} `);
+      expect(content).not.toContain("part-4 ");
+      expect(evidence.unreadFiles).toEqual([{ name: "part-4.txt", reason: "total text limit reached" }]);
+    });
+  });
+
   test("only sends verified, masked, bounded patches", async () => {
     const bytes = Buffer.from("diff --git\nexample@example.com\n" + "x".repeat(60000) + "omit tail");
     const sha256 = createHash("sha256").update(bytes).digest("hex");

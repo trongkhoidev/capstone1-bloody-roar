@@ -192,7 +192,7 @@ async function installCache(source: SandboxSource & { cacheDir: string }) {
   }
 }
 
-export async function runInSandbox(input: SandboxSource & { probe?: boolean; patchPath?: string; files: { id: string; path: string; code: string }[]; installCommand: string; timeoutMs?: number; deadlineMs?: number }) {
+export async function runInSandbox(input: SandboxSource & { probe?: boolean; patchPath?: string; files: { id: string; path: string; code: string }[]; installCommand: string; timeoutMs?: number; deadlineMs?: number; onPhase?: (phase: "PREPARING" | "INSTALLING" | "RUNNING" | "GRADING") => unknown }) {
   const started = performance.now();
   const timings = { extractionMs: 0, dependenciesMs: 0, importCollectionExecutionMs: 0, collectionMs: null as number | null, testExecutionMs: null as number | null, totalMs: 0 };
   let cache: "cold" | "warm" = "cold";
@@ -210,6 +210,7 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
   let measurement: { actual: string } | { error: string } | undefined;
   const finish = (status: "passed" | "failed" | "error" | "timeout", results: CaseResult[] = []) => ({ nonce, status, results: results.map(r => ({ ...r, message: privateOutput ? "Output withheld because source contains sensitive data" : scanAndMask(r.message ?? "").content })), measurement: privateOutput && measurement ? { error: "SENSITIVE_SOURCE_OUTPUT" } : measurement, cache, timings: { ...timings, totalMs: performance.now() - started }, log: privateOutput ? "Output withheld because source contains sensitive data" : scanAndMask(log).content.slice(-20_000) });
   try {
+    await input.onPhase?.("PREPARING");
     if (!input.files.length || input.files.some((f) => !validTestPath(f.path)) || new Set(input.files.map((f) => f.path)).size !== input.files.length) throw new Error("Invalid test file paths");
     remaining(60_000);
     await mkdir(work);
@@ -280,7 +281,27 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
       const checked = await command(["git", "apply", "--check", ".br.patch"], work);
       const patch = checked.code ? checked : await command(["git", "apply", ".br.patch"], work);
       log += patch.log;
-      if (patch.code) { log += "\nPatch does not apply"; return finish(patch.timedOut ? "timeout" : "error"); }
+      if (patch.code) {
+        const missing = [...new Set([...patch.log.matchAll(/^error: (.+): No such file or directory$/gm)].map((match) => match[1]!))].slice(0, 20);
+        if (missing.length) {
+          const byName = new Map<string, string[]>();
+          const walk = async (dir: string, depth: number): Promise<void> => {
+            if (depth > 12) return;
+            for (const entry of await readdir(path.join(work, dir), { withFileTypes: true })) {
+              if (entry.name === ".git" || entry.name === "node_modules" || entry.isSymbolicLink()) continue;
+              const rel = dir ? `${dir}/${entry.name}` : entry.name;
+              if (entry.isDirectory()) await walk(rel, depth + 1);
+              else byName.set(entry.name, [...(byName.get(entry.name) ?? []), rel]);
+            }
+          };
+          await walk("", 0);
+          log += "\nPaths in the patch that are not in the source:\n" + missing.map((file) => {
+            const similar = (byName.get(path.posix.basename(file)) ?? []).slice(0, 3);
+            return `- ${file}${similar.length ? ` (did you mean ${similar.join(" or ")}?)` : ""}`;
+          }).join("\n");
+        }
+        log += "\nPatch does not apply"; return finish(patch.timedOut ? "timeout" : "error");
+      }
     }
     await rm(path.join(work, "__bloodyroar__"), { recursive: true, force: true });
     if (input.patchPath) {
@@ -290,6 +311,7 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
       privateOutput ||= patchedSecurity.findings.some(f => f.kind === "secret" || f.kind === "sensitive_file");
     }
     if (!cached) {
+      await input.onPhase?.("INSTALLING");
       const dependencyStart = performance.now();
       const installed = await installDependencies(work, input.framework, remaining(300_000));
       timings.dependenciesMs = performance.now() - dependencyStart;
@@ -333,9 +355,11 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
       await writeFile(path.join(work, testConfig), pytestConfig);
     }
     const testPaths = input.files.map((file) => `'${file.path.replaceAll("'", "'\\''")}'`).join(" ");
+    await input.onPhase?.("RUNNING");
     const executionStart = performance.now();
     const result = await docker(work, input.framework, input.framework === "VITEST" ? `node /opt/br-runner/node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths}` : `python -P -S -m pytest -p br_report -p pytest_asyncio.plugin -p pytest_mock -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} -q`, "none", remaining(input.timeoutMs ?? 600_000), { nonce, probeNonce: input.probe ? probeNonce : undefined, report: chunk => { if (reportText.length <= 2_000_000) reportText += chunk; } });
     timings.importCollectionExecutionMs = performance.now() - executionStart;
+    await input.onPhase?.("GRADING");
     log = (log + result.log).slice(-20_000);
     if (result.timedOut) return finish("timeout");
     const lines = reportText.trim().split("\n");

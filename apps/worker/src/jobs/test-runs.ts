@@ -67,7 +67,7 @@ export const testRunsJob: Job = {
         if (cases.some((item) => item.testCode && item.testFilePath && !usesStrictHelper(item.testCode, item.testFilePath))) flags.push("LOOSE_COMPARISON");
         patchPath = path.join(temp, "submission.patch"); await writeFile(patchPath, bytes);
       }
-      const result = await runInSandbox({ onSecurityReport: observeSourceSecurity(db, source), snapshotPath: source.storagePath, ...(patchPath ? { patchPath } : { cacheDir: dependencyCacheDir(config.snapshotDir, source.sha256!, source.framework) }), files: cases.map((c) => ({ id: c.id, path: c.testFilePath ?? "", code: c.testCode! })), framework: source.framework, installCommand: source.installCommand ?? "" });
+      const result = await runInSandbox({ onSecurityReport: observeSourceSecurity(db, source), snapshotPath: source.storagePath, ...(patchPath ? { patchPath } : { cacheDir: dependencyCacheDir(config.snapshotDir, source.sha256!, source.framework) }), files: cases.map((c) => ({ id: c.id, path: c.testFilePath ?? "", code: c.testCode! })), framework: source.framework, installCommand: source.installCommand ?? "", onPhase: (phase) => db.testRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { phase } }).catch(() => undefined) });
       const completed = await db.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM issues WHERE id = ${run.issueId} FOR UPDATE`;
         const currentSource = await tx.sourceSnapshot.findUnique({ where: { issueId: run.issueId } });

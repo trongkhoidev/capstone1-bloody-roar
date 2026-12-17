@@ -1,3 +1,4 @@
+import { CONVENTION_FILE } from "@bloody-roar/shared/ai/review";
 import { guardContainer, scanSource, observeSourceSecurity } from "../runner/source-security";
 import { securityDecision, type SecurityReport } from "@bloody-roar/shared/source-security";
 import { sourceArchive, validateSourceBatch, validSourceContent } from "@bloody-roar/shared/source-upload";
@@ -33,7 +34,8 @@ export function detectFramework(files: Record<string, string>) {
 }
 export function sourceContext(files: Record<string, string>, description: string): string {
   const keys = Object.keys(files).filter((key) => !sensitiveSourceFile(key, files[key])).sort(), words = description.toLowerCase().match(/[a-z0-9_]{4,}/g) ?? [];
-  const relevant = keys.filter((key) => /(?:^|\/)(package.json|pyproject.toml|requirements.txt)$/.test(key) || words.some((word) => key.toLowerCase().includes(word)));
+  const conventions = keys.filter((key) => CONVENTION_FILE.test(key));
+  const relevant = [...conventions, ...keys.filter((key) => !conventions.includes(key) && (/(?:^|\/)(package.json|pyproject.toml|requirements.txt)$/.test(key) || words.some((word) => key.toLowerCase().includes(word))))];
   let context = keys.slice(0, 400).join("\n").slice(0, 80_000);
   for (const key of relevant) {
     if (context.length >= 80_000) break;

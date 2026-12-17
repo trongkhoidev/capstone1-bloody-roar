@@ -1,13 +1,15 @@
 import React from "react";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TestRunPanel } from "../components/issues/test-run-panel";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 
-type Run = { id: string; kind: string; status: string; results: string | null; flags: string[]; log: string | null; createdAt: string };
+type Run = { id: string; kind: string; status: string; phase?: string; results: string | null; flags: string[]; log: string | null; createdAt: string; startedAt?: string | null; finishedAt?: string | null };
 let runs: Run[];
+const baseCases = [{ id: "case-1", title: "Withdraw blocks re-entry", isApproved: true, expectBaseFail: true, testCode: "t" }, { id: "case-2", title: "Normal withdraw empties the balance", isApproved: true, expectBaseFail: false, testCode: "t" }];
+let cases: typeof baseCases;
 const run = (status: string, results: Array<{ testCaseId: string; status: string; message?: string }> = []): Run => ({
   id: "run", kind: "SUBMISSION", status, results: results.length ? JSON.stringify(results) : null, flags: [], log: null, createdAt: "2026-11-28T00:00:00Z",
 });
@@ -20,9 +22,10 @@ async function show() {
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   request.mockReset();
+  cases = baseCases;
   request.mockImplementation(async (query: string) => {
     if (query.includes("query Runs")) return { testRuns: runs };
-    if (query.includes("TestCaseTitles")) return { testCases: [{ id: "case-1", title: "Withdraw blocks re-entry" }, { id: "case-2", title: "Normal withdraw empties the balance" }] };
+    if (query.includes("TestCaseTitles")) return { testCases: cases };
     throw new Error(`Unexpected query: ${query}`);
   });
 });
@@ -35,7 +38,8 @@ describe("TestRunPanel (US-39)", () => {
     expect(await screen.findByText("Withdraw blocks re-entry")).toBeInTheDocument();
     expect(screen.getByText("Normal withdraw empties the balance")).toBeInTheDocument();
     expect(screen.getByText("Some checks failed")).toBeInTheDocument();
-    expect(screen.getByText("1 of 2 checks passed")).toBeInTheDocument();
+    expect(screen.getByText("1 / 2")).toBeInTheDocument();
+    expect(screen.getByText("checks passed")).toBeInTheDocument();
     expect(screen.queryByText(/case-1/)).toBeNull();
     expect(screen.queryByText(/SUBMISSION/)).toBeNull();
   });
@@ -77,5 +81,81 @@ describe("TestRunPanel (US-39)", () => {
     await show();
     await screen.findByText("All checks passed");
     expect(screen.queryByText(/flagged/i)).toBeNull();
+  });
+
+  it("shows the current phase, the elapsed time and every approved test as pending while running", async () => {
+    runs = [{ ...run("RUNNING"), phase: "INSTALLING", startedAt: new Date(Date.now() - 65_000).toISOString() }];
+    await show();
+    const steps = await screen.findByRole("list", { name: "Test run progress" });
+    expect(within(steps).getByText("Installing dependencies").closest("li")).toHaveAttribute("aria-current", "step");
+    expect(within(steps).getByText("Preparing source").closest("li")).toHaveClass("done");
+    expect(screen.getByLabelText("Elapsed time")).toHaveTextContent("1:05");
+    expect(screen.getAllByText("Pending")).toHaveLength(2);
+    expect(screen.getByText("Withdraw blocks re-entry")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Running/ })).toBeDisabled();
+  });
+
+  it("lists failures first, groups by kind and splits expected from actual", async () => {
+    cases = [...baseCases, { id: "case-3", title: "EX-1 Zero balance", isApproved: true, expectBaseFail: true, testCode: "t" }];
+    runs = [run("FAILED", [{ testCaseId: "case-1", status: "passed" }, { testCaseId: "case-3", status: "failed", message: "AssertionError: expected 3.5 to deeply equal 3\n at sum.test.ts:4" }, { testCaseId: "case-2", status: "passed" }])];
+    await show();
+    const bug = (await screen.findByText(/Reproduces the bug/)).parentElement!;
+    const rows = within(bug).getAllByRole("listitem").filter((item) => item.dataset.status);
+    expect(rows.map((row) => row.dataset.status)).toEqual(["failed", "passed"]);
+    expect(rows[0]).toHaveTextContent("EX-1 Zero balance");
+    expect(within(rows[0]!).getByText("3")).toHaveClass("mono");
+    expect(within(rows[0]!).getByText("Expected").nextSibling).toHaveTextContent("3");
+    expect(within(rows[0]!).getByText("Got").nextSibling).toHaveTextContent("3.5");
+    expect(screen.getByText(/Protects working code/)).toBeInTheDocument();
+  });
+
+  it("explains a patch that does not apply and suggests the matching source path", async () => {
+    runs = [{ ...run("ERROR"), log: "error: src/utils/grading.js: No such file or directory\nPaths in the patch that are not in the source:\n- src/utils/grading.js (did you mean app/utils/grading.js?)\n- src/gone.js\nPatch does not apply" }];
+    await show();
+    expect(await screen.findByText("Your patch does not apply to this bounty's source.")).toBeInTheDocument();
+    const paths = screen.getByRole("list", { name: "Missing paths" });
+    expect(within(paths).getAllByRole("listitem")[0]).toHaveTextContent("src/utils/grading.js · did you mean app/utils/grading.js?");
+    expect(within(paths).getAllByRole("listitem")[1]).toHaveTextContent("src/gone.js");
+  });
+
+  it("hides dependency setup output in the log until asked", async () => {
+    runs = [{ ...run("PASSED", [{ testCaseId: "case-1", status: "passed" }]), log: "Collecting pytest\nSuccessfully installed pytest-8\n[notice] A new release of pip\n.... [100%]\n4 passed in 0.2s" }];
+    await show();
+    fireEvent.click(await screen.findByText("Test log"));
+    const pre = document.querySelector("details pre")!;
+    expect(pre).toHaveTextContent("4 passed in 0.2s");
+    expect(pre).not.toHaveTextContent("Collecting pytest");
+    fireEvent.click(screen.getByRole("button", { name: /Show setup output \(\s*3 lines\)/ }));
+    expect(pre).toHaveTextContent("Collecting pytest");
+  });
+
+  it("shows a spinner on the button while the run is starting", async () => {
+    runs = [];
+    let start!: () => void;
+    request.mockImplementation(async (query: string) => {
+      if (query.includes("query Runs")) return { testRuns: runs };
+      if (query.includes("TestCaseTitles")) return { testCases: cases };
+      if (query.includes("mutation RunTests")) return new Promise((resolve) => { start = () => resolve({ runSubmissionTests: { id: "run" } }); });
+      throw new Error(`Unexpected query: ${query}`);
+    });
+    await show();
+    fireEvent.click(await screen.findByRole("button", { name: /Run tests/ }));
+    expect(screen.getByRole("button", { name: /Starting/ })).toBeDisabled();
+    runs = [run("QUEUED")];
+    await act(async () => { start(); });
+    expect(await screen.findByText("Waiting to start")).toBeInTheDocument();
+  });
+
+  it("starts the checks by itself on a fresh draft when asked to", async () => {
+    runs = [];
+    request.mockImplementation(async (query: string) => {
+      if (query.includes("query Runs")) return { testRuns: runs };
+      if (query.includes("TestCaseTitles")) return { testCases: cases };
+      if (query.includes("mutation RunTests")) { runs = [run("QUEUED")]; return { runSubmissionTests: { id: "run" } }; }
+      throw new Error(`Unexpected query: ${query}`);
+    });
+    await act(async () => { render(<TestRunPanel issueId="issue" submissionId="draft" canRun autoRun />); });
+    expect(await screen.findByText("Waiting to start")).toBeInTheDocument();
+    expect(request.mock.calls.filter(([query]) => String(query).includes("mutation RunTests"))).toHaveLength(1);
   });
 });

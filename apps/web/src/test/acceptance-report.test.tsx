@@ -129,7 +129,7 @@ describe("AcceptanceReport", () => {
     expect(screen.getByText("fee uses 2.5 percent")).toBeInTheDocument();
     expect(screen.getByText("no rounding")).toBeInTheDocument();
     expect(screen.getByText("Mostly right")).toBeInTheDocument();
-    expect(screen.getByText(/review-model/)).toBeInTheDocument();
+    expect(screen.queryByText(/review-model/)).toBeNull();
     expect(screen.queryByText("AI review unavailable")).toBeNull();
   });
 
@@ -259,5 +259,29 @@ describe("AcceptanceReport", () => {
   it("treats malformed AI data as unavailable", async () => {
     await show(review({ ai: "{\"nope\":1}" }));
     expect(screen.getByText("AI review unavailable")).toBeInTheDocument();
+  });
+
+  it("shows a code quality card per area beyond the tests, problems first, with the suggested path", async () => {
+    const ai = { criteria: [{ id: "AC-1", verdict: "met", evidence: [] }], risks: [], summary: "Works", quality: [
+      { area: "conventions", verdict: "good", note: "Matches camelCase", evidence: [] },
+      { area: "scope", verdict: "problems", note: "New helper belongs in src/utils/money.ts", evidence: [{ file: "src/fee.ts", line: 3, note: "helper added here" }] },
+      { area: "review", verdict: "concerns", note: "No guard for negative amounts", evidence: [] },
+      { area: "tests_security", verdict: "good", note: "No secrets", evidence: [] },
+    ] };
+    await show(review({ ai: JSON.stringify(ai), criteria: JSON.stringify([{ id: "AC-1", label: "AC-1", text: "fee is 2.5%" }]) }));
+    expect(screen.getByRole("heading", { name: "Code quality" })).toBeInTheDocument();
+    const cards = screen.getAllByRole("listitem").filter((item) => item.dataset.area);
+    expect(cards.map((card) => card.dataset.area)).toEqual(["scope", "review", "conventions", "tests_security"]);
+    expect(cards[0]).toHaveTextContent("Scope and paths");
+    expect(cards[0]).toHaveTextContent("Problems");
+    expect(cards[0]).toHaveTextContent("New helper belongs in src/utils/money.ts");
+    expect(cards[0]!.querySelector("details")).toHaveAttribute("open");
+    expect(cards[1]).toHaveTextContent("Concerns");
+  });
+
+  it("renders an older report without a quality section", async () => {
+    await show(review({ ai: JSON.stringify({ criteria: [], risks: [], summary: "Old report" }) }));
+    expect(screen.getByText("Old report")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Code quality" })).toBeNull();
   });
 });

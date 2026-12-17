@@ -22,6 +22,7 @@ import { errorMessage } from "@/lib/error-messages";
 import { SourcePanel, type Source } from "@/components/issues/source-panel";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { AcceptanceReport } from "@/components/issues/acceptance-report";
+import { DeliveryStep } from "@/components/issues/delivery-step";
 import { TransactionStatus } from "@/components/escrow/transaction-status";
 import { TestCasePanel } from "@/components/issues/test-case-panel";
 import { EscrowDeadlines } from "@/components/issues/escrow-deadlines";
@@ -63,7 +64,7 @@ const ISSUE_QUERY = `
       }
       viewerApplication @include(if: $includeApplications) { id status message }
       viewerSubmissions @include(if: $initial) {
-        id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes files { name size sha256 url } developer { name walletAddress }
+        id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes changesRequested files { name size sha256 url } developer { name walletAddress }
       }
       token { symbol name }
       attachments { id fileName fileUrl fileMime }
@@ -104,7 +105,7 @@ const SUBMIT_COUNTERPARTY = `mutation PrepareCounterparty($issue: ID!, $manifest
 const SUBMIT_REVIEW = `mutation SubmitReview($issue: ID!, $rating: Int!, $comment: String) { submitReview(issueId: $issue, rating: $rating, comment: $comment) { id } }`;
 const PREPARE_RAISE_DISPUTE = `mutation PrepareRaise($issue: ID!, $manifest: ID!) { prepareRaiseDispute(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const CANCEL_MUTATION = `mutation Cancel($id: ID!) { cancelIssue(id: $id) { id status } }`;
-const SUBMISSIONS_QUERY = `query TaskSubmissions($issueId: String!) { submissions(issueId: $issueId) { id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes files { name size sha256 url } developer { name walletAddress } } }`;
+const SUBMISSIONS_QUERY = `query TaskSubmissions($issueId: String!) { submissions(issueId: $issueId) { id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes changesRequested files { name size sha256 url } developer { name walletAddress } } }`;
 
 const recordView = (id: string) =>
   graphqlRequest("mutation RecordIssueView($id: ID!) { recordIssueView(issueId: $id) }", { id }).catch(() => undefined);
@@ -501,13 +502,11 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   useEffect(() => { setDraftId(null); setTestsPassed(false); setPreparedSubmit(null); }, [issueId, deliveryDescription, pullRequestUrl, commitSha, deliveryFiles]);
 
   const hasDelivery = Boolean(deliveryDescription.trim() || pullRequestUrl.trim() || deliveryFiles.length);
-  const deliverySteps = [
-    { label: "Upload patch", done: requiresTests ? Boolean(draftId) : hasDelivery },
-    { label: requiresTests ? "Run tests" : "Run tests (not required)", done: !requiresTests || testsPassed },
-    { label: "Prepare", done: Boolean(preparedSubmit) },
-    { label: "Sign", done: false },
-  ];
-  const currentStep = deliverySteps.findIndex((step) => !step.done);
+  const [editChanges, setEditChanges] = useState(false);
+  useEffect(() => { if (!draftId) setEditChanges(false); }, [draftId]);
+  const changesOpen = !requiresTests || !draftId || editChanges;
+  const patchFile = deliveryFiles.find((file) => isPatchFile(file.name));
+  const readyToSign = requiresTests ? Boolean(draftId) && testsPassed : hasDelivery;
 
   const prepareDelivery = async () => {
     setIsWorking(true); setError(null);
@@ -1085,100 +1084,102 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           Submit your pull request link and verification notes. The client will review against the contract terms.
                         </p>
                         <form onSubmit={submitDelivery} aria-label="Submit your delivery" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                          <ol className="stepper" aria-label="Submission steps">
-                            {deliverySteps.map((step, index) => (
-                              <li key={step.label} className={step.done ? "done" : index === currentStep ? "on" : ""}><span className="n mono">{index + 1}</span>{step.label}</li>
-                            ))}
-                          </ol>
-                          <FormField label="Summary of changes" hint="What changed and how the client can verify it.">
-                            <textarea
-                              aria-label="Summary of changes"
-                              className="inp"
-                              rows={4}
-                              maxLength={4000}
-                              value={deliveryDescription}
-                              onChange={(e) => setDeliveryDescription(e.target.value)}
-                              placeholder="e.g. Added a reentrancy guard to withdraw(). Run `bun run contracts:test` to verify."
-                            />
-                          </FormField>
-                          <div className="two">
-                            <FormField label="Pull request URL">
-                              <input
-                                type="url"
+                          <DeliveryStep n={1} title="Your changes" state={draftId ? "done" : "current"} open={changesOpen} onOpen={requiresTests ? () => setEditChanges(true) : undefined}
+                            summary={<span className="flex flex-wrap items-center gap-2">{patchFile ? <><FileText size={14} aria-hidden="true" /><span className="mono">{patchFile.name}</span></> : <span>No patch attached</span>}<span className="mut">· <span className="mono">{deliveryFiles.length}</span> file{deliveryFiles.length === 1 ? "" : "s"}</span>{pullRequestUrl.trim() && <span className="mut">· PR linked</span>}<span className="mut">· draft saved</span></span>}>
+                            <FormField label="Summary of changes" hint="What changed and how the client can verify it.">
+                              <textarea
+                                aria-label="Summary of changes"
                                 className="inp"
-                                value={pullRequestUrl}
-                                onChange={(e) => setPullRequestUrl(e.target.value)}
-                                placeholder="https://github.com/org/repo/pull/123"
+                                rows={4}
+                                maxLength={4000}
+                                value={deliveryDescription}
+                                onChange={(e) => setDeliveryDescription(e.target.value)}
+                                placeholder="e.g. Added a reentrancy guard to withdraw(). Run `bun run contracts:test` to verify."
                               />
                             </FormField>
-                            <FormField label="Commit SHA (optional)">
+                            <div className="two">
+                              <FormField label={patchFile ? "Pull request URL (optional)" : "Pull request URL"} {...(patchFile ? { hint: "Your patch is enough to run the checks. Add a PR link if the client asked for one." } : {})}>
+                                <input
+                                  type="url"
+                                  className="inp"
+                                  value={pullRequestUrl}
+                                  onChange={(e) => setPullRequestUrl(e.target.value)}
+                                  placeholder="https://github.com/org/repo/pull/123"
+                                />
+                              </FormField>
+                              <FormField label="Commit SHA (optional)">
+                                <input
+                                  className="inp"
+                                  value={commitSha}
+                                  onChange={(e) => setCommitSha(e.target.value)}
+                                  maxLength={64}
+                                  placeholder="e.g. 9fceb02"
+                                />
+                              </FormField>
+                            </div>
+                            <FormField label="Attach files (optional)" hint="Up to 100 MB each; a .patch or .diff up to 50 MB.">
                               <input
-                                className="inp"
-                                value={commitSha}
-                                onChange={(e) => setCommitSha(e.target.value)}
-                                maxLength={64}
-                                placeholder="e.g. 9fceb02"
+                                type="file"
+                                multiple
+                                className="peer sr-only"
+                                disabled={isWorking}
+                                onChange={async (e) => {
+                                  const chosen = Array.from(e.target.files ?? []);
+                                  const lastPatch = chosen.filter((file) => isPatchFile(file.name)).at(-1);
+                                  const picked = chosen.filter((file) => (!isPatchFile(file.name) || file === lastPatch) && !deliveryFiles.some((f) => f.name === file.name && f.size === file.size));
+                                  try {
+                                    const added = await Promise.all(picked.map(async (file) => ({ id: await attachFile(file, "DELIVERY"), name: file.name, size: file.size })));
+                                    const replacesPatch = added.some((file) => isPatchFile(file.name));
+                                    if (replacesPatch) deliveryFiles.filter((file) => isPatchFile(file.name)).forEach((file) => void graphqlRequest(DELETE_DELIVERY_FILE, { id: file.id }).catch(() => undefined));
+                                    setDeliveryFiles((current) => [...current.filter((file) => !(replacesPatch && isPatchFile(file.name))), ...added]);
+                                    if (picked.length < chosen.length) setUploadStatus("Skipped files that are already attached or extra patches. Only one .patch or .diff file is kept.");
+                                  } catch (reason) { setError(errorMessage(reason, "Could not upload the file. Please try again.")); }
+                                  e.target.value = "";
+                                }}
                               />
+                              <span className="btn btn-o self-start peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--link)] peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
+                                <FileUp size={18} aria-hidden="true" />Upload files
+                              </span>
                             </FormField>
-                          </div>
-                          <FormField label="Attach files (optional)" hint="Up to 100 MB each; a .patch or .diff up to 50 MB.">
-                            <input
-                              type="file"
-                              multiple
-                              className="peer sr-only"
-                              disabled={isWorking}
-                              onChange={async (e) => {
-                                const chosen = Array.from(e.target.files ?? []);
-                                const lastPatch = chosen.filter((file) => isPatchFile(file.name)).at(-1);
-                                const picked = chosen.filter((file) => (!isPatchFile(file.name) || file === lastPatch) && !deliveryFiles.some((f) => f.name === file.name && f.size === file.size));
-                                try {
-                                  const added = await Promise.all(picked.map(async (file) => ({ id: await attachFile(file, "DELIVERY"), name: file.name, size: file.size })));
-                                  const replacesPatch = added.some((file) => isPatchFile(file.name));
-                                  if (replacesPatch) deliveryFiles.filter((file) => isPatchFile(file.name)).forEach((file) => void graphqlRequest(DELETE_DELIVERY_FILE, { id: file.id }).catch(() => undefined));
-                                  setDeliveryFiles((current) => [...current.filter((file) => !(replacesPatch && isPatchFile(file.name))), ...added]);
-                                  if (picked.length < chosen.length) setUploadStatus("Skipped files that are already attached or extra patches. Only one .patch or .diff file is kept.");
-                                } catch (reason) { setError(errorMessage(reason, "Could not upload the file. Please try again.")); }
-                                e.target.value = "";
-                              }}
-                            />
-                            <span className="btn btn-o self-start peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--link)] peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
-                              <FileUp size={18} aria-hidden="true" />Upload files
-                            </span>
-                          </FormField>
-                          {deliveryFiles.length > 0 && (
-                            <ul aria-label="Attached files" style={{ display: "grid", gap: 6, margin: 0, padding: 0, listStyle: "none" }}>
-                              {deliveryFiles.map((file) => (
-                                <li key={file.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-                                  <FileText size={16} aria-hidden="true" />
-                                  <span>{file.name}</span>
-                                  {isPatchFile(file.name) && <span className="mut">· used to run tests</span>}
-                                  <Button type="button" variant="outline" size="sm" disabled={isWorking} aria-label={`Remove ${file.name}`} onClick={() => void removeDeliveryFile(file.id).catch((reason) => setError(errorMessage(reason, "Could not remove the file. Please try again.")))}><X />Remove</Button>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                          {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}
-                          {requiresTests && <>
-                            <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}><Save />Save draft to run tests</Button>
-                            {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
-                            {draftId && <AcceptanceReport key={`report:${draftId}:${draftSaves}`} submissionId={draftId} followDraft />}
-                            {!testsPassed && <p className="text-sm">Pass the approved tests on this draft before you prepare the submission.</p>}
-                          </>}
-                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end" }}>
-                            <button
-                              type="button"
-                              className="btn btn-o"
-                              disabled={isWorking || !hasDelivery || Boolean(preparedSubmit) || (requiresTests && (!draftId || !testsPassed)) || !actionEnabled("submitWork")}
-                              title={actionOf("submitWork")?.reasonDisabled ?? undefined}
-                              onClick={() => void prepareDelivery()}
-                            ><PackageCheck aria-hidden="true" />
-                              Prepare submission
-                            </button>
-                            <button type="submit" className="btn btn-p" disabled={isWorking || !preparedSubmit}><Send aria-hidden="true" />
-                              Submit for review
-                            </button>
-                          </div>
-                          {preparedSubmit && <p className="banner bn-warn" style={{ margin: 0 }}><AlertTriangle size={16} aria-hidden="true" /><span>You cannot change this delivery after you sign.</span></p>}
+                            {deliveryFiles.length > 0 && (
+                              <ul aria-label="Attached files" style={{ display: "grid", gap: 6, margin: 0, padding: 0, listStyle: "none" }}>
+                                {deliveryFiles.map((file) => (
+                                  <li key={file.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                                    <FileText size={16} aria-hidden="true" />
+                                    <span>{file.name}</span>
+                                    {isPatchFile(file.name) && <span className="badge b-info">Used to run tests</span>}
+                                    <Button type="button" variant="outline" size="sm" disabled={isWorking} aria-label={`Remove ${file.name}`} onClick={() => void removeDeliveryFile(file.id).catch((reason) => setError(errorMessage(reason, "Could not remove the file. Please try again.")))}><X />Remove</Button>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}
+                            {requiresTests && <Button type="button" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().then(() => setEditChanges(false)).catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}><Save />Save and run tests</Button>}
+                          </DeliveryStep>
+                          {requiresTests && <DeliveryStep n={2} title="Automated checks" state={!draftId ? "locked" : testsPassed ? "done" : "current"} open={Boolean(draftId)} summary="Save your changes to run the approved tests on them.">
+                            {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun autoRun onPassed={setTestsPassed} />}
+                          </DeliveryStep>}
+                          {requiresTests && <DeliveryStep n={3} title="Acceptance report" state={testsPassed ? "current" : "locked"} badge={testsPassed ? "Advisory" : undefined} open={Boolean(draftId) && testsPassed} summary="After every check passes, an AI review compares your patch with the acceptance criteria and the repo's conventions.">
+                            {draftId && <AcceptanceReport key={`report:${draftId}:${draftSaves}`} submissionId={draftId} followDraft title={false} />}
+                          </DeliveryStep>}
+                          <DeliveryStep n={requiresTests ? 4 : 2} title="Prepare and sign" state={readyToSign ? "current" : "locked"} open summary={null}>
+                            {requiresTests && !testsPassed && <p className="mut" style={{ margin: 0, fontSize: 13 }}>Pass the approved tests on this draft before you prepare the submission.</p>}
+                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end" }}>
+                              <button
+                                type="button"
+                                className="btn btn-o"
+                                disabled={isWorking || !hasDelivery || Boolean(preparedSubmit) || (requiresTests && (!draftId || !testsPassed)) || !actionEnabled("submitWork")}
+                                title={actionOf("submitWork")?.reasonDisabled ?? undefined}
+                                onClick={() => void prepareDelivery()}
+                              ><PackageCheck aria-hidden="true" />
+                                Prepare submission
+                              </button>
+                              <button type="submit" className="btn btn-p" disabled={isWorking || !preparedSubmit}><Send aria-hidden="true" />
+                                Submit for review
+                              </button>
+                            </div>
+                            {preparedSubmit && <p className="banner bn-warn" style={{ margin: 0 }}><AlertTriangle size={16} aria-hidden="true" /><span>You cannot change this delivery after you sign.</span></p>}
+                          </DeliveryStep>
                           {reasonLine("submitWork")}
                         </form>
                       </div>

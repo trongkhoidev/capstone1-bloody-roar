@@ -175,6 +175,21 @@ it("[TC:${testCaseId}] adds two numbers", () => brExpect(sum(1, 1), 2));`,
     expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED", flags: [] });
   });
 
+  test("records each sandbox phase on the running test run", async () => {
+    const seen: string[] = [];
+    sandboxRun.mockImplementation(async (input) => {
+      for (const phase of ["PREPARING", "INSTALLING", "RUNNING", "GRADING"] as const) {
+        await input.onPhase?.(phase);
+        seen.push((await prisma.testRun.findFirstOrThrow({ where: { submissionId } })).phase);
+      }
+      return { status: "passed", results: [], log: "clean sandbox log" } as Awaited<ReturnType<typeof sandbox.runInSandbox>>;
+    });
+    const run = await queuePatch("+export const enabled = true;\n");
+    await testRunsJob.run(context());
+    expect(seen).toEqual(["PREPARING", "INSTALLING", "RUNNING", "GRADING"]);
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED", phase: "GRADING" });
+  });
+
   test("ignores secrets in file headers, context and removed lines", async () => {
     const run = await queuePatch('diff --git a/API_KEY=filename.ts b/API_KEY=filename.ts\n--- a/API_KEY=filename.ts\n+++ b/API_KEY=filename.ts\n@@ -1,2 +1,2 @@\n const API_KEY = process.env.API_KEY;\n-const SECRET = "removed-secret";\n+export const enabled = true;\n');
     await testRunsJob.run(context());

@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ExternalLink, FileText, HandCoins, PencilLine } from "lucide-react";
+import { AlertTriangle, ExternalLink, FileText, HandCoins, MessageSquareReply, PencilLine } from "lucide-react";
 import { formatFileSize } from "@bloody-roar/shared/utils";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { AcceptanceReport } from "@/components/issues/acceptance-report";
 import { FormField } from "@/components/ui/form-field";
 
-export type Submission = { id: string; status: string; onChain: boolean; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; files?: Array<{ name: string; size: number; sha256: string; url: string }>; developer: { name?: string | null; walletAddress: string } };
+export type Submission = { id: string; status: string; onChain: boolean; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; changesRequested?: boolean; files?: Array<{ name: string; size: number; sha256: string; url: string }>; developer: { name?: string | null; walletAddress: string } };
 
 export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersion, onOpenNewVersion, review }: {
   issueId: string;
@@ -39,6 +39,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
     return () => clearTimeout(timer);
   }, [deadline, now]);
   const reviewClosed = deadline !== null && deadline <= now;
+  const [editing, setEditing] = useState<string | null>(null);
   const renderSubmission = (sub: Submission, version?: number) => (
             <div key={sub.id} style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 14, background: "var(--surface)", display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -76,17 +77,24 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                 <p className="mut" style={{ margin: 0, fontSize: 12 }}>Automated checks are a signal, not a guarantee.</p>
               </>}
               {sub.reviewNotes && (
-                <div style={{ background: "var(--surface-2)", padding: 10, borderRadius: 6, fontSize: 12.5, color: "var(--ink-2)" }}>
-                  <b>Review notes:</b> {sub.reviewNotes}
+                <div role="status" aria-label="Review sent" style={{ background: "var(--surface-2)", padding: 12, borderRadius: 6, fontSize: 13, color: "var(--ink-2)", display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <MessageSquareReply size={16} aria-hidden="true" />
+                    <b style={{ color: "var(--ink)" }}>{sub.changesRequested ? "Changes requested" : "Review notes"}</b>
+                    {sub.reviewedAt && <span className="mut mono" style={{ fontSize: 12 }}>{new Date(sub.reviewedAt).toLocaleString()}</span>}
+                    {review && sub.changesRequested && editing !== sub.id && (sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW") && <button type="button" className="btn btn-o btn-sm" style={{ marginLeft: "auto" }} onClick={() => { review.onNotesChange(sub.reviewNotes ?? ""); setEditing(sub.id); }}><PencilLine aria-hidden="true" />Edit review</button>}
+                  </div>
+                  <p style={{ margin: 0, whiteSpace: "pre-wrap", color: "var(--ink)" }}>{sub.reviewNotes}</p>
+                  {sub.changesRequested && <p className="mut" style={{ margin: 0, fontSize: 12 }}>Sent to the developer. The form opens again when a new version arrives.</p>}
                 </div>
               )}
-              {review && (sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW") && (
+              {review && (sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW") && (!sub.changesRequested || editing === sub.id) && (
                 <div style={{ borderTop: "1px solid var(--line)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
                   <FormField label="Review notes" hint="Shown to the developer. Be specific when requesting changes.">
-                    <textarea className="inp" rows={3} maxLength={2000} value={review.notes} onChange={(e) => review.onNotesChange(e.target.value)} placeholder="e.g. Looks good, but please add a test for the zero-balance case." />
+                    <textarea aria-label="Review notes" className="inp" rows={3} maxLength={2000} value={review.notes} onChange={(e) => review.onNotesChange(e.target.value)} placeholder="e.g. Looks good, but please add a test for the zero-balance case." />
                   </FormField>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking || reviewClosed || Boolean(review.requestChangesClosed)} onClick={() => review.onRequestChanges(sub)}><PencilLine aria-hidden="true" />Request changes</button>
+                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking || reviewClosed || Boolean(review.requestChangesClosed)} onClick={() => { review.onRequestChanges(sub); setEditing(null); }}><PencilLine aria-hidden="true" />Request changes</button>
                     <button
                       type="button"
                       className="btn btn-ok btn-sm"
@@ -100,7 +108,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                   </div>
                   {reviewClosed
                     ? <p className="mut" style={{ margin: 0, fontSize: 12 }}>{review.reviewClosedReason ?? "The review window has closed. Request changes no longer applies."}</p>
-                    : <p role="note" style={{ margin: 0, fontSize: 12, color: "var(--warn)" }}>Requesting changes does not stop the review timer. To hold payment, open a Dispute before {review.reviewDeadline ? new Date(review.reviewDeadline).toLocaleString() : "the review deadline"}.</p>}
+                    : <p role="note" className="banner bn-warn" style={{ margin: 0 }}><AlertTriangle size={16} aria-hidden="true" /><span>Requesting changes does not stop the review timer. To hold payment, open a Dispute before <b className="mono">{review.reviewDeadline ? new Date(review.reviewDeadline).toLocaleString() : "the review deadline"}</b>.</span></p>}
                 </div>
               )}
             </div>

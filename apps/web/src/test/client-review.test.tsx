@@ -29,7 +29,7 @@ const hashSeen = `0x${"b".repeat(60)}beef`;
 const hashNew = `0x${"c".repeat(60)}cafe`;
 const delivery = (id: string, deliveryHash: string, status = "SUBMITTED") => ({
   id, status, deliveryHash, description: `Delivery ${id}`, pullRequestUrl: null, submittedAt: "2026-11-28T00:00:00Z",
-  reviewedAt: null, reviewNotes: null, developer: { name: "developer", walletAddress: "0x2" },
+  reviewedAt: null as string | null, reviewNotes: null as string | null, changesRequested: false, developer: { name: "developer", walletAddress: "0x2" },
 });
 const approvedCases = [
   { id: "generated", title: "Normal sum", given: "two positive integers", when: "they are added", bddThen: "the sum is returned", isApproved: true, source: "AI" },
@@ -91,6 +91,19 @@ describe("client review of deliveries (US-38)", () => {
     expect(screen.getByText("Checks for seen")).toBeInTheDocument();
     expect(screen.getByText("Checks for old")).toBeInTheDocument();
     expect(screen.getAllByText("Automated checks are a signal, not a guarantee.")).toHaveLength(2);
+  });
+
+  it("collapses the review form after changes were requested and reopens it on demand (US-217)", async () => {
+    submissions = [{ ...delivery("seen", hashSeen), changesRequested: true, reviewNotes: "Add a test for zero.", reviewedAt: "2026-12-17T09:44:00Z" }];
+    await openDeliveries();
+    const summary = screen.getByRole("status", { name: "Review sent" });
+    expect(summary).toHaveTextContent("Changes requested");
+    expect(summary).toHaveTextContent("Add a test for zero.");
+    expect(screen.queryByLabelText("Review notes")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Request changes/ })).toBeNull();
+    fireEvent.click(within(summary).getByRole("button", { name: "Edit review" }));
+    expect(screen.getByLabelText("Review notes")).toBeInTheDocument();
+    expect(releaseButton()).toBeInTheDocument();
   });
 
   it("keeps Request changes when the chain RPC is down and only blocks release (US-203)", async () => {
@@ -294,6 +307,7 @@ describe("client review of deliveries (US-38)", () => {
 
   it("warns that requested changes do not stop the review timer", async () => {
     await openDeliveries();
-    expect(screen.getByText("Requesting changes does not stop the review timer. To hold payment, open a Dispute before the review deadline.")).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("Requesting changes does not stop the review timer. To hold payment, open a Dispute before the review deadline.");
+    expect(screen.getByRole("note")).toHaveClass("banner", "bn-warn");
   });
 });

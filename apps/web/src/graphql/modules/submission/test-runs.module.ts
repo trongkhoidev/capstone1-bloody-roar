@@ -7,9 +7,9 @@ import { testBundleSha256 } from "@bloody-roar/shared/test-runner";
 import { lockCriteriaIssue } from "../ai/ai.module";
 
 export const TestRunRef = builder.prismaObject("TestRun", { fields: (t) => ({
-  id: t.exposeID("id"), submissionId: t.exposeString("submissionId", { nullable: true }), kind: t.string({ resolve: (r) => r.kind }), status: t.string({ resolve: (r) => r.status }),
+  id: t.exposeID("id"), submissionId: t.exposeString("submissionId", { nullable: true }), kind: t.string({ resolve: (r) => r.kind }), status: t.string({ resolve: (r) => r.status }), phase: t.string({ resolve: (r) => r.phase }),
   results: t.string({ nullable: true, resolve: (r) => r.results == null ? null : JSON.stringify(r.results) }), flags: t.exposeStringList("flags"), log: t.exposeString("log", { nullable: true }),
-  createdAt: t.field({ type: "DateTime", resolve: (r) => r.createdAt }), finishedAt: t.field({ type: "DateTime", nullable: true, resolve: (r) => r.finishedAt }),
+  createdAt: t.field({ type: "DateTime", resolve: (r) => r.createdAt }), startedAt: t.field({ type: "DateTime", nullable: true, resolve: (r) => r.startedAt }), finishedAt: t.field({ type: "DateTime", nullable: true, resolve: (r) => r.finishedAt }),
 }) });
 builder.queryField("testRuns", (t) => t.prismaField({
   type: [TestRunRef], args: { issueId: t.arg.id({ required: true }), submissionId: t.arg.id() },

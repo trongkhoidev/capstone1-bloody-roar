@@ -77,7 +77,7 @@ describe("delivery summary input (US-196)", () => {
     fireEvent.change(box, { target: { value: "" } });
     for (let i = 1; i <= text.length; i++) await act(async () => { fireEvent.change(box, { target: { value: text.slice(0, i) } }); });
     expect(box).toHaveValue(text);
-    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: noTests ? "Prepare submission" : "Save draft to run tests" })); });
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: noTests ? "Prepare submission" : "Save and run tests" })); });
     const draft = request.mock.calls.find(([query]) => String(query).includes("mutation CreateDraft"));
     expect(draft?.[1]).toMatchObject({ description: text });
     expect(error.mock.calls.flat().join(" ")).not.toMatch(/Maximum update depth|#185/);
@@ -91,11 +91,11 @@ describe("developer submission steps (US-39)", () => {
     const upload = within(form).getByLabelText(/Upload files/);
     expect(upload).toHaveAttribute("type", "file");
     expect(upload).toHaveAttribute("multiple");
-    const steps = within(form).getAllByRole("listitem").map((item) => item.textContent);
-    expect(steps).toEqual([expect.stringContaining("Upload patch"), expect.stringContaining("Run tests"), expect.stringContaining("Prepare"), expect.stringContaining("Sign")]);
+    expect(within(form).getAllByRole("region").map((step) => step.getAttribute("aria-label"))).toEqual(["1. Your changes", "2. Automated checks", "3. Acceptance report", "4. Prepare and sign"]);
+    expect(within(form).getByRole("region", { name: "2. Automated checks" })).toHaveTextContent("Locked");
     const prepare = within(form).getByRole("button", { name: "Prepare submission" });
     expect(prepare).toBeDisabled();
-    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save and run tests" })); });
     expect(prepare).toBeDisabled();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate passing run" })); });
     expect(prepare).toBeEnabled();
@@ -114,7 +114,7 @@ describe("developer submission steps (US-39)", () => {
     expect(deleted()).toEqual([{ id: "att-wrong.patch" }]);
     await act(async () => { fireEvent.click(within(list).getByRole("button", { name: "Remove notes.txt" })); });
     expect(deleted()).toEqual([{ id: "att-wrong.patch" }, { id: "att-notes.txt" }]);
-    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save and run tests" })); });
     const draft = request.mock.calls.filter(([query]) => String(query).includes("mutation CreateDraft")).at(-1);
     expect(draft?.[1]).toMatchObject({ files: ["att-correct.patch"] });
   });
@@ -122,23 +122,27 @@ describe("developer submission steps (US-39)", () => {
   it("gives the test panel and the report their own keys on each draft save", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const form = await openDelivery();
-    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
-    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save and run tests" })); });
+    fireEvent.click(within(form).getByRole("button", { name: "Edit" }));
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save and run tests" })); });
     expect(error.mock.calls.flat().join(" ")).not.toContain("same key");
     error.mockRestore();
   });
 
   it("locks Prepare again when the draft is edited after a pass", async () => {
     const form = await openDelivery();
-    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save and run tests" })); });
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate passing run" })); });
+    expect(within(form).queryByLabelText("Summary of changes")).toBeNull();
+    expect(within(form).getByRole("region", { name: "1. Your changes" })).toHaveTextContent("draft saved");
+    fireEvent.click(within(form).getByRole("button", { name: "Edit" }));
     fireEvent.change(within(form).getByLabelText("Summary of changes"), { target: { value: "Fixed the sum and the docs." } });
     expect(within(form).getByRole("button", { name: "Prepare submission" })).toBeDisabled();
   });
 
   it("signs only the prepared call, after a warning, and then tracks it", async () => {
     const form = await openDelivery();
-    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save and run tests" })); });
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate passing run" })); });
     const sign = within(form).getByRole("button", { name: "Submit for review" });
     expect(sign).toBeDisabled();
@@ -153,7 +157,7 @@ describe("developer submission steps (US-39)", () => {
 
   async function prepareDelivery() {
     const form = await openDelivery();
-    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save and run tests" })); });
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate passing run" })); });
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Prepare submission" })); });
     return form;

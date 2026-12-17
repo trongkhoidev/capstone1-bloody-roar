@@ -1147,6 +1147,13 @@ enum TestRunStatus {
   ERROR
   TIMEOUT
 }
+enum TestRunPhase {
+  QUEUED
+  PREPARING
+  INSTALLING
+  RUNNING
+  GRADING
+}
 enum TestFramework {
   VITEST
   PYTEST
@@ -1272,6 +1279,7 @@ model TestRun {
   submission Submission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
   kind TestRunKind
   status TestRunStatus @default(QUEUED)
+  phase TestRunPhase @default(QUEUED)
   bundleSha256 String
   patchSha256 String?
   results Json?

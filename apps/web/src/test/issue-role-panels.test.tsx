@@ -107,7 +107,7 @@ describe("role panels", () => {
   it("warns that Request changes does not stop the review timer and locks it after the deadline (US-203)", () => {
     const open = "2099-01-01T00:00:00.000Z";
     const { rerender } = render(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={{ ...review, releaseReason: null, reviewDeadline: open }} />);
-    expect(screen.getByText(`Requesting changes does not stop the review timer. To hold payment, open a Dispute before ${new Date(open).toLocaleString()}.`)).toBeTruthy();
+    expect(screen.getByRole("note").textContent).toBe(`Requesting changes does not stop the review timer. To hold payment, open a Dispute before ${new Date(open).toLocaleString()}.`);
     expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", false);
     rerender(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={{ ...review, releaseReason: null, reviewDeadline: "2020-01-01T00:00:00.000Z" }} />);
     expect(screen.getByRole("button", { name: "Request changes" })).toHaveProperty("disabled", true);

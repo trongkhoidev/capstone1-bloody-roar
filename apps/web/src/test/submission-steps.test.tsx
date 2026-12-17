@@ -196,3 +196,28 @@ it("groups earlier test drafts separately from the first submitted delivery", as
   expect(within(details).getAllByText("Test draft")).toHaveLength(3);
   expect(within(details).getByText("Some checks failed")).not.toBeVisible();
 });
+
+describe("commit SHA field (US-212)", () => {
+  it("shows an inline error for a short SHA and keeps the draft and prepare buttons off", async () => {
+    const form = await openDelivery();
+    const sha = within(form).getByLabelText(/Commit SHA/);
+    expect(sha.getAttribute("placeholder")).toMatch(/[0-9a-f]{40}/);
+    fireEvent.change(sha, { target: { value: "9fceb02" } });
+    expect(sha.getAttribute("aria-invalid")).toBe("true");
+    expect(within(form).getByText(/full 40-character commit SHA/)).toBeTruthy();
+    expect((within(form).getByRole("button", { name: /Save draft to run tests/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(form).getByRole("button", { name: /Prepare submission/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("accepts a full SHA with surrounding spaces and sends it trimmed", async () => {
+    const form = await openDelivery();
+    const sha = within(form).getByLabelText(/Commit SHA/);
+    const full = "9fceb02d0ae598e95dc970b74767f19372d61af8";
+    fireEvent.change(sha, { target: { value: ` ${full} ` } });
+    expect(sha.getAttribute("aria-invalid")).not.toBe("true");
+    expect(within(form).queryByText(/full 40-character commit SHA/)).toBeNull();
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: /Save draft to run tests/ })); });
+    const call = request.mock.calls.find(([query]) => String(query).includes("mutation CreateDraft"));
+    expect(call?.[1]).toMatchObject({ commitSha: full });
+  });
+});

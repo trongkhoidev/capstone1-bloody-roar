@@ -492,6 +492,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   useEffect(() => { setDraftId(null); setTestsPassed(false); setPreparedSubmit(null); }, [issueId, deliveryDescription, pullRequestUrl, commitSha, deliveryFiles]);
 
   const hasDelivery = Boolean(deliveryDescription.trim() || pullRequestUrl.trim() || deliveryFiles.length);
+  const commitShaInvalid = commitSha.trim() !== "" && !/^[a-fA-F0-9]{40}$/.test(commitSha.trim());
   const deliverySteps = [
     { label: "Upload patch", done: requiresTests ? Boolean(draftId) : hasDelivery },
     { label: requiresTests ? "Run tests" : "Run tests (not required)", done: !requiresTests || testsPassed },
@@ -1115,14 +1116,17 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                                 placeholder="https://github.com/org/repo/pull/123"
                               />
                             </FormField>
-                            <FormField label="Commit SHA (optional)">
+                            <FormField label="Commit SHA (optional)" hint="Full SHA from git rev-parse HEAD.">
                               <input
-                                className="inp"
+                                className="inp mono"
                                 value={commitSha}
                                 onChange={(e) => setCommitSha(e.target.value)}
                                 maxLength={64}
-                                placeholder="e.g. 9fceb02"
+                                aria-invalid={commitShaInvalid}
+                                aria-describedby={commitShaInvalid ? "commit-sha-error" : undefined}
+                                placeholder="e.g. 9fceb02d0ae598e95dc970b74767f19372d61af8"
                               />
+                              {commitShaInvalid && <span id="commit-sha-error" role="alert" className="text-xs text-[var(--bad)]">Use the full 40-character commit SHA (letters a-f and digits).</span>}
                             </FormField>
                           </div>
                           <FormField label="Attach files (optional)" hint="Up to 50 MB each.">
@@ -1144,7 +1148,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           </FormField>
                           {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}
                           {requiresTests && <>
-                            <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}><Save />Save draft to run tests</Button>
+                            <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery || commitShaInvalid} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}><Save />Save draft to run tests</Button>
                             {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
                             {draftId && <AcceptanceReport key={`report:${draftId}:${draftSaves}`} submissionId={draftId} followDraft />}
                             {!testsPassed && <p className="text-sm">Pass the approved tests on this draft before you prepare the submission.</p>}
@@ -1153,7 +1157,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             <button
                               type="button"
                               className="btn btn-o"
-                              disabled={isWorking || !hasDelivery || Boolean(preparedSubmit) || (requiresTests && (!draftId || !testsPassed)) || !actionEnabled("submitWork")}
+                              disabled={isWorking || !hasDelivery || commitShaInvalid || Boolean(preparedSubmit) || (requiresTests && (!draftId || !testsPassed)) || !actionEnabled("submitWork")}
                               title={actionOf("submitWork")?.reasonDisabled ?? undefined}
                               onClick={() => void prepareDelivery()}
                             ><PackageCheck aria-hidden="true" />

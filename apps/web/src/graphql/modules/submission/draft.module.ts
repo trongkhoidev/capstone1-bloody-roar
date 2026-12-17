@@ -19,7 +19,7 @@ const draftSchema = z.object({
   submissionId: z.string().min(1).optional(),
   description: z.string().trim().max(4000).default(""),
   pullRequestUrl: z.string().url().max(500).or(z.literal("")).default(""),
-  commitSha: z.string().regex(/^(?:[a-fA-F0-9]{40}|)$/).default(""),
+  commitSha: z.string().regex(/^(?:[a-fA-F0-9]{40}|)$/, "Use the full 40-character commit SHA").default(""),
   attachmentIds: z.array(z.string().min(1)).max(20).default([]),
 }).refine((value) => Boolean(value.description || value.pullRequestUrl || value.commitSha || value.attachmentIds.length), {
   message: "Provide the submission content",

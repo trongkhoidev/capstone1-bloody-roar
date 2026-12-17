@@ -13,7 +13,7 @@ const mutation = `mutation($issue: ID!, $id: ID, $text: String, $files: [ID!]) {
 let issue: { id: string; developerId: string; status: string; githubRepo: string | null };
 let projection: { id: string; chainId: number; contractAddress: string; phase: string; developer: string; deliveryDeadline: Date };
 let existing: null | { id: string; issueId: string; developerId: string; status: string };
-let files: Array<{ id: string; fileUrl: string; sha256: string; fileMime: string; fileSize: number }>;
+let files: Array<{ id: string; fileName: string; fileUrl: string; sha256: string; fileMime: string; fileSize: number }>;
 function db() {
   const tx = { $queryRaw: vi.fn().mockResolvedValue([]), issue: { findUnique: vi.fn(async () => issue) },
     escrowProjection: { findUnique: vi.fn(async () => projection) },
@@ -82,6 +82,18 @@ describe("createSubmissionDraft", () => {
     existing = { id: "old", issueId: "issue", developerId: actor.id, status: "SUBMITTED" };
     expect((await run(db(), { id: "old" })).errors?.[0]?.extensions?.code).toBe("SUBMISSION_NOT_DRAFT");
     expect((await run(db(), { files: ["missing"] })).errors?.[0]?.extensions?.code).toBe("INVALID_ATTACHMENT");
+  });
+  it("rejects a second patch and the same file uploaded twice", async () => {
+    const file = (id: string, fileName: string, sha: string) => ({ id, fileName, fileUrl: `key-${id}`, sha256: sha.repeat(64), fileMime: "text/x-patch", fileSize: 10 });
+    files = [file("a", "wrong.patch", "a"), file("b", "correct.diff", "b")];
+    const twoPatches = await run(db(), { files: ["a", "b"] });
+    expect(twoPatches.errors?.[0]?.extensions?.code).toBe("INVALID_ATTACHMENT");
+    expect(twoPatches.errors?.[0]?.message).toBe("Attach only one .patch or .diff file");
+    files = [file("a", "notes.txt", "c"), file("b", "notes-copy.txt", "c")];
+    const sameBytes = await run(db(), { files: ["a", "b"] });
+    expect(sameBytes.errors?.[0]?.message).toBe("The same file is attached twice");
+    files = [file("a", "correct.patch", "a"), file("b", "notes.txt", "b")];
+    expect((await run(db(), { files: ["a", "b"] })).errors).toBeUndefined();
   });
 });
 

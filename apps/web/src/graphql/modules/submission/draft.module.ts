@@ -84,6 +84,10 @@ builder.mutationField("createSubmissionDraft", (t) => t.field({
       const attachments = await tx.attachment.findMany({ where: { id: { in: input.attachmentIds }, issueId: issue.id, uploaderId: user.id, purpose: "DELIVERY", status: "ATTACHED" } });
       if (attachments.length !== input.attachmentIds.length || attachments.some((file) => !file.sha256 || !/^[a-fA-F0-9]{64}$/.test(file.sha256)))
         throw gqlError("Invalid delivery file", "INVALID_ATTACHMENT");
+      if (attachments.filter((file) => /\.(patch|diff)$/i.test(file.fileName)).length > 1)
+        throw gqlError("Attach only one .patch or .diff file", "INVALID_ATTACHMENT");
+      if (new Set(attachments.map((file) => file.sha256)).size !== attachments.length)
+        throw gqlError("The same file is attached twice", "INVALID_ATTACHMENT");
       const id = existing && !prepared ? existing.id : randomUUID();
       const byId = new Map(attachments.map((file) => [file.id, file]));
       const description = input.description ? (await guardMessage(input.description, { issueId: issue.id })).content : "";

@@ -1,8 +1,8 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 export interface S3Storage {
@@ -73,6 +73,16 @@ export async function readObject(key: string): Promise<Uint8Array> {
   const local = process.env.NODE_ENV === "production" ? null : localUploadPath(key);
   if (!local) throw new Error("Invalid storage key");
   return readFile(local.destination);
+}
+
+export async function deleteObject(key: string) {
+  const storage = getS3Storage();
+  if (storage) {
+    await storage.client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: key }));
+    return;
+  }
+  const local = process.env.NODE_ENV === "production" ? null : localUploadPath(key);
+  if (local) await unlink(local.destination).catch(() => undefined);
 }
 
 export async function objectDigest(key: string) {

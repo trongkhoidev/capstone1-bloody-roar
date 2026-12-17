@@ -110,7 +110,10 @@ describe("developer submission steps (US-39)", () => {
     const list = within(form).getByRole("list", { name: "Attached files" });
     expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([expect.stringContaining("notes.txt"), expect.stringContaining("correct.patch")]);
     expect(upload.mock.calls.filter(([file]) => (file as File).name === "notes.txt")).toHaveLength(1);
+    const deleted = () => request.mock.calls.filter(([query]) => String(query).includes("DeleteDeliveryFile")).map(([, variables]) => variables);
+    expect(deleted()).toEqual([{ id: "att-wrong.patch" }]);
     await act(async () => { fireEvent.click(within(list).getByRole("button", { name: "Remove notes.txt" })); });
+    expect(deleted()).toEqual([{ id: "att-wrong.patch" }, { id: "att-notes.txt" }]);
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
     const draft = request.mock.calls.filter(([query]) => String(query).includes("mutation CreateDraft")).at(-1);
     expect(draft?.[1]).toMatchObject({ files: ["att-correct.patch"] });

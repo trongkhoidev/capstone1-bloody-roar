@@ -97,6 +97,7 @@ const CREATE_DRAFT = `mutation CreateDraft($issue: ID!, $submission: ID, $descri
 const PREPARE_SUBMIT = `mutation PrepareSubmit($id: ID!) { prepareSubmitWork(submissionId: $id) { intentId method contractAddress data value expiresAt } }`;
 const PREPARE_RELEASE = `mutation PrepareRelease($id: ID!, $deliveryHash: String!) { prepareReleaseFunds(issueId: $id, deliveryHash: $deliveryHash) { intentId method contractAddress data value } }`;
 const REQUEST_CHANGES = `mutation RequestChanges($id: ID!, $notes: String!) { requestChanges(submissionId: $id, notes: $notes) { changesRequested } }`;
+const DELETE_DELIVERY_FILE = `mutation DeleteDeliveryFile($id: ID!) { deleteDeliveryAttachment(attachmentId: $id) }`;
 const isPatchFile = (name: string) => /\.(patch|diff)$/i.test(name);
 const CREATE_EVIDENCE = `mutation CreateEvidence($issue: ID!, $statement: String!, $files: [ID!]) { createEvidenceManifest(issueId: $issue, statement: $statement, attachmentIds: $files) { id } }`;
 const SUBMIT_COUNTERPARTY = `mutation PrepareCounterparty($issue: ID!, $manifest: ID!) { prepareSubmitCounterpartyEvidence(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
@@ -485,6 +486,11 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       setUploadStatus(null);
       throw reason;
     }
+  };
+
+  const removeDeliveryFile = async (id: string) => {
+    await graphqlRequest(DELETE_DELIVERY_FILE, { id });
+    setDeliveryFiles((current) => current.filter((item) => item.id !== id));
   };
 
   const saveDraft = async () => {
@@ -1128,6 +1134,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                                 try {
                                   const added = await Promise.all(picked.map(async (file) => ({ id: await attachFile(file, "DELIVERY"), name: file.name, size: file.size })));
                                   const replacesPatch = added.some((file) => isPatchFile(file.name));
+                                  if (replacesPatch) deliveryFiles.filter((file) => isPatchFile(file.name)).forEach((file) => void graphqlRequest(DELETE_DELIVERY_FILE, { id: file.id }).catch(() => undefined));
                                   setDeliveryFiles((current) => [...current.filter((file) => !(replacesPatch && isPatchFile(file.name))), ...added]);
                                   if (picked.length < chosen.length) setUploadStatus("Skipped files that are already attached or extra patches. Only one .patch or .diff file is kept.");
                                 } catch (reason) { setError(errorMessage(reason, "Could not upload the file. Please try again.")); }
@@ -1145,7 +1152,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                                   <FileText size={16} aria-hidden="true" />
                                   <span>{file.name}</span>
                                   {isPatchFile(file.name) && <span className="mut">· used to run tests</span>}
-                                  <Button type="button" variant="outline" size="sm" disabled={isWorking} aria-label={`Remove ${file.name}`} onClick={() => setDeliveryFiles((current) => current.filter((item) => item.id !== file.id))}><X />Remove</Button>
+                                  <Button type="button" variant="outline" size="sm" disabled={isWorking} aria-label={`Remove ${file.name}`} onClick={() => void removeDeliveryFile(file.id).catch((reason) => setError(errorMessage(reason, "Could not remove the file. Please try again.")))}><X />Remove</Button>
                                 </li>
                               ))}
                             </ul>

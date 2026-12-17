@@ -393,6 +393,7 @@ it("lists why the server rejected every check, in its own words", async () => {
   expect(await screen.findByRole("heading", { name: "AI's checks did not follow the rules for your code" })).toBeVisible();
   expect(screen.getByText("fee(2027-02-01)")).toBeVisible();
   expect(screen.getByText(error)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Generate tests" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Let AI write the tests" })).toBeVisible();
 });
 

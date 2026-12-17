@@ -310,8 +310,8 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
   }
 
   const ready = expected.trim().length > 0 && expected.length <= 2000;
-  const unchanged = !!outcome && outcome.tried === fingerprint(expected, answers);
-  const blocked = !ready ? "Write what should happen first." : room < 1 ? `This bounty already has ${MAX_EXAMPLES} examples, the most one bounty can hold.` : unchanged ? "Add details to the expected result to try again." : "";
+  const needsChanges = !!outcome && outcome.reason !== "PROBES_REJECTED" && outcome.tried === fingerprint(expected, answers);
+  const blocked = !ready ? "Write what should happen first." : room < 1 ? `This bounty already has ${MAX_EXAMPLES} examples, the most one bounty can hold.` : needsChanges ? "Add details to the expected result to try again." : "";
   const info = outcome ? outcome.reason === "FULL" ? { title: "No room for more examples", body: `This bounty already has ${MAX_EXAMPLES} examples, the most one bounty can hold.` } : REASONS[outcome.reason] ?? REASONS.NEEDS_SETUP! : null;
   return <div className="space-y-[18px]">
     {focus && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface-2)] px-4 py-3 text-sm">

@@ -40,6 +40,33 @@ export interface IssueItem {
   };
 }
 
+const minute = 60_000;
+const hour = 60 * minute;
+const day = 24 * hour;
+
+function PostedTime({ createdAt }: { createdAt: string }) {
+  const [now, setNow] = React.useState(Date.now);
+  const postedAt = Date.parse(createdAt);
+  const elapsed = now - postedAt;
+  const [unit, suffix]: [number, string] =
+    elapsed < hour ? [minute, "m"] : elapsed < day ? [hour, "h"] : [day, "d"];
+  const count = Math.max(0, Math.floor(elapsed / unit));
+  const nextUpdate = postedAt + (count + 1) * unit;
+
+  React.useEffect(() => {
+    if (!Number.isFinite(nextUpdate)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(day, nextUpdate - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextUpdate, now]);
+
+  if (!Number.isFinite(elapsed)) return null;
+  return (
+    <time dateTime={createdAt} suppressHydrationWarning>
+      {count === 0 ? "just now" : `${count}${suffix} ago`}
+    </time>
+  );
+}
+
 interface IssueCardProps {
   issue: IssueItem;
   onSkillClick?: (skill: string) => void;
@@ -53,15 +80,6 @@ export function IssueCard({ issue, onSkillClick }: IssueCardProps) {
     .replace(/[*_`]/g, "")
     .replace(/\s+/g, " ")
     .trim();
-
-  const formatTimeAgo = (dateStr: string) => {
-    const diffMs = Date.now() - new Date(dateStr).getTime();
-    const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-    if (diffHours < 1) return "just now";
-    if (diffHours < 24) return `${diffHours}h ago`;
-    const diffDays = Math.floor(diffHours / 24);
-    return `${diffDays}d ago`;
-  };
 
   const status = issueStatus(issue.status);
   const cover = issue.attachments?.find((att) => att.fileMime.startsWith("image/"));
@@ -174,7 +192,7 @@ export function IssueCard({ issue, onSkillClick }: IssueCardProps) {
               </span>
             )}
             <span className="text-[var(--ink-3)]">·</span>
-            <span>{formatTimeAgo(issue.createdAt)}</span>
+            <PostedTime key={issue.createdAt} createdAt={issue.createdAt} />
           </div>
         </div>
       </div>

@@ -53,6 +53,7 @@ test("dispute effects follow chain events and reverse in order", async () => {
   const snapshots: Awaited<ReturnType<typeof captureDisputeUndo>>[] = [];
   for (const [index, effect] of effects.entries()) {
     const m = meta(String(index));
+    if (index === 3) await prisma.dispute.update({ where: { issueId }, data: { aiStatus: "COMPLETED" } });
     snapshots.push(await prisma.$transaction(async (tx) => { const before = await captureDisputeUndo(tx, escrowIdHash); await applyFoldEffects(tx, [effect], m); return before; }));
     const dispute = await prisma.dispute.findUniqueOrThrow({ where: { issueId } });
     if (index === 0) {
@@ -63,7 +64,7 @@ test("dispute effects follow chain events and reverse in order", async () => {
     }
     if (index === 1) { expect(dispute.counterpartyEvidenceHash).toBe(counterHash); expect((await prisma.evidenceManifest.findUniqueOrThrow({ where: { id: counterManifest } })).disputeId).toBe(dispute.id); }
     if (index === 2) { expect(dispute).toMatchObject({ status: "PROPOSED", proposedClientBps: 3000 }); expect(await prisma.reconciliationFinding.count({ where: { escrowIdHash, kind: "UNKNOWN_DECISION_HASH" } })).toBe(1); }
-    if (index === 3) expect(dispute).toMatchObject({ status: "CHALLENGED", challengedById: client.id });
+    if (index === 3) expect(dispute).toMatchObject({ status: "CHALLENGED", challengedById: client.id, aiStatus: "QUEUED" });
     if (index === 4) expect(dispute).toMatchObject({ status: "FINAL_RULING", finalClientBps: 7000 });
   }
   expect(await prisma.rulingRecord.count({ where: { escrowIdHash } })).toBe(2);

@@ -6,7 +6,7 @@ import { runDisputeAnalysis } from "@bloody-roar/shared/dispute/analyze";
 const models = { flash: "fake-flash", pro: "fake-pro", gemini: "fake-gemini" };
 const evidence = {
   issueId: "task", disputeId: crypto.randomUUID(), content: "<evidence>same evidence</evidence>",
-  criterionIds: ["AC-1"], knownEvidenceIds: new Set(["task"]),
+  criterionIds: ["AC-1"], knownEvidenceIds: new Set(["task"]), round: "INITIAL" as "INITIAL" | "FINAL",
 };
 const original = { DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY, GEMINI_API_KEYS: process.env.GEMINI_API_KEYS };
 beforeAll(() => {
@@ -58,6 +58,49 @@ test("reviewers see identical evidence and the judge sees only anonymous, verifi
   for (const hidden of [...Object.values(models), "invented"]) expect(judge).not.toContain(hidden);
   expect(report.findings.map(f => f.evidenceId)).toEqual(["task"]);
   expect(report.reviews[0]!.report?.criteria[0]!.evidenceIds).toEqual(["task"]);
+});
+
+test("the judge is told a challenged dispute is the final round and must review the first ruling", async () => {
+  const requests: Request[] = [];
+  const fetcher = async (_url: unknown, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body)) as Request;
+    requests.push(request);
+    return Response.json({ choices: [{ message: { content: JSON.stringify(answer(request.model)) } }] });
+  };
+  await runDisputeAnalysis({ ...evidence, round: "FINAL" }, { models, timeoutMs: 5000, fetcher: fetcher as typeof fetch });
+  const prompt = (index: number) => requests[index]!.messages.map(m => m.content).join("\n");
+  expect(prompt(2)).toMatch(/FINAL round[\s\S]*first ruling/);
+  expect(prompt(0)).not.toContain("FINAL round");
+});
+
+const split = (a: number, b: number, judge = 0.9) => (model: string) => ({
+  ...answer(model), confidenceScore: model === models.pro ? judge : 0.8,
+  suggestedClientBps: model === models.flash ? a : model === models.gemini ? b : 5000,
+});
+
+test("reviewers 3000 bps apart cap the judge's confidence at 0.6 and flag a split decision", async () => {
+  const report = await analyze(split(7000, 4000)).result;
+  expect(report).toMatchObject({ confidenceScore: 0.6, splitDecision: true });
+});
+
+test("reviewers 500 bps apart leave the judge's confidence alone", async () => {
+  const report = await analyze(split(5000, 4500)).result;
+  expect(report).toMatchObject({ confidenceScore: 0.9, splitDecision: false });
+});
+
+test("a judge that is already unsure keeps its lower confidence", async () => {
+  expect((await analyze(split(7000, 4000, 0.4)).result).confidenceScore).toBe(0.4);
+});
+
+test("a missing reviewer caps confidence and flags a split decision", async () => {
+  const report = await analyze(model => model === models.gemini ? failure() : split(5000, 5000)(model)).result;
+  expect(report).toMatchObject({ confidenceScore: 0.6, splitDecision: true, degraded: true });
+});
+
+test("the judge prompt asks for its own confidence, not a reviewer's", async () => {
+  const { result, requests } = analyze();
+  await result;
+  expect(JSON.stringify(requests[2]!.messages)).toMatch(/own confidence[\s\S]*not copy a reviewer/i);
 });
 
 const failure = () => new Response("fake-google fake-secret", { status: 403 });

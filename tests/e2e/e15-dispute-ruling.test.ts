@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { encodeEscrowCall } from "@bloody-roar/shared/escrow";
-import { advanceTime, restoreChain, snapshotChain } from "./harness/chain";
+import { advanceTime, restoreChain, rpc, snapshotChain } from "./harness/chain";
 import { createEvidence, draftRuling, arbiterPost, raiseDispute, submitCounterpartyEvidence, waitForPhase } from "./harness/dispute";
 import { fixture } from "./harness/fixture";
 import { fund, prepareAndSend } from "./harness/funding";
@@ -47,6 +47,30 @@ test("E15: evidence, an initial ruling and finalization pay the split", async ()
     expect((await claimable(f.prisma, f.feeRecipient)) - before.fee).toBe(5_000_000n);
     expect(await f.prisma.notification.count({ where: { type: "DISPUTE_RESOLVED", data: { path: ["issueId"], equals: f.issueId } } })).toBe(2);
     expect(await f.prisma.notification.count({ where: { type: "ESCROW_RESOLVED", data: { path: ["issueId"], equals: f.issueId } } })).toBe(0);
+  } finally {
+    await restoreChain(snapshot, f);
+  }
+}, 240_000);
+
+test("E15: an admin whose wallet is the arbiter sends the drafted ruling from the wallet", async () => {
+  const f = await fixture();
+  const snapshot = await snapshotChain();
+  try {
+    await fund(f);
+    await submitWork(f, "Delivered work under dispute");
+    await raiseDispute(f, f.client, (await createEvidence(f, f.client, "The delivery does not satisfy the acceptance criterion.")).id);
+    await waitForPhase(f, "DISPUTED");
+    await advanceTime(72 * 3600);
+    const wallet = f.arbiter.toLowerCase();
+    const arbiterAdmin = await f.prisma.user.upsert({ where: { walletAddress: wallet }, create: { walletAddress: wallet, role: "ADMIN" }, update: { role: "ADMIN" } });
+    const result = await gqlAs(arbiterAdmin, `mutation($issue: ID!) { draftRuling(issueId: $issue, kind: INITIAL, clientBps: 5000, rationale: "Evidence supports this decision.") { decisionHash to data } }`, { issue: f.issueId });
+    expect(result.errors).toBeUndefined();
+    const draft = result.data?.draftRuling as { decisionHash: string; to: string; data: string };
+    const reservation = await f.prisma.fundingReservation.findFirstOrThrow({ where: { issueId: f.issueId } });
+    expect(draft.data).toBe(encodeEscrowCall("postInitialRuling", { escrowId: reservation.escrowKey, clientBps: "5000", decisionHash: draft.decisionHash }));
+    await rpc<string>("eth_sendTransaction", [{ from: wallet, to: draft.to, data: draft.data, gas: "0x500000" }]);
+    await waitForPhase(f, "INITIAL_RULING");
+    expect(await f.prisma.rulingRecord.findFirst({ where: { decisionHash: draft.decisionHash, kind: "INITIAL" } })).toMatchObject({ clientBps: 5000 });
   } finally {
     await restoreChain(snapshot, f);
   }

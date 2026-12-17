@@ -48,7 +48,7 @@ export async function applyDispute(tx: Prisma.TransactionClient, effect: Dispute
       const challenger = await findUser(effect.challengedBy);
       if (!challenger) throw new Error("Ruling challenger has no matching user");
       const challengedAt = date(effect.challengedAt);
-      await tx.dispute.update({ where: { id: dispute.id }, data: { status: "CHALLENGED", phase: "CHALLENGED", challengedAt, challengedById: challenger.id, arbiterTimeoutAt: new Date(challengedAt.getTime() + 30 * day) } });
+      await tx.dispute.update({ where: { id: dispute.id }, data: { aiStatus: "QUEUED", status: "CHALLENGED", phase: "CHALLENGED", challengedAt, challengedById: challenger.id, arbiterTimeoutAt: new Date(challengedAt.getTime() + 30 * day) } });
       await notify([...parties, ...await admins()], "RULING_CHALLENGED", "The ruling was challenged");
     } else {
       const initial = effect.kind === "INITIAL_RULING_POSTED";

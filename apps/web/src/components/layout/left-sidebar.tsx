@@ -6,8 +6,14 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Activity, ClipboardList, Compass, Flag, LayoutDashboard, PlusCircle, Settings, Wallet } from "lucide-react";
+import { Activity, ClipboardList, Compass, FileWarning, Flag, Gauge, LayoutDashboard, ListChecks, PlusCircle, Settings, Users, Wallet } from "lucide-react";
 import { useAuthStore } from "@/lib/store/use-auth-store";
+
+export const ADMIN_LINKS = [
+  ["overview", "Admin overview", Gauge], ["disputes", "Disputes", Flag], ["users", "Users", Users],
+  ["bounties", "Bounty moderation", ListChecks], ["reports", "File reports", FileWarning], ["ops", "Operations", Activity],
+] as const;
+
 export function LeftSidebar() {
   const pathname = usePathname();
   const tab = useSearchParams().get("tab");
@@ -27,14 +33,12 @@ export function LeftSidebar() {
       </Link>
       {isAdmin ? <>
       <div className="lab">Admin console</div>
-      <Link href="/admin?tab=disputes" className={pathname === "/admin" && tab !== "ops" ? "on" : ""} data-testid="left-nav-admin-disputes">
-        <Flag aria-hidden="true" />
-        <span>Disputes</span>
-      </Link>
-      <Link href="/admin?tab=ops" className={pathname === "/admin" && tab === "ops" ? "on" : ""} data-testid="left-nav-admin-ops">
-        <Activity aria-hidden="true" />
-        <span>Operations</span>
-      </Link>
+      {ADMIN_LINKS.map(([key, label, Icon]) => (
+        <Link key={key} href={key === "overview" ? "/admin" : `/admin?tab=${key}`} className={pathname === "/admin" && (tab ?? "overview") === key ? "on" : ""} data-testid={`left-nav-admin-${key}`}>
+          <Icon aria-hidden="true" />
+          <span>{label}</span>
+        </Link>
+      ))}
       </> : <>
       <div className="lab">Your workspace</div>
       <Link

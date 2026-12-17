@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
@@ -130,6 +130,67 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("dispute analysis worker", () =>
     expect(content).not.toMatch(/private file|private secret/);
   });
 
+  test("a challenged dispute carries the first ruling and the challenge into the evidence", async () => {
+    const decisionHash = hex(32), proposedAt = new Date("2030-01-02T00:00:00Z"), challengedAt = new Date("2030-01-04T00:00:00Z");
+    await prisma.rulingDraft.create({ data: { issueId, kind: "INITIAL", clientBps: 3000, rationale: "The first ruling weighed the missing tests.", decisionHash, draftedById: admins[0]!.id } });
+    await prisma.dispute.update({ where: { issueId }, data: { status: "CHALLENGED", phase: "CHALLENGED", proposedClientBps: 3000,
+      initialDecisionHash: decisionHash, proposedAt, challengedAt, challengedById: developer.id } });
+    const { content, round } = await collectDisputeEvidence(prisma, disputeId, async () => new Uint8Array());
+    expect(round).toBe("FINAL");
+    const evidence = JSON.parse(content.match(/<evidence>([\s\S]*?)<\/evidence>/)![1]!);
+    expect(evidence.rulingHistory).toEqual({
+      initial: { clientBps: 3000, decisionHash, rationale: "The first ruling weighed the missing tests.", postedAt: proposedAt.toISOString() },
+      challenge: { by: "DEVELOPER", at: challengedAt.toISOString() },
+    });
+    await prisma.rulingDraft.delete({ where: { decisionHash } });
+  });
+
+  describe("evidence file contents", () => {
+    const stored = new Map<string, Uint8Array>();
+    const add = (name: string, body: Uint8Array | string, extra: { mime?: string; sha256?: string; size?: number } = {}) => {
+      const bytes = typeof body === "string" ? Buffer.from(body) : body;
+      const key = `evidence/${crypto.randomUUID()}`;
+      stored.set(key, bytes);
+      return { key, name, mime: extra.mime ?? "text/plain", size: extra.size ?? bytes.length, sha256: extra.sha256 ?? createHash("sha256").update(bytes).digest("hex") };
+    };
+    const attach = (files: ReturnType<typeof add>[]) => prisma.evidenceManifest.create({ data: {
+      issueId, disputeId, side: "CLIENT", submittedById: client.id, manifestHash: hex(32), storageKey: "extra",
+      manifest: { statement: { text: "More proof" }, files },
+    } });
+    beforeEach(async () => { await prisma.evidenceManifest.updateMany({ where: { issueId }, data: { manifest: { statement: { text: "Account" }, files: [] } } }); });
+    const read = async () => {
+      const { content } = await collectDisputeEvidence(prisma, disputeId, async url => stored.get(new URL(url, "http://localhost").searchParams.get("key")!) ?? Promise.reject(new Error("missing")));
+      return { content, evidence: JSON.parse(content.match(/<evidence>([\s\S]*?)<\/evidence>/)![1]!) as { unreadFiles: { name: string; reason: string }[] } };
+    };
+
+    test("includes verified, masked text files and lists what it could not read", async () => {
+      await attach([
+        add("run.log", "build failed at step 3\ncontact example@example.com"),
+        add("notes.md", "# Notes\nthe client changed scope", { mime: "application/octet-stream" }),
+        add("forged.txt", "forged body", { sha256: "0".repeat(64) }),
+        add("huge.txt", "x".repeat(60_000)),
+        add("shot.png", Buffer.from([137, 80, 78, 71]), { mime: "image/png" }),
+        add("spec.pdf", Buffer.from("%PDF"), { mime: "application/pdf" }),
+      ]);
+      const { content, evidence } = await read();
+      expect(content).toMatch(/<evidence_file>\s*run\.log\s[\s\S]*build failed at step 3[\s\S]*<\/evidence_file>/);
+      expect(content).toContain("the client changed scope");
+      expect(content).not.toMatch(/example@example.com|forged body/);
+      expect(evidence.unreadFiles).toEqual([
+        { name: "forged.txt", reason: "checksum mismatch" }, { name: "huge.txt", reason: "larger than 50 KB" },
+        { name: "shot.png", reason: "not a text file" }, { name: "spec.pdf", reason: "not a text file" },
+      ]);
+    });
+
+    test("stops reading text files after 200 KB in total", async () => {
+      await attach(Array.from({ length: 5 }, (_, index) => add(`part-${index}.txt`, `part-${index} `.padEnd(49_000, "y"))));
+      const { content, evidence } = await read();
+      for (const index of [0, 1, 2, 3]) expect(content).toContain(`part-${index} `);
+      expect(content).not.toContain("part-4 ");
+      expect(evidence.unreadFiles).toEqual([{ name: "part-4.txt", reason: "total text limit reached" }]);
+    });
+  });
+
   test("only sends verified, masked, bounded patches", async () => {
     const bytes = Buffer.from("diff --git\nexample@example.com\n" + "x".repeat(60000) + "omit tail");
     const sha256 = createHash("sha256").update(bytes).digest("hex");
@@ -159,19 +220,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("dispute analysis worker", () =>
     expect(await prisma.notification.count({ where: { dedupeKey: { startsWith: `dispute-ai:${disputeId}:` } } })).toBe(0);
   });
 
-  test("missing DEEPSEEK_API_KEY leaves the queue alone", async () => {
+  test("missing DEEPSEEK_API_KEY marks queued disputes unavailable and warns once", async () => {
     delete process.env.DEEPSEEK_API_KEY;
-    await run();
-    expect((await row()).aiStatus).toBe("QUEUED");
+    const warn = mock();
+    const context = { db: prisma, log: { warn }, now: () => now } as unknown as JobContext;
+    await disputeAnalysisJob.run(context);
+    await disputeAnalysisJob.run(context);
+    expect((await row()).aiStatus).toBe("UNAVAILABLE");
+    expect(warn).toHaveBeenCalledTimes(1);
     expect(request).not.toHaveBeenCalled();
   });
 
-  test("unset model names fall back to deepseek-flash, gemini-2.5-flash and deepseek-v4-pro", async () => {
+  test("unset model names fall back to deepseek-flash, gemini-3.5-flash and deepseek-v4-pro", async () => {
     for (const key of ["DISPUTE_MODEL_FLASH", "DISPUTE_MODEL_PRO", "DISPUTE_MODEL_GEMINI"]) delete process.env[key];
     await run();
     expect((await row()).aiStatus).toBe("COMPLETED");
     const models = request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model);
-    expect(models.slice(0, 2).sort()).toEqual(["deepseek-flash", "gemini-2.5-flash"]);
+    expect(models.slice(0, 2).sort()).toEqual(["deepseek-flash", "gemini-3.5-flash"]);
     expect(models[2]).toBe("deepseek-v4-pro");
   });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useToastState } from "@/lib/toast";
+import { confirmAction } from "@/lib/confirm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import Link from "next/link";
@@ -738,7 +739,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   };
 
   const cancel = async () => {
-    if (!window.confirm("Cancel this open bounty? This cannot be undone. Funded bounties cannot be cancelled here; funds must be handled through escrow.")) return;
+    if (!await confirmAction({ title: "Cancel this open bounty?", description: "This cannot be undone. Funded bounties cannot be cancelled here; funds must be handled through escrow.", confirmLabel: "Cancel bounty", cancelLabel: "Keep bounty", tone: "danger" })) return;
     setIsWorking(true); setError(null);
     try { await graphqlRequest(CANCEL_MUTATION, { id: issueId }); await load(); }
     catch (reason) { setError(errorMessage(reason, "Could not cancel bounty. Please try again.")); }

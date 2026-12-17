@@ -1,6 +1,7 @@
 "use client";
 
 import { useToastState } from "@/lib/toast";
+import { confirmAction } from "@/lib/confirm";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { uploadFile, uploadType } from "@/lib/upload";
 import { io, type Socket } from "socket.io-client";
@@ -183,6 +184,8 @@ function SecretReveal({ messageId }: { messageId: string }) {
   );
 }
 
+const GROUP_MS = 2 * 60_000;
+const MENU_WIDTH = 128;
 const INLINE_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const CHAT_FILE_ERRORS: Record<string, string> = {
   FILE_TYPE_NOT_ALLOWED: "This file type can't be sent in chat.",
@@ -239,6 +242,7 @@ export function ChatRoom({
   const editingRef = useRef<string | null>(null);
   editingRef.current = editingId;
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [menuSide, setMenuSide] = useState<"left-0" | "right-0">("left-0");
   const jumpPages = useRef(0);
   const jumpLoading = useRef(false);
   const touched = useRef<string[]>([]);
@@ -570,7 +574,7 @@ export function ChatRoom({
   };
   const recall = async (message: DisplayMessage) => {
     setMenuFor(null);
-    if (!window.confirm("Recall this message for everyone?")) return;
+    if (!await confirmAction({ title: "Recall this message?", description: "It is removed for everyone in this chat.", confirmLabel: "Recall", tone: "danger" })) return;
     try {
       await graphqlRequest(`mutation RecallMessage($id: ID!) { deleteMessage(id: $id) }`, { id: message.id });
       setMessages((current) => current.map((item) => item.id === message.id ? { ...withPin(item, null), content: "", isDeleted: true } : item));
@@ -629,34 +633,37 @@ export function ChatRoom({
           stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 72;
         }}
         {...dropZone("send")}
-        className={`h-[min(58vh,520px)] min-h-[300px] space-y-4 overflow-y-auto bg-[hsl(var(--background))] px-3 py-4 sm:px-5 ${dragTarget === "send" ? "ring-2 ring-inset ring-[hsl(var(--primary))]" : ""}`}
+        className={`h-[min(58vh,520px)] min-h-[300px] overflow-y-auto [&>:first-child]:mt-0 bg-[hsl(var(--background))] px-3 py-4 sm:px-5 ${dragTarget === "send" ? "ring-2 ring-inset ring-[hsl(var(--primary))]" : ""}`}
         aria-label="Messages"
         aria-live="polite"
         aria-relevant="additions text"
       >
         {hasOlderMessages && <div className="text-center"><Button type="button" size="sm" variant="ghost" disabled={isLoadingHistory} onClick={() => void loadOlderMessages()}><ChevronUp />{isLoadingHistory ? "Loading earlier messages…" : "Load earlier messages"}</Button></div>}
         {messages.length === 0 && <div className="flex min-h-[230px] flex-col items-center justify-center text-center"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-[hsl(var(--card))] text-[hsl(var(--foreground-muted))]"><CircleHelp className="h-5 w-5" /></span><p className="mt-3 text-sm font-medium">No messages yet</p><p className="mt-1 max-w-xs text-xs leading-5 text-[hsl(var(--foreground-muted))]">Agree on scope, share progress and hand over the work here.</p></div>}
-        {messages.map((message) => {
+        {messages.map((message, index) => {
           if (message.type === "SYSTEM") return (
-            <p key={message.id} data-message-type="SYSTEM" className="truncate px-4 text-center text-[11px] leading-5 text-[color:var(--ink-3)]">
+            <p key={message.id} data-message-type="SYSTEM" className="mt-4 truncate px-4 text-center text-[11px] leading-5 text-[color:var(--ink-3)]">
               <span>{message.content}</span> · <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
             </p>
           );
           const own = message.senderId === user.id;
+          const joins = (a?: DisplayMessage, b?: DisplayMessage) => Boolean(a && b && a.type !== "SYSTEM" && b.type !== "SYSTEM" && a.senderId === b.senderId && Date.parse(b.createdAt) - Date.parse(a.createdAt) <= GROUP_MS);
+          const first = !joins(messages[index - 1], message), last = !joins(message, messages[index + 1]);
           const parent = message.replyToId ? messages.find((item) => item.id === message.replyToId) ?? message.replyQuote : undefined;
           const actionable = !locked && !message.isDeleted;
           return (
-            <article key={message.id} id={`message-${message.id}`} data-message-type={message.type} className={`flex items-end gap-2.5 ${own ? "justify-end" : "justify-start"}`}>
-              {!own && <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--card))] text-[10px] font-semibold text-[hsl(var(--foreground-muted))] ring-1 ring-[hsl(var(--border))]">
+            <article key={message.id} id={`message-${message.id}`} data-message-type={message.type} className={`flex items-end gap-2.5 ${own ? "justify-end" : "justify-start"} ${first ? "mt-4" : "mt-0.5"}`}>
+              {!own && !last && <span className="w-7 shrink-0" aria-hidden />}
+              {!own && last && <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--card))] text-[10px] font-semibold text-[hsl(var(--foreground-muted))] ring-1 ring-[hsl(var(--border))]">
                 {message.senderAvatar ? <Image src={message.senderAvatar} alt="" width={28} height={28} unoptimized className="h-full w-full object-cover" /> : initials(message.senderName || "Member")}
               </span>}
               <div className={`max-w-[min(84%,620px)] ${own ? "items-end" : "items-start"}`}>
-                <div className={`mb-1 flex items-center gap-2 px-1 text-[10px] text-[hsl(var(--foreground-muted))] ${own ? "justify-end" : "justify-start"}`}>
+                {first && <div className={`mb-1 flex items-center gap-2 px-1 text-[10px] text-[hsl(var(--foreground-muted))] ${own ? "justify-end" : "justify-start"}`}>
                   <span className="font-medium">{own ? "You" : message.senderName}</span>
                   <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
-                </div>
+                </div>}
                 {!message.isDeleted && message.replyToId && <button type="button" onClick={() => { if (!parent) { setError("The original message is no longer available."); return; } jumpPages.current = 0; setJumpTarget({ id: message.replyToId!, missing: "The original message is no longer available." }); }} className={`mb-1 block max-w-full truncate rounded-lg border-l-2 border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-2.5 py-1 text-left text-xs text-[hsl(var(--foreground-muted))] ${own ? "ml-auto" : ""}`}>{parent ? `${parent.senderId === user.id ? "You" : parent.senderName ?? "Member"}: ${snippet(parent)}` : "Original message"}</button>}
-                <div className="group flex items-center gap-1">
+                <div className={`group flex items-center gap-1 ${own ? "flex-row-reverse" : ""}`}>
                 <div className={`min-w-0 rounded-2xl px-3.5 py-2.5 ${message.isDeleted ? "border border-dashed border-[hsl(var(--border))] text-[hsl(var(--foreground-muted))]" : own ? "rounded-br-md bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]" : "rounded-bl-md border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))]"}`}>
                   {message.isDeleted ? <p className="text-sm italic leading-6">{own ? "You recalled a message" : `${message.senderName || "Member"} recalled a message`}</p> : message.type === "SECRET" ? <SecretReveal messageId={message.id} /> : <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>}
                   {!message.isDeleted && message.fileUrl && (message.fileMime && INLINE_IMAGE_TYPES.includes(message.fileMime) && !brokenImages.has(message.id)
@@ -667,8 +674,12 @@ export function ChatRoom({
                 {!message.isDeleted && <div className={`relative flex shrink-0 items-center text-[hsl(var(--foreground-muted))] focus-within:opacity-100 group-hover:opacity-100 ${menuFor === message.id ? "opacity-100" : "opacity-0"}`}>
                   {actionable && <button type="button" aria-label="Reply" title="Reply" onClick={() => { if (editingId) stopEdit(); setReplyTo(message.id); textareaRef.current?.focus(); }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]"><Reply className="h-3.5 w-3.5" /></button>}
                   {actionable && canPin && <button type="button" aria-label={message.pinnedById ? "Unpin" : "Pin"} title={message.pinnedById ? "Unpin" : "Pin"} onClick={() => void togglePin(message)} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]">{message.pinnedById ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}</button>}
-                  <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={menuFor === message.id} onClick={() => setMenuFor((open) => open === message.id ? null : message.id)} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]"><MoreHorizontal className="h-3.5 w-3.5" /></button>
-                  {menuFor === message.id && <div role="menu" onBlur={(event) => { if (!event.currentTarget.parentElement?.contains(event.relatedTarget as Node | null)) setMenuFor(null); }} className={`absolute top-full z-10 mt-1 min-w-32 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] py-1 text-xs text-[hsl(var(--foreground))] shadow-lg ${own ? "right-0" : "left-0"}`}>
+                  <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={menuFor === message.id} onClick={(event) => {
+                    const list = scrollContainerRef.current?.getBoundingClientRect(), bar = event.currentTarget.parentElement?.getBoundingClientRect();
+                    setMenuSide(list && bar && list.right - bar.left < MENU_WIDTH ? "right-0" : "left-0");
+                    setMenuFor((open) => open === message.id ? null : message.id);
+                  }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]"><MoreHorizontal className="h-3.5 w-3.5" /></button>
+                  {menuFor === message.id && <div role="menu" onBlur={(event) => { if (!event.currentTarget.parentElement?.contains(event.relatedTarget as Node | null)) setMenuFor(null); }} className={`absolute top-full z-10 mt-1 min-w-32 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] py-1 text-xs text-[hsl(var(--foreground))] shadow-lg ${menuSide}`}>
                     {message.type !== "SECRET" && message.content && <button type="button" role="menuitem" onClick={() => { setMenuFor(null); void navigator.clipboard?.writeText(message.content); }} className="flex w-full items-center gap-2 px-3 py-1.5 hover:bg-[hsl(var(--background-secondary))]"><Copy className="h-3.5 w-3.5" />Copy</button>}
                     {own && actionable && !frozen && message.type === "TEXT" && <button type="button" role="menuitem" onClick={() => startEdit(message)} className="flex w-full items-center gap-2 px-3 py-1.5 hover:bg-[hsl(var(--background-secondary))]"><Pencil className="h-3.5 w-3.5" />Edit</button>}
                     {own && actionable && !frozen && <button type="button" role="menuitem" onClick={() => void recall(message)} className="flex w-full items-center gap-2 px-3 py-1.5 text-[color:var(--bad)] hover:bg-[hsl(var(--background-secondary))]"><Undo2 className="h-3.5 w-3.5" />Recall</button>}
@@ -680,7 +691,7 @@ export function ChatRoom({
                   {message.editedAt && <span>Edited</span>}
                 </div>}
                 {!own && message.attachmentId && <FileReport attachmentId={message.attachmentId} />}
-                {own && <p className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] text-[hsl(var(--foreground-subtle))]"><Check className="h-3 w-3" />Sent</p>}
+                {own && last && <p className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] text-[hsl(var(--foreground-subtle))]"><Check className="h-3 w-3" />Sent</p>}
               </div>
             </article>
           );

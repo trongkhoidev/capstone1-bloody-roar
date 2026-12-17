@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatRoom } from "../components/chat/chat-room";
 import { InboxView } from "../components/chat/inbox-view";
 import { useToastStore } from "../lib/toast";
+import { ConfirmDialog } from "../components/ui/confirm-dialog";
 
 const { request, session, authApi, listeners, emit, search } = vi.hoisted(() => {
   const session = { user: { id: "dev", role: "DEVELOPER" }, status: "authenticated" };
@@ -64,6 +65,45 @@ const article = async (text: string) => (await screen.findByText(text)).closest(
 const more = async (text: string) => fireEvent.click(within(await article(text)).getByRole("button", { name: "More actions" }));
 
 describe("chat message actions", () => {
+  it("groups messages one sender sends within two minutes, like Messenger", async () => {
+    const at = (time: string) => ({ createdAt: `2026-12-05T10:${time}Z` });
+    await renderRoom([
+      node("m1", "hi", { senderId: "dev", ...at("00:00") }),
+      node("m2", "are you there", { senderId: "dev", ...at("01:30") }),
+      node("m3", "ping", { senderId: "dev", ...at("05:00") }),
+      node("m4", "yes", at("05:20")),
+      node("m5", "here", at("05:40")),
+    ]);
+    const header = (text: string) => within(screen.getByText(text).closest("article") as HTMLElement);
+    expect(header("hi").getByText("You")).toBeInTheDocument();
+    expect(header("are you there").queryByText("You")).toBeNull();
+    expect(header("ping").getByText("You")).toBeInTheDocument();
+    expect(header("hi").queryByText("Sent")).toBeNull();
+    expect(header("are you there").getByText("Sent")).toBeInTheDocument();
+    expect(header("ping").getByText("Sent")).toBeInTheDocument();
+    expect(header("yes").getByText("Client")).toBeInTheDocument();
+    expect(header("here").queryByText("Client")).toBeNull();
+    expect((document.querySelector("[aria-label=\"Messages\"]") as HTMLElement).className).not.toMatch(/space-y-/);
+    expect((await article("are you there")).className).toMatch(/(^| )mt-0\.5( |$)/);
+    expect((await article("ping")).className).toMatch(/(^| )mt-4( |$)/);
+    expect((await article("here")).className).toMatch(/(^| )mt-0\.5( |$)/);
+  });
+
+  it.each([
+    ["a long message whose actions sit near the left edge", 20, "left-0"],
+    ["a short message whose actions sit near the right edge", 230, "right-0"],
+  ])("opens the actions menu inside the chat for %s", async (_, barLeft, side) => {
+    await renderRoom([node("m1", "mine", { senderId: "dev" })]);
+    const list = document.querySelector("[aria-label=\"Messages\"]") as HTMLElement;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const [left, right] = this === list ? [0, 320] : [barLeft, barLeft + 50];
+      return { left, right, width: right - left, top: 0, bottom: 20, height: 20, x: left, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    await more("mine");
+    expect(screen.getByRole("menu").className).toMatch(new RegExp(`(^| )${side}( |$)`));
+    vi.restoreAllMocks();
+  });
+
   it("replies to a message and shows the quote on the reply", async () => {
     await renderRoom([node("m1", "Can you share the logs?"), node("m2", "Here they are", { senderId: "dev", replyToId: "m1", sender: { name: "Dev", avatar: null } })]);
     expect(within(await article("Here they are")).getByRole("button", { name: /Can you share the logs\?/ })).toBeInTheDocument();
@@ -76,12 +116,13 @@ describe("chat message actions", () => {
   });
 
   it("recalls only your own message and shows the placeholder", async () => {
-    vi.stubGlobal("confirm", () => true);
+    render(<ConfirmDialog />);
     await renderRoom([node("m1", "From the client"), node("m2", "wrong link", { senderId: "dev" })]);
     await more("From the client");
     expect(screen.queryByRole("menuitem", { name: "Recall" })).toBeNull();
     await more("wrong link");
     await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Recall" })); });
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Recall" })); });
     expect(request).toHaveBeenCalledWith(expect.stringContaining("deleteMessage"), { id: "m2" });
     expect(screen.getByText("You recalled a message")).toBeInTheDocument();
     expect(screen.queryByText("wrong link")).toBeNull();
@@ -377,7 +418,7 @@ describe("inbox", () => {
   });
 
   it("does not bring back a deleted conversation from an older inbox response", async () => {
-    vi.stubGlobal("confirm", () => true);
+    render(<ConfirmDialog />);
     let calls = 0, finishStale = () => {};
     request.mockImplementation((query: string) => {
       if (query.includes("clearConversation")) return Promise.resolve({ clearConversation: true });
@@ -390,12 +431,13 @@ describe("inbox", () => {
     await act(async () => { render(<InboxView />); });
     await act(async () => { listeners["inbox:update"]?.(); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete conversation with Alice" })); });
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Delete" })); });
     await act(async () => { finishStale(); });
     expect(screen.queryByText("Fix login")).toBeNull();
   });
 
   it("deletes a conversation for me after confirming", async () => {
-    vi.stubGlobal("confirm", () => true);
+    render(<ConfirmDialog />);
     let rows = [row];
     request.mockImplementation(async (query: string) => {
       if (query.includes("clearConversation")) { rows = []; return { clearConversation: true }; }
@@ -404,6 +446,7 @@ describe("inbox", () => {
     });
     await act(async () => { render(<InboxView />); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete conversation with Alice" })); });
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Delete" })); });
     expect(request).toHaveBeenCalledWith(expect.stringContaining("clearConversation"), { id: "conv" });
     expect(screen.queryByText("Fix login")).toBeNull();
   });

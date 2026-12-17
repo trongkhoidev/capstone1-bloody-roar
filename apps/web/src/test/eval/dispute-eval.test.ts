@@ -33,7 +33,7 @@ describe.each(Object.keys(fixtures).sort())("dispute eval %s", (file) => {
     const knownEvidenceIds = new Set([id, issue.id, ...[...issue.messages, ...issue.submissions, ...issue.testCases].map(item => item.id)]);
     const output = { ...fixture.mockResponse, criteria: [], integrityConcerns: [], agreement: [], disagreements: [], questionsForAdmin: [] };
     const report = await runDisputeAnalysis({
-      issueId: issue.id, disputeId: id, content: JSON.stringify(fixture.dispute), criterionIds: [], knownEvidenceIds,
+      issueId: issue.id, disputeId: id, content: JSON.stringify(fixture.dispute), criterionIds: [], knownEvidenceIds, round: "INITIAL",
     }, {
       models: { flash: "fake-flash", gemini: "fake-gemini", pro: "fake-pro" }, timeoutMs: 5000,
       fetcher: async () => Response.json({ choices: [{ message: { content: JSON.stringify(output) } }] }),

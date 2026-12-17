@@ -3065,3 +3065,18 @@ select.inp {
   border-radius: 50%;
   background: var(--brand);
 }
+
+.t { width: 100%; border-collapse: collapse; font-size: 13px; }
+.t th { text-align: left; font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; padding: 9px 14px; background: var(--surface-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.t td { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.t tr:last-child td { border-bottom: 0; }
+.t .r { text-align: right; }
+.tscroll { overflow-x: auto; }
+.g2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 20px; align-items: start; }
+.g4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px; }
+.ph-card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px; font-size: 12.5px; color: var(--ink-2); display: flex; flex-direction: column; gap: 4px; }
+.hrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; }
+.hdot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.hdot.warn { background: var(--warn); }
+.hdot.bad { background: var(--bad); }
+.tile .d { margin-top: 2px; font-size: 12px; color: var(--ink-3); }

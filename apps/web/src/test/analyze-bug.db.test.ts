@@ -278,6 +278,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     expect(result.calls).toEqual([call]);
     expect(completeAI).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("OUTPUT_TRUNCATED");
+    expect(completeAI.mock.calls[1]![0].messages[0].content).toContain("up to 3 probes");
   });
 
   it("keeps the first round's rejections and gives the retry more room when it is cut off", async () => {

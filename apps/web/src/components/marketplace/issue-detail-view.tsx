@@ -97,6 +97,8 @@ const CREATE_DRAFT = `mutation CreateDraft($issue: ID!, $submission: ID, $descri
 const PREPARE_SUBMIT = `mutation PrepareSubmit($id: ID!) { prepareSubmitWork(submissionId: $id) { intentId method contractAddress data value expiresAt } }`;
 const PREPARE_RELEASE = `mutation PrepareRelease($id: ID!, $deliveryHash: String!) { prepareReleaseFunds(issueId: $id, deliveryHash: $deliveryHash) { intentId method contractAddress data value } }`;
 const REQUEST_CHANGES = `mutation RequestChanges($id: ID!, $notes: String!) { requestChanges(submissionId: $id, notes: $notes) { changesRequested } }`;
+const DELETE_DELIVERY_FILE = `mutation DeleteDeliveryFile($id: ID!) { deleteDeliveryAttachment(attachmentId: $id) }`;
+const isPatchFile = (name: string) => /\.(patch|diff)$/i.test(name);
 const CREATE_EVIDENCE = `mutation CreateEvidence($issue: ID!, $statement: String!, $files: [ID!]) { createEvidenceManifest(issueId: $issue, statement: $statement, attachmentIds: $files) { id } }`;
 const SUBMIT_COUNTERPARTY = `mutation PrepareCounterparty($issue: ID!, $manifest: ID!) { prepareSubmitCounterpartyEvidence(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const SUBMIT_REVIEW = `mutation SubmitReview($issue: ID!, $rating: Int!, $comment: String) { submitReview(issueId: $issue, rating: $rating, comment: $comment) { id } }`;
@@ -148,7 +150,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [disputeReason, setDisputeReason] = useState("");
   const [reservationId, setReservationId] = useState<string | null>(null);
   const [fundBy, setFundBy] = useState<string | null>(null);
-  const [deliveryFiles, setDeliveryFiles] = useState<string[]>([]);
+  const [deliveryFiles, setDeliveryFiles] = useState<Array<{ id: string; name: string; size: number }>>([]);
   const [evidenceFiles, setEvidenceFiles] = useState<string[]>([]);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
@@ -486,8 +488,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     }
   };
 
+  const removeDeliveryFile = async (id: string) => {
+    await graphqlRequest(DELETE_DELIVERY_FILE, { id });
+    setDeliveryFiles((current) => current.filter((item) => item.id !== id));
+  };
+
   const saveDraft = async () => {
-    const draft = await graphqlRequest<{ createSubmissionDraft: { id: string } }>(CREATE_DRAFT, { issue: issueId, submission: draftId, description: deliveryDescription.trim(), pullRequestUrl: pullRequestUrl.trim() || null, commitSha: commitSha.trim() || null, files: deliveryFiles });
+    const draft = await graphqlRequest<{ createSubmissionDraft: { id: string } }>(CREATE_DRAFT, { issue: issueId, submission: draftId, description: deliveryDescription.trim(), pullRequestUrl: pullRequestUrl.trim() || null, commitSha: commitSha.trim() || null, files: deliveryFiles.map((file) => file.id) });
     setTestsPassed(false); setPreparedSubmit(null); setDraftSaves((value) => value + 1);
     setDraftId(draft.createSubmissionDraft.id); return draft.createSubmissionDraft.id;
   };
@@ -1114,17 +1121,22 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               />
                             </FormField>
                           </div>
-                          <FormField label="Attach files (optional)" hint="Up to 50 MB each.">
+                          <FormField label="Attach files (optional)" hint="Up to 100 MB each; a .patch or .diff up to 50 MB.">
                             <input
                               type="file"
                               multiple
                               className="peer sr-only"
                               disabled={isWorking}
                               onChange={async (e) => {
-                                const picked = Array.from(e.target.files ?? []);
+                                const chosen = Array.from(e.target.files ?? []);
+                                const lastPatch = chosen.filter((file) => isPatchFile(file.name)).at(-1);
+                                const picked = chosen.filter((file) => (!isPatchFile(file.name) || file === lastPatch) && !deliveryFiles.some((f) => f.name === file.name && f.size === file.size));
                                 try {
-                                  const ids = await Promise.all(picked.map((file) => attachFile(file, "DELIVERY")));
-                                  setDeliveryFiles((current) => [...current, ...ids]);
+                                  const added = await Promise.all(picked.map(async (file) => ({ id: await attachFile(file, "DELIVERY"), name: file.name, size: file.size })));
+                                  const replacesPatch = added.some((file) => isPatchFile(file.name));
+                                  if (replacesPatch) deliveryFiles.filter((file) => isPatchFile(file.name)).forEach((file) => void graphqlRequest(DELETE_DELIVERY_FILE, { id: file.id }).catch(() => undefined));
+                                  setDeliveryFiles((current) => [...current.filter((file) => !(replacesPatch && isPatchFile(file.name))), ...added]);
+                                  if (picked.length < chosen.length) setUploadStatus("Skipped files that are already attached or extra patches. Only one .patch or .diff file is kept.");
                                 } catch (reason) { setError(errorMessage(reason, "Could not upload the file. Please try again.")); }
                                 e.target.value = "";
                               }}
@@ -1132,8 +1144,19 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             <span className="btn btn-o self-start peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--link)] peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
                               <FileUp size={18} aria-hidden="true" />Upload files
                             </span>
-                            {deliveryFiles.length > 0 && <span className="mut"> {deliveryFiles.length} file(s) attached</span>}
                           </FormField>
+                          {deliveryFiles.length > 0 && (
+                            <ul aria-label="Attached files" style={{ display: "grid", gap: 6, margin: 0, padding: 0, listStyle: "none" }}>
+                              {deliveryFiles.map((file) => (
+                                <li key={file.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                                  <FileText size={16} aria-hidden="true" />
+                                  <span>{file.name}</span>
+                                  {isPatchFile(file.name) && <span className="mut">· used to run tests</span>}
+                                  <Button type="button" variant="outline" size="sm" disabled={isWorking} aria-label={`Remove ${file.name}`} onClick={() => void removeDeliveryFile(file.id).catch((reason) => setError(errorMessage(reason, "Could not remove the file. Please try again.")))}><X />Remove</Button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                           {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}
                           {requiresTests && <>
                             <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}><Save />Save draft to run tests</Button>
@@ -1155,7 +1178,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               Submit for review
                             </button>
                           </div>
-                          {preparedSubmit && <p className="banner bn-warn" style={{ margin: 0 }}>You cannot change this delivery after you sign.</p>}
+                          {preparedSubmit && <p className="banner bn-warn" style={{ margin: 0 }}><AlertTriangle size={16} aria-hidden="true" /><span>You cannot change this delivery after you sign.</span></p>}
                           {reasonLine("submitWork")}
                         </form>
                       </div>

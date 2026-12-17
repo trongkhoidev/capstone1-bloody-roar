@@ -14,6 +14,7 @@ import { guardMessage } from "../../../ai/guard/service";
 import { getSocketIOOrNull, notifyIssueAccessChanged, toMessagePayload } from "../../../socket/handlers";
 
 import { assertSubmissionTestsPassed } from "../../../lib/test-runs";
+import { deleteObject } from "../../../lib/storage";
 
 const draftSchema = z.object({
   issueId: z.string().min(1),
@@ -84,6 +85,10 @@ builder.mutationField("createSubmissionDraft", (t) => t.field({
       const attachments = await tx.attachment.findMany({ where: { id: { in: input.attachmentIds }, issueId: issue.id, uploaderId: user.id, purpose: "DELIVERY", status: "ATTACHED" } });
       if (attachments.length !== input.attachmentIds.length || attachments.some((file) => !file.sha256 || !/^[a-fA-F0-9]{64}$/.test(file.sha256)))
         throw gqlError("Invalid delivery file", "INVALID_ATTACHMENT");
+      if (attachments.filter((file) => /\.(patch|diff)$/i.test(file.fileName)).length > 1)
+        throw gqlError("Attach only one .patch or .diff file", "INVALID_ATTACHMENT");
+      if (new Set(attachments.map((file) => file.sha256)).size !== attachments.length)
+        throw gqlError("The same file is attached twice", "INVALID_ATTACHMENT");
       const id = existing && !prepared ? existing.id : randomUUID();
       const byId = new Map(attachments.map((file) => [file.id, file]));
       const description = input.description ? (await guardMessage(input.description, { issueId: issue.id })).content : "";
@@ -185,5 +190,28 @@ builder.mutationField("requestChanges", (t) => t.field({
         await new Promise((resolve) => setTimeout(resolve, 20 * 2 ** attempt));
       }
     }
+  },
+}));
+
+builder.mutationField("deleteDeliveryAttachment", (t) => t.boolean({
+  args: { attachmentId: t.arg.id({ required: true }) },
+  resolve: async (_root, args, ctx) => {
+    const user = requireAuth(ctx);
+    const file = await ctx.db.$transaction(async (tx) => {
+      const attachment = await tx.attachment.findUnique({ where: { id: String(args.attachmentId) } });
+      if (!attachment?.issueId || attachment.uploaderId !== user.id || attachment.purpose !== "DELIVERY") throw gqlError("File not found", "NOT_FOUND");
+      await tx.$queryRaw`SELECT id FROM issues WHERE id = ${attachment.issueId} FOR UPDATE`;
+      const submissions = await tx.submission.findMany({ where: { issueId: attachment.issueId, developerId: user.id }, select: { status: true, deliveryHash: true, manifest: true } });
+      for (const submission of submissions) {
+        if (!(submission.manifest as { attachments?: Array<{ key: string }> } | null)?.attachments?.some((item) => item.key === attachment.fileUrl)) continue;
+        const signing = submission.status === SubmissionStatus.DRAFT && submission.deliveryHash && await tx.transactionIntent.findFirst({ where: { issueId: attachment.issueId, method: "submitWork", args: { path: ["deliveryHash"], equals: submission.deliveryHash } }, select: { id: true } });
+        if (submission.status !== SubmissionStatus.DRAFT || signing) throw gqlError("This file belongs to a delivery that was sent or is being signed", "ATTACHMENT_IN_USE");
+      }
+      await tx.attachment.delete({ where: { id: attachment.id } });
+      return attachment;
+    });
+    const key = new URL(file.fileUrl, "http://localhost").searchParams.get("key");
+    if (key) await deleteObject(key).catch(console.error);
+    return true;
   },
 }));

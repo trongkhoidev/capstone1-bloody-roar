@@ -5,7 +5,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { ALLOWED_FILE_TYPES, CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_BYTES } from "@bloody-roar/shared";
+import { ALLOWED_FILE_TYPES, CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES, maxUploadBytes } from "@bloody-roar/shared";
 import { tokenFromRequest, verifyJWT } from "@/lib/auth";
 import { prisma, type AttachmentPurpose, type CredentialStatus } from "@bloody-roar/database";
 import { accessibleConversation } from "@/lib/conversations";
@@ -71,8 +71,9 @@ export async function POST(request: Request) {
   ) {
     return NextResponse.json({ error: "File type is not supported" }, { status: 400 });
   }
-  if (!Number.isInteger(fileSize) || !fileSize || fileSize <= 0 || fileSize > MAX_FILE_SIZE_BYTES) {
-    return NextResponse.json({ error: body?.purpose === "SOURCE" ? "Source upload exceeds 50 MiB. Compress it and remove node_modules, .venv and build output." : "File must be smaller than 50 MB" }, { status: 400 });
+  const sizeLimit = maxUploadBytes(String(body?.purpose), fileName);
+  if (!Number.isInteger(fileSize) || !fileSize || fileSize <= 0 || fileSize > sizeLimit) {
+    return NextResponse.json({ error: body?.purpose === "SOURCE" ? "Source upload exceeds 50 MiB. Compress it and remove node_modules, .venv and build output." : `File must be ${sizeLimit / 1024 / 1024} MB or smaller` }, { status: 400 });
   }
   const purpose = body?.purpose;
   if (typeof purpose !== "string" || !UPLOAD_PURPOSES.includes(purpose as UploadPurpose)) {
@@ -176,7 +177,7 @@ export async function PUT(request: Request) {
   const contentLength = Number(request.headers.get("content-length") || 0);
   const pending = await prisma.attachment.findFirst({ where: { uploaderId: user.id, fileUrl: { endsWith: `/api/uploads?key=${encodeURIComponent(key)}` }, status: "PENDING" } });
   if (!pending) return NextResponse.json({ error: "Pending upload not found" }, { status: 403 });
-  if ((pending.purpose === "SOURCE" ? !sourceUploadType(pending.fileName) : !ALLOWED_FILE_TYPES.includes(fileType as never)) || contentLength > MAX_FILE_SIZE_BYTES) {
+  if ((pending.purpose === "SOURCE" ? !sourceUploadType(pending.fileName) : !ALLOWED_FILE_TYPES.includes(fileType as never)) || contentLength > maxUploadBytes(pending.purpose ?? "", pending.fileName)) {
     return NextResponse.json({ error: "File type or size is not supported" }, { status: 400 });
   }
   const reader = request.body?.getReader();
@@ -187,15 +188,15 @@ export async function PUT(request: Request) {
     const next = await reader.read();
     if (next.done) break;
     received += next.value.byteLength;
-    if (received > Math.min(MAX_FILE_SIZE_BYTES, pending.fileSize)) {
+    if (received > pending.fileSize) {
       await reader.cancel();
       return NextResponse.json({ error: "Upload exceeds the declared size" }, { status: 413 });
     }
     chunks.push(next.value);
   }
   const bytes = Buffer.concat(chunks, received);
-  if (bytes.byteLength === 0 || bytes.byteLength !== pending.fileSize || bytes.byteLength > MAX_FILE_SIZE_BYTES) {
-    return NextResponse.json({ error: "File must be smaller than 50 MB" }, { status: 400 });
+  if (bytes.byteLength === 0 || bytes.byteLength !== pending.fileSize) {
+    return NextResponse.json({ error: "Upload does not match the declared size" }, { status: 400 });
   }
   const localPath = localUploadPath(key);
   if (!localPath) return NextResponse.json({ error: "Invalid upload path" }, { status: 400 });

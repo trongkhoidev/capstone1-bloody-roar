@@ -4,14 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IssueDetailView } from "../components/marketplace/issue-detail-view";
 
-const { request, send, session } = vi.hoisted(() => ({
+const { request, send, session, upload } = vi.hoisted(() => ({
   request: vi.fn(),
+  upload: vi.fn(async (file: File) => ({ attachmentId: `att-${file.name}`, sha256: "", fileUrl: "" })),
   send: vi.fn(),
   session: { user: { id: "developer", role: "DEVELOPER", walletAddress: "0x2222222222222222222222222222222222222222" } },
 }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
 vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light" }) }));
+vi.mock("../lib/upload", () => ({ uploadFile: upload }));
 vi.mock("../lib/web3/send-prepared", () => ({ sendPreparedCalls: send }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), disconnect: vi.fn() }) }));
 vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => null }));
@@ -97,6 +99,24 @@ describe("developer submission steps (US-39)", () => {
     expect(prepare).toBeDisabled();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate passing run" })); });
     expect(prepare).toBeEnabled();
+  });
+
+  it("lists attached files, replaces the patch, skips duplicates and removes a file", async () => {
+    const form = await openDelivery();
+    const input = within(form).getByLabelText(/Upload files/);
+    const pick = async (...files: File[]) => { await act(async () => { fireEvent.change(input, { target: { files } }); }); };
+    await pick(new File(["old"], "wrong.patch"), new File(["n"], "notes.txt"));
+    await pick(new File(["new"], "correct.patch"), new File(["n"], "notes.txt"));
+    const list = within(form).getByRole("list", { name: "Attached files" });
+    expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([expect.stringContaining("notes.txt"), expect.stringContaining("correct.patch")]);
+    expect(upload.mock.calls.filter(([file]) => (file as File).name === "notes.txt")).toHaveLength(1);
+    const deleted = () => request.mock.calls.filter(([query]) => String(query).includes("DeleteDeliveryFile")).map(([, variables]) => variables);
+    expect(deleted()).toEqual([{ id: "att-wrong.patch" }]);
+    await act(async () => { fireEvent.click(within(list).getByRole("button", { name: "Remove notes.txt" })); });
+    expect(deleted()).toEqual([{ id: "att-wrong.patch" }, { id: "att-notes.txt" }]);
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    const draft = request.mock.calls.filter(([query]) => String(query).includes("mutation CreateDraft")).at(-1);
+    expect(draft?.[1]).toMatchObject({ files: ["att-correct.patch"] });
   });
 
   it("gives the test panel and the report their own keys on each draft save", async () => {

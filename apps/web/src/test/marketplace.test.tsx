@@ -4,7 +4,7 @@
 
 import React from "react";
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import { IssueCard } from "../components/marketplace/issue-card";
 import type { IssueItem } from "../components/marketplace/issue-card";
 import { MarketplaceFilterBar } from "../components/marketplace/filter-bar";
@@ -36,6 +36,24 @@ const mockIssue: IssueItem = {
 };
 
 describe("IssueCard (StackOverflow Vibe)", () => {
+  it.each([
+    [60, "just now", "1m ago"],
+    [3600, "59m ago", "1h ago"],
+    [86400, "23h ago", "1d ago"],
+  ] as const)("updates the posting time at %i seconds", (seconds, before, after) => {
+    vi.useFakeTimers();
+    try {
+      const createdAt = new Date(Date.now() - (seconds - 1) * 1000).toISOString();
+      const { unmount } = render(<IssueCard issue={{ ...mockIssue, createdAt }} />);
+      expect(screen.getByText(before)).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(1_000); });
+      expect(screen.getByText(after)).toBeInTheDocument();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("should render bounty amount, applicants, and view count in left metrics box", () => {
     render(<IssueCard issue={mockIssue} />);
 

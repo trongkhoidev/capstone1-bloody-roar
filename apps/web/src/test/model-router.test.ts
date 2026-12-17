@@ -302,6 +302,13 @@ describe("pinned dispute providers", () => {
     expect(keys[1]).toBe(keys[2]);
   });
 
+  it("stops on a Gemini 503 instead of trying every key on the same overloaded model", async () => {
+    vi.stubEnv("GEMINI_API_KEYS", "fake-first, fake-second, fake-third");
+    const fetcher = vi.fn().mockResolvedValue(Response.json([{ error: { code: 503, message: "This model is currently experiencing high demand." } }], { status: 503 }));
+    await expect(completeAI({ ...input, messages: [] }, { fetcher, audit: async () => undefined })).rejects.toThrow("HTTP 503");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("moves to the next Gemini key on a closed connection", async () => {
     vi.stubEnv("GEMINI_API_KEYS", "fake-first, fake-second");
     const fetcher = vi.fn().mockRejectedValueOnce(new Error("The socket connection was closed")).mockImplementation(reply);

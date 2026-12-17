@@ -317,6 +317,7 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
         status: "ERROR",
         errorMessage: message,
       }).catch(() => undefined);
+      if (provider.name === "gemini" && message.startsWith("HTTP 503")) break;
     } finally {
       clearTimeout(timer);
     }

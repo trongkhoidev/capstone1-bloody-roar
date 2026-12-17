@@ -32,7 +32,7 @@ const answer = (model: string) => ({
   agreement: [], disagreements: [], questionsForAdmin: [],
 });
 
-function analyze(reply: (model: string) => unknown = answer) {
+function analyze(reply: (model: string) => unknown = answer, options: { models?: typeof models & { geminiFallback?: string } } = {}) {
   const requests: Request[] = [];
   const fetcher = async (_url: unknown, init?: RequestInit) => {
     const request = JSON.parse(String(init?.body)) as Request;
@@ -41,7 +41,7 @@ function analyze(reply: (model: string) => unknown = answer) {
     if (result instanceof Response) return result;
     return Response.json({ choices: [{ message: { content: typeof result === "string" ? result : JSON.stringify(result) } }] });
   };
-  return { requests, result: runDisputeAnalysis(evidence, { models, timeoutMs: 5000, fetcher: fetcher as typeof fetch }) };
+  return { requests, result: runDisputeAnalysis(evidence, { models: options.models ?? models, timeoutMs: 5000, fetcher: fetcher as typeof fetch }) };
 }
 
 test("reviewers see identical evidence and the judge sees only anonymous, verified reviews", async () => {
@@ -147,6 +147,18 @@ test("a busy reviewer gets one more try before the report degrades", async () =>
     : answer(model));
   expect(await result).toMatchObject({ degraded: false });
   expect(requests.map(r => r.model)).toEqual([models.flash, models.gemini, models.gemini, models.pro]);
+});
+
+test("an overloaded Gemini model is retried on the fallback model, which the report names", async () => {
+  const withFallback = { ...models, geminiFallback: "fake-gemini-lite" };
+  const { result, requests } = analyze(model => model === models.gemini
+    ? Response.json([{ error: { code: 503, message: "high demand" } }], { status: 503 })
+    : answer(model), { models: withFallback });
+  const report = await result;
+  expect(report).toMatchObject({ degraded: false });
+  expect(requests.map(r => r.model)).toEqual([models.flash, models.gemini, withFallback.geminiFallback, models.pro]);
+  expect(report.reviews[1]).toMatchObject({ model: withFallback.geminiFallback, error: null });
+  expect(JSON.stringify(requests[3]!.messages)).not.toContain(withFallback.geminiFallback);
 });
 
 test("a reviewer that stays busy degrades the report after two tries", async () => {

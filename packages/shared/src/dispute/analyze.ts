@@ -167,7 +167,7 @@ Set confidenceScore to your own confidence in your final split given the evidenc
 
 const SPLIT_BPS = 2000;
 const SPLIT_CONFIDENCE_CAP = 0.6;
-type AnalysisOptions = { models: { flash: string; gemini: string; pro: string }; fetcher?: typeof fetch; timeoutMs: number };
+type AnalysisOptions = { models: { flash: string; gemini: string; pro: string; geminiFallback?: string }; fetcher?: typeof fetch; timeoutMs: number };
 
 export async function runDisputeAnalysis(
   evidence: Awaited<ReturnType<typeof collectDisputeEvidence>>,
@@ -179,9 +179,10 @@ export async function runDisputeAnalysis(
     return criteria.length === criterionIds.length && ids.size === criterionIds.length && criterionIds.every(id => ids.has(id));
   });
   async function call<T extends z.infer<typeof assessment>>(
-    provider: "deepseek" | "gemini", model: string, schema: z.ZodType<T>, system: string, user: string, thinking: "off" | "high",
+    provider: "deepseek" | "gemini", models: string[], schema: z.ZodType<T>, system: string, user: string, thinking: "off" | "high",
   ) {
     for (let attempt = 0; attempt < 2; attempt++) {
+      const model = models[Math.min(attempt, models.length - 1)]!;
       const completion = await completeAI({
         task: "DEBATE", provider, model, issueId, disputeId, jsonMode: true, timeoutMs, maxTokens: 8192,
         thinking,
@@ -197,7 +198,7 @@ export async function runDisputeAnalysis(
       const output = schema.safeParse(json);
       if (!output.success) continue;
       output.data.findings = output.data.findings.filter(f => knownEvidenceIds.has(f.evidenceId));
-      return output.data;
+      return { data: output.data, model };
     }
     throw new Error("Invalid dispute analysis after two attempts");
   }
@@ -206,16 +207,17 @@ export async function runDisputeAnalysis(
     { label: "A", provider: "deepseek", model: models.flash },
     { label: "B", provider: "gemini", model: models.gemini },
   ] as const;
+  const chain = (model: string) => model === models.gemini && models.geminiFallback ? [model, models.geminiFallback] : [model];
   const results = await Promise.allSettled(reviewers.map(({ provider, model }) =>
-    call(provider, model, reviewerSchema, reviewerPrompt, content, "off")));
+    call(provider, chain(model), reviewerSchema, reviewerPrompt, content, "off")));
   const reviews = results.map((result, index) => {
     const reviewer = reviewers[index]!;
     if (result.status === "rejected") {
       const message = result.reason instanceof Error ? result.reason.message : "Reviewer failed";
       return { ...reviewer, report: null, error: maskAIError(message).slice(0, 500) };
     }
-    for (const criterion of result.value.criteria) criterion.evidenceIds = criterion.evidenceIds.filter(id => knownEvidenceIds.has(id));
-    return { ...reviewer, report: result.value, error: null };
+    for (const criterion of result.value.data.criteria) criterion.evidenceIds = criterion.evidenceIds.filter(id => knownEvidenceIds.has(id));
+    return { ...reviewer, model: result.value.model, report: result.value.data, error: null };
   });
   if (reviews.every(review => !review.report)) throw new Error("Both dispute reviewers failed");
   const anonymous = reviews.map(({ label, report }) => {
@@ -224,7 +226,7 @@ export async function runDisputeAnalysis(
     return `Reviewer ${label}\n${tag("review", text)}`;
   });
   const final = { model: models.pro, provider: "deepseek" } as const;
-  const report = await call(final.provider, final.model, FinalOutput, round === "FINAL" ? judgePrompt + finalRound : judgePrompt, [content, ...anonymous].join("\n\n"), "high");
+  const { data: report } = await call(final.provider, [final.model], FinalOutput, round === "FINAL" ? judgePrompt + finalRound : judgePrompt, [content, ...anonymous].join("\n\n"), "high");
   const degraded = reviews.some(review => !review.report);
   const [a, b] = reviews.map(review => review.report?.suggestedClientBps);
   const splitDecision = degraded || (a != null && b != null && Math.abs(a - b) >= SPLIT_BPS);

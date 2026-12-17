@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Play } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { PATCH_FLAG_LABELS } from "@bloody-roar/shared/patch-scan";
+import { passedEnough } from "@bloody-roar/shared/test-verdict";
 import { Button } from "@/components/ui/button";
 
 type Run = { id: string; kind: string; status: string; results: string | null; flags: string[]; log: string | null; createdAt: string };
@@ -17,6 +18,9 @@ const RUN_STATUS: Record<string, { label: string; badge: string }> = {
 };
 const ACTIVE = ["QUEUED", "RUNNING"];
 const POLL_MS = 5000;
+const parse = (run: Run | undefined): CaseResult[] => run?.results ? JSON.parse(run.results) : [];
+const submittable = (run: Run | undefined) => run?.status === "PASSED" || (run?.status === "FAILED" && passedEnough(parse(run).map((r) => r.testCaseId), parse(run)));
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export function TestRunPanel({ issueId, submissionId, canRun = false, onPassed }: { issueId: string; submissionId?: string; canRun?: boolean; onPassed?: (passed: boolean) => void }) {
   const [runs, setRuns] = useState<Run[]>([]), [titles, setTitles] = useState<Record<string, string>>({});
@@ -26,7 +30,7 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, onPassed }
     const data = await graphqlRequest<{ testRuns: Run[] }>(`query Runs($issue: ID!, $submission: ID) { testRuns(issueId: $issue, submissionId: $submission) { id kind status results flags log createdAt } }`, { issue: issueId, submission: submissionId ?? null })
       .catch((e: unknown) => { setError(e instanceof Error ? e.message : "Could not load the checks."); return null; });
     if (!data) return null;
-    setRuns(data.testRuns); onPassed?.(data.testRuns[0]?.status === "PASSED");
+    setRuns(data.testRuns); onPassed?.(submittable(data.testRuns[0]));
     return data.testRuns[0]?.status ?? null;
   }, [issueId, submissionId, onPassed]);
 
@@ -55,15 +59,17 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, onPassed }
   };
 
   const latest = runs[0], status = latest ? RUN_STATUS[latest.status] ?? { label: latest.status.toLowerCase(), badge: "b-mut" } : null;
-  const results: CaseResult[] = latest?.results ? JSON.parse(latest.results) : [];
-  const passed = results.filter((result) => result.status === "passed").length;
+  const results = parse(latest);
+  const passed = results.filter((result) => result.status === "passed").length, failing = results.length - passed;
+  const partial = latest?.status === "FAILED" && submittable(latest);
 
   return <section className="my-3 rounded-lg border border-[var(--line)] p-3 text-sm" aria-label="Automated checks">
     <div className="flex flex-wrap items-center gap-2">
-      {status ? <span className={`badge ${status.badge}`}>{status.label}</span> : <span className="text-[var(--ink-3)]">No checks have run on this draft yet.</span>}
+      {status ? <span className={`badge ${status.badge}`}>{!canRun && partial ? `Submitted with ${plural(failing, "failing check")}` : status.label}</span> : <span className="text-[var(--ink-3)]">No checks have run on this draft yet.</span>}
       {results.length > 0 && <span className="mono text-xs text-[var(--ink-2)]">{passed} of {results.length} checks passed</span>}
       {canRun && submissionId && <Button type="button" variant="outline" size="sm" className="ml-auto" disabled={busy || ACTIVE.includes(latest?.status ?? "")} onClick={() => void run()}><Play />Run tests</Button>}
     </div>
+    {canRun && partial && <p className="mt-2">{failing === 1 ? "1 check still fails. You can submit; the client will see which one." : `${failing} checks still fail. You can submit; the client will see which ones.`}</p>}
     {error && <p role="alert" className="mt-2 text-[var(--bad)]">{error}</p>}
     {results.length > 0 && <ul className="mt-2 flex flex-col gap-1.5">
       {results.map((result) => <li key={result.testCaseId} className="flex flex-col gap-1">

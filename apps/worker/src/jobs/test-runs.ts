@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { createNotificationIdempotent } from "@bloody-roar/database";
 import { executableCases, submissionPatch, testBundleSha256 } from "@bloody-roar/shared/test-runner";
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
-import { classifyFailure } from "@bloody-roar/shared/test-verdict";
+import { classifyFailure, passedEnough } from "@bloody-roar/shared/test-verdict";
 import { usesStrictHelper } from "@bloody-roar/shared/testgen";
 import { patchLines, scanPatch } from "@bloody-roar/shared/patch-scan";
 import { sensitiveSourceFile } from "@bloody-roar/shared/source-privacy";
@@ -93,7 +93,7 @@ export const testRunsJob: Job = {
         }
         return true;
       });
-      if (completed && run.kind === "SUBMISSION" && result.status === "passed" && run.submissionId && run.patchSha256) {
+      if (completed && run.kind === "SUBMISSION" && (result.status === "passed" || (result.status === "failed" && passedEnough(cases.map(({ id }) => id), result.results))) && run.submissionId && run.patchSha256) {
         const { submissionId, patchSha256 } = run;
         await db.$transaction(async (tx) => {
           const submission = await tx.submission.findUnique({ where: { id: submissionId } });

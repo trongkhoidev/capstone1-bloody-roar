@@ -1162,7 +1162,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}><Save />Save draft to run tests</Button>
                             {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
                             {draftId && <AcceptanceReport key={`report:${draftId}:${draftSaves}`} submissionId={draftId} followDraft />}
-                            {!testsPassed && <p className="text-sm">Pass the approved tests on this draft before you prepare the submission.</p>}
+                            {!testsPassed && <p className="text-sm">Pass at least half of the approved tests on this draft before you prepare the submission.</p>}
                           </>}
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end" }}>
                             <button

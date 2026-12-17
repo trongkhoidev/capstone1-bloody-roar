@@ -13,3 +13,11 @@ export function classifyFailure(message: string | undefined): BaseFailureKind {
 export function baseVerified(c: { expectBaseFail: boolean; baseStatus: string | null; baseFailureKind: string | null }): boolean {
   return c.expectBaseFail ? c.baseStatus === "failed" && c.baseFailureKind === "ASSERTION" : c.baseStatus === "passed";
 }
+
+export const MIN_PASSED_SHARE = 0.5;
+export function passedEnough(caseIds: string[], results: unknown): boolean {
+  const passed = new Set((Array.isArray(results) ? results : [])
+    .filter((r): r is { testCaseId: string } => r?.status === "passed" && typeof r.testCaseId === "string")
+    .map((r) => r.testCaseId));
+  return caseIds.length > 0 && caseIds.filter((id) => passed.has(id)).length >= caseIds.length * MIN_PASSED_SHARE;
+}

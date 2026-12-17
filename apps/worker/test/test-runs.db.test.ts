@@ -118,6 +118,19 @@ it("[TC:${testCaseId}] adds two numbers", () => brExpect(sum(1, 1), 2));`,
     expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "PASSED" });
   });
 
+  test.each([
+    ["passed", 1],
+    ["failed", 0],
+  ])("queues the acceptance report only when at least half of the approved checks pass (second check %s)", async (second, reports) => {
+    const other = await prisma.testCase.create({ data: { issueId, title: "second", description: "test", given: "g", when: "w", then: "t", isApproved: true, testFilePath: "__bloodyroar__/second.test.ts", testCode: 'import { it } from "vitest";\nit("second", () => {});' } });
+    bundleSha256 = testBundleSha256(await prisma.testCase.findMany({ where: { issueId } }));
+    sandboxRun.mockResolvedValue({ status: "failed", results: [{ testCaseId, status: "failed", message: "expected 2" }, { testCaseId: other.id, status: second as "passed" | "failed" }], log: "" });
+    const run = await queuePatch("+export const sum = (a, b) => a + b;\n");
+    await testRunsJob.run(context());
+    expect(await prisma.testRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ status: "FAILED" });
+    expect(await prisma.submissionReview.count({ where: { submissionId } })).toBe(reports);
+  });
+
   test("rejects a runner internal on an added line that starts with ++", async () => {
     const run = await queuePatch("--- a/a.py\n+++ b/a.py\n@@ -0,0 +1 @@\n+++ __import__('br_report')\n");
     await testRunsJob.run(context());

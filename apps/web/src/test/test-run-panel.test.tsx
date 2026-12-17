@@ -13,8 +13,8 @@ const run = (status: string, results: Array<{ testCaseId: string; status: string
 });
 const runQueries = () => request.mock.calls.filter(([query]) => String(query).includes("query Runs")).length;
 
-async function show() {
-  await act(async () => { render(<TestRunPanel issueId="issue" submissionId="draft" canRun />); });
+async function show(props: { canRun?: boolean; onPassed?: (passed: boolean) => void } = { canRun: true }) {
+  await act(async () => { render(<TestRunPanel issueId="issue" submissionId="draft" {...props} />); });
 }
 
 beforeEach(() => {
@@ -70,6 +70,30 @@ describe("TestRunPanel (US-39)", () => {
     await show();
     expect(await screen.findByText("Forces the process to exit")).toBeInTheDocument();
     expect(screen.getByText("Reads the process's own memory or files")).toBeInTheDocument();
+  });
+
+  it("lets the developer submit when at least half of the checks pass, and says the client will see the failures", async () => {
+    const onPassed = vi.fn();
+    runs = [run("FAILED", [{ testCaseId: "case-1", status: "passed" }, { testCaseId: "case-2", status: "failed", message: "expected 0" }])];
+    await show({ canRun: true, onPassed });
+    expect(await screen.findByText("1 check still fails. You can submit; the client will see which one.")).toBeInTheDocument();
+    expect(onPassed).toHaveBeenLastCalledWith(true);
+  });
+
+  it("keeps submission closed when fewer than half of the checks pass", async () => {
+    const onPassed = vi.fn();
+    runs = [run("FAILED", [{ testCaseId: "case-1", status: "failed" }, { testCaseId: "case-2", status: "failed" }])];
+    await show({ canRun: true, onPassed });
+    await screen.findByText("0 of 2 checks passed");
+    expect(onPassed).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByText(/You can submit/)).toBeNull();
+  });
+
+  it("labels submitted work that still has failing checks", async () => {
+    runs = [run("FAILED", [{ testCaseId: "case-1", status: "passed" }, { testCaseId: "case-2", status: "failed" }])];
+    await show({});
+    expect(await screen.findByText("Submitted with 1 failing check")).toBeInTheDocument();
+    expect(screen.getByText("Normal withdraw empties the balance")).toBeInTheDocument();
   });
 
   it("shows no flag section when the run has no flags", async () => {

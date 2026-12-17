@@ -1,6 +1,7 @@
 "use client";
 
 import { useToastState } from "@/lib/toast";
+import { confirmAction } from "@/lib/confirm";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { uploadFile, uploadType } from "@/lib/upload";
 import { io, type Socket } from "socket.io-client";
@@ -570,7 +571,7 @@ export function ChatRoom({
   };
   const recall = async (message: DisplayMessage) => {
     setMenuFor(null);
-    if (!window.confirm("Recall this message for everyone?")) return;
+    if (!await confirmAction({ title: "Recall this message?", description: "It is removed for everyone in this chat.", confirmLabel: "Recall", tone: "danger" })) return;
     try {
       await graphqlRequest(`mutation RecallMessage($id: ID!) { deleteMessage(id: $id) }`, { id: message.id });
       setMessages((current) => current.map((item) => item.id === message.id ? { ...withPin(item, null), content: "", isDeleted: true } : item));

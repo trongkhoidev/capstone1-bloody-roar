@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatRoom } from "../components/chat/chat-room";
 import { InboxView } from "../components/chat/inbox-view";
 import { useToastStore } from "../lib/toast";
+import { ConfirmDialog } from "../components/ui/confirm-dialog";
 
 const { request, session, authApi, listeners, emit, search } = vi.hoisted(() => {
   const session = { user: { id: "dev", role: "DEVELOPER" }, status: "authenticated" };
@@ -76,12 +77,13 @@ describe("chat message actions", () => {
   });
 
   it("recalls only your own message and shows the placeholder", async () => {
-    vi.stubGlobal("confirm", () => true);
+    render(<ConfirmDialog />);
     await renderRoom([node("m1", "From the client"), node("m2", "wrong link", { senderId: "dev" })]);
     await more("From the client");
     expect(screen.queryByRole("menuitem", { name: "Recall" })).toBeNull();
     await more("wrong link");
     await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Recall" })); });
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Recall" })); });
     expect(request).toHaveBeenCalledWith(expect.stringContaining("deleteMessage"), { id: "m2" });
     expect(screen.getByText("You recalled a message")).toBeInTheDocument();
     expect(screen.queryByText("wrong link")).toBeNull();
@@ -377,7 +379,7 @@ describe("inbox", () => {
   });
 
   it("does not bring back a deleted conversation from an older inbox response", async () => {
-    vi.stubGlobal("confirm", () => true);
+    render(<ConfirmDialog />);
     let calls = 0, finishStale = () => {};
     request.mockImplementation((query: string) => {
       if (query.includes("clearConversation")) return Promise.resolve({ clearConversation: true });
@@ -390,12 +392,13 @@ describe("inbox", () => {
     await act(async () => { render(<InboxView />); });
     await act(async () => { listeners["inbox:update"]?.(); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete conversation with Alice" })); });
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Delete" })); });
     await act(async () => { finishStale(); });
     expect(screen.queryByText("Fix login")).toBeNull();
   });
 
   it("deletes a conversation for me after confirming", async () => {
-    vi.stubGlobal("confirm", () => true);
+    render(<ConfirmDialog />);
     let rows = [row];
     request.mockImplementation(async (query: string) => {
       if (query.includes("clearConversation")) { rows = []; return { clearConversation: true }; }
@@ -404,6 +407,7 @@ describe("inbox", () => {
     });
     await act(async () => { render(<InboxView />); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete conversation with Alice" })); });
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Delete" })); });
     expect(request).toHaveBeenCalledWith(expect.stringContaining("clearConversation"), { id: "conv" });
     expect(screen.queryByText("Fix login")).toBeNull();
   });

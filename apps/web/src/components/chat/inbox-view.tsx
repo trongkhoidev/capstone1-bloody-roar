@@ -10,6 +10,7 @@ import { useUiPreferences } from "@/lib/ui-preferences";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { Button } from "@/components/ui/button";
 import { chatReadOnlyReason } from "@/lib/chat-access";
+import { confirmAction } from "@/lib/confirm";
 import { ChatRoom } from "./chat-room";
 
 type Conversation = { id: string; kind: "ISSUE_WORK" | "APPLICATION"; issueId: string; issue: { title: string; status: string }; applicationStatus: string | null; counterpart: { name: string | null; walletAddress: string } | null; lastMessage: { content: string; type: string } | null; lastMessageAt: string | null; unreadCount: number; canWrite: boolean };
@@ -54,7 +55,7 @@ export function InboxView() {
   const active = listed ?? (fetched?.id === selected ? fetched : undefined);
   const open = (id: string | null) => { setSelected(id); window.history.replaceState(null, "", id ? `/messages?c=${encodeURIComponent(id)}` : "/messages"); };
   const remove = async (row: Conversation) => {
-    if (!window.confirm("Delete this conversation? The history is removed for you only; the other person keeps it.")) return;
+    if (!await confirmAction({ title: "Delete this conversation?", description: "The history is removed for you only; the other person keeps it.", confirmLabel: "Delete", tone: "danger" })) return;
     try {
       await graphqlRequest(`mutation ClearConversation($id: ID!) { clearConversation(conversationId: $id) }`, { id: row.id });
       if (selected === row.id) open(null);

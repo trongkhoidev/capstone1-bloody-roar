@@ -1,0 +1,8 @@
+== BSD-009 tracked env/wallet files on origin/main
+.env.example
+-- check-ignore:
+.gitignore:6:.env	.env
+.gitignore:14:demo-wallets/	demo-wallets/x
+-- grep 64-hex private key assignments in tracked files:
+(end)
+(unfiltered git grep for 64-hex private key assignments on origin/main: 0 matches)

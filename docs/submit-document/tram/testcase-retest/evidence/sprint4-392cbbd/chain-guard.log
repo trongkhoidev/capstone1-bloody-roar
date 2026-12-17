@@ -1,0 +1,3 @@
+bunx vitest run src/test/chain-guard.test.ts (apps/web, 17-Dec-2026)
+ Test Files  1 passed (1)
+      Tests  5 passed (5)

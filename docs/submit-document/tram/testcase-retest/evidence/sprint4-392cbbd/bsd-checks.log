@@ -1,0 +1,15 @@
+== BSD-001 eth_chainId https://sepolia.base.org 2026-12-17T09:27:06Z
+{"jsonrpc":"2.0","id":1,"result":"0x14a34"}
+== BSD-007 origin/main config
+22:  chainId: 84532,
+25:  rpcUrl: "https://sepolia.base.org",
+26:  blockExplorer: "https://sepolia.basescan.org",
+177:export const ACTIVE_CHAIN: ChainConfig = Number(process.env.NEXT_PUBLIC_CHAIN_ID ?? 84532) === 31337 ? LOCALHOST_CHAIN : BASE_SEPOLIA_CHAIN;
+30:      url: BASE_SEPOLIA_RPC || "https://sepolia.base.org",
+32:      chainId: 84532,
+50:        chainId: 84532,
+52:          apiURL: "https://api-sepolia.basescan.org/api",
+53:          browserURL: "https://sepolia.basescan.org",
+== BSD-003 deployments on origin/main
+== BSD-005 worker chain client on origin/main
+32:  const client = createPublicClient({ transport: http(url, { timeout: timeoutMs, retryCount: 0, ...(doFetch !== fetch ? { fetchFn: doFetch } : {}) }) });

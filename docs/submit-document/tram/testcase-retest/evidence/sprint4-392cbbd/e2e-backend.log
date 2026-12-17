@@ -1,0 +1,39 @@
+Test database: tram_all_test
+Resetting test database: tram_all_test
+bun test v1.4.2 (744846f84)
+
+tests\e2e\e04-selection.test.ts:
+prisma:error 
+Invalid `tx.fundingReservation.create()` invocation in
+I:\CAP\wt-tram-all\apps\web\src\graphql\modules\escrow\select.module.ts:206:63
+
+  203 const bountyRaw = parseTokenAmount(issue.bountyAmount.toFixed(), issue.token.decimals);
+  204 const amountRaw = application.reuseOfIssueId ? bpsOf(bountyRaw, REUSE_PRICE_BPS) : bountyRaw;
+  205 
+→ 206 const reservation = await tx.fundingReservation.create(
+Unique constraint failed on the fields: (`escrowKey`)
+
+ 50 pass
+ 0 fail
+ 277 expect() calls
+Ran 50 tests across 37 files. [662.65s]
+bun test v1.4.2 (744846f84)
+
+ 9 pass
+ 0 fail
+ 55 expect() calls
+Ran 9 tests across 8 files. [437.26s]
+[WebServer] file:///C:/Users/User/AppData/Local/Temp/bunx-1070947736-vite@5.4.21/node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:16792
+[WebServer]     throw new Error(
+[WebServer]           ^
+[WebServer] 
+[WebServer] Error: cannot test case insensitive FS, CLIENT_ENTRY does not point to an existing file: C:\Users\User\AppData\Local\Temp\bunx-1070947736-vite@5.4.21\node_modules\vite\dist\client\client.mjs
+[WebServer]     at testCaseInsensitiveFS (file:///C:/Users/User/AppData/Local/Temp/bunx-1070947736-vite@5.4.21/node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:16792:11)
+[WebServer]     at file:///C:/Users/User/AppData/Local/Temp/bunx-1070947736-vite@5.4.21/node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:16810:29
+[WebServer]     at ModuleJob.run (node:internal/modules/esm/module_job:430:25)
+[WebServer]     at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:661:26)
+[WebServer] 
+[WebServer] Node.js v24.14.1
+Error: Process from config.webServer was not able to start. Exit code: 1
+
+Source security UI tests failed

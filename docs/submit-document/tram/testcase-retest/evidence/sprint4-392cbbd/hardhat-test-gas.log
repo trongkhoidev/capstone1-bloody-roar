@@ -1,0 +1,60 @@
+$ REPORT_GAS=true hardhat test
+
+  BloodyRoarEscrow
+    deployment and prospective governance
+      ✔ pins the token, constants, and three distinct roles
+      ✔ rejects zero, colliding, and non-six-decimal constructor inputs
+      ✔ uses two-step ownership and disables renunciation
+      ✔ rotates arbiter and fee recipient prospectively
+      ✔ rejects prospective role collisions and incomplete acceptances
+      ✔ pause blocks only deposits, not funded exits
+    funding and delivery
+      ✔ records immutable funding terms and rejects duplicate identifiers
+      ✔ rejects empty IDs, zero values, same-party escrows, and invalid deadlines
+      ✔ rejects fee-on-transfer funding by exact balance delta
+      ✔ allows delivery revisions through the deadline and rejects invalid submissions
+    release bound to the reviewed delivery
+      ✔ rejects a release naming a superseded or zero delivery hash
+      ✔ releases when the expected hash matches the latest delivery
+    resolution credits and independent claims
+      ✔ allocates release credits with floor-rounded fee and no push transfers
+      ✔ gives a fee-free full refund after missed delivery at the strict boundary
+      ✔ starts review timeout at the latest submission and permits permissionless resolution
+      ✔ resets the review window on resubmission and can resolve before the delivery deadline
+      ✔ conserves every unit for a 0 bps mutual settlement
+      ✔ conserves every unit for a 1 bps mutual settlement
+      ✔ conserves every unit for a 1234 bps mutual settlement
+      ✔ conserves every unit for a 5000 bps mutual settlement
+      ✔ conserves every unit for a 9999 bps mutual settlement
+      ✔ conserves every unit for a 10000 bps mutual settlement
+      ✔ supports revocation and rejects invalid settlement actions
+      ✔ isolates a blocked recipient and validates exact outbound balance deltas
+    dispute evidence, rulings, and liveness
+      ✔ allows either party to dispute a delivery with one nonzero immutable manifest
+      ✔ enforces the 72-hour evidence period and permits silence
+      ✔ allows only a party receiving less than full principal to use the single challenge
+      ✔ finalizes an unchallenged ruling permissionlessly at the seven-day boundary
+      ✔ enforces a 24-hour transparency notice after the one final ruling
+      ✔ makes fallback win exactly at the no-initial-ruling timeout
+      ✔ makes fallback win exactly at the no-final-ruling timeout
+      ✔ allows mutual settlement from every unresolved dispute phase
+    dispute opening rules (S-203a)
+      ✔ rejects a dispute from either party before any delivery
+      ✔ lets either party dispute inside the review window
+      ✔ rejects a dispute once the review window has closed and keeps the timeout claim open
+      ✔ moves the dispute deadline when the developer resubmits
+      ✔ allows only one dispute per escrow
+    accounting invariants
+      ✔ covers missing escrow and authorization failure surfaces
+      ✔ rejects invalid actions across ordinary lifecycle phases
+      ✔ rejects invalid actions across dispute and ruling phases
+      ✔ detects issuer-induced insolvency before accepting more principal
+      ✔ keeps unresolved principal plus credits equal to deposited units
+      ✔ prevents double allocation and irreversible terminal transitions
+
+  production Safe deployment checks
+    ✔ accepts only official Safe v1.4.1 singleton implementations
+
+
+  44 passing (5s)
+

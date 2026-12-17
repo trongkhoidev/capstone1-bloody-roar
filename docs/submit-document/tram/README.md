@@ -34,6 +34,7 @@ Not started, with the reason:
 | #15 Defense Slides v1.2 | `15. C1SE25_DefenseSlides_BloodyRoar_ver1.2.pptx` / `.pdf` | [pptx](https://drive.google.com/file/d/1hilTvCdUt8CnrwkWULlM63PWt5kuFPYS/view), [pdf](https://drive.google.com/file/d/1mSkwo4xxMAXvTiGcJXgDXAZZNszOxcE6/view) |
 | US-103 Client Flow Test Report v1.0 | `C1SE25_ClientFlowTestReport_US-103_BloodyRoar_ver1.0.docx` / `.pdf` | [docx](https://drive.google.com/file/d/1JFYTK7sttuSqBqgXkZCYFriTvvTUBKCa/view) |
 | Retest of Tram's QA cases (Sprint 1-3) on e381f27: 33 Pass, 1 Not Run (WE-004, US-85) | `testcase-retest/` | [folder](https://drive.google.com/drive/folders/1p1u8vhF_a4zsMPDSF8jZaItlFoDg9u-M) |
+| Retest of Sprint 4 QA cases on main 392cbbd (17 Dec): 23 Pass, 6 Fail (gas BUG-011, RPC fallback BUG-012, docs BUG-013/014), 10 Not Run (testnet, Slither, UI widths) | `testcase-retest/testCase_Sprint-4_Tram-retest.xlsx`, `testcase-retest/evidence/sprint4-392cbbd/` | - |
 
 The filled 360 evaluation is kept on Drive only, not in this repository.
 

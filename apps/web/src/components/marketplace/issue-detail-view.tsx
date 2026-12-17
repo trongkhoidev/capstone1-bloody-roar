@@ -158,13 +158,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [reviewComment, setReviewComment] = useState("");
   const [deliveryDeadline, setDeliveryDeadline] = useState(defaultDeliveryDeadline);
   const [showDisputeForm, setShowDisputeForm] = useState(false);
-  const [draftId, setDraftId] = useState<string | null>(null);
+  const [savedDraft, setSavedDraft] = useState<{ id: string; inputs: string } | null>(null);
   const [requiresTests, setRequiresTests] = useState(false);
   const checksRequired = useRef(false);
   const viewed = useRef<string | null>(null);
-  const [testsPassed, setTestsPassed] = useState(false);
+  const [passedState, setTestsPassed] = useState(false);
   const [draftSaves, setDraftSaves] = useState(0);
-  const [preparedSubmit, setPreparedSubmit] = useState<PreparedStep | null>(null);
+  const [preparedState, setPreparedSubmit] = useState<PreparedStep | null>(null);
   const [txIntents, setTxIntents] = useState<string[] | null>(null);
   const [disputeConfirm, setDisputeConfirm] = useState(false);
   const [releaseTarget, setReleaseTarget] = useState<Submission | null>(null);
@@ -497,13 +497,15 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const saveDraft = async () => {
     const draft = await graphqlRequest<{ createSubmissionDraft: { id: string } }>(CREATE_DRAFT, { issue: issueId, submission: draftId, description: deliveryDescription.trim(), pullRequestUrl: pullRequestUrl.trim() || null, commitSha: commitSha.trim() || null, files: deliveryFiles.map((file) => file.id) });
     setTestsPassed(false); setPreparedSubmit(null); setDraftSaves((value) => value + 1);
-    setDraftId(draft.createSubmissionDraft.id); return draft.createSubmissionDraft.id;
+    setSavedDraft({ id: draft.createSubmissionDraft.id, inputs: draftInputs }); return draft.createSubmissionDraft.id;
   };
-  useEffect(() => { setDraftId(null); setTestsPassed(false); setPreparedSubmit(null); }, [issueId, deliveryDescription, pullRequestUrl, commitSha, deliveryFiles]);
+  const draftInputs = JSON.stringify([issueId, deliveryDescription, pullRequestUrl, commitSha, deliveryFiles.map((file) => file.id)]);
+  const draftId = savedDraft?.inputs === draftInputs ? savedDraft.id : null;
+  const testsPassed = Boolean(draftId) && passedState;
+  const preparedSubmit = draftId ? preparedState : null;
 
   const hasDelivery = Boolean(deliveryDescription.trim() || pullRequestUrl.trim() || deliveryFiles.length);
   const [editChanges, setEditChanges] = useState(false);
-  useEffect(() => { if (!draftId) setEditChanges(false); }, [draftId]);
   const changesOpen = !requiresTests || !draftId || editChanges;
   const patchFile = deliveryFiles.find((file) => isPatchFile(file.name));
   const readyToSign = requiresTests ? Boolean(draftId) && testsPassed : hasDelivery;

@@ -5,11 +5,12 @@ import { prisma } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { execute, loadSchema } from "./graphql-execute";
 
+const otherContract = `0x${"ab".repeat(20)}`;
 const hex = (n: number) => `0x${randomBytes(n).toString("hex")}`;
 const adminDisputes = (fields: string) => `query { adminDisputes { id ${fields} } }`;
 describe.skipIf(!process.env.TEST_DATABASE_URL)("adminDisputes on test database", () => {
   let admin: Awaited<ReturnType<typeof prisma.user.create>>, client: typeof admin, developer: typeof admin;
-  let issueId = "", tokenId = "", escrowHash = "", disputeId = "";
+  let issueId = "", tokenId = "", escrowHash = "", disputeId = "", contract = "";
   const now = new Date("2030-01-01T00:00:00Z");
   const run = async (fields: string) => {
     const result = await execute(adminDisputes(fields), { user: admin, db: prisma });
@@ -18,7 +19,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("adminDisputes on test database"
   };
   beforeAll(async () => {
     assertTestDatabase(process.env.TEST_DATABASE_URL);
-    const contract = hex(20);
+    contract = hex(20);
     vi.stubEnv("CHAIN_ID", "31337"); vi.stubEnv("ESCROW_ADDRESS", contract); await loadSchema();
     admin = await prisma.user.create({ data: { walletAddress: hex(20), role: "ADMIN" } });
     client = await prisma.user.create({ data: { walletAddress: hex(20), role: "CLIENT" } });
@@ -30,6 +31,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("adminDisputes on test database"
     disputeId = (await prisma.dispute.create({ data: { issueId, raisedById: client.id, reason: "Not delivered", status: "OPEN", phase: "DISPUTED", raisedAt: now } })).id;
   }, 60_000);
   afterAll(async () => {
+    await prisma.projectionCheckpoint.deleteMany({ where: { contractAddress: { in: [contract, otherContract] } } });
+    await prisma.contractConfig.deleteMany({ where: { contractAddress: { in: [contract, otherContract] } } });
     await prisma.rulingRecord.deleteMany({ where: { escrowIdHash: escrowHash } });
     await prisma.rulingDraft.deleteMany({ where: { issueId } });
     await prisma.dispute.deleteMany({ where: { issueId } });
@@ -64,6 +67,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("adminDisputes on test database"
     expect((await prisma.dispute.findUniqueOrThrow({ where: { id: disputeId } })).aiStatus).toBe("COMPLETED");
     await prisma.dispute.update({ where: { id: disputeId }, data: { status: "OPEN" } });
     expect((await analyze()).data?.analyzeDispute).toMatchObject({ aiStatus: "QUEUED" });
+  });
+
+  it("returns only the indexer and contract rows of the configured chain and contract", async () => {
+    const row = (chainId: number, contractAddress: string) => ({ chainId, contractAddress, lastScannedBlock: 1n, lastSafeBlock: 1n, lastCanonicalBlockHash: hex(32), decoderVersion: 1, replayStatus: "IDLE" });
+    const config = (chainId: number, contractAddress: string) => ({ chainId, contractAddress, paused: false, owner: hex(20), arbiter: hex(20), feeRecipient: hex(20) });
+    const pairs = [[31337, contract.toUpperCase().replace("0X", "0x")], [31337, otherContract], [84532, contract]] as const;
+    for (const [chainId, address] of pairs) {
+      await prisma.projectionCheckpoint.create({ data: row(chainId, address) });
+      await prisma.contractConfig.create({ data: config(chainId, address) });
+    }
+    const result = await execute(`query { indexerStatus { chainId contractAddress } contractConfig { chainId contractAddress } }`, { user: admin, db: prisma });
+    expect(result.errors).toBeUndefined();
+    for (const rows of [result.data?.indexerStatus, result.data?.contractConfig] as Array<Array<{ chainId: number; contractAddress: string }>>) {
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.chainId).toBe(31337);
+      expect(rows[0]!.contractAddress.toLowerCase()).toBe(contract.toLowerCase());
+    }
   });
 
 });

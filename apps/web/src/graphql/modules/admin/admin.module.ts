@@ -15,6 +15,7 @@ import { z } from "zod";
 import { builder } from "../../builder";
 import { requireAdmin } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
+import { escrowTarget } from "../../../lib/escrow/prepare";
 import { disconnectUserSockets, notifyIssueAccessChanged } from "../../../socket/handlers";
 import { TransactionIntentRef } from "../escrow/intent.module";
 import { ReportReasonEnum, ReportStatusEnum } from "../chat/chat.module";
@@ -229,7 +230,8 @@ builder.queryField("indexerStatus", (t) =>
     type: [IndexerStatusRef],
     resolve: (_root, _args, ctx) => {
       requireAdmin(ctx);
-      return ctx.db.projectionCheckpoint.findMany({ orderBy: [{ chainId: "asc" }, { contractAddress: "asc" }] });
+      const { chainId, contractAddress } = escrowTarget();
+      return ctx.db.projectionCheckpoint.findMany({ where: { chainId, contractAddress: { equals: contractAddress, mode: "insensitive" } }, orderBy: [{ chainId: "asc" }, { contractAddress: "asc" }] });
     },
   }),
 );
@@ -284,7 +286,8 @@ builder.queryField("contractConfig", (t) =>
     type: [ContractConfigRef],
     resolve: (_root, _args, ctx) => {
       requireAdmin(ctx);
-      return ctx.db.contractConfig.findMany({ orderBy: [{ chainId: "asc" }, { contractAddress: "asc" }] });
+      const { chainId, contractAddress } = escrowTarget();
+      return ctx.db.contractConfig.findMany({ where: { chainId, contractAddress: { equals: contractAddress, mode: "insensitive" } }, orderBy: [{ chainId: "asc" }, { contractAddress: "asc" }] });
     },
   }),
 );

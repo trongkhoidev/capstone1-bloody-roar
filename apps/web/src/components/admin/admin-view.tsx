@@ -403,11 +403,11 @@ function OpsPanel({ ops, onRefresh }: { ops: OpsData | null; onRefresh: () => vo
   return (
     <section className="mt-6 grid gap-5 xl:grid-cols-3 animate-fade-in">
       <div className="glass rounded-xl p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">Indexer</h2><Button size="sm" variant="outline" onClick={onRefresh}><RefreshCw />Refresh</Button></div>
-        {(ops?.indexerStatus ?? []).map((row) => <p key={row.contractAddress} className="mt-2 text-xs">Block {row.lastScannedBlock} · lag {row.lagSeconds}s</p>)}
+        {(ops?.indexerStatus ?? []).map((row) => <p key={row.contractAddress} className="mt-2 break-all text-xs">Chain {row.chainId} · {row.contractAddress} · block {row.lastScannedBlock} · lag {row.lagSeconds}s</p>)}
         {ops && ops.indexerStatus.length === 0 && <p className="mt-2 text-xs">No checkpoints yet.</p>}
         {(ops?.contractConfig ?? []).map((cfg) => (
           <div key={cfg.contractAddress} className="mt-3 border-t border-[hsl(var(--border))] pt-2">
-            <p className="mt-2 text-xs">Contract {cfg.paused ? "Paused" : "Active"}</p>
+            <p className="mt-2 break-all text-xs">Contract {cfg.contractAddress} on chain {cfg.chainId} · {cfg.paused ? "Paused" : "Active"}</p>
             <p className="mt-2 text-xs">Arbiter: {cfg.arbiter}{cfg.pendingArbiter ? ` (pending: ${cfg.pendingArbiter})` : ""}</p>
             <p className="mt-2 text-xs">Fee recipient: {cfg.feeRecipient}{cfg.pendingFeeRecipient ? ` (pending: ${cfg.pendingFeeRecipient})` : ""}</p>
           </div>

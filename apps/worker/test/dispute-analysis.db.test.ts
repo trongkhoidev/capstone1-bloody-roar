@@ -130,6 +130,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("dispute analysis worker", () =>
     expect(content).not.toMatch(/private file|private secret/);
   });
 
+  test("a challenged dispute carries the first ruling and the challenge into the evidence", async () => {
+    const decisionHash = hex(32), proposedAt = new Date("2030-01-02T00:00:00Z"), challengedAt = new Date("2030-01-04T00:00:00Z");
+    await prisma.rulingDraft.create({ data: { issueId, kind: "INITIAL", clientBps: 3000, rationale: "The first ruling weighed the missing tests.", decisionHash, draftedById: admins[0]!.id } });
+    await prisma.dispute.update({ where: { issueId }, data: { status: "CHALLENGED", phase: "CHALLENGED", proposedClientBps: 3000,
+      initialDecisionHash: decisionHash, proposedAt, challengedAt, challengedById: developer.id } });
+    const { content, round } = await collectDisputeEvidence(prisma, disputeId, async () => new Uint8Array());
+    expect(round).toBe("FINAL");
+    const evidence = JSON.parse(content.match(/<evidence>([\s\S]*?)<\/evidence>/)![1]!);
+    expect(evidence.rulingHistory).toEqual({
+      initial: { clientBps: 3000, decisionHash, rationale: "The first ruling weighed the missing tests.", postedAt: proposedAt.toISOString() },
+      challenge: { by: "DEVELOPER", at: challengedAt.toISOString() },
+    });
+    await prisma.rulingDraft.delete({ where: { decisionHash } });
+  });
+
   test("only sends verified, masked, bounded patches", async () => {
     const bytes = Buffer.from("diff --git\nexample@example.com\n" + "x".repeat(60000) + "omit tail");
     const sha256 = createHash("sha256").update(bytes).digest("hex");

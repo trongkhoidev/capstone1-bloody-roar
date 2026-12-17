@@ -9,10 +9,10 @@ import { submissionPatch } from "../test-runner";
 import { acceptanceCriteria, parseAIJson } from "../testgen";
 
 export async function collectDisputeEvidence(db: PrismaClient, disputeId: string, readPatch: (url: string) => Promise<Uint8Array>) {
-  const { issue, reason, createdAt } = await db.dispute.findUniqueOrThrow({
+  const { issue, reason, createdAt, ...ruling } = await db.dispute.findUniqueOrThrow({
     where: { id: disputeId },
     select: {
-      reason: true, createdAt: true,
+      reason: true, createdAt: true, proposedClientBps: true, initialDecisionHash: true, proposedAt: true, challengedAt: true, challengedById: true,
       issue: { select: {
         id: true, title: true, description: true, category: true, requiredSkills: true, clientId: true,
         messages: {
@@ -64,12 +64,18 @@ export async function collectDisputeEvidence(db: PrismaClient, disputeId: string
     }
   }
 
+  const draft = ruling.challengedAt && ruling.initialDecisionHash
+    ? await db.rulingDraft.findUnique({ where: { decisionHash: ruling.initialDecisionHash }, select: { rationale: true } }) : null;
+  const rulingHistory = ruling.challengedAt && {
+    initial: { clientBps: ruling.proposedClientBps, decisionHash: ruling.initialDecisionHash, rationale: draft?.rationale ?? null, postedAt: ruling.proposedAt },
+    challenge: { by: ruling.challengedById === clientId ? "CLIENT" : "DEVELOPER", at: ruling.challengedAt },
+  };
   const explicit = acceptanceCriteria(task.description);
   const criteria = explicit.length
     ? explicit.map((text, index) => ({ id: `AC-${index + 1}`, text }))
     : testCases.filter(item => item.isApproved).map(item => ({ id: item.id, text: `Given ${item.given}, when ${item.when}, then ${item.then}` }));
   const evidence = {
-    task, dispute: { id: disputeId, reason, raisedAt: createdAt }, criteria, testCases,
+    task, dispute: { id: disputeId, reason, raisedAt: createdAt }, rulingHistory, criteria, testCases,
     messages: messages.reverse().map(({ id, senderId, createdAt, type, content }) => ({
       id, createdAt, participant: senderId === clientId ? "CLIENT" : "DEVELOPER",
       content: type === "FILE" ? "[Attachment shared]" : type === "SECRET" ? "[Secret shared]" : content,
@@ -87,7 +93,7 @@ export async function collectDisputeEvidence(db: PrismaClient, disputeId: string
   if (run) knownEvidenceIds.add(run.id);
   if (review) knownEvidenceIds.add(review.id);
   return {
-    issueId: task.id, disputeId, knownEvidenceIds, criterionIds: criteria.map(c => c.id),
+    issueId: task.id, disputeId, knownEvidenceIds, round: rulingHistory ? "FINAL" as const : "INITIAL" as const, criterionIds: criteria.map(c => c.id),
     content: [tag("evidence", scanAndMask(JSON.stringify(evidence)).content), tag("patch", patch)].join("\n\n"),
   };
 }
@@ -125,6 +131,8 @@ Reply with one JSON object containing summary (30-2500 characters), suggestedCli
 confidenceScore (0-1), reasoning (40-4000 characters), missingEvidence (up to 10 strings of 4-400 characters),
 findings (up to 20 objects with evidenceType TASK|DISPUTE|MESSAGE|SUBMISSION|TEST_CASE|TEST_RUN|EVIDENCE|REVIEW,
 evidenceId, side CLIENT|DEVELOPER|NEUTRAL and finding of 10-800 characters).`;
+const finalRound = `
+This is the FINAL round: the first ruling in rulingHistory was challenged. Re-examine that first ruling and its rationale against the evidence, say whether it should stand, and give your own suggestedClientBps.`;
 const reviewerPrompt = `${instructions}
 Review independently. Include criteria (one object for each criteria id exactly once with id, verdict met|not_met|unclear, evidenceIds string array and note),
 and integrityConcerns (string array covering test tampering, hardcoding or other concerns).`;
@@ -139,7 +147,7 @@ export async function runDisputeAnalysis(
   evidence: Awaited<ReturnType<typeof collectDisputeEvidence>>,
   { models, fetcher, timeoutMs }: AnalysisOptions,
 ) {
-  const { issueId, disputeId, knownEvidenceIds, criterionIds, content } = evidence;
+  const { issueId, disputeId, knownEvidenceIds, criterionIds, content, round } = evidence;
   const reviewerSchema = ReviewerOutput.refine(({ criteria }) => {
     const ids = new Set(criteria.map(c => c.id));
     return criteria.length === criterionIds.length && ids.size === criterionIds.length && criterionIds.every(id => ids.has(id));
@@ -190,7 +198,7 @@ export async function runDisputeAnalysis(
     return `Reviewer ${label}\n${tag("review", text)}`;
   });
   const final = { model: models.pro, provider: "deepseek" } as const;
-  const report = await call(final.provider, final.model, FinalOutput, judgePrompt, [content, ...anonymous].join("\n\n"), "high");
+  const report = await call(final.provider, final.model, FinalOutput, round === "FINAL" ? judgePrompt + finalRound : judgePrompt, [content, ...anonymous].join("\n\n"), "high");
   return {
     version: 2 as const, ...report, degraded: reviews.some(review => !review.report),
     generatedAt: new Date().toISOString(), final, reviews,

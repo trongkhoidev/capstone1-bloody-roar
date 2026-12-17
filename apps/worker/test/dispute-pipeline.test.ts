@@ -6,7 +6,7 @@ import { runDisputeAnalysis } from "@bloody-roar/shared/dispute/analyze";
 const models = { flash: "fake-flash", pro: "fake-pro", gemini: "fake-gemini" };
 const evidence = {
   issueId: "task", disputeId: crypto.randomUUID(), content: "<evidence>same evidence</evidence>",
-  criterionIds: ["AC-1"], knownEvidenceIds: new Set(["task"]),
+  criterionIds: ["AC-1"], knownEvidenceIds: new Set(["task"]), round: "INITIAL" as "INITIAL" | "FINAL",
 };
 const original = { DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY, GEMINI_API_KEYS: process.env.GEMINI_API_KEYS };
 beforeAll(() => {
@@ -58,6 +58,19 @@ test("reviewers see identical evidence and the judge sees only anonymous, verifi
   for (const hidden of [...Object.values(models), "invented"]) expect(judge).not.toContain(hidden);
   expect(report.findings.map(f => f.evidenceId)).toEqual(["task"]);
   expect(report.reviews[0]!.report?.criteria[0]!.evidenceIds).toEqual(["task"]);
+});
+
+test("the judge is told a challenged dispute is the final round and must review the first ruling", async () => {
+  const requests: Request[] = [];
+  const fetcher = async (_url: unknown, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body)) as Request;
+    requests.push(request);
+    return Response.json({ choices: [{ message: { content: JSON.stringify(answer(request.model)) } }] });
+  };
+  await runDisputeAnalysis({ ...evidence, round: "FINAL" }, { models, timeoutMs: 5000, fetcher: fetcher as typeof fetch });
+  const prompt = (index: number) => requests[index]!.messages.map(m => m.content).join("\n");
+  expect(prompt(2)).toMatch(/FINAL round[\s\S]*first ruling/);
+  expect(prompt(0)).not.toContain("FINAL round");
 });
 
 const failure = () => new Response("fake-google fake-secret", { status: 403 });

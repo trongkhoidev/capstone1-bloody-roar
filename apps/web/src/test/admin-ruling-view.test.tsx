@@ -155,3 +155,23 @@ it.each([
   await screen.findByText("Dispute fixture");
   expect(screen.getByText(label)).toBeInTheDocument();
 });
+
+it("orders disputes by the nearest milestone and warns when one is under 3 days away", async () => {
+  const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+  request.mockReset().mockImplementation(async (query: string) => {
+    if (query.includes("AdminDisputes")) return { adminDisputes: [
+      { id: "far", issueId: "i1", status: "OPEN", reason: "Far dispute", escrowPhase: "DISPUTED", evidenceResponseDeadline: days(-1), rulingClosesAt: days(20), arbiterTimeoutAt: days(30) },
+      { id: "none", issueId: "i3", status: "OPEN", reason: "Undated dispute" },
+      { id: "near", issueId: "i2", status: "OPEN", reason: "Near dispute", escrowPhase: "DISPUTED", evidenceResponseDeadline: days(-2), rulingClosesAt: days(2), arbiterTimeoutAt: days(30) },
+    ] };
+    return { adminStats: { users: 0, openTasks: 0, activeTasks: 0, completedTasks: 0, openDisputes: 3, completedBounties: [] }, adminUsers: [], adminIssues: [], adminReports: [] };
+  });
+  render(<AdminView />);
+  await screen.findByText("Near dispute");
+  const reasons = screen.getAllByText(/ dispute$/).map((node) => node.textContent);
+  expect(reasons).toEqual(["Near dispute", "Far dispute", "Undated dispute"]);
+  expect(screen.getAllByText("Due within 3 days")).toHaveLength(1);
+  expect(screen.getAllByText(/Evidence deadline/)).toHaveLength(2);
+  expect(screen.getAllByText(/Ruling window closes/)).toHaveLength(2);
+  expect(screen.getAllByText(/Auto 50\/50 split/)).toHaveLength(2);
+});

@@ -46,4 +46,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("adminDisputes on test database"
     await prisma.submission.create({ data: { issueId, developerId: developer.id, status: "SUBMITTED", submittedAt: now, pullRequestUrl: "https://github.com/acme/app/pull/5" } });
     expect((await run("pullRequestUrl")).pullRequestUrl).toBe("https://github.com/acme/app/pull/5");
   });
+  it("returns the latest draft and the latest on-chain ruling", async () => {
+    const fields = "latestDraft { kind clientBps rationale decisionHash } latestRuling { kind clientBps decisionHash }";
+    expect(await run(fields)).toMatchObject({ latestDraft: null, latestRuling: null });
+    await prisma.rulingDraft.create({ data: { issueId, kind: "INITIAL", clientBps: 4000, rationale: "An older draft of the ruling.", decisionHash: hex(32), draftedById: admin.id, createdAt: new Date("2020-01-01T00:00:00Z") } });
+    const decisionHash = hex(32);
+    await prisma.rulingDraft.create({ data: { issueId, kind: "INITIAL", clientBps: 6000, rationale: "The latest draft of the ruling.", decisionHash, draftedById: admin.id } });
+    expect(await run(fields)).toMatchObject({ latestDraft: { kind: "INITIAL", clientBps: 6000, rationale: "The latest draft of the ruling.", decisionHash }, latestRuling: null });
+    await prisma.rulingRecord.create({ data: { escrowIdHash: escrowHash, kind: "INITIAL", clientBps: 6000, decisionHash, arbiter: hex(20), postedAt: now, noticeEndsAt: now, chainEventId: hex(32) } });
+    expect(await run(fields)).toMatchObject({ latestRuling: { kind: "INITIAL", clientBps: 6000, decisionHash } });
+  });
+
 });

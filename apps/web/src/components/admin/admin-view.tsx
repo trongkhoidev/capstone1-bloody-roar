@@ -17,7 +17,7 @@ import { walletSigner } from "@/lib/web3/send-prepared";
 
 const ADMIN_STATS = `query AdminStats { adminStats { users openTasks activeTasks completedTasks openDisputes completedBounties { symbol formatted } } }`;
 const ADMIN_USERS = `query AdminUsers($search: String, $first: Int) { adminUsers(search: $search, first: $first) { id name walletAddress role isGithubVerified githubUsername isBanned bannedReason createdAt } }`;
-const ADMIN_DISPUTES = `query AdminDisputes { adminDisputes { id issueId status reason aiReport aiConfidenceScore aiStatus suggestedClientBps proposedClientBps finalClientBps challengeDeadline createdAt escrowPhase arbiter adminIsParty pullRequestUrl rulingOpensAt rulingClosesAt } }`;
+const ADMIN_DISPUTES = `query AdminDisputes { adminDisputes { id issueId status reason aiReport aiConfidenceScore aiStatus suggestedClientBps proposedClientBps finalClientBps challengeDeadline createdAt escrowPhase arbiter adminIsParty pullRequestUrl latestDraft { kind clientBps decisionHash } latestRuling { kind clientBps decisionHash } rulingOpensAt rulingClosesAt } }`;
 const ADMIN_ISSUES = `query AdminIssues { adminIssues(first: 50) { id title status clientId developerId createdAt } }`;
 const REPORT_PAGE = 50;
 const ADMIN_REPORTS = `query AdminReports($after: ID) { adminReports(first: 50, after: $after) { id reason status createdAt reporterName reporterAddress fileName fileMime fileSize issueId issueTitle } }`;
@@ -103,7 +103,7 @@ function DisputeReport({ dispute }: { dispute: AdminDispute }) {
   </section>;
 }
 
-type AdminDispute = { escrowPhase?: string | null; arbiter?: string | null; adminIsParty?: boolean; pullRequestUrl?: string | null; rulingOpensAt?: string | null; rulingClosesAt?: string | null; id: string; issueId: string; status: string; reason: string; aiReport?: string | null; aiConfidenceScore?: number | null; aiStatus?: string | null; suggestedClientBps?: number | null; proposedClientBps?: number | null; finalClientBps?: number | null; challengeDeadline?: string | null; createdAt: string };
+type AdminDispute = { escrowPhase?: string | null; arbiter?: string | null; adminIsParty?: boolean; pullRequestUrl?: string | null; latestDraft?: { kind: string; clientBps: number; decisionHash: string } | null; latestRuling?: { kind: string; clientBps: number; decisionHash: string } | null; rulingOpensAt?: string | null; rulingClosesAt?: string | null; id: string; issueId: string; status: string; reason: string; aiReport?: string | null; aiConfidenceScore?: number | null; aiStatus?: string | null; suggestedClientBps?: number | null; proposedClientBps?: number | null; finalClientBps?: number | null; challengeDeadline?: string | null; createdAt: string };
 type AdminIssue = { id: string; title: string; status: string; clientId: string; developerId?: string | null; createdAt: string };
 type AdminReport = { id: string; reason: string; status: string; createdAt: string; reporterName?: string | null; reporterAddress: string; fileName?: string | null; fileMime?: string | null; fileSize?: number | null; issueId?: string | null; issueTitle?: string | null };
 type OpsData = {
@@ -115,6 +115,11 @@ type OpsData = {
 type EvidenceView = { id: string; side: string; manifestHash: string; files: Array<{ name: string; downloadUrl: string; sha256: string; size: number }> };
 type RulingDraft = { decisionHash: string; safeTransactionJson: string; to: string; data: string };
 type DraftForm = { clientPercent: string; rationale: string };
+const rulingState = (dispute: AdminDispute, kind: string | null) => {
+  const draft = dispute.latestDraft && (!kind || dispute.latestDraft.kind === kind) ? dispute.latestDraft : null;
+  if (!draft) return "No draft";
+  return dispute.latestRuling?.decisionHash.toLowerCase() === draft.decisionHash.toLowerCase() ? "Posted on-chain (hash matches)" : "Drafted, not on-chain";
+};
 const rulingKind = (phase: AdminDispute["escrowPhase"]) => phase === "DISPUTED" ? "INITIAL" : phase === "CHALLENGED" ? "FINAL" : null;
 
 export function AdminView() {
@@ -362,6 +367,7 @@ export function AdminView() {
               {(evidence[dispute.issueId] ?? []).map((view) => <div key={view.id} className="rounded-md border border-[hsl(var(--border))] p-2.5 text-xs"><p className="font-medium">{view.side} · {view.manifestHash.slice(0, 12)}…</p><ul className="mt-1 space-y-1">{view.files.map((file) => <li key={file.downloadUrl}><a className="text-[hsl(var(--ring))] underline" href={file.downloadUrl}>{file.name}</a> <span className="font-mono text-[10px]">{file.sha256.slice(0, 12)}…</span></li>)}{view.files.length === 0 && <li>No files</li>}</ul></div>)}
               {dispute.challengeDeadline && <p className="text-[10px] text-[hsl(var(--foreground-subtle))]">Challenge deadline: {new Date(dispute.challengeDeadline).toLocaleString()}</p>}
               {dispute.adminIsParty && <p className="text-xs text-[hsl(var(--warning))]">You are the client or developer on this task, so another administrator must rule on it.</p>}
+              {!dispute.adminIsParty && dispute.escrowPhase && <p className="text-xs">Ruling status: <strong>{rulingState(dispute, kind)}</strong></p>}
               {kind && <div className="space-y-2">
                 <p className="text-xs font-medium">{kind === "INITIAL" ? "Initial ruling" : "Final ruling"}</p>
                 {tooEarly && <p className="text-xs">Ruling window opens at {opensAt.toLocaleString()}</p>}

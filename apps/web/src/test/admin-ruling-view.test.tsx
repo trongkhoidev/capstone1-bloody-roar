@@ -143,3 +143,15 @@ it("puts the delivered pull request link on the dispute card", async () => {
   const link = await screen.findByRole("link", { name: /Open the delivered pull request/ });
   expect(link).toHaveAttribute("href", "https://github.com/acme/app/pull/5");
 });
+
+it.each([
+  ["No draft", {}],
+  ["Drafted, not on-chain", { latestDraft: { kind: "INITIAL", clientBps: 6000, rationale: "r", decisionHash: "0xaa" } }],
+  ["Posted on-chain (hash matches)", { latestDraft: { kind: "INITIAL", clientBps: 6000, rationale: "r", decisionHash: "0xaa" }, latestRuling: { kind: "INITIAL", clientBps: 6000, decisionHash: "0xAA" } }],
+  ["Drafted, not on-chain", { latestDraft: { kind: "INITIAL", clientBps: 6000, rationale: "r", decisionHash: "0xaa" }, latestRuling: { kind: "INITIAL", clientBps: 5000, decisionHash: "0xbb" } }],
+] as const)("shows the ruling state %s after a reload", async (label, extra) => {
+  request.mockReset().mockImplementation(rulingRequest("0xABC0000000000000000000000000000000000001", extra));
+  render(<AdminView />);
+  await screen.findByText("Dispute fixture");
+  expect(screen.getByText(label)).toBeInTheDocument();
+});

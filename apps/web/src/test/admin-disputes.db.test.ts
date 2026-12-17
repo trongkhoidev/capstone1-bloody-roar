@@ -86,4 +86,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("adminDisputes on test database"
     }
   });
 
+  it("tells the admin whether a task is hidden", async () => {
+    const hidden = async () => (await execute(`query { adminIssues(first: 100) { id hidden } }`, { user: admin, db: prisma })).data?.adminIssues as Array<{ id: string; hidden: boolean }>;
+    expect((await hidden()).find((issue) => issue.id === issueId)?.hidden).toBe(false);
+    await prisma.issue.update({ where: { id: issueId }, data: { hiddenAt: now } });
+    expect((await hidden()).find((issue) => issue.id === issueId)?.hidden).toBe(true);
+    await prisma.issue.update({ where: { id: issueId }, data: { hiddenAt: null } });
+  });
+
 });

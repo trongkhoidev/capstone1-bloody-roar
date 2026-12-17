@@ -93,6 +93,7 @@ const AdminIssueRef = builder.objectRef<Issue>("AdminIssue").implement({
     status: t.string({ resolve: (issue) => issue.status }),
     clientId: t.string({ resolve: (issue) => issue.clientId }),
     developerId: t.string({ nullable: true, resolve: (issue) => issue.developerId }),
+    hidden: t.boolean({ resolve: (issue) => issue.hiddenAt != null }),
     createdAt: t.string({ resolve: (issue) => issue.createdAt.toISOString() }),
   }),
 });

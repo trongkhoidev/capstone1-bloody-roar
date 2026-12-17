@@ -188,3 +188,31 @@ it("says the AI is not configured when the analysis is unavailable", async () =>
   render(<AdminView />);
   expect(await screen.findByText("AI is not configured on this server")).toBeInTheDocument();
 });
+
+const issuesRequest = (hidden: boolean, delay = false) => async (query: string) => {
+  if (query.includes("AdminIssues")) {
+    if (delay) await new Promise(() => {});
+    return { adminIssues: [{ id: "i1", title: "Parser task", status: "OPEN", clientId: "c", hidden, createdAt: "2026-01-01T00:00:00Z" }] };
+  }
+  if (query.includes("AdminStats")) return { adminStats: { users: 0, openTasks: 0, activeTasks: 0, completedTasks: 0, openDisputes: 0, completedBounties: [] } };
+  if (query.includes("AdminUsers")) return { adminUsers: [] };
+  if (query.includes("AdminReports")) return { adminReports: [] };
+  return { adminDisputes: [] };
+};
+
+it.each([[false, "Hide", "Unhide"], [true, "Unhide", "Hide"]] as const)("with hidden=%s shows only the %s button", async (hidden, shown, absent) => {
+  request.mockReset().mockImplementation(issuesRequest(hidden));
+  render(<AdminView />);
+  await screen.findByText("Parser task");
+  expect(screen.getByRole("button", { name: shown })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: absent })).toBeNull();
+});
+
+it("shows a skeleton instead of the empty states while the data loads", async () => {
+  request.mockReset().mockImplementation(issuesRequest(false, true));
+  const { container } = render(<AdminView />);
+  await act(async () => {});
+  expect(screen.queryByText("No tasks yet.")).toBeNull();
+  expect(screen.queryByText(/0 matching accounts|matchingAccounts/)).toBeNull();
+  expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
+});

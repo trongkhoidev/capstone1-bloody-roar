@@ -175,3 +175,10 @@ it("orders disputes by the nearest milestone and warns when one is under 3 days 
   expect(screen.getAllByText(/Ruling window closes/)).toHaveLength(2);
   expect(screen.getAllByText(/Auto 50\/50 split/)).toHaveLength(2);
 });
+
+it("hides the AI analysis button on a resolved dispute", async () => {
+  request.mockReset().mockImplementation(rulingRequest("0xABC0000000000000000000000000000000000001", { status: "RESOLVED" }));
+  render(<AdminView />);
+  await screen.findByText("Dispute fixture");
+  expect(screen.queryByRole("button", { name: /AI analysis/ })).toBeNull();
+});

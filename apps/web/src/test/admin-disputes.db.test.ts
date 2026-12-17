@@ -57,4 +57,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("adminDisputes on test database"
     expect(await run(fields)).toMatchObject({ latestRuling: { kind: "INITIAL", clientBps: 6000, decisionHash } });
   });
 
+  it("refuses to queue an AI analysis for a resolved dispute", async () => {
+    const analyze = () => execute(`mutation($issue: String!) { analyzeDispute(issueId: $issue) { id aiStatus } }`, { user: admin, db: prisma }, { issue: issueId });
+    await prisma.dispute.update({ where: { id: disputeId }, data: { status: "RESOLVED", aiStatus: "COMPLETED" } });
+    expect((await analyze()).errors?.[0]?.extensions?.code).toBe("INVALID_PHASE");
+    expect((await prisma.dispute.findUniqueOrThrow({ where: { id: disputeId } })).aiStatus).toBe("COMPLETED");
+    await prisma.dispute.update({ where: { id: disputeId }, data: { status: "OPEN" } });
+    expect((await analyze()).data?.analyzeDispute).toMatchObject({ aiStatus: "QUEUED" });
+  });
+
 });

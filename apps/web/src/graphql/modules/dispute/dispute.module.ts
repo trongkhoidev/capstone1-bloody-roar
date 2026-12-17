@@ -167,9 +167,10 @@ builder.mutationField("analyzeDispute", (t) =>
     resolve: async (_root, args, ctx) => {
       aiRateLimit(requireAdmin(ctx));
       const dispute = await ctx.db.dispute.findUnique({
-        where: { issueId: args.issueId }, select: { id: true },
+        where: { issueId: args.issueId }, select: { id: true, status: true },
       });
       if (!dispute) throw gqlError("Dispute not found", "NOT_FOUND");
+      if (dispute.status === "RESOLVED") throw gqlError("A resolved dispute cannot be analyzed again", "INVALID_PHASE");
       const staleBefore = new Date(Date.now() - 10 * 60_000);
       const queued = await ctx.db.dispute.updateMany({
         where: {

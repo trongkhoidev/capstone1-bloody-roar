@@ -18,7 +18,7 @@ export async function evaluateWithAi(input: ReviewInput, { db, run, fetcher }: R
   const unavailable = (error: string): ReviewAi => ({ ai: null, aiModel: null, aiProvider: null, error: scanAndMask(error).content.slice(0, 500) });
   if (!isAIConfigured("REVIEW")) return unavailable("AI review is not configured");
   const submission = await db.submission.findUniqueOrThrow({ where: { id: input.submissionId }, include: { issue: true } });
-  const cases = await db.testCase.findMany({ where: { issueId: submission.issueId, isApproved: true }, orderBy: { createdAt: "asc" } });
+  const cases = await db.testCase.findMany({ where: { issueId: submission.issueId, isApproved: true }, orderBy: [{ position: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }, { id: "asc" }] });
   const mask = (value: string) => scanAndMask(value).content;
   const explicitCriteria = acceptanceCriteria(submission.issue.description);
   const criteria = explicitCriteria.length

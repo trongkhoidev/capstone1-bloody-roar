@@ -3,7 +3,7 @@
 import { useUiPreferences } from "@/lib/ui-preferences";
 import { useToastState } from "@/lib/toast";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Pencil, Sparkles, X, RefreshCw, RotateCw, Plus, Play, Save } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Pencil, Sparkles, X, RefreshCw, RotateCw, Plus, Play, Save } from "lucide-react";
 import { graphqlRequest, GraphQLRequestError } from "@/lib/graphql-client";
 import { baseVerified } from "@bloody-roar/shared/test-verdict";
 import { Button } from "@/components/ui/button";
@@ -60,6 +60,7 @@ const PLAN_FIELDS = "id plan review report confirmations";
 const PLAN_QUERY = `query CoveragePlan($issueId: String!) { testPlan(issueId: $issueId) { ${PLAN_FIELDS} } }`;
 const CONFIRM_PLAN = `mutation ConfirmPlanExpected($issueId: String!, $planId: String!, $candidateId: String!, $expected: String!) { confirmPlanExpected(issueId: $issueId, planId: $planId, candidateId: $candidateId, expected: $expected) { ${PLAN_FIELDS} } }`;
 const DELETE_TEST_CASE = `mutation DeleteTestCase($id: ID!) { deleteTestCase(id: $id) }`;
+const REORDER_TEST_CASES = `mutation ReorderTestCases($issueId: String!, $ids: [ID!]!) { reorderTestCases(issueId: $issueId, ids: $ids) { ${TEST_CASE_FIELDS} } }`;
 const BRIEF_QUERY = `query IssueBrief($issueId: String!) { issueBrief(issueId: $issueId) }`;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const emptyDraft: TestCaseDraft = { title: "", description: "", given: "", when: "", then: "", priority: "NORMAL", isEdgeCase: false };
@@ -290,6 +291,20 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
     finally { setSavingId(null); }
   };
 
+  const move = async (index: number, step: -1 | 1) => {
+    const previous = testCases;
+    const next = [...previous];
+    [next[index], next[index + step]] = [next[index + step]!, next[index]!];
+    setTestCases(next); setSavingId("reorder"); setError(null);
+    try {
+      const result = await graphqlRequest<{ reorderTestCases: TestCase[] }>(REORDER_TEST_CASES, { issueId, ids: next.map((item) => item.id) });
+      setTestCases(result.reorderTestCases);
+    } catch (reason) {
+      setTestCases(previous);
+      setError(reason instanceof Error ? reason.message : "Could not reorder the criteria.");
+    } finally { setSavingId(null); }
+  };
+
   const approve = async (testCase: TestCase, reportError = true) => {
     setSavingId(testCase.id); setError(null);
     try {
@@ -478,7 +493,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
                 {!editing && <p className="mt-1 text-xs leading-5 text-[hsl(var(--foreground-muted))]">{testCase.description}</p>}
                 {!editing && <PlanDetails validation={testCase.validation} expectBaseFail={testCase.expectBaseFail} />}
               </div>
-              {owner && issueStatus === "OPEN" && !editing && <div className="flex shrink-0 gap-1"><Button type="button" size="sm" variant="ghost" aria-label={`Edit ${testCase.title}`} onClick={() => { setEditingId(testCase.id); setDraft({ title: testCase.title, description: testCase.description, given: testCase.given, when: testCase.when, then: testCase.bddThen, isEdgeCase: testCase.isEdgeCase, priority: testCase.priority }); }}><Pencil className="h-3.5 w-3.5" /></Button><Button type="button" size="sm" variant="ghost" disabled={savingId === testCase.id} onClick={(event) => { if (testCase.isApproved) { confirmTrigger.current = event.currentTarget; setConfirm({ kind: "delete", id: testCase.id, title: testCase.title }); } else void remove(testCase.id); }}>Delete</Button>{!testCase.isApproved && <Button type="button" size="sm" variant="outline" disabled={savingId === testCase.id || testCase.approvalEligible === false || Boolean(testCase.testCode && !baseVerified(testCase))} title={testCase.testCode && !baseVerified(testCase) ? (testCase.expectBaseFail && testCase.baseFailureKind ? `Fails for the wrong reason: ${testCase.baseFailureKind}` : "Base verification required before approval") : undefined} onClick={() => void approve(testCase)}><Check className="mr-1 h-3.5 w-3.5" />Approve</Button>}</div>}
+              {owner && issueStatus === "OPEN" && !editing && <div className="flex shrink-0 gap-1">{!planView && <><Button type="button" size="sm" variant="ghost" aria-label={`Move ${testCase.title} up`} disabled={savingId !== null || position === 0} onClick={() => void move(position, -1)}><ArrowUp className="h-3.5 w-3.5" /></Button><Button type="button" size="sm" variant="ghost" aria-label={`Move ${testCase.title} down`} disabled={savingId !== null || position === shown.length - 1} onClick={() => void move(position, 1)}><ArrowDown className="h-3.5 w-3.5" /></Button></>}<Button type="button" size="sm" variant="ghost" aria-label={`Edit ${testCase.title}`} onClick={() => { setEditingId(testCase.id); setDraft({ title: testCase.title, description: testCase.description, given: testCase.given, when: testCase.when, then: testCase.bddThen, isEdgeCase: testCase.isEdgeCase, priority: testCase.priority }); }}><Pencil className="h-3.5 w-3.5" /></Button><Button type="button" size="sm" variant="ghost" disabled={savingId === testCase.id} onClick={(event) => { if (testCase.isApproved) { confirmTrigger.current = event.currentTarget; setConfirm({ kind: "delete", id: testCase.id, title: testCase.title }); } else void remove(testCase.id); }}>Delete</Button>{!testCase.isApproved && <Button type="button" size="sm" variant="outline" disabled={savingId === testCase.id || testCase.approvalEligible === false || Boolean(testCase.testCode && !baseVerified(testCase))} title={testCase.testCode && !baseVerified(testCase) ? (testCase.expectBaseFail && testCase.baseFailureKind ? `Fails for the wrong reason: ${testCase.baseFailureKind}` : "Base verification required before approval") : undefined} onClick={() => void approve(testCase)}><Check className="mr-1 h-3.5 w-3.5" />Approve</Button>}</div>}
             </div>
 
             {testCase.testCode && <details className="my-3 rounded border border-[var(--line)] p-3"><summary>Executable test · base: {needsBaseRecheck ? "needs recheck" : (testCase.baseStatus ?? "not verified")}{testCase.baseFailureKind && ` (${testCase.baseFailureKind})`} · expected: {testCase.expectBaseFail ? "failed" : "passed"}{testCase.looseComparison && " · loose comparison"}</summary>

@@ -102,7 +102,7 @@ builder.queryField("testCases", (t) =>
           issueId: args.issueId,
           ...(ctx.user?.id === issue.clientId ? {} : { isApproved: true }),
         },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        orderBy: CRITERIA_ORDER,
       });
       return testCases.map(toGraphqlTestCase);
     },
@@ -222,7 +222,7 @@ builder.mutationField("generateTestCases", (t) =>
           await tx.testCase.createMany({ data: generated.testCases.map((item) => ({ ...item, source: TestCaseSource.AI, issueId: issue.id, isApproved: false })) });
           return tx.testCase.findMany({
             where: { issueId: issue.id },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            orderBy: CRITERIA_ORDER,
           });
         });
         return cases.map(toGraphqlTestCase);
@@ -254,6 +254,8 @@ export function criteriaBlockReason(
   if (issue.status !== IssueStatus.OPEN || activeReservation) return "ISSUE_NOT_EDITABLE";
   return null;
 }
+
+const CRITERIA_ORDER: Prisma.TestCaseOrderByWithRelationInput[] = [{ position: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }, { id: "asc" }];
 
 export async function lockCriteriaIssue(tx: Prisma.TransactionClient, issueId: string, userId: string) {
   await tx.$queryRaw`SELECT id FROM issues WHERE id = ${issueId} FOR UPDATE`;
@@ -883,6 +885,28 @@ builder.mutationField("createTestCase", (t) =>
         return tx.testCase.create({ data: { ...fields, issueId, source: TestCaseSource.MANUAL, isApproved: false } });
       });
       return toGraphqlTestCase(testCase);
+    },
+  }),
+);
+
+builder.mutationField("reorderTestCases", (t) =>
+  t.field({
+    type: [TestCaseRef],
+    args: { issueId: t.arg.string({ required: true }), ids: t.arg.idList({ required: true }) },
+    resolve: async (_root, args, ctx) => {
+      const user = requireAuth(ctx);
+      const ids = args.ids.map(String);
+      const cases = await ctx.db.$transaction(async (tx) => {
+        await lockCriteriaIssue(tx, args.issueId, user.id);
+        const current = await tx.testCase.findMany({ where: { issueId: args.issueId }, select: { id: true } });
+        const known = new Set(current.map((item) => item.id));
+        if (ids.length !== known.size || new Set(ids).size !== ids.length || ids.some((id) => !known.has(id)))
+          throw gqlError("Send every acceptance criterion of this bounty exactly once", "BAD_USER_INPUT");
+        for (const [position, id] of ids.entries()) await tx.testCase.update({ where: { id }, data: { position } });
+        return tx.testCase.findMany({ where: { issueId: args.issueId }, orderBy: CRITERIA_ORDER });
+      });
+      notifyIssueAccessChanged(args.issueId);
+      return cases.map(toGraphqlTestCase);
     },
   }),
 );

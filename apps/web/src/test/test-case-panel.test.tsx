@@ -306,3 +306,47 @@ it("keeps the panel on screen while criteria reload after the source changes", a
   expect(screen.queryByLabelText("Loading acceptance criteria")).toBeNull();
   expect(screen.getByText("slot")).toBeInTheDocument();
 });
+
+describe("reordering acceptance criteria (US-211)", () => {
+  const make = (id: string, title: string) => ({ id, title, description: `${title} description`, given: "a user", when: "they act", bddThen: "it works", isEdgeCase: false, priority: "NORMAL", source: "MANUAL", isApproved: true, testCode: null });
+  const cases = [make("a", "First rule"), make("b", "Second rule"), make("c", "Third rule")];
+  const titles = () => screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+
+  it("moves a criterion down for the owner, saves the full order and keeps the outer buttons off", async () => {
+    request.mockImplementation(async (query: string, vars: { ids?: string[] }) => {
+      if (query.includes("TaskTestCases")) return { testCases: cases };
+      if (query.includes("ReorderTestCases")) return { reorderTestCases: vars.ids!.map((id) => cases.find((item) => item.id === id)) };
+      throw new Error(`Unexpected query: ${query}`);
+    });
+    render(<TestCasePanel issueId="issue1" owner issueStatus="OPEN" />);
+    await screen.findByText("First rule");
+    expect(screen.getByRole("button", { name: "Move First rule up" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move Third rule down" })).toBeDisabled();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Move First rule down" })); });
+    expect(request).toHaveBeenCalledWith(expect.stringContaining("ReorderTestCases"), { issueId: "issue1", ids: ["b", "a", "c"] });
+    expect(titles()).toEqual(["Second rule", "First rule", "Third rule"]);
+  });
+
+  it("restores the old order and shows the error when saving fails", async () => {
+    request.mockImplementation(async (query: string) => {
+      if (query.includes("TaskTestCases")) return { testCases: cases };
+      if (query.includes("ReorderTestCases")) throw new Error("Funding has started");
+      throw new Error(`Unexpected query: ${query}`);
+    });
+    render(<><TestCasePanel issueId="issue1" owner issueStatus="OPEN" /><Toaster /></>);
+    await screen.findByText("First rule");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Move Third rule up" })); });
+    await waitFor(() => expect(titles()).toEqual(["First rule", "Second rule", "Third rule"]));
+    expect(await screen.findByText("Funding has started")).toBeInTheDocument();
+  });
+
+  it("shows no move buttons to a viewer who does not own the bounty", async () => {
+    request.mockImplementation(async (query: string) => {
+      if (query.includes("TaskTestCases")) return { testCases: cases };
+      throw new Error(`Unexpected query: ${query}`);
+    });
+    render(<TestCasePanel issueId="issue1" owner={false} issueStatus="OPEN" />);
+    await screen.findByText("First rule");
+    expect(screen.queryByRole("button", { name: /^Move / })).toBeNull();
+  });
+});

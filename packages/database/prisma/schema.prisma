@@ -626,6 +626,7 @@ model TestCase {
   then        String // BDD: Then
   isEdgeCase  Boolean          @default(false)
   priority    TestCasePriority @default(NORMAL)
+  position    Int?
   source      TestCaseSource? // AI-generated or manually written
 
   // Client review

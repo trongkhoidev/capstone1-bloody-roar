@@ -6,8 +6,72 @@ import { formatFileSize } from "@bloody-roar/shared/utils";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { AcceptanceReport } from "@/components/issues/acceptance-report";
 import { FormField } from "@/components/ui/form-field";
+import { graphqlRequest } from "@/lib/graphql-client";
 
 export type Submission = { id: string; status: string; onChain: boolean; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; files?: Array<{ name: string; size: number; sha256: string; url: string }>; developer: { name?: string | null; walletAddress: string } };
+
+type Criterion = { id: string; title: string; bddThen: string | null; isApproved: boolean };
+
+function ReviewChecklist({ issueId }: { issueId: string }) {
+  const [criteria, setCriteria] = useState<Criterion[]>([]);
+  const [checked, setChecked] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let active = true;
+    void graphqlRequest<{ testCases: Criterion[] }>(`query ReviewCriteria($issueId: String!) { testCases(issueId: $issueId) { id title bddThen isApproved } }`, { issueId })
+      .then((result) => { if (active) setCriteria(result.testCases.filter((item) => item.isApproved)); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [issueId]);
+  if (!criteria.length) return null;
+  const toggle = (id: string) => setChecked((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  return (
+    <fieldset aria-label="Acceptance criteria checklist" style={{ margin: 0, padding: 10, border: "1px solid var(--line)", borderRadius: 6, display: "flex", flexDirection: "column", gap: 6 }}>
+      <legend style={{ fontSize: 12.5, fontWeight: 600, padding: "0 4px" }}>Check each criterion before releasing · <span className="mono">{checked.size}</span> of <span className="mono">{criteria.length}</span> checked</legend>
+      {criteria.map((item) => (
+        <label key={item.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}>
+          <input type="checkbox" checked={checked.has(item.id)} onChange={() => toggle(item.id)} style={{ marginTop: 3 }} />
+          <span>{item.title}{item.bddThen && <span className="mut"> · {item.bddThen}</span>}</span>
+        </label>
+      ))}
+      <p className="mut" style={{ margin: 0, fontSize: 12 }}>For your own review only. It does not block Release.</p>
+    </fieldset>
+  );
+}
+
+const RUN_COMMANDS: Record<string, string[]> = {
+  VITEST: ["npm install", "npx vitest run"],
+  PYTEST: ["pip install -r requirements.txt pytest", "python -m pytest"],
+};
+
+function PatchHelp({ issueId, fileName }: { issueId: string; fileName: string }) {
+  const [source, setSource] = useState<{ framework: string | null; downloadUrl: string | null } | null>(null);
+  useEffect(() => {
+    let active = true;
+    void graphqlRequest<{ issueSource: typeof source }>(`query PatchSource($id: ID!) { issueSource(issueId: $id) { framework downloadUrl } }`, { id: issueId })
+      .then((result) => { if (active) setSource(result.issueSource); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [issueId]);
+  const commands = ["git init", "git add -A", "git commit -m base", `git apply --check ${fileName}`, `git apply ${fileName}`, ...(source?.framework ? RUN_COMMANDS[source.framework] ?? [] : [])];
+  return (
+    <details aria-label="How to try this patch" style={{ fontSize: 12.5 }}>
+      <summary className="cursor-pointer" style={{ color: "var(--ink-2)" }}>How to try this patch</summary>
+      <ol style={{ margin: "8px 0 0", paddingLeft: 18, display: "flex", flexDirection: "column", gap: 6 }}>
+        <li>{source?.downloadUrl ? <a href={source.downloadUrl} style={{ color: "var(--link)" }}>Download source snapshot</a> : "Take the bounty's source code"} and unzip it into a new folder. Put <span className="mono">{fileName}</span> in that folder.</li>
+        <li>Open a terminal in that folder and run:
+          <pre className="mono" style={{ margin: "6px 0 0", padding: 8, background: "var(--surface-2)", borderRadius: 6, whiteSpace: "pre-wrap" }}>{commands.join("\n")}</pre>
+        </li>
+        <li>No output from <span className="mono">git apply --check</span> means the patch fits. Run <span className="mono">git checkout .</span> to return to the original code.</li>
+      </ol>
+    </details>
+  );
+}
+
+const isPatch = (name: string) => /\.(patch|diff)$/i.test(name);
 
 export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersion, onOpenNewVersion, review }: {
   issueId: string;
@@ -70,6 +134,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                   ))}
                 </ul>
               )}
+              {sub.files?.filter((file) => isPatch(file.name)).slice(0, 1).map((file) => <PatchHelp key={file.url} issueId={issueId} fileName={file.name} />)}
               {requiresTests && <>
                 <TestRunPanel issueId={issueId} submissionId={sub.id} />
                 <AcceptanceReport submissionId={sub.id} />
@@ -82,6 +147,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
               )}
               {review && (sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW") && (
                 <div style={{ borderTop: "1px solid var(--line)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+                  {!requiresTests && <ReviewChecklist issueId={issueId} />}
                   <FormField label="Review notes" hint="Shown to the developer. Be specific when requesting changes.">
                     <textarea className="inp" rows={3} maxLength={2000} value={review.notes} onChange={(e) => review.onNotesChange(e.target.value)} placeholder="e.g. Looks good, but please add a test for the zero-balance case." />
                   </FormField>

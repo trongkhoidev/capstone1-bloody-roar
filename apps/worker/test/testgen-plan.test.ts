@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { BugBriefV2, CoveragePlan, PLAN_TARGETS, buildPlanMessages, coverageReport, evaluateDerivation, parseCoveragePlan, reviewPlan, type PlanReview } from "@bloody-roar/shared/testgen";
-import { feeDescription, feeFile, feePlan, feeSeed, searchCandidate, searchDescription, searchFile, searchPlan, searchSeed } from "./testgen-plan-fixtures";
+import { bandCall, bandDescription, capacityPlan, feeDescription, feeFile, feePlan, feeSeed, searchCandidate, searchDescription, searchFile, searchPlan, searchSeed } from "./testgen-plan-fixtures";
 
 const searchTree = [{ path: searchFile }];
 const feeTree = [{ path: feeFile }];
@@ -310,6 +310,7 @@ test("reserves a guard when all examples and the first proposals are bug cases",
 
 test("reports obligations with no verified case and keeps candidates, runs and verified cases apart", () => {
   const plan = searchPlan();
+  plan.impact.level = "high";
   const result = reviewConfirmed(plan, searchBrief(), searchTree);
   const report = coverageReport(plan, result, { "EX-1": "verified", "EX-2": "verified", "SC-1": "verified", "SC-2": "unconfirmed", "SC-3": "dropped", "SC-4": "not_run" });
   expect(report).toMatchObject({ verified: 3, unconfirmed: 1, notRun: expect.any(Number), planned: result.selected.length + 2 });
@@ -486,4 +487,22 @@ test("only an explicit client executable contract bound to the target validates 
   expect(status(review(plan, brief, searchTree), "SC-1")).toMatchObject({ status: "eligible", provenance: "reviewed_rule", basis: "derived" });
   brief.description = brief.description.replace("#firstIndex:", "#anotherFunction:");
   expect(status(review(plan, brief, searchTree), "SC-1").reason).toBe("DERIVATION_REQUIRES_REVIEW");
+});
+
+test("questions are asked only while the size cap has room, and a confirmed answer takes that room", () => {
+  const description = `${bandDescription}\nReviewed oracle src/band.ts#band: floor($1 / 7) * 7`;
+  const brief = (seeds: number) => BugBriefV2.parse({ version: 2, kind: "BUG", description, examples: Array.from({ length: seeds }, (_, i) => i ? { id: `EX-${i + 1}`, kind: "guard", call: bandCall(27 + i), probeId: `p${i}`, actualSource: "probe", actual: "28", expected: "28" } : { id: "EX-1", kind: "bug", call: bandCall(25), probeId: "p0", actualSource: "probe", actual: "28", expected: "21" }) });
+  const plan = capacityPlan(3);
+  plan.impact.level = "medium";
+  for (const item of plan.candidates.slice(1)) Object.assign(item, { expected: undefined, expectedSource: { type: "open", question: `What is ${item.observable}?`, readings: [{ expected: "7", because: "down" }, { expected: "14", because: "nearest" }] } });
+  const run = (seeds: number, confirmations: Record<string, string> = {}) => reviewPlan({ plan, brief: brief(seeds), framework: "VITEST", fileTree: [{ path: "src/band.ts" }], texts: [{ where: "brief.description", text: description }], confirmations });
+  const full = run(7);
+  expect(full.selected).toEqual(["SC-1"]);
+  expect([status(full, "SC-2"), status(full, "SC-3")]).toEqual([expect.objectContaining({ status: "deferred", reason: "OVER_TARGET" }), expect.objectContaining({ status: "deferred", reason: "OVER_TARGET" })]);
+  const roomy = run(5);
+  expect([status(roomy, "SC-2").status, status(roomy, "SC-3").status]).toEqual(["needs_info", "needs_info"]);
+  expect(run(5, { "SC-2": "7", "SC-3": "7" }).selected).toEqual(["SC-1", "SC-2", "SC-3"]);
+  const confirmed = run(7, { "SC-2": "7" });
+  expect(confirmed.selected).toEqual(["SC-2"]);
+  expect(status(confirmed, "SC-1")).toMatchObject({ status: "deferred", reason: "OVER_TARGET" });
 });

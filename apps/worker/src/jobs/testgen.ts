@@ -441,7 +441,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
         return null;
       }
       const same = sameValue(canonicalLiteral(probe.actual, framework), decision.expected!, framework);
-      const kind = same && decision.basis === "client" ? "guard" : candidate.kind;
+      const kind = decision.basis === "client" ? (same ? "guard" : "bug") : candidate.kind;
       if (kind === "bug" && same) return drop("NOT_REPRODUCED", "The current code already returns the expected value");
       if (kind === "guard" && !same) {
         examples.set(candidate.id, { id: candidate.id, status: "needs_info", reason: "GUARD_DIFFERS" });

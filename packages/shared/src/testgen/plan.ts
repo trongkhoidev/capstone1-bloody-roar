@@ -328,9 +328,13 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
     const second = lookupRanges.get(b.id)!;
     return first.width - second.width || first.lower - second.lower;
   });
-  for (const item of representatives) if (chosen.size < limit) chosen.add(item.id);
-  for (const item of pool) if (chosen.size < limit) chosen.add(item.id);
+  for (const keep of [(item: PlanCandidate) => confirmations[item.id] !== undefined, () => true]) {
+    for (const item of representatives) if (chosen.size < limit && keep(item)) chosen.add(item.id);
+    for (const item of pool) if (chosen.size < limit && keep(item)) chosen.add(item.id);
+  }
   for (const item of pool) if (!chosen.has(item.id)) Object.assign(decisions.get(item.id)!, { status: "deferred", reason: "OVER_TARGET" });
+  const asking = plan.candidates.filter(item => ["needs_info", "needs_confirmation"].includes(decisions.get(item.id)!.status)).sort(order);
+  for (const item of asking.slice(limit - chosen.size)) Object.assign(decisions.get(item.id)!, { status: "deferred", reason: "OVER_TARGET" });
   const selected = pool.filter((item) => chosen.has(item.id)).map((item) => item.id);
 
   const gaps: PlanGap[] = [

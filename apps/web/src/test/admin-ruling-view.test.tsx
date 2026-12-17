@@ -56,7 +56,7 @@ it("renders version 2 and legacy reports and polls pending disputes until comple
   try {
     const report = {
       version: 2, summary: "Reviewers assessed the delivery", suggestedClientBps: 3250, confidenceScore: 0.82,
-      degraded: true, findings: [], missingEvidence: ["Test logs"], questionsForAdmin: ["Was the patch reproduced?"],
+      degraded: true, splitDecision: true, findings: [], missingEvidence: ["Test logs"], questionsForAdmin: ["Was the patch reproduced?"],
       disagreements: [{ topic: "Coverage", reviewerA: "Complete", reviewerB: "Partial", resolution: "Check the boundary cases" }],
       reviews: [
         { label: "A", report: { criteria: [{ id: "AC-1", verdict: "met", note: "CSV exported" }] } },
@@ -83,7 +83,7 @@ it("renders version 2 and legacy reports and polls pending disputes until comple
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(screen.getByText(/ANALYZING/)).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(5000));
-    for (const text of ["Reviewers assessed the delivery", "One reviewer missing", "Reviewer A", "Reviewer B", "AC-1", "CSV exported",
+    for (const text of ["Reviewers assessed the delivery", "One reviewer missing", "Reviewers disagree", "Reviewer A", "Reviewer B", "AC-1", "CSV exported",
       "Check the boundary cases", "Test logs", "Was the patch reproduced?", "32.50% client", "67.50% developer", "82% confidence"]) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }

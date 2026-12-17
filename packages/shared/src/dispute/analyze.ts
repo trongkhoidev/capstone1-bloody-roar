@@ -139,8 +139,11 @@ and integrityConcerns (string array covering test tampering, hardcoding or other
 const judgePrompt = `${instructions}
 Act as judge. Verify the available reviews against the evidence and resolve differences independently.
 Include agreement (string array), disagreements (array of objects with topic, reviewerA, reviewerB, resolution strings)
-and questionsForAdmin (string array). Do not infer a missing review.`;
+and questionsForAdmin (string array). Do not infer a missing review.
+Set confidenceScore to your own confidence in your final split given the evidence; do not copy a reviewer's confidence.`;
 
+const SPLIT_BPS = 2000;
+const SPLIT_CONFIDENCE_CAP = 0.6;
 type AnalysisOptions = { models: { flash: string; gemini: string; pro: string }; fetcher?: typeof fetch; timeoutMs: number };
 
 export async function runDisputeAnalysis(
@@ -199,8 +202,12 @@ export async function runDisputeAnalysis(
   });
   const final = { model: models.pro, provider: "deepseek" } as const;
   const report = await call(final.provider, final.model, FinalOutput, round === "FINAL" ? judgePrompt + finalRound : judgePrompt, [content, ...anonymous].join("\n\n"), "high");
+  const degraded = reviews.some(review => !review.report);
+  const [a, b] = reviews.map(review => review.report?.suggestedClientBps);
+  const splitDecision = degraded || (a != null && b != null && Math.abs(a - b) >= SPLIT_BPS);
   return {
-    version: 2 as const, ...report, degraded: reviews.some(review => !review.report),
+    version: 2 as const, ...report, confidenceScore: splitDecision ? Math.min(report.confidenceScore, SPLIT_CONFIDENCE_CAP) : report.confidenceScore,
+    splitDecision, degraded,
     generatedAt: new Date().toISOString(), final, reviews,
   };
 }

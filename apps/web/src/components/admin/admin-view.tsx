@@ -63,6 +63,7 @@ function DisputeReport({ dispute }: { dispute: AdminDispute }) {
       <span className="mono">{((10000 - bps) / 100).toFixed(2)}% developer</span>
       {confidence != null && <span className="mono">{Math.round(confidence * 100)}% confidence</span>}
       {report?.degraded && <Badge variant="warning">One reviewer missing</Badge>}
+      {report?.splitDecision && <Badge variant="warning">Reviewers disagree</Badge>}
     </div>}
     {report && <>
       <p>{report.summary}</p>

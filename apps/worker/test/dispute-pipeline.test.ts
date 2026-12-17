@@ -73,6 +73,36 @@ test("the judge is told a challenged dispute is the final round and must review 
   expect(prompt(0)).not.toContain("FINAL round");
 });
 
+const split = (a: number, b: number, judge = 0.9) => (model: string) => ({
+  ...answer(model), confidenceScore: model === models.pro ? judge : 0.8,
+  suggestedClientBps: model === models.flash ? a : model === models.gemini ? b : 5000,
+});
+
+test("reviewers 3000 bps apart cap the judge's confidence at 0.6 and flag a split decision", async () => {
+  const report = await analyze(split(7000, 4000)).result;
+  expect(report).toMatchObject({ confidenceScore: 0.6, splitDecision: true });
+});
+
+test("reviewers 500 bps apart leave the judge's confidence alone", async () => {
+  const report = await analyze(split(5000, 4500)).result;
+  expect(report).toMatchObject({ confidenceScore: 0.9, splitDecision: false });
+});
+
+test("a judge that is already unsure keeps its lower confidence", async () => {
+  expect((await analyze(split(7000, 4000, 0.4)).result).confidenceScore).toBe(0.4);
+});
+
+test("a missing reviewer caps confidence and flags a split decision", async () => {
+  const report = await analyze(model => model === models.gemini ? failure() : split(5000, 5000)(model)).result;
+  expect(report).toMatchObject({ confidenceScore: 0.6, splitDecision: true, degraded: true });
+});
+
+test("the judge prompt asks for its own confidence, not a reviewer's", async () => {
+  const { result, requests } = analyze();
+  await result;
+  expect(JSON.stringify(requests[2]!.messages)).toMatch(/own confidence[\s\S]*not copy a reviewer/i);
+});
+
 const failure = () => new Response("fake-google fake-secret", { status: 403 });
 test("one failed reviewer yields a degraded report with a masked error", async () => {
   const report = await analyze(model => model === models.gemini ? failure() : answer(model)).result;

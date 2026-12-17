@@ -1,14 +1,16 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { DashboardView } from "../components/dashboard/dashboard-view";
 
-const { request, state } = vi.hoisted(() => ({
+const { request, send, state } = vi.hoisted(() => ({
   request: vi.fn(),
+  send: vi.fn(),
   state: { user: { id: "developer", role: "DEVELOPER", walletAddress: "0x1234567890" }, status: "authenticated" },
 }));
 vi.mock("../lib/graphql-client", () => ({ graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (select: (value: typeof state) => unknown) => select(state) }));
+vi.mock("../lib/web3/send-prepared", () => ({ sendPreparedCalls: send }));
 vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light" }) }));
 
 it("shows an application in All work even when the developer has no tasks", async () => {
@@ -46,3 +48,21 @@ it("offers a retry when the dashboard cannot be loaded", async () => {
   fireEvent.click(retry);
   expect(await screen.findByText("No tasks here yet")).toBeInTheDocument();
 });
+
+it("hides the withdraw card after a successful withdrawal while the indexer still reports the old balance (US-213)", async () => {
+  let indexed = false;
+  send.mockResolvedValue(undefined);
+  request.mockImplementation(async (query: string) => {
+    if (query.includes("myClaimable")) return { myClaimable: indexed ? [] : [{ amountRaw: "100000000", autoClaimPending: false }] };
+    if (query.includes("PrepareClaim")) return { prepareClaim: { intentId: "intent", method: "claim", contractAddress: "0xescrow", data: "0x", value: "0" } };
+    return { userStats: { postedTasks: 0, workingTasks: 0, completedTasks: 0, applications: 0, completedPayouts: 0 }, myIssues: [], myApplications: [] };
+  });
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><DashboardView /></QueryClientProvider>);
+  const withdraw = await screen.findByRole("button", { name: /Withdraw funds/ });
+  await act(async () => { fireEvent.click(withdraw); });
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  expect(screen.queryByText("Available to withdraw")).toBeNull();
+  indexed = true;
+  await waitFor(() => expect(request.mock.calls.filter(([query]) => query.includes("myClaimable")).length).toBeGreaterThan(2), { timeout: 8000 });
+  expect(screen.queryByText("Available to withdraw")).toBeNull();
+}, 15000);

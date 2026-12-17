@@ -21,6 +21,9 @@ const sendPreparedCalls: typeof SendPrepared.sendPreparedCalls = async (...args)
 const CLAIMABLE_QUERY = `query MyClaimable { myClaimable { amountRaw autoClaimPending } }`;
 const PREPARE_CLAIM = `mutation PrepareClaim($recipient: String!) { prepareClaim(recipient: $recipient) { intentId method contractAddress data value } }`;
 const RECORD_TX = `mutation RecordTx($id: ID!, $hash: String!) { recordTransactionSubmitted(intentId: $id, txHash: $hash) { id } }`;
+const fetchClaimable = () => graphqlRequest<{ myClaimable: Array<{ amountRaw: string; autoClaimPending: boolean }> }>(CLAIMABLE_QUERY)
+  .then((result) => ({ pending: result.myClaimable.some((row) => row.autoClaimPending), total: result.myClaimable.reduce((sum, row) => sum + BigInt(row.amountRaw), 0n) }))
+  .catch(() => undefined);
 
 // Escrow balances use six decimal places (USDC raw units).
 const formatRaw = (raw: string) => (Number(raw) / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 6 });
@@ -54,9 +57,7 @@ export function DashboardView() {
     if (error) setError(error.message);
   }, [error, setError]);
 
-  const loadClaimable = () => graphqlRequest<{ myClaimable: Array<{ amountRaw: string; autoClaimPending: boolean }> }>(CLAIMABLE_QUERY)
-    .then((result) => { setAutoClaimPending(result.myClaimable.some((row) => row.autoClaimPending)); setClaimable(result.myClaimable.reduce((sum, row) => sum + BigInt(row.amountRaw), 0n).toString()); })
-    .catch(() => undefined);
+  const loadClaimable = () => fetchClaimable().then((latest) => { if (latest) { setAutoClaimPending(latest.pending); setClaimable(latest.total.toString()); } });
 
   useEffect(() => {
     if (user) void loadClaimable();
@@ -65,12 +66,18 @@ export function DashboardView() {
   // Withdraws the whole claimable balance to the connected wallet.
   const claimFunds = async () => {
     if (!user?.walletAddress) return;
+    const before = BigInt(claimable);
     setClaiming(true); setError(null); setClaimNotice(null);
     try {
       const prepared = await graphqlRequest<{ prepareClaim: PreparedCall }>(PREPARE_CLAIM, { recipient: user.walletAddress });
       await sendPreparedCalls([prepared.prepareClaim], (intentId, txHash) => graphqlRequest(RECORD_TX, { id: intentId, hash: txHash }).then(() => undefined), user.walletAddress);
       setClaimNotice("Payout withdrawn to your wallet.");
-      await loadClaimable();
+      setClaimable("0");
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const latest = await fetchClaimable();
+        if (latest && latest.total < before) { setAutoClaimPending(latest.pending); setClaimable(latest.total.toString()); break; }
+      }
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not withdraw funds."); }
     finally { setClaiming(false); }
   };

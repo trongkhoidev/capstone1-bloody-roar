@@ -25,6 +25,7 @@ const PROFILE_AVATAR_MAX_BYTES = 256 * 1024;
 const UPLOAD_PURPOSES = ["ISSUE_IMAGE", "DELIVERY", "EVIDENCE", "AVATAR", "COMMENT_IMAGE", "SOURCE", "CHAT", "CREDENTIAL"] as const;
 type UploadPurpose = (typeof UPLOAD_PURPOSES)[number];
 
+const CREDENTIAL_EXTENSIONS: Record<string, RegExp> = { "application/pdf": /\.pdf$/i, "image/png": /\.png$/i, "image/jpeg": /\.jpe?g$/i };
 const INLINE_CHAT_IMAGES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 const ISSUE_SELECT = { id: true, clientId: true, developerId: true, status: true, hiddenAt: true } as const;
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
   if (purpose === "AVATAR" && (!["image/webp", "image/jpeg", "image/png"].includes(fileType) || fileSize > PROFILE_AVATAR_MAX_BYTES)) {
     return NextResponse.json({ error: "Avatars must be a JPG, PNG or WebP image up to 256 KB" }, { status: 400 });
   }
-  if (purpose === "CREDENTIAL" && (!["application/pdf", "image/png", "image/jpeg"].includes(fileType) || fileSize > AVATAR_MAX_BYTES)) {
+  if (purpose === "CREDENTIAL" && (!CREDENTIAL_EXTENSIONS[fileType]?.test(fileName) || fileSize > AVATAR_MAX_BYTES)) {
     return NextResponse.json({ error: "Credential files must be a PDF, PNG or JPG up to 5 MB" }, { status: 400 });
   }
 

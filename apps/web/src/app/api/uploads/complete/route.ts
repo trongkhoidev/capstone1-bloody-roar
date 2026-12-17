@@ -22,13 +22,18 @@ const SIGNATURES: Record<string, (head: string) => boolean> = {
 };
 const NOT_SECRET = new Set(["email", "vietnamese-phone", "us-phone"]);
 
+const CONTENT_MISMATCH = { error: "The file content doesn't match its type", code: "FILE_CONTENT_MISMATCH" };
+
+function contentMatchesType(mime: string, bytes: Uint8Array) {
+  const signature = SIGNATURES[mime];
+  return signature ? signature(Buffer.from(bytes.subarray(0, 12)).toString("latin1")) : isUtf8(bytes) && !bytes.includes(0);
+}
+
 function chatRejection(mime: string, bytes: Uint8Array, fileName: string) {
   if (!CHAT_FILE_TYPES.includes(mime as never)) return { error: "This file type can't be sent in chat", code: "FILE_TYPE_NOT_ALLOWED" };
   if (bytes.byteLength > CHAT_MAX_FILE_SIZE_BYTES) return { error: "Chat files must be 10 MB or smaller", code: "FILE_TOO_LARGE" };
-  const signature = SIGNATURES[mime];
-  const matchesType = signature ? signature(Buffer.from(bytes.subarray(0, 12)).toString("latin1")) : isUtf8(bytes) && !bytes.includes(0);
-  if (!matchesType) return { error: "The file content doesn't match its type", code: "FILE_CONTENT_MISMATCH" };
-  const secret = [signature ? "" : new TextDecoder().decode(bytes), fileName]
+  if (!contentMatchesType(mime, bytes)) return CONTENT_MISMATCH;
+  const secret = [SIGNATURES[mime] ? "" : new TextDecoder().decode(bytes), fileName]
     .map((text) => scanAndMask(text).matches.find((match) => !NOT_SECRET.has(match)))
     .find(Boolean);
   return secret ? { error: `This file contains a secret (${secret}) and can't be sent in chat`, code: "FILE_CONTAINS_SECRET" } : null;
@@ -63,7 +68,7 @@ export async function POST(request: Request) {
   if (bytes.byteLength !== attachment.fileSize)
     return NextResponse.json({ error: "Stored file size does not match the declared size" }, { status: 400 });
 
-  const rejection = attachment.purpose === "SOURCE" && !validSourceContent(attachment.fileName, bytes) ? { error: "Source content does not match a supported archive or UTF-8 source file", code: "FILE_CONTENT_MISMATCH" } : attachment.purpose === "CHAT" ? chatRejection(attachment.fileMime, bytes, attachment.fileName) : null;
+  const rejection = attachment.purpose === "SOURCE" && !validSourceContent(attachment.fileName, bytes) ? { error: "Source content does not match a supported archive or UTF-8 source file", code: "FILE_CONTENT_MISMATCH" } : attachment.purpose === "CHAT" ? chatRejection(attachment.fileMime, bytes, attachment.fileName) : attachment.purpose === "CREDENTIAL" && !contentMatchesType(attachment.fileMime, bytes) ? CONTENT_MISMATCH : null;
   const alreadyComplete = NextResponse.json({ error: "Upload is already complete" }, { status: 409 });
   if (rejection) {
     const { count } = await prisma.attachment.updateMany({ where: { id: attachment.id, status: "PENDING" }, data: { status: "REJECTED" } });

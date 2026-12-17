@@ -109,12 +109,42 @@ describe("two-step upload", () => {
   });
 
   it("accepts PDF, PNG and JPG credential evidence up to 5 MB without a task", async () => {
-    for (const fileType of ["application/pdf", "image/png", "image/jpeg"]) {
-      expect((await startUpload(json({ fileName: "proof", fileType, fileSize: 5 * 1024 * 1024, purpose: "CREDENTIAL" }))).status).toBe(200);
+    for (const [fileName, fileType] of [["proof.pdf", "application/pdf"], ["proof.PNG", "image/png"], ["proof.jpg", "image/jpeg"], ["proof.jpeg", "image/jpeg"]]) {
+      expect((await startUpload(json({ fileName, fileType, fileSize: 5 * 1024 * 1024, purpose: "CREDENTIAL" }))).status).toBe(200);
     }
     expect(state.db.attachmentCreate?.mock.calls[0]?.[0].data).toMatchObject({ purpose: "CREDENTIAL", issueId: null, uploaderId: "client-1" });
     expect((await startUpload(json({ fileName: "proof.zip", fileType: "application/zip", fileSize: 10, purpose: "CREDENTIAL" }))).status).toBe(400);
     expect((await startUpload(json({ fileName: "proof.pdf", fileType: "application/pdf", fileSize: 5 * 1024 * 1024 + 1, purpose: "CREDENTIAL" }))).status).toBe(400);
+  });
+
+  it.each([["virus.exe", "application/pdf"], ["proof.pdf.exe", "application/pdf"], ["proof.png", "application/pdf"], ["proof", "image/png"]])("refuses credential file name %s declared as %s", async (fileName, fileType) => {
+    expect((await startUpload(json({ fileName, fileType, fileSize: 10, purpose: "CREDENTIAL" }))).status).toBe(400);
+    expect(state.db.attachmentCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["application/pdf", "MZ\x90\x00 program"],
+    ["application/pdf", "<html><script>alert(1)</script></html>"],
+    ["application/pdf", "\x89PNG\r\n\x1a\n"],
+    ["image/png", "not an image"],
+    ["image/jpeg", "%PDF-1.7"],
+  ])("rejects credential evidence declared as %s with other content", async (fileMime, content) => {
+    state.stored = Buffer.from(content, "latin1");
+    state.attachment = pending({ purpose: "CREDENTIAL", fileMime, fileSize: state.stored.byteLength });
+    const response = await completeUpload(json({ attachmentId: "att-1" }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ code: "FILE_CONTENT_MISMATCH" });
+    expect(state.db.attachmentUpdate?.mock.calls.at(-1)?.[0].data).toEqual({ status: "REJECTED" });
+  });
+
+  it.each([
+    ["application/pdf", "%PDF-1.7\n%%EOF"],
+    ["image/png", "\x89PNG\r\n\x1a\n data"],
+    ["image/jpeg", "\xff\xd8\xff\xe0 data"],
+  ])("completes credential evidence whose content is really %s", async (fileMime, content) => {
+    state.stored = Buffer.from(content, "latin1");
+    state.attachment = pending({ purpose: "CREDENTIAL", fileMime, fileSize: state.stored.byteLength });
+    expect((await completeUpload(json({ attachmentId: "att-1" }))).status).toBe(200);
   });
 
   it("completes an upload whose bytes match, records the SHA-256 and marks it ATTACHED", async () => {

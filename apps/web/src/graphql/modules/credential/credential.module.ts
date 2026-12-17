@@ -12,6 +12,8 @@ const inputSchema = z.object({
   evidenceUrl: z.string().trim().max(1000).url().regex(/^https:\/\/[^/\\\s]+(?:[/?#][^\\\s]*)?$/i, "Provide a valid HTTPS evidence link").nullish(),
 });
 
+const PUBLIC_HOST = /^(?:[a-z0-9-]+\.)+(?!(?:localhost|local|internal|invalid|test)$)(?:[a-z]{2,}|xn--[a-z0-9-]+)$/;
+
 const EvidenceFile = builder.objectRef<Attachment>("CredentialEvidenceFile").implement({
   fields: (t) => ({
     id: t.exposeID("id"),
@@ -87,7 +89,7 @@ async function credentialData(
   const { attachmentId: rawAttachmentId, ...fields } = args;
   const input = parseOrThrow(inputSchema, fields);
   const url = input.evidenceUrl ? new URL(input.evidenceUrl) : null;
-  if (url && (url.username || url.password || url.href.length > 1000)) {
+  if (url && (url.username || url.password || !PUBLIC_HOST.test(url.hostname) || url.href.length > 1000)) {
     throw gqlError("Provide a valid HTTPS evidence link", "BAD_USER_INPUT");
   }
   const attachmentId = rawAttachmentId || null;

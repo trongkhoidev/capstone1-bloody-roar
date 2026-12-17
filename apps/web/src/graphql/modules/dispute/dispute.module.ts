@@ -8,7 +8,7 @@ import { aiRateLimit } from "../../../lib/rate-limit";
 
 import { rulingWindow } from "../../../lib/escrow/availability";
 
-type RulingProjection = Pick<EscrowProjection, "phase" | "disputeRaisedAt" | "challengedAt">;
+type RulingProjection = Pick<EscrowProjection, "phase" | "disputeRaisedAt" | "challengedAt" | "arbiter">;
 const projectionOf = (dispute: { id: string }) => (dispute as { projection?: RulingProjection }).projection;
 
 const DisputeStatusEnum = builder.enumType(DisputeStatus, { name: "DisputeStatus" });
@@ -22,6 +22,7 @@ export const DisputeRef = builder.prismaObject("Dispute", {
     status: t.expose("status", { type: DisputeStatusEnum }),
     reason: t.exposeString("reason"),
     escrowPhase: t.string({ nullable: true, resolve: (dispute) => projectionOf(dispute)?.phase ?? null }),
+    arbiter: t.string({ nullable: true, resolve: (dispute) => projectionOf(dispute)?.arbiter ?? null }),
     rulingOpensAt: t.string({
       nullable: true,
       resolve: (dispute) => {
@@ -121,7 +122,7 @@ builder.queryFields((t) => ({
       if (!disputes.length) return disputes;
       const projections = await ctx.db.escrowProjection.findMany({
         where: { issueId: { in: disputes.map((dispute) => dispute.issueId) } },
-        select: { issueId: true, phase: true, disputeRaisedAt: true, challengedAt: true },
+        select: { issueId: true, phase: true, disputeRaisedAt: true, challengedAt: true, arbiter: true },
       });
       const byIssue = new Map(projections.map((projection) => [projection.issueId, projection]));
       return disputes.map((dispute) => ({ ...dispute, projection: byIssue.get(dispute.issueId) }));

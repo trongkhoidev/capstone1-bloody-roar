@@ -13,10 +13,11 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { useUiPreferences } from "@/lib/ui-preferences";
+import { walletSigner } from "@/lib/web3/send-prepared";
 
 const ADMIN_STATS = `query AdminStats { adminStats { users openTasks activeTasks completedTasks openDisputes completedBounties { symbol formatted } } }`;
 const ADMIN_USERS = `query AdminUsers($search: String, $first: Int) { adminUsers(search: $search, first: $first) { id name walletAddress role isGithubVerified githubUsername isBanned bannedReason createdAt } }`;
-const ADMIN_DISPUTES = `query AdminDisputes { adminDisputes { id issueId status reason aiReport aiConfidenceScore aiStatus suggestedClientBps proposedClientBps finalClientBps challengeDeadline createdAt escrowPhase rulingOpensAt rulingClosesAt } }`;
+const ADMIN_DISPUTES = `query AdminDisputes { adminDisputes { id issueId status reason aiReport aiConfidenceScore aiStatus suggestedClientBps proposedClientBps finalClientBps challengeDeadline createdAt escrowPhase arbiter rulingOpensAt rulingClosesAt } }`;
 const ADMIN_ISSUES = `query AdminIssues { adminIssues(first: 50) { id title status clientId developerId createdAt } }`;
 const REPORT_PAGE = 50;
 const ADMIN_REPORTS = `query AdminReports($after: ID) { adminReports(first: 50, after: $after) { id reason status createdAt reporterName reporterAddress fileName fileMime fileSize issueId issueTitle } }`;
@@ -24,7 +25,7 @@ const OPS_QUERY = `query AdminOps { indexerStatus { chainId contractAddress last
 const EVIDENCE_QUERY = `query AdminEvidence($issueId: ID!) { evidenceFiles(issueId: $issueId) { id side manifestHash files { name downloadUrl sha256 size } } }`;
 const BAN_USER = `mutation BanUser($input: BanUserInput!) { banUser(input: $input) { id isBanned } }`;
 const UNBAN_USER = `mutation UnbanUser($userId: ID!) { unbanUser(userId: $userId) { id isBanned } }`;
-const DRAFT_RULING = `mutation DraftRuling($issue: ID!, $kind: RulingDraftKind!, $bps: Int!, $rationale: String!) { draftRuling(issueId: $issue, kind: $kind, clientBps: $bps, rationale: $rationale) { decisionHash safeTransactionJson } }`;
+const DRAFT_RULING = `mutation DraftRuling($issue: ID!, $kind: RulingDraftKind!, $bps: Int!, $rationale: String!) { draftRuling(issueId: $issue, kind: $kind, clientBps: $bps, rationale: $rationale) { decisionHash safeTransactionJson to data } }`;
 const ANALYZE_DISPUTE = `mutation AnalyzeDispute($issueId: String!) { analyzeDispute(issueId: $issueId) { id aiStatus } }`;
 const HIDE_ISSUE = `mutation HideIssue($issue: ID!, $reason: String!) { adminHideIssue(issueId: $issue, reason: $reason) }`;
 const UNHIDE_ISSUE = `mutation UnhideIssue($issue: ID!) { adminUnhideIssue(issueId: $issue) }`;
@@ -101,7 +102,7 @@ function DisputeReport({ dispute }: { dispute: AdminDispute }) {
   </section>;
 }
 
-type AdminDispute = { escrowPhase?: string | null; rulingOpensAt?: string | null; rulingClosesAt?: string | null; id: string; issueId: string; status: string; reason: string; aiReport?: string | null; aiConfidenceScore?: number | null; aiStatus?: string | null; suggestedClientBps?: number | null; proposedClientBps?: number | null; finalClientBps?: number | null; challengeDeadline?: string | null; createdAt: string };
+type AdminDispute = { escrowPhase?: string | null; arbiter?: string | null; rulingOpensAt?: string | null; rulingClosesAt?: string | null; id: string; issueId: string; status: string; reason: string; aiReport?: string | null; aiConfidenceScore?: number | null; aiStatus?: string | null; suggestedClientBps?: number | null; proposedClientBps?: number | null; finalClientBps?: number | null; challengeDeadline?: string | null; createdAt: string };
 type AdminIssue = { id: string; title: string; status: string; clientId: string; developerId?: string | null; createdAt: string };
 type AdminReport = { id: string; reason: string; status: string; createdAt: string; reporterName?: string | null; reporterAddress: string; fileName?: string | null; fileMime?: string | null; fileSize?: number | null; issueId?: string | null; issueTitle?: string | null };
 type OpsData = {
@@ -111,7 +112,7 @@ type OpsData = {
   stuckIntents: Array<{ id: string; method: string; status: string; createdAt: string }>;
 };
 type EvidenceView = { id: string; side: string; manifestHash: string; files: Array<{ name: string; downloadUrl: string; sha256: string; size: number }> };
-type RulingDraft = { decisionHash: string; safeTransactionJson: string };
+type RulingDraft = { decisionHash: string; safeTransactionJson: string; to: string; data: string };
 type DraftForm = { clientPercent: string; rationale: string };
 const rulingKind = (phase: AdminDispute["escrowPhase"]) => phase === "DISPUTED" ? "INITIAL" : phase === "CHALLENGED" ? "FINAL" : null;
 
@@ -248,6 +249,21 @@ export function AdminView() {
     finally { setWorking(null); }
   };
 
+  const sendRuling = async (dispute: AdminDispute) => {
+    const draft = rulings[dispute.issueId];
+    if (!draft || !user) return;
+    setWorking(dispute.id); setError(null); setNotice(null);
+    try {
+      const signer = await walletSigner(user.walletAddress);
+      const tx = await signer.sendTransaction({ to: draft.to, data: draft.data });
+      const receipt = await tx.wait(1);
+      if (receipt.status !== 1) throw new Error("The transaction failed on-chain.");
+      setNotice("Ruling sent. It appears once the indexer confirms it.");
+      await load(search.trim());
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not send the ruling."); }
+    finally { setWorking(null); }
+  };
+
   const copyRuling = (issueId: string) => {
     const draft = rulings[issueId];
     if (draft) void navigator.clipboard.writeText(draft.safeTransactionJson);
@@ -352,7 +368,9 @@ export function AdminView() {
                 <textarea value={form.rationale} onChange={(event) => setDrafts((current) => ({ ...current, [dispute.id]: { ...form, rationale: event.target.value } }))} minLength={20} maxLength={10000} rows={3} placeholder="Rationale for the ruling (at least 20 characters)" className="w-full rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] p-3 text-xs outline-none" />
                 <Button size="sm" disabled={!opensAt || !closesAt || Boolean(tooEarly || closed) || working === dispute.id || form.rationale.trim().length < 20} onClick={() => void draftRuling(dispute)}><Gavel />Draft ruling</Button>
               </div>}
-              {draft && <div className="space-y-2"><p className="text-xs">Decision hash: <span className="font-mono text-[10px] break-all">{draft.decisionHash}</span></p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-[hsl(var(--background-secondary))] p-2 text-[10px]">{draft.safeTransactionJson}</pre><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => copyRuling(dispute.issueId)}><Copy />Copy</Button><Button size="sm" variant="outline" onClick={() => downloadRuling(dispute.issueId)}><Download />Download ruling-{dispute.issueId}.json</Button></div></div>}
+              {draft && <div className="space-y-2"><p className="text-xs">Decision hash: <span className="font-mono text-[10px] break-all">{draft.decisionHash}</span></p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-[hsl(var(--background-secondary))] p-2 text-[10px]">{draft.safeTransactionJson}</pre><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => copyRuling(dispute.issueId)}><Copy />Copy</Button><Button size="sm" variant="outline" onClick={() => downloadRuling(dispute.issueId)}><Download />Download ruling-{dispute.issueId}.json</Button>{dispute.arbiter && user.walletAddress.toLowerCase() === dispute.arbiter.toLowerCase()
+                ? <Button size="sm" disabled={working === dispute.id} onClick={() => void sendRuling(dispute)}><Gavel />Send ruling from this wallet</Button>
+                : dispute.arbiter && <p className="text-xs">Arbiter is {dispute.arbiter}; connect that wallet or use the Safe JSON</p>}</div></div>}
             </article>;
           })}{disputes.length === 0 && <p className="p-8 text-center text-sm text-[hsl(var(--foreground-muted))]">{t("noDisputes")}</p>}</div>}
           <p className="border-t border-[hsl(var(--border))] p-4 text-[10px] leading-4 text-[hsl(var(--warning))]">Rulings are sent from the escrow&apos;s arbiter Safe. Initial rulings have a 7-day challenge period; final rulings have a 24-hour notice period. Allocated funds must be claimed separately.</p>

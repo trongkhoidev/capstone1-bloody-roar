@@ -2,7 +2,11 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { expect, it, vi } from "vitest";
 import { AdminView } from "../components/admin/admin-view";
 
-const { request, state } = vi.hoisted(() => ({ request: vi.fn(), state: { user: { id: "admin", role: "ADMIN" }, status: "authenticated" } }));
+const { request, state, send } = vi.hoisted(() => ({
+  request: vi.fn(), send: vi.fn(),
+  state: { user: { id: "admin", role: "ADMIN", walletAddress: "0xAbC0000000000000000000000000000000000001" }, status: "authenticated" },
+}));
+vi.mock("../lib/web3/send-prepared", () => ({ walletSigner: async () => ({ sendTransaction: send }) }));
 vi.mock("../lib/graphql-client", () => ({ graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({
   useAuthStore: (select: (state: unknown) => unknown) => select(state),
@@ -89,4 +93,38 @@ it("renders version 2 and legacy reports and polls pending disputes until comple
   } finally {
     vi.useRealTimers();
   }
+});
+
+const drafted = { decisionHash: "hash", safeTransactionJson: "{}", to: "0xescrow", data: "0xdeadbeef" };
+const rulingRequest = (arbiter: string, extra: object = {}) => async (query: string) => {
+  if (query.includes("AdminDisputes")) return { adminDisputes: [{
+    id: "dispute", issueId: "task", status: "OPEN", reason: "Dispute fixture", escrowPhase: "DISPUTED", arbiter,
+    rulingOpensAt: "2026-01-01T00:00:00Z", rulingClosesAt: "2099-01-01T00:00:00Z", ...extra,
+  }] };
+  if (query.includes("AdminStats")) return { adminStats: { users: 0, openTasks: 0, activeTasks: 0, completedTasks: 0, openDisputes: 0, completedBounties: [] } };
+  if (query.includes("AdminIssues")) return { adminIssues: [] };
+  if (query.includes("AdminUsers")) return { adminUsers: [] };
+  if (query.includes("AdminReports")) return { adminReports: [] };
+  return { draftRuling: drafted };
+};
+const draftIt = async () => {
+  render(<AdminView />);
+  await screen.findByText("Dispute fixture");
+  fireEvent.change(screen.getByPlaceholderText(/rationale for the ruling/i), { target: { value: "A sufficiently detailed explanation" } });
+  fireEvent.click(screen.getByRole("button", { name: "Draft ruling" }));
+};
+
+it("sends the drafted ruling from the wallet when it is the arbiter", async () => {
+  request.mockReset().mockImplementation(rulingRequest("0xABC0000000000000000000000000000000000001"));
+  send.mockReset().mockResolvedValue({ hash: "0xtx", wait: async () => ({ status: 1 }) });
+  await draftIt();
+  fireEvent.click(await screen.findByRole("button", { name: "Send ruling from this wallet" }));
+  await waitFor(() => expect(send).toHaveBeenCalledWith({ to: "0xescrow", data: "0xdeadbeef" }));
+});
+
+it("tells the admin which wallet is the arbiter when it is another wallet", async () => {
+  request.mockReset().mockImplementation(rulingRequest("0x9965000000000000000000000000000000000002"));
+  await draftIt();
+  expect(await screen.findByText(/Arbiter is 0x9965.*connect that wallet or use the Safe JSON/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Send ruling from this wallet" })).toBeNull();
 });

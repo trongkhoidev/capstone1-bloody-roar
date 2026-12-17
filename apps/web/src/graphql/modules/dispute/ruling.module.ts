@@ -17,8 +17,8 @@ import { readChainTime } from "../../../lib/escrow/chain-time";
 import { createPreparedCall, escrowTarget } from "../../../lib/escrow/prepare";
 
 const RulingKind = builder.enumType("RulingDraftKind", { values: ["INITIAL", "FINAL"] as const });
-const RulingDraftResult = builder.objectRef<{ draftId: string; decisionHash: string; safeTransactionJson: string }>("RulingDraftResult").implement({ fields: (t) => ({
-  draftId: t.exposeID("draftId"), decisionHash: t.exposeString("decisionHash"), safeTransactionJson: t.exposeString("safeTransactionJson"),
+const RulingDraftResult = builder.objectRef<{ draftId: string; decisionHash: string; safeTransactionJson: string; to: string; data: string }>("RulingDraftResult").implement({ fields: (t) => ({
+  draftId: t.exposeID("draftId"), decisionHash: t.exposeString("decisionHash"), safeTransactionJson: t.exposeString("safeTransactionJson"), to: t.exposeString("to"), data: t.exposeString("data"),
 }) });
 
 builder.mutationField("draftRuling", (t) => t.field({
@@ -50,7 +50,7 @@ builder.mutationField("draftRuling", (t) => t.field({
     const safeTransactionJson = JSON.stringify({ version: "1.0", chainId: String(target.chainId), createdAt: Date.now(),
       meta: { name: `BloodyRoar ruling ${issueId}`, description: `${args.kind} clientBps=${args.clientBps}`, txBuilderVersion: "1.16.5", createdFromSafeAddress: projection.arbiter },
       transactions: [{ to: target.contractAddress, value: "0", data, contractMethod: null, contractInputsValues: null }] });
-    return { draftId: draft.id, decisionHash, safeTransactionJson };
+    return { draftId: draft.id, decisionHash, safeTransactionJson, to: target.contractAddress, data };
   },
 }));
 

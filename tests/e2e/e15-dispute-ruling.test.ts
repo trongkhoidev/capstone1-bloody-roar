@@ -59,7 +59,7 @@ test("E15: an admin whose wallet is the arbiter sends the drafted ruling from th
     await fund(f);
     await submitWork(f, "Delivered work under dispute");
     await raiseDispute(f, f.client, (await createEvidence(f, f.client, "The delivery does not satisfy the acceptance criterion.")).id);
-    await submitCounterpartyEvidence(f, f.developer, (await createEvidence(f, f.developer, "The work meets the criterion.")).id);
+    await waitForPhase(f, "DISPUTED");
     await advanceTime(72 * 3600);
     const wallet = f.arbiter.toLowerCase();
     const arbiterAdmin = await f.prisma.user.upsert({ where: { walletAddress: wallet }, create: { walletAddress: wallet, role: "ADMIN" }, update: { role: "ADMIN" } });

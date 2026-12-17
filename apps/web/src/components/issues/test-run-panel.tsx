@@ -36,7 +36,7 @@ function formatDuration(ms: number) {
 }
 
 function splitFailure(message: string) {
-  const match = message.match(/expected (.+) to (?:deeply equal|strictly equal|equal|be) (.+)$/m) ?? message.match(/^\s*(?:E\s+)?(?:AssertionError: )?assert (.+?) == (.+)$/m);
+  const match = message.match(/expected (.+?) to (?:deeply equal|strictly equal|equal|be) (.+)$/m) ?? message.match(/^\s*(?:E\s+)?(?:AssertionError: )?assert (.+?) == (.+)$/m);
   return match ? { actual: match[1]!.trim(), expected: match[2]!.trim() } : null;
 }
 
@@ -92,7 +92,7 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, autoRun = 
     let active = true, timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
       const status = await load();
-      if (active && status === null && autoRun && canRun && submissionId && !autoStarted.current) { autoStarted.current = true; void run(); return; }
+      if (active && status !== undefined && !(status && ACTIVE.includes(status)) && autoRun && canRun && submissionId && !autoStarted.current) { autoStarted.current = true; void run(); return; }
       if (active && status && ACTIVE.includes(status)) timer = setTimeout(() => void tick(), POLL_MS);
     };
     void tick();

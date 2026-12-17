@@ -101,6 +101,8 @@ describe("client review of deliveries (US-38)", () => {
     expect(summary).toHaveTextContent("Add a test for zero.");
     expect(screen.queryByLabelText("Review notes")).toBeNull();
     expect(screen.queryByRole("button", { name: /Request changes/ })).toBeNull();
+    expect(releaseButton()).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("Requesting changes does not stop the review timer.");
     fireEvent.click(within(summary).getByRole("button", { name: "Edit review" }));
     expect(screen.getByLabelText("Review notes")).toBeInTheDocument();
     expect(releaseButton()).toBeInTheDocument();

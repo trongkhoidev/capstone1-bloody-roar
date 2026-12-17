@@ -88,13 +88,13 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                   {sub.changesRequested && <p className="mut" style={{ margin: 0, fontSize: 12 }}>Sent to the developer. The form opens again when a new version arrives.</p>}
                 </div>
               )}
-              {review && (sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW") && (!sub.changesRequested || editing === sub.id) && (
+              {review && (sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW") && (
                 <div style={{ borderTop: "1px solid var(--line)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <FormField label="Review notes" hint="Shown to the developer. Be specific when requesting changes.">
+                  {(!sub.changesRequested || editing === sub.id) && <FormField label="Review notes" hint="Shown to the developer. Be specific when requesting changes.">
                     <textarea aria-label="Review notes" className="inp" rows={3} maxLength={2000} value={review.notes} onChange={(e) => review.onNotesChange(e.target.value)} placeholder="e.g. Looks good, but please add a test for the zero-balance case." />
-                  </FormField>
+                  </FormField>}
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking || reviewClosed || Boolean(review.requestChangesClosed)} onClick={() => { review.onRequestChanges(sub); setEditing(null); }}><PencilLine aria-hidden="true" />Request changes</button>
+                    {(!sub.changesRequested || editing === sub.id) && <button type="button" className="btn btn-o btn-sm" disabled={review.isWorking || reviewClosed || Boolean(review.requestChangesClosed)} onClick={() => { review.onRequestChanges(sub); setEditing(null); }}><PencilLine aria-hidden="true" />Request changes</button>}
                     <button
                       type="button"
                       className="btn btn-ok btn-sm"

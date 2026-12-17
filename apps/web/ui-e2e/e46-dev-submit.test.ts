@@ -15,6 +15,7 @@ const expect = baseExpect.configure({ timeout: 120_000 });
 
 const BASE = "http://localhost:4012";
 const uiLog = fileURLToPath(new URL("../../../tests/e2e/.run/ui.log", import.meta.url));
+const shot = (name: string) => fileURLToPath(new URL(`../../../tests/e2e/.run/e46-${name}.png`, import.meta.url));
 let browser: Browser;
 
 beforeAll(async () => {
@@ -53,21 +54,30 @@ test.skipIf(!process.env.DOCKER_TESTS)("E46: the developer uploads a patch, runs
     developer.getByText("Upload files", { exact: true }).click(),
   ]);
   await chooser.setFiles({ name: "fix.patch", mimeType: "", buffer: Buffer.from(vitestSum.patch) });
-  await expect(developer.getByText("1 file(s) attached")).toBeVisible();
+  const attached = developer.getByRole("list", { name: "Attached files" });
+  await expect(attached.getByText("fix.patch")).toBeVisible();
+  await expect(attached.getByText("Used to run tests")).toBeVisible();
+  await expect(developer.getByText("Pull request URL (optional)")).toBeVisible();
   const attachment = await f.prisma.attachment.findFirstOrThrow({ where: { issueId: f.issueId, purpose: "DELIVERY", fileName: "fix.patch" } });
   expect([attachment.fileMime, attachment.status]).toEqual(["text/x-diff", "ATTACHED"]);
 
   const prepare = developer.getByRole("button", { name: "Prepare submission" });
   await expect(prepare).toBeDisabled();
-  await developer.getByRole("button", { name: "Save draft to run tests" }).click();
-  const checks = developer.getByRole("region", { name: "Automated checks" });
-  await checks.getByRole("button", { name: "Run tests" }).click();
+  await developer.getByRole("button", { name: "Save and run tests" }).click();
+  const checks = developer.getByRole("region", { name: "2. Automated checks" });
+  await expect(checks.getByRole("list", { name: "Test run progress" })).toBeVisible();
+  await expect(checks.getByText("Pending").first()).toBeVisible();
+  await developer.screenshot({ path: shot("running"), fullPage: true });
   const run = await waitFor(async () => {
     const r = await f.prisma.testRun.findFirst({ where: { issueId: f.issueId, kind: "SUBMISSION" }, orderBy: { createdAt: "desc" } });
     return r && !["QUEUED", "RUNNING"].includes(r.status) && r;
   }, 300_000);
   expect(run.status, run.log ?? "").toBe("PASSED");
   await expect(prepare).toBeEnabled({ timeout: 60_000 });
+  await expect(checks.getByText("checks passed", { exact: true })).toBeVisible();
+  await expect(developer.getByRole("region", { name: "1. Your changes" })).toContainText("draft saved");
+  await expect(developer.getByRole("region", { name: "3. Acceptance report" })).toBeVisible();
+  await developer.screenshot({ path: shot("passed"), fullPage: true });
   await prepare.click();
   await developer.getByRole("button", { name: "Submit for review" }).click();
   const submitted = await waitFor(() => f.prisma.submission.findFirst({ where: { issueId: f.issueId, status: "SUBMITTED" } }));
@@ -81,12 +91,17 @@ test.skipIf(!process.env.DOCKER_TESTS)("E46: the developer uploads a patch, runs
   await deliveries.getByRole("textbox", { name: "Review notes" }).fill(notes);
   await deliveries.getByRole("button", { name: "Request changes" }).click();
   await waitFor(async () => (await f.prisma.submission.findUnique({ where: { id: submitted.id } }))?.changesRequested === true);
+  const sent = deliveries.getByRole("status", { name: "Review sent" });
+  await expect(sent).toContainText(notes);
+  await expect(deliveries.getByRole("textbox", { name: "Review notes" })).toHaveCount(0);
+  await client.screenshot({ path: shot("changes-requested"), fullPage: true });
   expect((await f.prisma.issue.findUniqueOrThrow({ where: { id: f.issueId } })).status).toBe("IN_PROGRESS");
   await developer.reload({ waitUntil: "domcontentloaded" });
   await expect(developer.getByRole("region", { name: "Deliveries" }).getByText(notes)).toBeVisible();
 
   const owed = await claimable(f.prisma, f.developer.walletAddress), fee = await claimable(f.prisma, f.feeRecipient);
   await client.reload({ waitUntil: "domcontentloaded" });
+  await client.getByRole("region", { name: "Deliveries" }).getByRole("button", { name: "Edit review" }).click();
   await client.getByRole("region", { name: "Deliveries" }).getByRole("button", { name: "Release" }).click();
   const release = client.getByRole("dialog", { name: "Release payment" });
   await expect(release.getByTestId("release-developer")).toHaveText("100 USDC");

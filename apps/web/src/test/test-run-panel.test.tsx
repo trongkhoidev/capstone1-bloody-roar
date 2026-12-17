@@ -158,4 +158,31 @@ describe("TestRunPanel (US-39)", () => {
     expect(await screen.findByText("Waiting to start")).toBeInTheDocument();
     expect(request.mock.calls.filter(([query]) => String(query).includes("mutation RunTests"))).toHaveLength(1);
   });
+
+  it("starts a fresh run when saved again over a finished run, but not over an active one", async () => {
+    const started = () => request.mock.calls.filter(([query]) => String(query).includes("mutation RunTests")).length;
+    request.mockImplementation(async (query: string) => {
+      if (query.includes("query Runs")) return { testRuns: runs };
+      if (query.includes("TestCaseTitles")) return { testCases: cases };
+      if (query.includes("mutation RunTests")) { runs = [run("QUEUED")]; return { runSubmissionTests: { id: "run" } }; }
+      throw new Error(`Unexpected query: ${query}`);
+    });
+    runs = [run("PASSED", [{ testCaseId: "case-1", status: "passed" }])];
+    await act(async () => { render(<TestRunPanel issueId="issue" submissionId="draft" canRun autoRun />); });
+    expect(await screen.findByText("Waiting to start")).toBeInTheDocument();
+    expect(started()).toBe(1);
+    cleanup();
+    runs = [run("RUNNING")];
+    await act(async () => { render(<TestRunPanel issueId="issue" submissionId="draft" canRun autoRun />); });
+    await screen.findByText("Running checks");
+    expect(started()).toBe(1);
+  });
+
+  it("splits expected from actual at the first matcher when the values contain matcher words", async () => {
+    runs = [run("FAILED", [{ testCaseId: "case-1", status: "failed", message: 'AssertionError: expected "a" to deeply equal "b to be c"' }])];
+    await show();
+    const row = (await screen.findByText("Withdraw blocks re-entry")).closest("li")!;
+    expect(within(row).getByText("Got").nextSibling).toHaveTextContent('"a"');
+    expect(within(row).getByText("Expected").nextSibling).toHaveTextContent('"b to be c"');
+  });
 });

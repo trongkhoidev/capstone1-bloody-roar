@@ -23,7 +23,7 @@ export function repoContext(context: string | null, fileTree: unknown): RepoCont
   let total = 0;
   for (const section of (context ?? "").split(/\n\n--- /).slice(1)) {
     const end = section.indexOf(" ---\n"), file = section.slice(0, end);
-    if (end < 0 || !CONVENTION_FILE.test(file)) continue;
+    if (end < 0 || !CONVENTION_FILE.test(file) || (files.length > 0 && !files.includes(file))) continue;
     let keep = false;
     const text = section.slice(end + 5);
     const content = (/(?:^|\/)(?:pyproject\.toml|setup\.cfg|tox\.ini)$/.test(file) ? text.split("\n").filter((line) => { if (/^\[/.test(line)) keep = LINT_SECTIONS.test(line); return keep; }).join("\n") : text).trim().slice(0, 4_000);

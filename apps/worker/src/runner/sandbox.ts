@@ -284,19 +284,20 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
       if (patch.code) {
         const missing = [...new Set([...patch.log.matchAll(/^error: (.+): No such file or directory$/gm)].map((match) => match[1]!))].slice(0, 20);
         if (missing.length) {
-          const byName = new Map<string, string[]>();
+          const byName = new Map(missing.map((file) => [path.posix.basename(file), [] as string[]]));
           const walk = async (dir: string, depth: number): Promise<void> => {
             if (depth > 12) return;
+            remaining(1);
             for (const entry of await readdir(path.join(work, dir), { withFileTypes: true })) {
               if (entry.name === ".git" || entry.name === "node_modules" || entry.isSymbolicLink()) continue;
               const rel = dir ? `${dir}/${entry.name}` : entry.name;
               if (entry.isDirectory()) await walk(rel, depth + 1);
-              else byName.set(entry.name, [...(byName.get(entry.name) ?? []), rel]);
+              else if ((byName.get(entry.name)?.length ?? 3) < 3) byName.get(entry.name)!.push(rel);
             }
           };
           await walk("", 0);
           log += "\nPaths in the patch that are not in the source:\n" + missing.map((file) => {
-            const similar = (byName.get(path.posix.basename(file)) ?? []).slice(0, 3);
+            const similar = byName.get(path.posix.basename(file)) ?? [];
             return `- ${file}${similar.length ? ` (did you mean ${similar.join(" or ")}?)` : ""}`;
           }).join("\n");
         }

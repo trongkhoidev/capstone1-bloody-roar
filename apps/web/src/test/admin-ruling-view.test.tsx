@@ -136,3 +136,10 @@ it("hides the ruling form and says why when the admin is a party to the task", a
   expect(screen.getByText(/another administrator must rule/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Draft ruling" })).toBeNull();
 });
+
+it("puts the delivered pull request link on the dispute card", async () => {
+  request.mockReset().mockImplementation(rulingRequest("0xABC0000000000000000000000000000000000001", { pullRequestUrl: "https://github.com/acme/app/pull/5" }));
+  render(<AdminView />);
+  const link = await screen.findByRole("link", { name: /Open the delivered pull request/ });
+  expect(link).toHaveAttribute("href", "https://github.com/acme/app/pull/5");
+});

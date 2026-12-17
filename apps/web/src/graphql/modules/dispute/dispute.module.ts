@@ -10,6 +10,7 @@ import { rulingWindow } from "../../../lib/escrow/availability";
 
 type RulingProjection = Pick<EscrowProjection, "phase" | "disputeRaisedAt" | "challengedAt" | "arbiter">;
 const projectionOf = (dispute: { id: string }) => (dispute as { projection?: RulingProjection }).projection;
+const pullRequestOf = (dispute: { id: string }) => (dispute as { pullRequestUrl?: string | null }).pullRequestUrl ?? null;
 const partiesOf = (dispute: { id: string }) => (dispute as { parties?: (string | null)[] }).parties ?? [];
 
 const DisputeStatusEnum = builder.enumType(DisputeStatus, { name: "DisputeStatus" });
@@ -23,6 +24,7 @@ export const DisputeRef = builder.prismaObject("Dispute", {
     status: t.expose("status", { type: DisputeStatusEnum }),
     reason: t.exposeString("reason"),
     escrowPhase: t.string({ nullable: true, resolve: (dispute) => projectionOf(dispute)?.phase ?? null }),
+    pullRequestUrl: t.string({ nullable: true, resolve: (dispute) => pullRequestOf(dispute) }),
     adminIsParty: t.boolean({ resolve: (dispute, _args, ctx) => !!ctx.user && partiesOf(dispute).includes(ctx.user.id) }),
     arbiter: t.string({ nullable: true, resolve: (dispute) => projectionOf(dispute)?.arbiter ?? null }),
     rulingOpensAt: t.string({
@@ -129,7 +131,13 @@ builder.queryFields((t) => ({
       const byIssue = new Map(projections.map((projection) => [projection.issueId, projection]));
       const issues = await ctx.db.issue.findMany({ where: { id: { in: disputes.map((dispute) => dispute.issueId) } }, select: { id: true, clientId: true, developerId: true } });
       const parties = new Map(issues.map((issue) => [issue.id, [issue.clientId, issue.developerId]]));
-      return disputes.map((dispute) => ({ ...dispute, projection: byIssue.get(dispute.issueId), parties: parties.get(dispute.issueId) }));
+      const submissions = await ctx.db.submission.findMany({
+        where: { issueId: { in: disputes.map((dispute) => dispute.issueId) }, pullRequestUrl: { not: null }, status: { notIn: ["SUPERSEDED", "DRAFT", "PENDING_CHAIN"] } },
+        orderBy: [{ submittedAt: "desc" }, { id: "desc" }], select: { issueId: true, pullRequestUrl: true },
+      });
+      const pullRequests = new Map<string, string | null>();
+      for (const { issueId, pullRequestUrl } of submissions) if (!pullRequests.has(issueId)) pullRequests.set(issueId, pullRequestUrl);
+      return disputes.map((dispute) => ({ ...dispute, projection: byIssue.get(dispute.issueId), parties: parties.get(dispute.issueId), pullRequestUrl: pullRequests.get(dispute.issueId) }));
     },
   }),
 }));

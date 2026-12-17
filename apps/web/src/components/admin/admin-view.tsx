@@ -17,7 +17,7 @@ import { walletSigner } from "@/lib/web3/send-prepared";
 
 const ADMIN_STATS = `query AdminStats { adminStats { users openTasks activeTasks completedTasks openDisputes completedBounties { symbol formatted } } }`;
 const ADMIN_USERS = `query AdminUsers($search: String, $first: Int) { adminUsers(search: $search, first: $first) { id name walletAddress role isGithubVerified githubUsername isBanned bannedReason createdAt } }`;
-const ADMIN_DISPUTES = `query AdminDisputes { adminDisputes { id issueId status reason aiReport aiConfidenceScore aiStatus suggestedClientBps proposedClientBps finalClientBps challengeDeadline createdAt escrowPhase arbiter adminIsParty rulingOpensAt rulingClosesAt } }`;
+const ADMIN_DISPUTES = `query AdminDisputes { adminDisputes { id issueId status reason aiReport aiConfidenceScore aiStatus suggestedClientBps proposedClientBps finalClientBps challengeDeadline createdAt escrowPhase arbiter adminIsParty pullRequestUrl rulingOpensAt rulingClosesAt } }`;
 const ADMIN_ISSUES = `query AdminIssues { adminIssues(first: 50) { id title status clientId developerId createdAt } }`;
 const REPORT_PAGE = 50;
 const ADMIN_REPORTS = `query AdminReports($after: ID) { adminReports(first: 50, after: $after) { id reason status createdAt reporterName reporterAddress fileName fileMime fileSize issueId issueTitle } }`;
@@ -103,7 +103,7 @@ function DisputeReport({ dispute }: { dispute: AdminDispute }) {
   </section>;
 }
 
-type AdminDispute = { escrowPhase?: string | null; arbiter?: string | null; adminIsParty?: boolean; rulingOpensAt?: string | null; rulingClosesAt?: string | null; id: string; issueId: string; status: string; reason: string; aiReport?: string | null; aiConfidenceScore?: number | null; aiStatus?: string | null; suggestedClientBps?: number | null; proposedClientBps?: number | null; finalClientBps?: number | null; challengeDeadline?: string | null; createdAt: string };
+type AdminDispute = { escrowPhase?: string | null; arbiter?: string | null; adminIsParty?: boolean; pullRequestUrl?: string | null; rulingOpensAt?: string | null; rulingClosesAt?: string | null; id: string; issueId: string; status: string; reason: string; aiReport?: string | null; aiConfidenceScore?: number | null; aiStatus?: string | null; suggestedClientBps?: number | null; proposedClientBps?: number | null; finalClientBps?: number | null; challengeDeadline?: string | null; createdAt: string };
 type AdminIssue = { id: string; title: string; status: string; clientId: string; developerId?: string | null; createdAt: string };
 type AdminReport = { id: string; reason: string; status: string; createdAt: string; reporterName?: string | null; reporterAddress: string; fileName?: string | null; fileMime?: string | null; fileSize?: number | null; issueId?: string | null; issueTitle?: string | null };
 type OpsData = {
@@ -356,6 +356,7 @@ export function AdminView() {
             const tooEarly = opensAt && opensAt.getTime() > Date.now();
             const closed = closesAt && closesAt.getTime() <= Date.now();
             return <article key={dispute.id} className="space-y-3 p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div><p className="font-medium">Dispute · {dispute.status.replaceAll("_", " ")}</p><p className="mt-1 text-xs text-[hsl(var(--foreground-muted))]">{dispute.reason}</p></div><Link href={`/issues/${dispute.issueId}`} className="inline-flex shrink-0 items-center gap-1 text-xs text-[hsl(var(--ring))]">Task <ExternalLink className="h-3 w-3" /></Link></div>
+              {dispute.pullRequestUrl && <a href={dispute.pullRequestUrl} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-md border border-[var(--brand)] bg-[var(--surface-2)] p-2 text-xs font-medium text-[var(--brand)]"><ExternalLink className="h-3.5 w-3.5 shrink-0" />Open the delivered pull request<span className="mono break-all font-normal text-[var(--ink-3)]">{dispute.pullRequestUrl}</span></a>}
               <DisputeReport dispute={dispute} />
               <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={working === dispute.id || dispute.aiStatus === "QUEUED"} onClick={() => void analyzeDispute(dispute)}><Sparkles />{dispute.aiReport ? "Re-run AI analysis" : "Queue AI analysis"}</Button><Button size="sm" variant="outline" disabled={working === dispute.issueId} onClick={() => void loadEvidence(dispute.issueId)}><FileText />Evidence files</Button></div>
               {(evidence[dispute.issueId] ?? []).map((view) => <div key={view.id} className="rounded-md border border-[hsl(var(--border))] p-2.5 text-xs"><p className="font-medium">{view.side} · {view.manifestHash.slice(0, 12)}…</p><ul className="mt-1 space-y-1">{view.files.map((file) => <li key={file.downloadUrl}><a className="text-[hsl(var(--ring))] underline" href={file.downloadUrl}>{file.name}</a> <span className="font-mono text-[10px]">{file.sha256.slice(0, 12)}…</span></li>)}{view.files.length === 0 && <li>No files</li>}</ul></div>)}

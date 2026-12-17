@@ -64,6 +64,26 @@ const article = async (text: string) => (await screen.findByText(text)).closest(
 const more = async (text: string) => fireEvent.click(within(await article(text)).getByRole("button", { name: "More actions" }));
 
 describe("chat message actions", () => {
+  it("groups messages one sender sends within two minutes, like Messenger", async () => {
+    const at = (time: string) => ({ createdAt: `2026-12-05T10:${time}Z` });
+    await renderRoom([
+      node("m1", "hi", { senderId: "dev", ...at("00:00") }),
+      node("m2", "are you there", { senderId: "dev", ...at("01:30") }),
+      node("m3", "ping", { senderId: "dev", ...at("05:00") }),
+      node("m4", "yes", at("05:20")),
+      node("m5", "here", at("05:40")),
+    ]);
+    const header = (text: string) => within(screen.getByText(text).closest("article") as HTMLElement);
+    expect(header("hi").getByText("You")).toBeInTheDocument();
+    expect(header("are you there").queryByText("You")).toBeNull();
+    expect(header("ping").getByText("You")).toBeInTheDocument();
+    expect(header("hi").queryByText("Sent")).toBeNull();
+    expect(header("are you there").getByText("Sent")).toBeInTheDocument();
+    expect(header("ping").getByText("Sent")).toBeInTheDocument();
+    expect(header("yes").getByText("Client")).toBeInTheDocument();
+    expect(header("here").queryByText("Client")).toBeNull();
+  });
+
   it("replies to a message and shows the quote on the reply", async () => {
     await renderRoom([node("m1", "Can you share the logs?"), node("m2", "Here they are", { senderId: "dev", replyToId: "m1", sender: { name: "Dev", avatar: null } })]);
     expect(within(await article("Here they are")).getByRole("button", { name: /Can you share the logs\?/ })).toBeInTheDocument();

@@ -183,6 +183,7 @@ function SecretReveal({ messageId }: { messageId: string }) {
   );
 }
 
+const GROUP_MS = 2 * 60_000;
 const INLINE_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const CHAT_FILE_ERRORS: Record<string, string> = {
   FILE_TYPE_NOT_ALLOWED: "This file type can't be sent in chat.",
@@ -630,27 +631,30 @@ export function ChatRoom({
       >
         {hasOlderMessages && <div className="text-center"><Button type="button" size="sm" variant="ghost" disabled={isLoadingHistory} onClick={() => void loadOlderMessages()}><ChevronUp />{isLoadingHistory ? "Loading earlier messages…" : "Load earlier messages"}</Button></div>}
         {messages.length === 0 && <div className="flex min-h-[230px] flex-col items-center justify-center text-center"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-[hsl(var(--card))] text-[hsl(var(--foreground-muted))]"><CircleHelp className="h-5 w-5" /></span><p className="mt-3 text-sm font-medium">No messages yet</p><p className="mt-1 max-w-xs text-xs leading-5 text-[hsl(var(--foreground-muted))]">Agree on scope, share progress and hand over the work here.</p></div>}
-        {messages.map((message) => {
+        {messages.map((message, index) => {
           if (message.type === "SYSTEM") return (
             <p key={message.id} data-message-type="SYSTEM" className="truncate px-4 text-center text-[11px] leading-5 text-[color:var(--ink-3)]">
               <span>{message.content}</span> · <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
             </p>
           );
           const own = message.senderId === user.id;
+          const joins = (a?: DisplayMessage, b?: DisplayMessage) => Boolean(a && b && a.type !== "SYSTEM" && b.type !== "SYSTEM" && a.senderId === b.senderId && Date.parse(b.createdAt) - Date.parse(a.createdAt) <= GROUP_MS);
+          const first = !joins(messages[index - 1], message), last = !joins(message, messages[index + 1]);
           const parent = message.replyToId ? messages.find((item) => item.id === message.replyToId) ?? message.replyQuote : undefined;
           const actionable = !locked && !message.isDeleted;
           return (
-            <article key={message.id} id={`message-${message.id}`} data-message-type={message.type} className={`flex items-end gap-2.5 ${own ? "justify-end" : "justify-start"}`}>
-              {!own && <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--card))] text-[10px] font-semibold text-[hsl(var(--foreground-muted))] ring-1 ring-[hsl(var(--border))]">
+            <article key={message.id} id={`message-${message.id}`} data-message-type={message.type} className={`flex items-end gap-2.5 ${own ? "justify-end" : "justify-start"} ${first ? "" : "!mt-0.5"}`}>
+              {!own && !last && <span className="w-7 shrink-0" aria-hidden />}
+              {!own && last && <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--card))] text-[10px] font-semibold text-[hsl(var(--foreground-muted))] ring-1 ring-[hsl(var(--border))]">
                 {message.senderAvatar ? <Image src={message.senderAvatar} alt="" width={28} height={28} unoptimized className="h-full w-full object-cover" /> : initials(message.senderName || "Member")}
               </span>}
               <div className={`max-w-[min(84%,620px)] ${own ? "items-end" : "items-start"}`}>
-                <div className={`mb-1 flex items-center gap-2 px-1 text-[10px] text-[hsl(var(--foreground-muted))] ${own ? "justify-end" : "justify-start"}`}>
+                {first && <div className={`mb-1 flex items-center gap-2 px-1 text-[10px] text-[hsl(var(--foreground-muted))] ${own ? "justify-end" : "justify-start"}`}>
                   <span className="font-medium">{own ? "You" : message.senderName}</span>
                   <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
-                </div>
+                </div>}
                 {!message.isDeleted && message.replyToId && <button type="button" onClick={() => { if (!parent) { setError("The original message is no longer available."); return; } jumpPages.current = 0; setJumpTarget({ id: message.replyToId!, missing: "The original message is no longer available." }); }} className={`mb-1 block max-w-full truncate rounded-lg border-l-2 border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-2.5 py-1 text-left text-xs text-[hsl(var(--foreground-muted))] ${own ? "ml-auto" : ""}`}>{parent ? `${parent.senderId === user.id ? "You" : parent.senderName ?? "Member"}: ${snippet(parent)}` : "Original message"}</button>}
-                <div className="group flex items-center gap-1">
+                <div className={`group flex items-center gap-1 ${own ? "flex-row-reverse" : ""}`}>
                 <div className={`min-w-0 rounded-2xl px-3.5 py-2.5 ${message.isDeleted ? "border border-dashed border-[hsl(var(--border))] text-[hsl(var(--foreground-muted))]" : own ? "rounded-br-md bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]" : "rounded-bl-md border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))]"}`}>
                   {message.isDeleted ? <p className="text-sm italic leading-6">{own ? "You recalled a message" : `${message.senderName || "Member"} recalled a message`}</p> : message.type === "SECRET" ? <SecretReveal messageId={message.id} /> : <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>}
                   {!message.isDeleted && message.fileUrl && (message.fileMime && INLINE_IMAGE_TYPES.includes(message.fileMime) && !brokenImages.has(message.id)
@@ -674,7 +678,7 @@ export function ChatRoom({
                   {message.editedAt && <span>Edited</span>}
                 </div>}
                 {!own && message.attachmentId && <FileReport attachmentId={message.attachmentId} />}
-                {own && <p className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] text-[hsl(var(--foreground-subtle))]"><Check className="h-3 w-3" />Sent</p>}
+                {own && last && <p className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] text-[hsl(var(--foreground-subtle))]"><Check className="h-3 w-3" />Sent</p>}
               </div>
             </article>
           );

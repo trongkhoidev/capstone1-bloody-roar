@@ -347,6 +347,14 @@ it("stops after one automatic fix and lists why each scenario failed", async () 
   expect(analyses()).toHaveLength(2);
 });
 
+it("resumes measuring after a reload mid-run without asking AI to read the bounty again", async () => {
+  window.localStorage.setItem("br:testgen:i", JSON.stringify({ expected: "fee(100) should return 2.5", answers: [], session: "s1", analysis: { session: "s1", calls: [{ ...call, expected: "2.5", quote: "should return 2.5" }, zero], images: { count: 1, status: "READ" } } }));
+  mock();
+  await examples();
+  expect(request.mock.calls.some(([query]) => String(query).includes("EnqueueBugProbes"))).toBe(true);
+  expect(request.mock.calls.some(([query]) => String(query).includes("AnalyzeBugForTests"))).toBe(false);
+});
+
 it("keeps the result after a reload and tells the side panel what to do next", async () => {
   const hints: Array<string | null> = [];
   mock({ analysis: { session: "s1", calls: [], reason: "NEEDS_INFO", files: ["src/fee.ts"], images: { count: 0, status: "NONE" } } });
@@ -355,7 +363,7 @@ it("keeps the result after a reload and tells the side panel what to do next", a
   fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee should be right" } });
   fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
   expect(await screen.findByRole("heading", { name: "More reproduction details are needed" })).toBeVisible();
-  expect(hints).toContain("AI is reading your bounty and code. You can leave this page.");
+  expect(hints).toContain("AI is reading your bounty and code. Keep this page open.");
   expect(hints.at(-1)).toBe("AI could not run your code directly. Let AI write the tests, or add one manually.");
   view.unmount();
   render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={issue} />);

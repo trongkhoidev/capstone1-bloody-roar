@@ -115,7 +115,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     return () => clearInterval(timer);
   }, [phase]);
   useEffect(() => {
-    onStatus?.(phase === "analyzing" || phase === "measuring" || phase === "drafting" ? "AI is reading your bounty and code. You can leave this page."
+    onStatus?.(phase === "analyzing" || phase === "measuring" || phase === "drafting" ? "AI is reading your bounty and code. Keep this page open."
       : phase === "clarifying" ? "Answer AI's questions so it can write tests."
       : phase === "asking" || phase === "saving" ? "Confirm the expected results so AI can write tests."
       : phase === "legacy" ? "Check the brief AI drafted, then write tests."
@@ -153,14 +153,15 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
   };
   const fingerprint = (text: string, given: ClientAnswer[]) => JSON.stringify([text.trim(), given]);
 
-  const pass = async (signal: AbortSignal, text: string, given: ClientAnswer[], sessionId: string | null, options: { ignoreImages?: boolean; attempts?: Failure[]; repaired?: boolean }) => {
+  const pass = async (signal: AbortSignal, text: string, given: ClientAnswer[], sessionId: string | null, options: { ignoreImages?: boolean; attempts?: Failure[]; repaired?: boolean; analysis?: Analysis }) => {
     setPhase("analyzing"); setRecovering(false); setAnalysis(null); setOutcome(null); setStartedAt(Date.now());
-    const result = JSON.parse((await graphqlRequest<{ analyzeBugForTests: string }>(ANALYZE, {
+    const result = options.analysis ?? JSON.parse((await graphqlRequest<{ analyzeBugForTests: string }>(ANALYZE, {
       issueId, expectedResult: text, ignoreImages: options.ignoreImages ?? false, session: sessionId, criterion: focus?.index ?? null,
       answers: given.length ? JSON.stringify(given) : null, attempts: options.attempts?.length ? JSON.stringify(options.attempts) : null,
     }, signal)).analyzeBugForTests) as Analysis;
     if (signal.aborted) return;
     const next = result.session ?? sessionId;
+    if (!focus) window.localStorage.setItem(storageKey(issueId), JSON.stringify({ expected: text, answers: given, session: next, analysis: result }));
     setSession(next);
     setAnalysis(result);
     const stuck = (reason: string, failures: Failure[] = []) => {
@@ -205,6 +206,13 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     autoPending.current = key;
     start.current();
   }, [autoStart, issueId, focus, recoveryId, legacyNeedsInfo, stored, legacy]);
+  const resume = useRef((saved: { expected: string; answers?: ClientAnswer[]; session?: string; analysis: Analysis }) => void saved);
+  resume.current = (saved) => void work((signal) => pass(signal, saved.expected, saved.answers ?? [], saved.session ?? null, { analysis: saved.analysis }));
+  useEffect(() => {
+    if (focus || recoveryId) return;
+    const saved = JSON.parse(window.localStorage.getItem(storageKey(issueId)) ?? "null") as { expected: string; answers?: ClientAnswer[]; session?: string; analysis?: Analysis; outcome?: Outcome } | null;
+    if (saved?.analysis && !saved.outcome) resume.current({ ...saved, analysis: saved.analysis });
+  }, [issueId, focus, recoveryId]);
   const answerClarify = (pairs: ClientAnswer[]) => {
     const given = [...answers, ...pairs].slice(-9);
     setAnswers(given);
@@ -269,7 +277,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       await onConfirmed();
     });
   };
-  const cancel = () => { controller.current?.abort(); setPhase("idle"); };
+  const cancel = () => { controller.current?.abort(); if (!focus) window.localStorage.removeItem(storageKey(issueId)); setPhase("idle"); };
   const elapsed = startedAt && now >= startedAt ? Math.floor((now - startedAt) / 1000) : 0;
 
   if (phase === "analyzing" || phase === "measuring" || phase === "drafting") {
@@ -287,7 +295,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     return <div className="space-y-4" role="status" aria-live="polite">
       <div>
         <h3 className="text-[15px] font-semibold">{phase === "drafting" ? "AI is drafting a brief" : "AI is reading your bounty and code"}</h3>
-        <p className="text-sm text-[var(--ink-2)]">{round ? `${round}. ` : ""}Running for <span className="mono">{elapsed}s</span>. You can leave this page and come back.</p>
+        <p className="text-sm text-[var(--ink-2)]">{round ? `${round}. ` : ""}Running for <span className="mono">{elapsed}s</span>. Keep this page open until it finishes.</p>
       </div>
       <ul className="space-y-2.5">{rows.map(([label, detail], i) => {
         const done = at >= 0 && i < at;

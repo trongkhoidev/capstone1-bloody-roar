@@ -8,7 +8,7 @@ import { graphqlRequest, GraphQLRequestError } from "@/lib/graphql-client";
 import { baseVerified } from "@bloody-roar/shared/test-verdict";
 import { Button } from "@/components/ui/button";
 import type { StoredBugBrief } from "@bloody-roar/shared/testgen";
-import { targetFiles, targetLabel } from "@bloody-roar/shared/testgen/target";
+import { MAX_EXAMPLES, targetFiles, targetLabel } from "@bloody-roar/shared/testgen/target";
 import { ExpectedResultStep, type IssueSummary, type NeedsInfo } from "./automated-checks";
 import { acceptanceCriteria } from "@bloody-roar/shared/testgen/focus";
 import { readGenerationJson, TestGenerationProgress, type TestGenRun } from "./test-generation-progress";
@@ -89,6 +89,8 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
   const [savedBrief, setSavedBrief] = useState<StoredBugBrief | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
+  const manualForm = useRef<HTMLDetailsElement>(null);
+  useEffect(() => { if (manualOpen) manualForm.current?.scrollIntoView?.({ behavior: "smooth", block: "center" }); }, [manualOpen]);
   const [editingChecks, setEditingChecks] = useState(false);
   const [focus, setFocus] = useState<{ index: number; text: string } | null>(null);
   const [unchecked, setUnchecked] = useState<Record<string, boolean>>({});
@@ -335,7 +337,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
     const tests = testCases.filter((c) => c.criterionRef && ids.has(c.criterionRef) && (c.isApproved || drafts.includes(c)));
     return { index: i + 1, text, tests };
   });
-  const canExtendBrief = savedBrief && "version" in savedBrief && savedBrief.examples.length < 5;
+  const canExtendBrief = savedBrief && "version" in savedBrief && savedBrief.examples.length < MAX_EXAMPLES;
   const addForCriterion = ({ index, text }: { index: number; text: string }) => {
     if (canExtendBrief) {
       setFocus({ index, text });
@@ -478,7 +480,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         : <p role="status" className="mt-3 text-sm text-[var(--ink-3)]">Loading verified tests…</p>)}
       {!hideCriteria && showList && <>
 
-      {owner && issueStatus === "OPEN" && (!verifiedFlow ? category !== "BUG_FIX" : manualOpen) && <details className="group mt-4 rounded-lg border border-[hsl(var(--border))]" open={verifiedFlow}>
+      {owner && issueStatus === "OPEN" && (!verifiedFlow ? category !== "BUG_FIX" : manualOpen) && <details ref={manualForm} className="group mt-4 rounded-lg border border-[hsl(var(--border))]" open={verifiedFlow}>
         <summary className="cursor-pointer select-none px-3.5 py-2.5 text-sm font-medium">+ Add a criterion</summary>
         <form className="space-y-3 border-t border-[hsl(var(--border))] p-3.5" onSubmit={(event) => { event.preventDefault(); void create(); }}>
           <label className="block text-xs font-medium">Title<input className={`${fieldClass} mt-1`} aria-label="New criterion title" placeholder="e.g. Wallet connects on mobile" required minLength={4} maxLength={160} value={manual.title} onChange={(event) => setManual({ ...manual, title: event.target.value })} /></label>

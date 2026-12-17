@@ -281,6 +281,28 @@ describe("verified bug test generation", () => {
     }
   });
 
+  it("lets a seven-example brief add tests and scrolls to the manual form once the brief is full", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const guided = (count: number) => ({ version: 2, kind: "BUG", description: "Fee rounds down", examples: Array.from({ length: count }, (_, i) => ({ id: `EX-${i + 1}`, kind: "bug", criterion: 1, call: { file: "src/fee.ts", export: "fee", args: [String(100 + i)] }, probeId: `p${i}`, actualSource: "probe", actual: "2", expected: "2.5" })) });
+    const open = (count: number) => {
+      request.mockImplementation(async (query: string) => {
+        if (query.includes("TaskTestCases")) return { testCases: [{ ...criterion, isApproved: true }] };
+        if (query.includes("IssueBrief")) return { issueBrief: JSON.stringify(guided(count)) };
+        if (query.includes("LatestTestGeneration")) return { testGenRun: null };
+        return {};
+      });
+      return render(<TestCasePanel issueId={`full-${count}`} owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={{ description: "Acceptance criteria:\n- Fee is 2.5\n- VIP pays the minimum", imageCount: 0, skills: [] }} />);
+    };
+    const seven = open(7);
+    expect(await screen.findByRole("button", { name: "Add tests" })).toBeInTheDocument();
+    seven.unmount();
+    open(8);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a test manually" }));
+    expect(await screen.findByLabelText("New criterion title")).toBeVisible();
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+  });
+
   it("allows generation from a confirmed guided brief", async () => {
     const guided = { version: 2, kind: "BUG", description: "Fee rounds down", examples: [{ id: "EX-1", kind: "bug", call: { file: "src/fee.ts", export: "fee", args: ["100"] }, probeId: "p1", actualSource: "probe", actual: "2", expected: "2.5" }] };
     request.mockImplementation(async (query: string) => {

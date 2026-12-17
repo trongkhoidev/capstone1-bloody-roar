@@ -136,7 +136,7 @@ export function CoveragePlanCard({ view, busy, onConfirm, onGenerate, onAdd }: {
       })}
     </div>}
     {clientGaps.map((gap, i) => <p key={i}>{gap.text}</p>)}
-    {!!report.measuredBlockers?.length && <p role="status">Measurement needs your answer for {report.measuredBlockers.join(", ")}. Confirm changed types in the bug brief.</p>}
+    {!!report.measuredBlockers?.length && <p role="status">{vietnamese ? `Cần bạn xem lại kết quả đo của ${report.measuredBlockers.join(", ")} ở khung vàng phía trên.` : `Check the measured result for ${report.measuredBlockers.join(", ")} in the yellow box above.`}</p>}
     {conflicts.length > 0 && <p role="status" className="text-[var(--warn)]">{conflicts.map(item => item.id).join(", ")} disagree with another result. Fix the brief, then generate again.</p>}
     {report.notRun > 0 && onGenerate && <Button type="button" size="sm" disabled={disabled} onClick={onGenerate}>
       {vietnamese ? `Tạo ${report.notRun} test còn lại` : `Generate the ${report.notRun} case${report.notRun === 1 ? "" : "s"} still waiting`}

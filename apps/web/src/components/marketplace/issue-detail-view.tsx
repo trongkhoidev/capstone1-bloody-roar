@@ -436,12 +436,12 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
   const isDeveloper = Boolean(user && issue?.developerId === user.id);
   const isAdmin = user?.role === "ADMIN";
-  const canChat = Boolean(user && (isClient || isDeveloper || (isAdmin && issue?.status === "DISPUTED")));
+  const canAccessWorkroom = Boolean(user && (isClient || isDeveloper || (isAdmin && issue?.status === "DISPUTED")));
 
   // Unread badge on the Bounty Chat tab: the server count is the only source; refetch it on each realtime message from the other side.
   const [chatUnread, setChatUnread] = useState(0);
   const chatTabOpen = activeTab === "chat";
-  const chatEnabled = canChat && Boolean(issue?.developerId);
+  const chatEnabled = canAccessWorkroom && Boolean(issue?.developerId);
   const viewerId = user?.id;
   useEffect(() => {
     if (!chatEnabled) return;
@@ -906,10 +906,22 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
           )}
 
           {/* Tabs */}
-          <div className="tabs" role="tablist">
+          <div className="tabs flex-wrap" role="tablist" tabIndex={-1} aria-label="Bounty details" onKeyDown={(event) => {
+            const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+            const current = tabs.indexOf(event.target as HTMLButtonElement);
+            const index = { ArrowRight: current + 1, ArrowLeft: current - 1, Home: 0, End: tabs.length - 1 }[event.key];
+            if (index === undefined) return;
+            event.preventDefault();
+            const next = tabs[(index + tabs.length) % tabs.length];
+            next?.focus();
+            next?.click();
+          }}>
             <button
               type="button"
               role="tab"
+              id="workroom-overview-tab"
+              aria-controls="workroom-panel"
+              tabIndex={activeTab === "overview" ? 0 : -1}
               aria-selected={activeTab === "overview"}
               className={activeTab === "overview" ? "on" : ""}
               onClick={() => openTab("overview")}
@@ -920,16 +932,21 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               type="button"
               role="tab"
               id="workroom-delivery-tab"
+              aria-controls="workroom-panel"
+              tabIndex={activeTab === "delivery" ? 0 : -1}
               aria-selected={activeTab === "delivery"}
               className={activeTab === "delivery" ? "on" : ""}
               onClick={() => openTab("delivery")}
             ><Package aria-hidden="true" />
               Delivery &amp; Submissions {submissions.length > 0 && <span className="mono">({submissions.length})</span>}
             </button>
-            {canChat && (
+            {canAccessWorkroom && (
               <button
                 type="button"
                 role="tab"
+                id="workroom-chat-tab"
+                aria-controls="workroom-panel"
+                tabIndex={activeTab === "chat" ? 0 : -1}
                 aria-selected={activeTab === "chat"}
                 className={activeTab === "chat" ? "on" : ""}
                 onClick={() => openTab("chat")}
@@ -943,6 +960,9 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
             <button
               type="button"
               role="tab"
+              id="workroom-escrow-tab"
+              aria-controls="workroom-panel"
+              tabIndex={activeTab === "escrow" ? 0 : -1}
               aria-selected={activeTab === "escrow"}
               className={activeTab === "escrow" ? "on" : ""}
               onClick={() => openTab("escrow")}
@@ -957,7 +977,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
           {/* Main 2-column Grid */}
           <div className="cols">
             {/* Left Content Area */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
+            <div role="tabpanel" id="workroom-panel" aria-labelledby={`workroom-${activeTab}-tab`} style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
               {/* TAB 1: OVERVIEW */}
               {activeTab === "overview" && (
                 <>
@@ -1161,7 +1181,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           {requiresTests && <DeliveryStep n={2} title="Automated checks" state={!draftId ? "locked" : testsPassed ? "done" : "current"} open={Boolean(draftId)} summary="Save your changes to run the approved tests on them.">
                             {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun autoRun onPassed={setTestsPassed} />}
                           </DeliveryStep>}
-                          {requiresTests && <DeliveryStep n={3} title="Acceptance report" state={testsPassed ? "current" : "locked"} badge={testsPassed ? "Advisory" : undefined} open={Boolean(draftId) && testsPassed} summary="After every check passes, an AI review compares your patch with the acceptance criteria and the repo's conventions.">
+                          {requiresTests && <DeliveryStep n={3} title="AI review" state={testsPassed ? "current" : "locked"} badge={testsPassed ? "Advisory" : undefined} open={Boolean(draftId) && testsPassed} summary="After every check passes, an AI review compares your patch with the acceptance criteria and the repo's conventions.">
                             {draftId && <AcceptanceReport key={`report:${draftId}:${draftSaves}`} submissionId={draftId} followDraft title={false} />}
                           </DeliveryStep>}
                           <DeliveryStep n={requiresTests ? 4 : 2} title="Prepare and sign" state={readyToSign ? "current" : "locked"} open summary={null}>
@@ -1189,7 +1209,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   )}
 
                   {/* Submissions list */}
-                  <DeliveriesPanel
+                  {!canAccessWorkroom ? <p className="card p-4">You don’t have access to these submissions.</p> : <DeliveriesPanel
                     issueId={issueId}
                     submissions={submissions}
                     requiresTests={requiresTests}
@@ -1207,7 +1227,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       onRequestChanges: (sub) => void reviewDelivery(sub.id, false),
                       onRelease: setReleaseTarget,
                     } : null}
-                  />
+                  />}
                   {releaseTarget?.deliveryHash && (
                     <ReleaseDialog
                       key={`${issueId}:${releaseTarget.id}:${releaseTarget.deliveryHash}`}
@@ -1254,7 +1274,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   </form>
                 </section>
               )}
-              {activeTab === "chat" && canChat && issue.developerId && (
+              {activeTab === "chat" && canAccessWorkroom && issue.developerId && (
                 <section className="card">
                   <div className="card-h">
                     <h2>Bounty Room</h2>
@@ -1282,7 +1302,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                 </section>
               )}
 
-              {activeTab === "chat" && canChat && !issue.developerId && (
+              {activeTab === "chat" && canAccessWorkroom && !issue.developerId && (
                 <section className="card">
                   <div className="card-h"><h2>Bounty Room</h2></div>
                   <div className="card-b" style={{ color: "var(--ink-2)" }}>
@@ -1455,7 +1475,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     </>
                   )}
 
-                  {canChat && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canDispute && actionOf("raiseDispute") && (
+                  {canAccessWorkroom && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canDispute && actionOf("raiseDispute") && (
                     <button
                       type="button"
                       className="btn btn-o btn-sm"

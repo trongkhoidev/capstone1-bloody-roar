@@ -13,7 +13,7 @@ export function DeliveryStep({ n, title, state, summary, open, onOpen, badge, ch
       <span className={`mono grid size-6 shrink-0 place-items-center rounded-full border text-xs font-semibold ${state === "done" ? "border-[var(--ok)] bg-[var(--ok)] text-[var(--surface)]" : state === "current" ? "border-[var(--cta)] bg-[var(--cta)] text-[var(--cta-ink)]" : "border-[var(--line-2)] text-[var(--ink-3)]"}`} aria-hidden="true">
         {state === "done" ? <Check size={13} /> : state === "locked" ? <Lock size={11} /> : n}
       </span>
-      <h3 className={`text-[14px] font-semibold ${state === "locked" ? "text-[var(--ink-3)]" : ""}`}>{title}</h3>
+      <h3 className={`text-[18px] font-semibold ${state === "locked" ? "text-[var(--ink-3)]" : ""}`}>{title}</h3>
       <span className={`badge ${BADGES[state][1]}`}>{badge ?? BADGES[state][0]}</span>
       {!open && onOpen && <button type="button" className="btn btn-o btn-sm ml-auto" onClick={onOpen}>Edit</button>}
     </div>

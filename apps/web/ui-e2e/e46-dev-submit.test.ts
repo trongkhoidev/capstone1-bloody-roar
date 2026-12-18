@@ -76,7 +76,12 @@ test.skipIf(!process.env.DOCKER_TESTS)("E46: the developer uploads a patch, runs
   await expect(prepare).toBeEnabled({ timeout: 60_000 });
   await expect(checks.getByText("checks passed", { exact: true })).toBeVisible();
   await expect(developer.getByRole("region", { name: "1. Your changes" })).toContainText("draft saved");
-  await expect(developer.getByRole("region", { name: "3. Acceptance report" })).toBeVisible();
+  const review = developer.getByRole("region", { name: "3. AI review" });
+  await expect(review.getByRole("heading", { name: "Code quality" })).toBeVisible();
+  for (const area of ["Repo conventions", "Scope and paths", "Code review", "Security", "Tests"]) {
+    await expect(review.getByText(area, { exact: true })).toBeVisible();
+  }
+  await expect(review.getByText(/^Checked with biome /)).toBeVisible();
   await developer.screenshot({ path: shot("passed"), fullPage: true });
   await prepare.click();
   await developer.getByRole("button", { name: "Submit for review" }).click();
@@ -87,6 +92,7 @@ test.skipIf(!process.env.DOCKER_TESTS)("E46: the developer uploads a patch, runs
   await client.goto(issueUrl, { waitUntil: "domcontentloaded" });
   const deliveries = client.getByRole("region", { name: "Deliveries" });
   await expect(deliveries.getByText(summary, { exact: true })).toBeVisible();
+  await expect(deliveries.getByRole("heading", { name: "Code quality" })).toBeVisible();
   const notes = "Vui lòng thêm kiểm tra cho số âm và ghi chú cách chạy lại.";
   await deliveries.getByRole("textbox", { name: "Review notes" }).fill(notes);
   await deliveries.getByRole("button", { name: "Request changes" }).click();

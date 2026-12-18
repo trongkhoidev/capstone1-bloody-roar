@@ -142,7 +142,7 @@ describe("client review of deliveries (US-38)", () => {
   it("requires the client to check every approved criterion even when AI marks them all met", async () => {
     loadCriteria = async () => ({ testCases: [...approvedCases, draftCase] });
     await openDeliveries();
-    const report = within(screen.getAllByRole("region", { name: "Acceptance report" })[0]!);
+    const report = within(screen.getAllByRole("region", { name: "AI review" })[0]!);
     expect(report.getAllByText("Met")).toHaveLength(2);
     await act(async () => { fireEvent.click(releaseButton()); });
     const dialog = within(screen.getByRole("dialog", { name: "Release payment" }));

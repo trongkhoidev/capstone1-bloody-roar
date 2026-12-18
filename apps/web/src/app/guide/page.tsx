@@ -193,7 +193,7 @@ export default async function GuidePage() {
           <Walk figure={<SubmitFigure />} items={[
             ["Your changes", <>Write a summary. When the bounty has tests, a .patch or .diff file is required and the PR link is optional. Press {ui("Save and run tests")}.</>],
             ["Automated checks", <>Watch the run move through its steps until {ui("All checks passed")}. If the patch does not apply, the panel lists the paths it could not find. Skipped when there are no tests.</>],
-            ["Acceptance report", <>An advisory AI review of each acceptance criterion plus code quality: repo conventions, scope and paths, code review, and tests and security.</>],
+            ["AI review", <>An advisory AI review of each acceptance criterion plus code quality: repo conventions, scope and paths, code review, security, tests and lint.</>],
             ["Prepare and sign", <>{ui("Prepare submission")} freezes the delivery, then {ui("Submit for review")} records it on-chain and starts the 7-day review.</>],
           ]} />
           <Note warn>A signed delivery cannot change. Submit a new version instead.</Note>

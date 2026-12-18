@@ -248,7 +248,7 @@ export function SubmitFigure() {
       <div className="card" style={{ minWidth: 0 }}>
         <div className="card-h"><h2>Submit your delivery</h2><span className="badge b-prog" style={{ marginLeft: "auto" }}>Awaiting submission</span></div>
         <div className="card-b">
-          <Stepper labels={["Your changes", "Automated checks", "Acceptance report", "Prepare and sign"]} on={2} />
+          <Stepper labels={["Your changes", "Automated checks", "AI review", "Prepare and sign"]} on={2} />
           <Spot n={1} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <Field label="Summary of changes" value={"Fixed the reading band table in calculateBand().\nRun `bun test` to verify."} tall />
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>

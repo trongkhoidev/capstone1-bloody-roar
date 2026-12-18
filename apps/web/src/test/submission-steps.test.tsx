@@ -32,6 +32,7 @@ let intentStatus: string;
 let noExecutableTests: boolean;
 
 beforeEach(() => {
+  session.user.id = "developer";
   drafts = 0;
   expiresAt = prepared.expiresAt;
   intentStatus = "SUBMITTED";
@@ -58,10 +59,32 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); window.history.replaceState(null, "", "/"); });
 
-async function openDelivery() {
+async function showDelivery() {
   await act(async () => { render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><IssueDetailView issueId="issue" /></QueryClientProvider>); });
   await screen.findByText("Fix addition");
   await act(async () => { fireEvent.click(screen.getByRole("tab", { name: /delivery/i })); });
+}
+
+it("explains private deliveries without showing visitors a false zero", async () => {
+  session.user.id = "visitor";
+  await showDelivery();
+  expect(screen.getByText("You don’t have access to these submissions.")).toBeInTheDocument();
+  expect(screen.queryByText("0 total")).toBeNull();
+});
+
+it("moves between workroom tabs by keyboard", async () => {
+  await showDelivery();
+  const delivery = screen.getByRole("tab", { name: /delivery/i });
+  delivery.focus();
+  fireEvent.keyDown(delivery, { key: "ArrowRight" });
+  const chat = screen.getByRole("tab", { name: "Bounty Chat" });
+  expect(chat).toHaveFocus();
+  expect(chat).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Bounty Chat");
+});
+
+async function openDelivery() {
+  await showDelivery();
   const form = screen.getByRole("form", { name: "Submit your delivery" });
   fireEvent.change(within(form).getByLabelText("Summary of changes"), { target: { value: "Fixed the sum." } });
   return form;
@@ -91,7 +114,8 @@ describe("developer submission steps (US-39)", () => {
     const upload = within(form).getByLabelText(/Upload files/);
     expect(upload).toHaveAttribute("type", "file");
     expect(upload).toHaveAttribute("multiple");
-    expect(within(form).getAllByRole("region").map((step) => step.getAttribute("aria-label"))).toEqual(["1. Your changes", "2. Automated checks", "3. Acceptance report", "4. Prepare and sign"]);
+    expect(within(form).getByRole("heading", { name: "AI review" })).toHaveClass("text-[18px]");
+    expect(within(form).getAllByRole("region").map((step) => step.getAttribute("aria-label"))).toEqual(["1. Your changes", "2. Automated checks", "3. AI review", "4. Prepare and sign"]);
     expect(within(form).getByRole("region", { name: "2. Automated checks" })).toHaveTextContent("Locked");
     const prepare = within(form).getByRole("button", { name: "Prepare submission" });
     expect(prepare).toBeDisabled();
@@ -109,6 +133,8 @@ describe("developer submission steps (US-39)", () => {
     await pick(new File(["new"], "correct.patch"), new File(["n"], "notes.txt"));
     const list = within(form).getByRole("list", { name: "Attached files" });
     expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([expect.stringContaining("notes.txt"), expect.stringContaining("correct.patch")]);
+    expect(within(form).getByText("Pull request URL (optional)")).toBeInTheDocument();
+    expect(within(list).getByText("Used to run tests")).toBeInTheDocument();
     expect(upload.mock.calls.filter(([file]) => (file as File).name === "notes.txt")).toHaveLength(1);
     const deleted = () => request.mock.calls.filter(([query]) => String(query).includes("DeleteDeliveryFile")).map(([, variables]) => variables);
     expect(deleted()).toEqual([{ id: "att-wrong.patch" }]);

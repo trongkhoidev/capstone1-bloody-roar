@@ -75,9 +75,9 @@ export const DisputeRef = builder.prismaObject("Dispute", {
       resolve: (dispute, _args, ctx) =>
         ctx.user?.role !== "ADMIN" || dispute.aiReport == null ? null : JSON.stringify(dispute.aiReport),
     }),
-    aiConfidenceScore: t.exposeFloat("aiConfidenceScore", { nullable: true }),
+    aiConfidenceScore: t.float({ nullable: true, resolve: (d, _, ctx) => ctx.user?.role === "ADMIN" ? d.aiConfidenceScore : null }),
     aiStatus: t.exposeString("aiStatus", { nullable: true }),
-    suggestedClientBps: t.exposeInt("suggestedClientBps", { nullable: true }),
+    suggestedClientBps: t.int({ nullable: true, resolve: (d, _, ctx) => ctx.user?.role === "ADMIN" ? d.suggestedClientBps : null }),
     proposedClientBps: t.exposeInt("proposedClientBps", { nullable: true }),
     finalClientBps: t.exposeInt("finalClientBps", { nullable: true }),
     proposedAt: t.string({
@@ -174,7 +174,7 @@ builder.mutationField("analyzeDispute", (t) =>
       const staleBefore = new Date(Date.now() - 10 * 60_000);
       const queued = await ctx.db.dispute.updateMany({
         where: {
-          id: dispute.id,
+          id: dispute.id, status: { not: "RESOLVED" },
           OR: [
             { aiStatus: null }, { aiStatus: { not: "ANALYZING" } },
             { aiStartedAt: null }, { aiStartedAt: { lte: staleBefore } },

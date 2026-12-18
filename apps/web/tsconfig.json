@@ -41,7 +41,8 @@
     ".next-dev/types/**/*.ts",
     "server.ts",
     ".next-e2e/types/**/*.ts",
-    ".next-demo/types/**/*.ts"
+    ".next-demo/types/**/*.ts",
+    ".next-layout/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

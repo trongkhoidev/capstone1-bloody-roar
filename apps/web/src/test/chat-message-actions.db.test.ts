@@ -76,6 +76,36 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("chat message actions", () => {
     expect((await run(INBOX, developer)).data?.myConversations).toContainEqual({ id: conversationId, lastMessage: { id: fresh } });
   });
 
+  it("keeps a recalled message's text for admins in a dispute and hides it from everyone else", async () => {
+    const admin = await prisma.user.create({ data: { walletAddress: address(), role: "ADMIN" } });
+    const disputed = await prisma.issue.create({ data: { title: "Recall evidence", description: "Recall evidence fixture", category: "BUG_FIX", clientId: client.id, developerId: developer.id, status: "IN_PROGRESS", tokenId, bountyAmount: "100" } });
+    const room = (await prisma.$transaction((tx) => ensureWorkConversation(tx, disputed))).id;
+    const post = async (data: { content: string; type?: "TEXT" | "SECRET"; replyToId?: string }, at: number) =>
+      (await prisma.message.create({ data: { conversationId: room, issueId: disputed.id, senderId: developer.id, createdAt: new Date(Date.now() + at), ...data } })).id;
+    const text = await post({ content: "I never agreed to a 50% split" }, 0);
+    const secret = await post({ content: "v1.sealed.secret.blob", type: "SECRET" }, 1);
+    const reply = await post({ content: "see above", replyToId: text }, 2);
+    for (const id of [text, secret]) expect((await run(RECALL, developer, id)).data).toEqual({ deleteMessage: true });
+    expect((await prisma.message.findUniqueOrThrow({ where: { id: text } })).content).toBe("I never agreed to a 50% split");
+
+    const ROOM = `query($id: ID!) { messages(conversationId: $id) { edges { node { id content recalledContent replyTo { content } } } } }`;
+    type Node = { id: string; content: string; recalledContent: string | null; replyTo: { content: string } | null };
+    const read = async (user: typeof client) => new Map(((await run(ROOM, user, room)).data?.messages as { edges: Array<{ node: Node }> }).edges.map(({ node }) => [node.id, node]));
+    for (const user of [client, developer]) {
+      const seen = await read(user);
+      expect(seen.get(text)).toMatchObject({ content: "", recalledContent: null });
+      expect(seen.get(reply)?.replyTo).toEqual({ content: "" });
+    }
+    expect((await run(ROOM, admin, room)).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+
+    await prisma.issue.update({ where: { id: disputed.id }, data: { status: "DISPUTED" } });
+    const audit = await read(admin);
+    expect(audit.get(text)).toMatchObject({ content: "", recalledContent: "I never agreed to a 50% split" });
+    expect(audit.get(secret)).toMatchObject({ content: "", recalledContent: null });
+    await prisma.issue.delete({ where: { id: disputed.id } });
+    await prisma.user.delete({ where: { id: admin.id } });
+  });
+
   it("removes a recalled message's text from the recipient's notification", async () => {
     const { message } = await saveConversationMessage(prisma, developer, { conversationId, issueId: issue.id, type: "TEXT", content: "withdraw this note" });
     await run(RECALL, developer, message.id);

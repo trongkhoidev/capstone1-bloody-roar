@@ -246,7 +246,7 @@ export const sourceSnapshotJob: Job = {
       if (!saved.count) await rm(storagePath, { force: true });
       else if (accepted) {
         log?.info?.({ ...timing, processingMs: now().getTime() - started, scanMs: securityReport.scanMs, endToEndMs: now().getTime() - snapshot.requestedAt.getTime() }, "Source snapshot ready");
-        if (config.testRunnerEnabled && detected.framework) void prepareDependencies({ onSecurityReport: observeSourceSecurity(db, { ...snapshot, storagePath, sha256, securityReport }), snapshotPath: storagePath, framework: detected.framework, cacheDir: dependencyCacheDir(config.snapshotDir, sha256, detected.framework) }).catch(() => {
+        if (config.testRunnerEnabled && detected.framework) void prepareDependencies({ scanOwner: snapshot.issue.clientId, onSecurityReport: observeSourceSecurity(db, { ...snapshot, storagePath, sha256, securityReport }), snapshotPath: storagePath, framework: detected.framework, cacheDir: dependencyCacheDir(config.snapshotDir, sha256, detected.framework) }).catch(() => {
         log?.warn({ issueId: snapshot.issueId }, "Snapshot dependency cache preparation failed");
         });
       }

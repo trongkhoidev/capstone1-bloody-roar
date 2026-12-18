@@ -43,6 +43,27 @@ test("accepts a scenario built only from imported names and refuses one that rea
   expect(refused({ imports: [replay.imports[0]!, { file: "python:datetime", names: ["datetime"] }] })).toThrow("IMPORT_PATH");
 });
 
+test("builds an in-memory PCM probe for an injected transcription model", () => {
+  const file = "app/integrations/stt/local.py";
+  const scenario = {
+    title: "One second PCM decode budget",
+    imports: [{ file, names: ["LocalWhisperService"] }],
+    body: `import struct
+from types import SimpleNamespace
+class Recorder:
+    def transcribe(self, stream, **kwargs):
+        self.options = kwargs
+        return [], SimpleNamespace(duration=1)
+model = Recorder()
+pcm = bytes(16000)
+header = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(pcm), b"WAVE", b"fmt ", 16, 1, 1, 8000, 16000, 2, 16, b"data", len(pcm))
+await LocalWhisperService(model=model).transcribe(header + pcm)
+return model.options.get("max_new_tokens")`,
+  };
+  const probe = canonicalScenario(scenario, "PYTEST", [{ path: file }]);
+  expect(callHarness(probe, "PYTEST", [{ path: file }]).imports).toContain('importlib.import_module("struct")');
+});
+
 test("moves the standard-library imports of a Python scenario body into imports and still refuses other modules", () => {
   const py = [{ path: "src/account.py" }];
   const base = { title: "Python scenario", imports: [{ file: "src/account.py", names: ["rebuild"] }] };
@@ -53,6 +74,8 @@ test("moves the standard-library imports of a Python scenario body into imports 
   expect(canonicalScenario({ ...base, body: "import io, wave\nimport struct\nreturn rebuild(io.BytesIO())" }, "PYTEST", py).imports.slice(1)).toEqual([{ file: "python-module:io", names: ["io"] }, { file: "python-module:wave", names: ["wave"] }, { file: "python-module:struct", names: ["struct"] }]);
   for (const module of ["copy", "heapq", "bisect", "statistics"]) expect(canonicalScenario({ ...base, body: `import ${module}\nreturn 1` }, "PYTEST", py).imports.at(-1)).toEqual({ file: `python-module:${module}`, names: [module] });
   const refused = (body: string) => () => canonicalScenario({ ...base, body }, "PYTEST", py);
+  expect(refused("import types\nreturn 1")).toThrow("SCENARIO_BODY");
+  expect(refused("from types import CodeType\nreturn 1")).toThrow("SCENARIO_BODY");
   expect(refused("import os\nreturn 1")).toThrow("SCENARIO_BODY");
   expect(refused("import io, os\nreturn 1")).toThrow("SCENARIO_BODY");
   expect(refused("from os import path\nreturn 1")).toThrow("SCENARIO_BODY");

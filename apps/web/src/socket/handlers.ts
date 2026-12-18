@@ -336,7 +336,7 @@ export async function broadcastConversationMessage(io: Server<ClientToServerEven
   const parent = result.message.replyToId ? await prisma.message.findFirst({ where: { id: result.message.replyToId, conversationId: room.id }, include: { sender: true } }) : null;
   if (!parent) io.to(`conv:${room.id}`).except([...hidden].map((id) => `user:${id}`)).emit("message:new", payload);
   else {
-    const replyQuote = { senderId: parent.senderId, senderName: parent.sender.name, content: parent.isDeleted ? "" : visibleContent(parent), type: parent.type, isDeleted: parent.isDeleted };
+    const replyQuote = { senderId: parent.senderId, senderName: parent.sender.name, content: visibleContent(parent), type: parent.type, isDeleted: parent.isDeleted };
     const cleared = clearedBefore(parent.createdAt);
     for (const socket of await io.in(`conv:${room.id}`).fetchSockets()) {
       if (!hidden.has(socket.data.user?.id)) socket.emit("message:new", cleared.has(socket.data.user?.id) ? payload : { ...payload, replyQuote });

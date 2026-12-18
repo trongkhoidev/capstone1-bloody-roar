@@ -6,7 +6,7 @@ import { TestRunPanel } from "../components/issues/test-run-panel";
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 
-type Run = { id: string; kind: string; status: string; phase?: string; results: string | null; flags: string[]; log: string | null; createdAt: string; startedAt?: string | null; finishedAt?: string | null };
+type Run = { id: string; kind: string; status: string; progress?: string; results: string | null; flags: string[]; log: string | null; createdAt: string; finishedAt?: string | null };
 let runs: Run[];
 const baseCases = [{ id: "case-1", title: "Withdraw blocks re-entry", isApproved: true, expectBaseFail: true, testCode: "t" }, { id: "case-2", title: "Normal withdraw empties the balance", isApproved: true, expectBaseFail: false, testCode: "t" }];
 let cases: typeof baseCases;
@@ -15,8 +15,8 @@ const run = (status: string, results: Array<{ testCaseId: string; status: string
 });
 const runQueries = () => request.mock.calls.filter(([query]) => String(query).includes("query Runs")).length;
 
-async function show() {
-  await act(async () => { render(<TestRunPanel issueId="issue" submissionId="draft" canRun />); });
+async function show(props: { canRun?: boolean; onPassed?: (passed: boolean) => void } = { canRun: true }) {
+  await act(async () => { render(<TestRunPanel issueId="issue" submissionId="draft" {...props} />); });
 }
 
 beforeEach(() => {
@@ -44,6 +44,24 @@ describe("TestRunPanel (US-39)", () => {
     expect(screen.queryByText(/SUBMISSION/)).toBeNull();
   });
 
+  it("shows partial results without unlocking the draft", async () => {
+    const onPassed = vi.fn();
+    const progress = JSON.stringify({ phase: "Running tests", cases: [
+      { testCaseId: "case-1", status: "passed" }, { testCaseId: "case-2", status: "running" },
+    ] });
+    runs = [Object.assign(run("RUNNING"), { progress })];
+    await show({ canRun: true, onPassed });
+    expect(screen.getByRole("progressbar")).toHaveAttribute("value", "1");
+    expect(screen.getByText("Passed")).toBeInTheDocument();
+    expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(onPassed).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByText("View test log")).toBeNull();
+    runs = [run("PASSED", [{ testCaseId: "case-1", status: "passed" }, { testCaseId: "case-2", status: "passed" }])];
+    await act(async () => { window.dispatchEvent(new CustomEvent("test-run:progress", { detail: "run" })); });
+    expect(screen.getByText("All checks passed")).toBeInTheDocument();
+    expect(onPassed).toHaveBeenLastCalledWith(true);
+  });
+
   it("stops polling once the latest run has finished", async () => {
     runs = [run("PASSED", [{ testCaseId: "case-1", status: "passed" }])];
     await show();
@@ -69,11 +87,48 @@ describe("TestRunPanel (US-39)", () => {
     expect(runQueries()).toBe(after);
   });
 
+  it("keeps polling after a network error while a run is active, then clears the error", async () => {
+    runs = [run("RUNNING")];
+    await show();
+    await screen.findByText("Running checks");
+    request.mockImplementationOnce(async () => { throw new Error("Network error"); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(await screen.findByText("Network error")).toBeInTheDocument();
+    runs = [run("PASSED", [{ testCaseId: "case-1", status: "passed" }])];
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(await screen.findByText("All checks passed")).toBeInTheDocument();
+    expect(screen.queryByText("Network error")).toBeNull();
+  });
+
   it("lists the risky-API flags of the latest run in plain words", async () => {
     runs = [{ ...run("PASSED", [{ testCaseId: "case-1", status: "passed" }]), flags: ["FORCED_EXIT", "PROC_SELF"] }];
     await show();
     expect(await screen.findByText("Forces the process to exit")).toBeInTheDocument();
     expect(screen.getByText("Reads the process's own memory or files")).toBeInTheDocument();
+  });
+
+  it("lets the developer submit when at least half of the checks pass, and says the client will see the failures", async () => {
+    const onPassed = vi.fn();
+    runs = [run("FAILED", [{ testCaseId: "case-1", status: "passed" }, { testCaseId: "case-2", status: "failed", message: "expected 0" }])];
+    await show({ canRun: true, onPassed });
+    expect(await screen.findByText("1 check still fails. You can submit; the client will see which one.")).toBeInTheDocument();
+    expect(onPassed).toHaveBeenLastCalledWith(true);
+  });
+
+  it("keeps submission closed when fewer than half of the checks pass", async () => {
+    const onPassed = vi.fn();
+    runs = [run("FAILED", [{ testCaseId: "case-1", status: "failed" }, { testCaseId: "case-2", status: "failed" }])];
+    await show({ canRun: true, onPassed });
+    await screen.findByText("0 / 2");
+    expect(onPassed).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByText(/You can submit/)).toBeNull();
+  });
+
+  it("labels submitted work that still has failing checks", async () => {
+    runs = [run("FAILED", [{ testCaseId: "case-1", status: "passed" }, { testCaseId: "case-2", status: "failed" }])];
+    await show({});
+    expect(await screen.findByText("Submitted with 1 failing check")).toBeInTheDocument();
+    expect(screen.getByText("Normal withdraw empties the balance")).toBeInTheDocument();
   });
 
   it("shows no flag section when the run has no flags", async () => {
@@ -84,11 +139,10 @@ describe("TestRunPanel (US-39)", () => {
   });
 
   it("shows the current phase, the elapsed time and every approved test as pending while running", async () => {
-    runs = [{ ...run("RUNNING"), phase: "INSTALLING", startedAt: new Date(Date.now() - 65_000).toISOString() }];
+    const progress = JSON.stringify({ phase: "Installing dependencies", cases: [{ testCaseId: "case-1", status: "pending" }, { testCaseId: "case-2", status: "pending" }] });
+    runs = [{ ...run("RUNNING"), progress, createdAt: new Date(Date.now() - 65_000).toISOString() }];
     await show();
-    const steps = await screen.findByRole("list", { name: "Test run progress" });
-    expect(within(steps).getByText("Installing dependencies").closest("li")).toHaveAttribute("aria-current", "step");
-    expect(within(steps).getByText("Preparing source").closest("li")).toHaveClass("done");
+    expect(await screen.findByRole("status")).toHaveTextContent("Installing dependencies");
     expect(screen.getByLabelText("Elapsed time")).toHaveTextContent("1:05");
     expect(screen.getAllByText("Pending")).toHaveLength(2);
     expect(screen.getByText("Withdraw blocks re-entry")).toBeInTheDocument();
@@ -135,7 +189,7 @@ describe("TestRunPanel (US-39)", () => {
     request.mockImplementation(async (query: string) => {
       if (query.includes("query Runs")) return { testRuns: runs };
       if (query.includes("TestCaseTitles")) return { testCases: cases };
-      if (query.includes("mutation RunTests")) return new Promise((resolve) => { start = () => resolve({ runSubmissionTests: { id: "run" } }); });
+      if (query.includes("mutation RunTests")) return new Promise((resolve) => { start = () => resolve({ runSubmissionTests: run("QUEUED") }); });
       throw new Error(`Unexpected query: ${query}`);
     });
     await show();
@@ -151,7 +205,7 @@ describe("TestRunPanel (US-39)", () => {
     request.mockImplementation(async (query: string) => {
       if (query.includes("query Runs")) return { testRuns: runs };
       if (query.includes("TestCaseTitles")) return { testCases: cases };
-      if (query.includes("mutation RunTests")) { runs = [run("QUEUED")]; return { runSubmissionTests: { id: "run" } }; }
+      if (query.includes("mutation RunTests")) { runs = [run("QUEUED")]; return { runSubmissionTests: runs[0] }; }
       throw new Error(`Unexpected query: ${query}`);
     });
     await act(async () => { render(<TestRunPanel issueId="issue" submissionId="draft" canRun autoRun />); });
@@ -164,7 +218,7 @@ describe("TestRunPanel (US-39)", () => {
     request.mockImplementation(async (query: string) => {
       if (query.includes("query Runs")) return { testRuns: runs };
       if (query.includes("TestCaseTitles")) return { testCases: cases };
-      if (query.includes("mutation RunTests")) { runs = [run("QUEUED")]; return { runSubmissionTests: { id: "run" } }; }
+      if (query.includes("mutation RunTests")) { runs = [run("QUEUED")]; return { runSubmissionTests: runs[0] }; }
       throw new Error(`Unexpected query: ${query}`);
     });
     runs = [run("PASSED", [{ testCaseId: "case-1", status: "passed" }])];

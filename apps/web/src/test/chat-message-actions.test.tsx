@@ -65,6 +65,29 @@ const article = async (text: string) => (await screen.findByText(text)).closest(
 const more = async (text: string) => fireEvent.click(within(await article(text)).getByRole("button", { name: "More actions" }));
 
 describe("chat message actions", () => {
+  it("shows admins the original text and file of a recalled message", async () => {
+    session.user.role = "ADMIN";
+    await renderRoom([
+      node("m1", "", { isDeleted: true, recalledContent: "I never agreed to 50%" }),
+      node("m2", "", { isDeleted: true, type: "FILE", attachments: [{ id: "a1", fileName: "terms.pdf", fileUrl: "/api/uploads/a1", fileSize: 10, fileMime: "application/pdf" }] }),
+      node("m3", "", { isDeleted: true }),
+    ]);
+    expect(await screen.findByText("I never agreed to 50%")).toBeTruthy();
+    expect(screen.getAllByText("Original, shown to admins only")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: /terms\.pdf/ }).getAttribute("href")).toBe("/api/uploads/a1");    session.user.role = "DEVELOPER";
+  });
+
+  it("does not show the admin-only block after a party recalls their own file", async () => {
+    await renderRoom([node("m1", "contract", { senderId: "dev", type: "FILE", attachments: [{ id: "a1", fileName: "terms.pdf", fileUrl: "/api/uploads/a1", fileSize: 10, fileMime: "application/pdf" }] })]);
+    await more("contract");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Recall/ }));
+    render(<ConfirmDialog />);
+    fireEvent.click(await screen.findByRole("button", { name: "Recall" }));
+    expect(await screen.findByText("You recalled a message")).toBeTruthy();
+    expect(screen.queryByText("Original, shown to admins only")).toBeNull();
+    expect(screen.queryByRole("link", { name: /terms\.pdf/ })).toBeNull();
+  });
+
   it("groups messages one sender sends within two minutes, like Messenger", async () => {
     const at = (time: string) => ({ createdAt: `2026-12-05T10:${time}Z` });
     await renderRoom([

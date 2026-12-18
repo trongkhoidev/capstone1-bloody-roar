@@ -21,6 +21,12 @@ describe("routeNotification", () => {
     ]);
   });
 
+  it("sends only the run ID to the task room for progress refreshes", () => {
+    const { io, emitted } = fakeIo();
+    routeNotification(io, "test_progress", JSON.stringify({ issueId: "issue", runId: "run", log: "private" }));
+    expect(emitted).toEqual([{ room: "task:issue", event: "test-run:progress", data: { runId: "run" } }]);
+  });
+
   it("sends a new notification to the user room", () => {
     const { io, emitted } = fakeIo();
     const users: string[] = [];

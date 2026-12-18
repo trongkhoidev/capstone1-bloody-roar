@@ -239,3 +239,76 @@ it("shows a skeleton instead of the empty states while the data loads", async ()
   expect(screen.queryByText(/0 matching accounts|matchingAccounts/)).toBeNull();
   expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
 });
+
+it("opens the cited chat excerpt and suppresses stale recommendations", async () => {
+  const { DisputeReport } = await import("../components/admin/dispute-report");
+  const raw = JSON.stringify({
+    version: 3,
+    summary: "A deadline extension was requested.",
+    generatedAt: "2026-12-14",
+    chat: { total: 1, scanned: 1, events: [] },
+    files: [],
+    gaps: [],
+    integrityConcerns: [],
+    missingEvidence: [],
+    findings: [{ kind: "CLAIM", side: "CLIENT", finding: "A request only", quote: "extend", evidenceId: "m1" }],
+    sources: [{ id: "m1", type: "MESSAGE", label: "Message", text: "Please extend the deadline." }],
+    criteria: [],
+    questionsForAdmin: [],
+    disagreements: [],
+    reviews: [],
+    agreement: [],
+    final: { model: "judge" },
+    suggestedClientBps: 2500,
+    confidenceScore: 0.6,
+  });
+  const view = render(<DisputeReport issueId="test" raw={raw} status="COMPLETED" />);
+  fireEvent.click(screen.getByRole("button", { name: "Message · m1" }));
+  expect(screen.getByLabelText("Evidence source")).toHaveTextContent("Please extend the deadline.");
+  expect(screen.getByText("extend").tagName).toBe("MARK");
+  expect(screen.getByText(/Client 25.00%/)).toBeInTheDocument();
+  view.rerender(<DisputeReport issueId="test" raw={raw} status="STALE" />);
+  expect(screen.queryByText(/Client 25.00%/)).toBeNull();
+});
+
+it("shows the third opinion, unavailable reviewer and Opus judge", async () => {
+  const raw = JSON.stringify({
+    version: 3,
+    summary: "A delivery was contested.",
+    generatedAt: "2026-12-14",
+    chat: { total: 0, scanned: 0, events: [] },
+    files: [],
+    gaps: [],
+    integrityConcerns: [],
+    missingEvidence: [],
+    findings: [],
+    sources: [],
+    criteria: [],
+    questionsForAdmin: [],
+    agreement: [],
+    disagreements: [
+      {
+        topic: "Delivery",
+        reviewerA: "Met",
+        reviewerB: "Unavailable",
+        reviewerC: "Missing test log",
+        resolution: "Inspect logs",
+      },
+    ],
+    degraded: true,
+    reviews: [
+      { label: "A", report: { suggestedClientBps: 0 } },
+      { label: "B", report: null },
+      { label: "C", report: { suggestedClientBps: null } },
+    ],
+    final: { model: "claude-opus-5-5", thinking: "high" },
+    suggestedClientBps: null,
+    confidenceScore: 0.4,
+  });
+  request.mockReset().mockImplementation(rulingRequest("0xABC0000000000000000000000000000000000001", { aiReport: raw, aiStatus: "COMPLETED" }));
+  render(<AdminView />);
+  expect(await screen.findByText("A delivery was contested.")).toBeInTheDocument();
+  expect(screen.getByText("2 of 3 reviewers available")).toBeInTheDocument();
+  expect(screen.getByText("C · Missing test log")).toBeInTheDocument();
+  expect(screen.getByText(/claude-opus-5-5 · Thinking high/)).toBeInTheDocument();
+});

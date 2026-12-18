@@ -1,5 +1,6 @@
 "use client";
 
+import { DisputeReport } from "./dispute-report";
 import type { runDisputeAnalysis } from "@bloody-roar/shared/dispute/analyze";
 import Link from "next/link";
 import { useState } from "react";
@@ -130,7 +131,7 @@ export function DisputeQueue({ disputes, loading }: { disputes: AdminDispute[]; 
   </>;
 }
 
-function parseReport(raw: string): Partial<Report> | null {
+function parseReport(raw: string): (Partial<Omit<Report, "version">> & { version?: number }) | null {
   try {
     const report = JSON.parse(raw);
     return typeof report?.summary === "string" ? report : null;
@@ -148,6 +149,7 @@ function SplitBar({ bps }: { bps: number }) {
 
 function AiReport({ dispute, onQueue, busy }: { dispute: AdminDispute; onQueue: () => void; busy: boolean }) {
   const report = dispute.aiReport ? parseReport(dispute.aiReport) : null;
+  const current = report?.version === 3;
   const bps = report?.suggestedClientBps ?? dispute.suggestedClientBps;
   const confidence = report?.confidenceScore ?? dispute.aiConfidenceScore;
   const reviews = report?.version === 2 ? report.reviews ?? [] : [];
@@ -159,6 +161,7 @@ function AiReport({ dispute, onQueue, busy }: { dispute: AdminDispute; onQueue: 
     <div className="panel-h"><h2>AI analysis <span className="hint font-normal">advisory only</span></h2>
       {dispute.status !== "RESOLVED" && <button type="button" className="btn btn-o btn-sm" disabled={busy || dispute.aiStatus === "QUEUED"} onClick={onQueue}><Sparkles />{dispute.aiReport ? "Re-run AI analysis" : "Queue AI analysis"}</button>}</div>
     <div className="panel-b break-words text-[var(--ink-2)]">
+      {current ? <DisputeReport raw={dispute.aiReport} issueId={dispute.issueId} status={dispute.aiStatus} /> : <>
       {dispute.aiStatus && dispute.aiStatus !== "COMPLETED" && <p role="status" className="text-xs font-medium">
         {dispute.aiStatus === "UNAVAILABLE" ? "AI is not configured on this server" : `AI analysis · ${dispute.aiStatus}`}{report && " · Showing previous report"}
       </p>}
@@ -200,6 +203,7 @@ function AiReport({ dispute, onQueue, busy }: { dispute: AdminDispute; onQueue: 
           <summary className="cursor-pointer text-xs font-medium">Reviewer {review.label} · Raw review</summary>
           <pre className="mono mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(review, null, 2)}</pre>
         </details>)}
+      </>}
       </>}
     </div>
   </section>;
@@ -265,7 +269,7 @@ export function DisputeConsole({ dispute, wallet, onChanged }: { dispute: AdminD
     <div className="cols">
       <div className="flex min-w-0 flex-col gap-5">
         <AiReport dispute={dispute} onQueue={() => void queueAnalysis()} busy={busy} />
-        <section className="panel">
+        {(!dispute.aiReport || parseReport(dispute.aiReport)?.version !== 3) && <section className="panel">
           <div className="panel-h"><h2>Evidence</h2><button type="button" className="btn btn-o btn-sm" disabled={busy} onClick={() => void loadEvidence()}><FileText />{evidence ? "Reload files" : "Evidence files"}</button></div>
           <div className="panel-b">
             {!evidence && <p className="hint">Load the files each side attached to its evidence manifest.</p>}
@@ -277,7 +281,7 @@ export function DisputeConsole({ dispute, wallet, onChanged }: { dispute: AdminD
                 {view.files.length === 0 && <li className="hint">No files</li>}</ul>
             </div>)}
           </div>
-        </section>
+        </section>}
       </div>
       <aside className="flex flex-col gap-5 lg:sticky lg:top-20">
         <section className="panel">

@@ -22,4 +22,4 @@ export function openSecret(sealed: string) {
   return Buffer.concat([decipher.update(Buffer.from(body, "base64url")), decipher.final()]).toString("utf8");
 }
 
-export const visibleContent = (message: { type: string; content: string }) => message.type === "SECRET" ? "" : message.content;
+export const visibleContent = (message: { type: string; content: string; isDeleted?: boolean }) => message.isDeleted || message.type === "SECRET" ? "" : message.content;

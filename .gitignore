@@ -22,6 +22,7 @@ node_modules/
 .next/
 .next-dev/
 .next-e2e/
+.next-*/
 out/
 apps/web/public/uploads/
 apps/web/.uploads/

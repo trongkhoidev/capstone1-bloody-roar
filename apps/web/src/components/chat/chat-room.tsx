@@ -27,7 +27,7 @@ const CHAT_QUERY = `
   query TaskMessages($conversationId: ID!, $after: String) {
     messages(conversationId: $conversationId, first: 50, after: $after) {
       edges { cursor node {
-        id content type wasModified conversationId issueId senderId replyToId createdAt pinnedById isDeleted editedAt
+        id content recalledContent type wasModified conversationId issueId senderId replyToId createdAt pinnedById isDeleted editedAt
         replyTo { senderId senderName content type isDeleted }
         sender { name avatar }
         attachments { id fileName fileUrl fileSize fileMime }
@@ -53,6 +53,7 @@ type HistoryMessage = {
   conversationId?: string | null;
   id: string;
   content: string;
+  recalledContent?: string | null;
   type: "TEXT" | "FILE" | "SYSTEM" | "SECRET";
   wasModified: boolean;
   issueId: string;
@@ -73,7 +74,7 @@ type HistoryResponse = {
   };
 };
 
-type DisplayMessage = ChatMessagePayload & { replyQuote?: Quote };
+type DisplayMessage = ChatMessagePayload & { replyQuote?: Quote; recalledContent?: string };
 type ConnectionState = "connecting" | "joining" | "ready" | "offline";
 
 function mergeMessages(...groups: DisplayMessage[][]): DisplayMessage[] {
@@ -110,6 +111,7 @@ function toDisplayMessage(node: HistoryMessage): DisplayMessage {
     ...(node.replyTo ? { replyQuote: node.replyTo } : {}),
     ...(node.pinnedById ? { pinnedById: node.pinnedById } : {}),
     ...(node.isDeleted ? { isDeleted: true } : {}),
+    ...(node.recalledContent ? { recalledContent: node.recalledContent } : {}),
     ...(node.editedAt ? { editedAt: node.editedAt } : {}),
     ...(attachment ? {
       attachmentId: attachment.id,
@@ -574,7 +576,7 @@ export function ChatRoom({
   };
   const recall = async (message: DisplayMessage) => {
     setMenuFor(null);
-    if (!await confirmAction({ title: "Recall this message?", description: "It is removed for everyone in this chat.", confirmLabel: "Recall", tone: "danger" })) return;
+    if (!await confirmAction({ title: "Recall this message?", description: "It is hidden for everyone in this chat. If a dispute is opened, an admin can still read it.", confirmLabel: "Recall", tone: "danger" })) return;
     try {
       await graphqlRequest(`mutation RecallMessage($id: ID!) { deleteMessage(id: $id) }`, { id: message.id });
       setMessages((current) => current.map((item) => item.id === message.id ? { ...withPin(item, null), content: "", isDeleted: true } : item));
@@ -665,7 +667,14 @@ export function ChatRoom({
                 {!message.isDeleted && message.replyToId && <button type="button" onClick={() => { if (!parent) { setError("The original message is no longer available."); return; } jumpPages.current = 0; setJumpTarget({ id: message.replyToId!, missing: "The original message is no longer available." }); }} className={`mb-1 block max-w-full truncate rounded-lg border-l-2 border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-2.5 py-1 text-left text-xs text-[hsl(var(--foreground-muted))] ${own ? "ml-auto" : ""}`}>{parent ? `${parent.senderId === user.id ? "You" : parent.senderName ?? "Member"}: ${snippet(parent)}` : "Original message"}</button>}
                 <div className={`group flex items-center gap-1 ${own ? "flex-row-reverse" : ""}`}>
                 <div className={`min-w-0 rounded-2xl px-3.5 py-2.5 ${message.isDeleted ? "border border-dashed border-[hsl(var(--border))] text-[hsl(var(--foreground-muted))]" : own ? "rounded-br-md bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]" : "rounded-bl-md border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))]"}`}>
-                  {message.isDeleted ? <p className="text-sm italic leading-6">{own ? "You recalled a message" : `${message.senderName || "Member"} recalled a message`}</p> : message.type === "SECRET" ? <SecretReveal messageId={message.id} /> : <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>}
+                  {message.isDeleted ? <>
+                    <p className="text-sm italic leading-6">{own ? "You recalled a message" : `${message.senderName || "Member"} recalled a message`}</p>
+                    {user?.role === "ADMIN" && (message.recalledContent || message.fileUrl) && <div className="mt-2 border-t border-dashed border-[hsl(var(--border))] pt-2 text-[hsl(var(--foreground))]">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-[hsl(var(--warning))]">Original, shown to admins only</p>
+                      {message.recalledContent && <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.recalledContent}</p>}
+                      {message.fileUrl && <a className="mt-1 flex items-center gap-2 text-xs underline" href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || "Open attachment"}</span></a>}
+                    </div>}
+                  </> : message.type === "SECRET" ? <SecretReveal messageId={message.id} /> : <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>}
                   {!message.isDeleted && message.fileUrl && (message.fileMime && INLINE_IMAGE_TYPES.includes(message.fileMime) && !brokenImages.has(message.id)
                     ? <button type="button" className="mt-2 block" onClick={(event) => { viewerOpener.current = event.currentTarget; setViewing(message); }} aria-label={`View ${message.fileName || "shared image"}`}><Image src={message.fileUrl} alt={message.fileName || "Shared image"} width={480} height={360} unoptimized onError={() => setBrokenImages((current) => new Set(current).add(message.id))} className="h-auto max-h-80 w-auto max-w-full rounded-lg object-contain" /></button>
                     : <a className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs underline-offset-2 hover:underline ${own ? "border-current/25 bg-current/10" : "border-[hsl(var(--border))] text-[hsl(var(--foreground))]"}`} href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || "Open attachment"}</span>{message.fileSize != null && <span className="shrink-0 opacity-75">{formatFileSize(message.fileSize)}</span>}</a>)}

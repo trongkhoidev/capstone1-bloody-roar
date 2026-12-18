@@ -117,12 +117,31 @@ describe("developer submission steps (US-39)", () => {
     expect(within(form).getByRole("heading", { name: "AI review" })).toHaveClass("text-[18px]");
     expect(within(form).getAllByRole("region").map((step) => step.getAttribute("aria-label"))).toEqual(["1. Your changes", "2. Automated checks", "3. AI review", "4. Prepare and sign"]);
     expect(within(form).getByRole("region", { name: "2. Automated checks" })).toHaveTextContent("Locked");
+    expect(within(form).getByText("Patch file (required)")).toBeVisible();
+    expect(within(form).getByText(/Attach one .patch or .diff file/)).toBeVisible();
     const prepare = within(form).getByRole("button", { name: "Prepare submission" });
     expect(prepare).toBeDisabled();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save and run tests" })); });
     expect(prepare).toBeDisabled();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate passing run" })); });
     expect(prepare).toBeEnabled();
+  });
+
+  it.each([false, true])("explains patch creation without opening the picker (noExecutableTests %s)", async (noTests) => {
+    noExecutableTests = noTests;
+    const form = await openDelivery();
+    const picker = vi.fn();
+    within(form).getByLabelText(/Upload files/).addEventListener("click", picker);
+    fireEvent.click(within(form).getByRole("button", { name: "How to create a patch" }));
+    const help = within(screen.getByRole("dialog", { name: "How to create a patch" }));
+    expect(help.getByText(/A patch records/)).toBeVisible();
+    expect(help.getByText("git diff --cached --binary --output=../fix.patch HEAD")).toBeVisible();
+    expect(help.getByText("git apply --check -- ../fix.patch")).toBeVisible();
+    expect(help.getByText("git init")).toBeInTheDocument();
+    expect(picker).not.toHaveBeenCalled();
+    fireEvent.click(help.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(form).getByLabelText("Summary of changes")).toHaveValue("Fixed the sum.");
   });
 
   it("lists attached files, replaces the patch, skips duplicates and removes a file", async () => {

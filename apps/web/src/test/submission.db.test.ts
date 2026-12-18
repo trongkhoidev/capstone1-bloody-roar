@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { PROJECTION_CHANGED_CHANNEL, prisma } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { computeDeliveryHash, type DeliveryManifest } from "@bloody-roar/shared/escrow";
+import { testBundleSha256 } from "@bloody-roar/shared/test-runner";
 import { execute, loadSchema } from "./graphql-execute";
 const chain = vi.hoisted(() => ({ down: false }));
 vi.mock("../lib/escrow/chain-time", () => ({ readChainTime: async () => { if (chain.down) throw new Error("rpc down"); return new Date(); } }));
@@ -190,5 +191,36 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Submission on the test database
     ]);
     expect(results.some((result) => !result.errors)).toBe(true);
     expect(await prisma.submission.count({ where: { issueId, developerId: developer.id, status: "DRAFT" } })).toBe(1);
+  });
+
+  it("prepares a draft once at least half of the approved checks pass on its patch", async () => {
+    const cases = await Promise.all(["a", "b", "c", "d"].map((name) => prisma.testCase.create({ data: {
+      issueId, title: `Check ${name}`, description: "partial", given: "g", when: "w", then: "t",
+      testFilePath: `__bloodyroar__/${name}.test.ts`, testCode: `it("${name}", () => {})`, isApproved: true,
+    } })));
+    const patch = "diff --git a/x.ts b/x.ts\n";
+    const file = await prisma.attachment.create({ data: { issueId, uploaderId: developer.id, purpose: "DELIVERY", status: "ATTACHED", fileName: "partial.patch", fileMime: "text/x-diff", fileSize: patch.length, sha256: sha(patch), fileUrl: `http://localhost/api/uploads?key=${developer.id}/partial.patch` } });
+    try {
+      const created = await execute(`mutation($issue: ID!, $files: [ID!]) { createSubmissionDraft(issueId: $issue, attachmentIds: $files) { id } }`, { user: developer, db: prisma }, { issue: issueId, files: [file.id] });
+      expect(created.errors).toBeUndefined();
+      const id = (created.data?.createSubmissionDraft as { id: string }).id;
+      const prepare = async () => (await execute(PREPARE, { user: developer, db: prisma }, { id })).errors?.[0]?.extensions?.code;
+      const run = (verdicts: string[], status: "PASSED" | "FAILED" | "ERROR" = "FAILED", patchSha256 = file.sha256) => prisma.testRun.create({ data: {
+        issueId, submissionId: id, kind: "SUBMISSION", status, bundleSha256: testBundleSha256(cases), patchSha256,
+        results: cases.map((item, i) => ({ testCaseId: item.id, status: verdicts[i] })),
+      } });
+      expect(await prepare()).toBe("TESTS_NOT_PASSED");
+      await run(["passed", "failed", "failed", "failed"]);
+      expect(await prepare()).toBe("TESTS_NOT_PASSED");
+      await run(["passed", "passed", "passed", "passed"], "ERROR");
+      expect(await prepare()).toBe("TESTS_NOT_PASSED");
+      await run(["passed", "passed", "failed", "failed"], "FAILED", "f".repeat(64));
+      expect(await prepare()).toBe("TESTS_NOT_PASSED");
+      await run(["passed", "passed", "failed", "failed"]);
+      expect(await prepare()).toBeUndefined();
+    } finally {
+      await prisma.testRun.deleteMany({ where: { issueId } });
+      await prisma.testCase.deleteMany({ where: { id: { in: cases.map(({ id }) => id) } } });
+    }
   });
 });

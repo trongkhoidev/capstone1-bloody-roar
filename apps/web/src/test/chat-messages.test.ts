@@ -101,12 +101,13 @@ describe("editMessage (BE-59c)", () => {
 });
 
 describe("deleteMessage (BE-59c)", () => {
-  it("soft-deletes the sender's message and clears its text", async () => {
+  it("soft-deletes the sender's message and keeps its text for dispute review", async () => {
     const db = fakeDb();
 
     await expect(callField("Mutation", "deleteMessage", { id: "m-1" }, sender, db)).resolves.toBe(true);
 
-    expect(db.message.update.mock.calls[0]?.[0].data).toMatchObject({ isDeleted: true, content: "" });
+    expect(db.message.update.mock.calls[0]?.[0].data).toMatchObject({ isDeleted: true });
+    expect(db.message.update.mock.calls[0]?.[0].data).not.toHaveProperty("content");
     expect(db.message.update.mock.calls[0]?.[0].data.deletedAt).toBeInstanceOf(Date);
   });
 });

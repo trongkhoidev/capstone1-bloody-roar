@@ -7,17 +7,18 @@ import { testBundleSha256 } from "@bloody-roar/shared/test-runner";
 import { lockCriteriaIssue } from "../ai/ai.module";
 
 export const TestRunRef = builder.prismaObject("TestRun", { fields: (t) => ({
-  id: t.exposeID("id"), submissionId: t.exposeString("submissionId", { nullable: true }), kind: t.string({ resolve: (r) => r.kind }), status: t.string({ resolve: (r) => r.status }), phase: t.string({ resolve: (r) => r.phase }),
-  results: t.string({ nullable: true, resolve: (r) => r.results == null ? null : JSON.stringify(r.results) }), flags: t.exposeStringList("flags"), log: t.exposeString("log", { nullable: true }),
-  createdAt: t.field({ type: "DateTime", resolve: (r) => r.createdAt }), startedAt: t.field({ type: "DateTime", nullable: true, resolve: (r) => r.startedAt }), finishedAt: t.field({ type: "DateTime", nullable: true, resolve: (r) => r.finishedAt }),
+  id: t.exposeID("id"), submissionId: t.exposeString("submissionId", { nullable: true }), kind: t.string({ resolve: (r) => r.kind }), status: t.string({ resolve: (r) => r.status }),
+  progress: t.string({ nullable: true, resolve: (r) => r.results && !Array.isArray(r.results) ? JSON.stringify(r.results) : null }),
+  results: t.string({ nullable: true, resolve: (r) => Array.isArray(r.results) ? JSON.stringify(r.results) : null }), flags: t.exposeStringList("flags"), log: t.exposeString("log", { nullable: true }),
+  createdAt: t.field({ type: "DateTime", resolve: (r) => r.createdAt }), finishedAt: t.field({ type: "DateTime", nullable: true, resolve: (r) => r.finishedAt }),
 }) });
 builder.queryField("testRuns", (t) => t.prismaField({
-  type: [TestRunRef], args: { issueId: t.arg.id({ required: true }), submissionId: t.arg.id() },
+  type: [TestRunRef], args: { issueId: t.arg.id({ required: true }), submissionId: t.arg.id(), latestOnly: t.arg.boolean() },
   resolve: async (query, _root, args, ctx) => {
     const user = requireAuth(ctx), issueId = String(args.issueId);
     const issue = await ctx.db.issue.findUnique({ where: { id: issueId }, select: { clientId: true, developerId: true } });
     if (!issue || (user.role !== "ADMIN" && issue.clientId !== user.id && issue.developerId !== user.id)) throw gqlError("Tests are private to task participants", "FORBIDDEN");
-    return ctx.db.testRun.findMany({ ...query, where: { issueId, ...(args.submissionId ? { submissionId: String(args.submissionId) } : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20 });
+    return ctx.db.testRun.findMany({ ...query, where: { issueId, ...(args.submissionId ? { submissionId: String(args.submissionId) } : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: args.latestOnly ? 1 : 20 });
   },
 }));
 builder.mutationField("rerunBaseCheck", (t) => t.prismaField({
@@ -50,7 +51,7 @@ builder.mutationField("runSubmissionTests", (t) => t.prismaField({
       const cases = await executableCases(tx, submission.issueId, true), patch = await submissionPatch(tx, submission);
       if (!cases.length) throw gqlError("No executable tests", "NO_EXECUTABLE_TESTS");
       if (!patch?.sha256) throw gqlError("Attach a .patch or .diff delivery file", "NO_PATCH_FILE");
-      return tx.testRun.create({ data: { issueId: submission.issueId, submissionId: id, kind: "SUBMISSION", bundleSha256: testBundleSha256(cases), patchSha256: patch.sha256 } });
+      return tx.testRun.create({ data: { issueId: submission.issueId, submissionId: id, kind: "SUBMISSION", bundleSha256: testBundleSha256(cases), patchSha256: patch.sha256, results: { phase: "Waiting to start", cases: cases.map(c => ({ testCaseId: c.id, status: "pending" })) } } });
     });
   },
 }));

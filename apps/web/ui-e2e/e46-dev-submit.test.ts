@@ -57,6 +57,7 @@ test.skipIf(!process.env.DOCKER_TESTS)("E46: the developer uploads a patch, runs
   const attached = developer.getByRole("list", { name: "Attached files" });
   await expect(attached.getByText("fix.patch")).toBeVisible();
   await expect(attached.getByText("Used to run tests")).toBeVisible();
+  await expect(developer.getByRole("button", { name: "Remove fix.patch", exact: true })).toBeVisible();
   await expect(developer.getByText("Pull request URL (optional)")).toBeVisible();
   const attachment = await f.prisma.attachment.findFirstOrThrow({ where: { issueId: f.issueId, purpose: "DELIVERY", fileName: "fix.patch" } });
   expect([attachment.fileMime, attachment.status]).toEqual(["text/x-diff", "ATTACHED"]);

@@ -58,7 +58,7 @@ async function withQuotes(db: Prisma.TransactionClient, conversationId: string, 
 const MessageQuoteRef = builder.objectRef<Quote>("MessageQuote").implement({ fields: (t) => ({
   senderId: t.exposeString("senderId"),
   senderName: t.string({ nullable: true, resolve: (msg) => msg.sender.name }),
-  content: t.string({ resolve: (msg) => msg.isDeleted ? "" : visibleContent(msg) }),
+  content: t.string({ resolve: visibleContent }),
   type: t.expose("type", { type: MessageTypeEnum }),
   isDeleted: t.exposeBoolean("isDeleted"),
 }) });
@@ -68,6 +68,7 @@ export const MessageRef = builder.prismaObject("Message", {
   fields: (t) => ({
     id: t.exposeID("id"),
     content: t.string({ resolve: visibleContent }),
+    recalledContent: t.string({ nullable: true, resolve: (msg, _args, ctx) => msg.isDeleted && msg.type !== "SECRET" && ctx.user?.role === "ADMIN" ? msg.content : null }),
     type: t.expose("type", { type: MessageTypeEnum }),
     wasModified: t.exposeBoolean("wasModified"),
     issueId: t.exposeString("issueId"),
@@ -104,7 +105,7 @@ export const MessageRef = builder.prismaObject("Message", {
     }),
     attachments: t.field({
       type: [AttachmentRef],
-      resolve: (msg) => msg.isDeleted ? [] : msg.attachments,
+      resolve: (msg, _args, ctx) => msg.isDeleted && ctx.user?.role !== "ADMIN" ? [] : msg.attachments,
     }),
   }),
 });
@@ -395,7 +396,7 @@ builder.mutationFields((t) => ({
     args: { id: t.arg.id({ required: true }) },
     resolve: async (_root, args, ctx) => {
       const message = await findOwnWritableMessage(ctx, String(args.id));
-      const updated = await updateOwnWritableMessage(ctx, message.id, { isDeleted: true, deletedAt: new Date(), content: "", wasModified: false, originalHash: null, pinnedBy: { disconnect: true }, pinnedAt: null },
+      const updated = await updateOwnWritableMessage(ctx, message.id, { isDeleted: true, deletedAt: new Date(), pinnedBy: { disconnect: true }, pinnedAt: null },
         (tx) => tx.notification.updateMany({ where: { type: "MESSAGE_RECEIVED", data: { path: ["messageId"], equals: message.id } }, data: { body: "A message was recalled." } }));
       broadcastModified(updated);
       return true;

@@ -45,6 +45,8 @@ const blockedJs = /\b(?:import|require|process|globalThis|global|eval|Function|m
 const blockedPy = /\b(?:import|exec|eval|globals|locals|getattr|setattr|delattr|os|sys|subprocess|builtins|breakpoint|asyncio)\b|__(?!(?:name|init)__)\w+__|\.br-|BR_RUN_NONCE|\bbr_\w*/;
 
 export const PYTHON_STDLIB = ["datetime", "decimal", "fractions", "collections", "dataclasses", "enum", "math", "json", "re", "itertools", "functools", "operator", "string", "typing", "zoneinfo", "sqlite3", "copy", "heapq", "bisect", "statistics", "io", "wave", "struct"];
+const allowedPythonImport = (file: string, module: string, names: string[]) =>
+  PYTHON_STDLIB.includes(module) || (file === "python:types" && names.length === 1 && names[0] === "SimpleNamespace");
 const stdlibModule = (file: string) => /^python(?:-module)?:/.test(file) ? file.slice(file.indexOf(":") + 1) : null;
 
 export function canonicalScenario(input: ScenarioTarget, framework: TestgenFramework, fileTree: unknown): ScenarioTarget {
@@ -65,7 +67,8 @@ export function canonicalScenario(input: ScenarioTarget, framework: TestgenFrame
     }
     const module = bare ?? from!;
     let file = bare ? `python-module:${module}` : `python:${module}`;
-    if (!PYTHON_STDLIB.includes(module)) {
+    const imported = bare ? [bare] : names!.split(",").map(name => name.trim()).filter(Boolean);
+    if (!allowedPythonImport(file, module, imported)) {
       if (bare) return line;
       const base = module.replaceAll(".", "/");
       const paths = sourceFilePaths(fileTree);
@@ -73,7 +76,6 @@ export function canonicalScenario(input: ScenarioTarget, framework: TestgenFrame
       if (candidates.length !== 1) return line;
       file = candidates[0]!;
     }
-    const imported = bare ? [bare] : names!.split(",").map(name => name.trim()).filter(Boolean);
     const existing = parsed.imports.find(item => item.file === file);
     const added = imported.filter(name => !existing?.names.includes(name));
     if (added.length) lifted.push({ file, names: added });
@@ -85,7 +87,7 @@ export function canonicalScenario(input: ScenarioTarget, framework: TestgenFrame
   for (const item of scenario.imports) {
     const module = stdlibModule(item.file);
     if (module === null) importable(item.file, framework, fileTree);
-    else if (framework !== "PYTEST" || !PYTHON_STDLIB.includes(module)) throw new Error("IMPORT_PATH");
+    else if (framework !== "PYTEST" || !allowedPythonImport(item.file, module, item.names)) throw new Error("IMPORT_PATH");
   }
   if (!scenario.imports.some(item => stdlibModule(item.file) === null)) throw new Error("IMPORT_PATH");
   if (framework === "PYTEST" && /^\s*(?:const|let|var)\s+[\w$]|\}\s*catch\b|;[ ]*$/m.test(body)) throw new Error("SCENARIO_SYNTAX");

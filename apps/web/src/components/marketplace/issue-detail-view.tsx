@@ -16,7 +16,7 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { IssueChatRoom as ChatRoom } from "@/components/chat/chat-room";
 import { ChatContextBar } from "@/components/chat/chat-context-bar";
 import { ApplicantsPanel, type Application } from "@/components/issues/applicants-panel";
-import { DeliveriesPanel, type Submission } from "@/components/issues/deliveries-panel";
+import { CreatePatchInstructions, DeliveriesPanel, isPatchFile, type Submission } from "@/components/issues/deliveries-panel";
 import { EscrowActionsPanel, visibleEscrowActions, type EscrowAction } from "@/components/issues/escrow-actions-panel";
 import { errorMessage } from "@/lib/error-messages";
 import { SourcePanel, type Source } from "@/components/issues/source-panel";
@@ -99,7 +99,6 @@ const PREPARE_SUBMIT = `mutation PrepareSubmit($id: ID!) { prepareSubmitWork(sub
 const PREPARE_RELEASE = `mutation PrepareRelease($id: ID!, $deliveryHash: String!) { prepareReleaseFunds(issueId: $id, deliveryHash: $deliveryHash) { intentId method contractAddress data value } }`;
 const REQUEST_CHANGES = `mutation RequestChanges($id: ID!, $notes: String!) { requestChanges(submissionId: $id, notes: $notes) { changesRequested } }`;
 const DELETE_DELIVERY_FILE = `mutation DeleteDeliveryFile($id: ID!) { deleteDeliveryAttachment(attachmentId: $id) }`;
-const isPatchFile = (name: string) => /\.(patch|diff)$/i.test(name);
 const CREATE_EVIDENCE = `mutation CreateEvidence($issue: ID!, $statement: String!, $files: [ID!]) { createEvidenceManifest(issueId: $issue, statement: $statement, attachmentIds: $files) { id } }`;
 const SUBMIT_COUNTERPARTY = `mutation PrepareCounterparty($issue: ID!, $manifest: ID!) { prepareSubmitCounterpartyEvidence(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const SUBMIT_REVIEW = `mutation SubmitReview($issue: ID!, $rating: Int!, $comment: String) { submitReview(issueId: $issue, rating: $rating, comment: $comment) { id } }`;
@@ -175,6 +174,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [pullRequestUrl, setPullRequestUrl] = useState("");
   const [commitSha, setCommitSha] = useState("");
   const [reviewNotes, setReviewNotes] = useState("");
+  const [criteriaChecks, setCriteriaChecks] = useState<{ key: string; ids: Set<string> }>({ key: "", ids: new Set() });
+  const checkKey = (sub: Submission) => `${sub.id}:${sub.deliveryHash}`;
+  const checksOf = (sub: Submission) => criteriaChecks.key === checkKey(sub) ? criteriaChecks.ids : new Set<string>();
+  const toggleCheck = (sub: Submission, id: string) => setCriteriaChecks((current) => {
+    const ids = new Set(current.key === checkKey(sub) ? current.ids : []);
+    if (!ids.delete(id)) ids.add(id);
+    return { key: checkKey(sub), ids };
+  });
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
@@ -343,7 +350,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   useEffect(() => {
     if (!user) return;
     const socket = io({ withCredentials: true, transports: ["websocket"] });
-    socket.emit("task:join", issueId);
+    socket.on("connect", () => socket.emit("task:join", issueId));
+    socket.on("test-run:progress", ({ runId }) => window.dispatchEvent(new CustomEvent("test-run:progress", { detail: runId })));
     socket.on("escrow:invalidate", () => { stopChain(); void load(); void refreshSubmissions().catch(() => undefined); });
     return () => { socket.disconnect(); };
   }, [user, issueId, load, stopChain, refreshSubmissions]);
@@ -1139,10 +1147,16 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                                 />
                               </FormField>
                             </div>
-                            <FormField label="Attach files (optional)" hint="Up to 100 MB each; a .patch or .diff up to 50 MB.">
+                            <div className="field">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label htmlFor="delivery-files" className="flab">{requiresTests ? "Patch file (required)" : "Attach files (optional)"}</label>
+                                <CreatePatchInstructions />
+                              </div>
                               <input
                                 type="file"
                                 multiple
+                                id="delivery-files"
+                                aria-describedby="delivery-files-hint"
                                 className="peer sr-only"
                                 disabled={isWorking}
                                 onChange={async (e) => {
@@ -1159,10 +1173,15 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                                   e.target.value = "";
                                 }}
                               />
-                              <span className="btn btn-o self-start peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--link)] peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
+                              <label htmlFor="delivery-files" className="btn btn-o self-start peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--link)] peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
                                 <FileUp size={18} aria-hidden="true" />Upload files
+                              </label>
+                              <span id="delivery-files-hint" className="hint">
+                                {requiresTests
+                                  ? "Attach one .patch or .diff file (up to 50 MB) against the original source. Tests run on this file. Other files can be up to 100 MB each."
+                                  : "You can attach a .patch or .diff file up to 50 MB for the client to apply. Other files can be up to 100 MB each."}
                               </span>
-                            </FormField>
+                            </div>
                             {deliveryFiles.length > 0 && (
                               <ul aria-label="Attached files" style={{ display: "grid", gap: 6, margin: 0, padding: 0, listStyle: "none" }}>
                                 {deliveryFiles.map((file) => (
@@ -1185,7 +1204,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             {draftId && <AcceptanceReport key={`report:${draftId}:${draftSaves}`} submissionId={draftId} followDraft title={false} />}
                           </DeliveryStep>}
                           <DeliveryStep n={requiresTests ? 4 : 2} title="Prepare and sign" state={readyToSign ? "current" : "locked"} open summary={null}>
-                            {requiresTests && !testsPassed && <p className="mut" style={{ margin: 0, fontSize: 13 }}>Pass the approved tests on this draft before you prepare the submission.</p>}
+                            {requiresTests && !testsPassed && <p className="mut" style={{ margin: 0, fontSize: 13 }}>Pass at least half of the approved tests on this draft before you prepare the submission.</p>}
                             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end" }}>
                               <button
                                 type="button"
@@ -1226,6 +1245,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       onNotesChange: setReviewNotes,
                       onRequestChanges: (sub) => void reviewDelivery(sub.id, false),
                       onRelease: setReleaseTarget,
+                      checked: checksOf,
+                      onToggleCheck: toggleCheck,
                     } : null}
                   />}
                   {releaseTarget?.deliveryHash && (
@@ -1239,6 +1260,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       feePercent={feePercent}
                       tokenSymbol={issue.token.symbol}
                       newVersion={newVersion}
+                      checked={checksOf(releaseTarget)}
+                      onToggle={(id) => toggleCheck(releaseTarget, id)}
                       onCancel={() => setReleaseTarget(null)}
                       onConfirm={confirmRelease}
                     />

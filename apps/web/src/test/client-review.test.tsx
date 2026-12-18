@@ -28,6 +28,7 @@ const hashOld = `0x${"a".repeat(64)}`;
 const hashSeen = `0x${"b".repeat(60)}beef`;
 const hashNew = `0x${"c".repeat(60)}cafe`;
 const delivery = (id: string, deliveryHash: string, status = "SUBMITTED") => ({
+  files: id === "seen" ? [{ name: "correct.patch", size: 42, sha256: "abc", url: "/api/uploads?key=fix" }] : [],
   id, status, deliveryHash, description: `Delivery ${id}`, pullRequestUrl: null, submittedAt: "2026-11-28T00:00:00Z",
   reviewedAt: null as string | null, reviewNotes: null as string | null, changesRequested: false, developer: { name: "developer", walletAddress: "0x2" },
 });
@@ -87,6 +88,20 @@ describe("client review of deliveries (US-38)", () => {
   it("shows each delivery's full hash next to its own checks, with the disclaimer", async () => {
     await openDeliveries();
     expect(screen.getByText(hashSeen)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "correct.patch" })).toHaveAttribute("href", "/api/uploads?key=fix");
+    expect(screen.queryByText("bash run-patch.sh correct.patch")).toBeNull();
+    const row = screen.getByRole("link", { name: "correct.patch" }).closest("li")!;
+    const instructions = within(row).getByRole("button", { name: "How to apply this patch" });
+    expect(instructions.previousElementSibling).toBe(within(row).getByTitle("sha256 abc"));
+    expect(instructions).toHaveClass("ml-auto");
+    fireEvent.click(instructions);
+    const dialog = screen.getByRole("dialog", { name: "How to apply this patch" });
+    expect(within(dialog).getByRole("link", { name: "Download run-patch.sh" })).toHaveAttribute("href", "/run-patch.sh");
+    expect(within(dialog).getByRole("link", { name: "Download correct.patch" })).toHaveAttribute("href", "/api/uploads?key=fix");
+    expect(within(dialog).getByText("bash run-patch.sh correct.patch")).toBeVisible();
+    expect(within(dialog).getByText("git apply --check -- correct.patch")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText(hashOld)).toBeInTheDocument();
     expect(screen.getByText("Checks for seen")).toBeInTheDocument();
     expect(screen.getByText("Checks for old")).toBeInTheDocument();
@@ -159,9 +174,27 @@ describe("client review of deliveries (US-38)", () => {
     expect(confirm).toBeEnabled();
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     await act(async () => { fireEvent.click(releaseButton()); });
-    expect(await dialogForRelease().findByRole("checkbox", { name: /zero input/ })).not.toBeChecked();
-    expect(dialogForRelease().getByRole("checkbox", { name: /positive integers/ })).not.toBeChecked();
-    expect(dialogForRelease().getByRole("button", { name: "Confirm release" })).toBeDisabled();
+    expect(await dialogForRelease().findByRole("checkbox", { name: /zero input/ })).toBeChecked();
+    expect(dialogForRelease().getByRole("button", { name: "Confirm release" })).toBeEnabled();
+  });
+
+  it("carries the criteria ticked while reviewing into the release dialog", async () => {
+    loadCriteria = async () => ({ testCases: approvedCases });
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      const result = await base(query, variables);
+      if (query.includes("query ReviewCriteria")) return loadCriteria();
+      if (!query.includes("query IssueDetail") && !query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, category: "UI_UX", noExecutableTests: true } };
+    });
+    await openDeliveries();
+    const list = within(await screen.findByRole("group", { name: "Acceptance criteria checklist" }));
+    fireEvent.click(list.getByRole("checkbox", { name: /Normal sum/ }));
+    fireEvent.click(list.getByRole("checkbox", { name: /Zero input/ }));
+    await act(async () => { fireEvent.click(releaseButton()); });
+    expect(await dialogForRelease().findByRole("checkbox", { name: /positive integers/ })).toBeChecked();
+    expect(dialogForRelease().getByRole("checkbox", { name: /zero input/ })).toBeChecked();
+    expect(dialogForRelease().getByRole("button", { name: "Confirm release" })).toBeEnabled();
   });
 
   it("blocks release while loading or after failure, and allows retry for a legacy issue", async () => {

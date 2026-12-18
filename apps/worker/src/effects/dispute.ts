@@ -32,7 +32,7 @@ export async function applyDispute(tx: Prisma.TransactionClient, effect: Dispute
     const manifest = await tx.evidenceManifest.findFirst({ where: { issueId: issue.id, manifestHash: { equals: effect.evidenceManifestHash, mode: "insensitive" } } });
     const content = manifest?.manifest as { statement?: { text?: unknown } } | undefined;
     const reason = typeof content?.statement?.text === "string" ? content.statement.text : "(evidence submitted outside the system)";
-    const values = { aiStatus: "QUEUED", status: "OPEN" as const, phase: "DISPUTED" as const, raisedById: raiser.id, raisedAt: now, reason, evidenceManifestHash: effect.evidenceManifestHash,
+    const values = { aiStatus: "QUEUED", aiStartedAt: null, suggestedClientBps: null, aiConfidenceScore: null, status: "OPEN" as const, phase: "DISPUTED" as const, raisedById: raiser.id, raisedAt: now, reason, evidenceManifestHash: effect.evidenceManifestHash,
       evidenceResponseDeadline: new Date(now.getTime() + 3 * day), arbiterTimeoutAt: new Date(now.getTime() + 30 * day) };
     const dispute = await tx.dispute.upsert({ where: { issueId: issue.id }, create: { issueId: issue.id, ...values }, update: values });
     await attach(effect.evidenceManifestHash, dispute.id);
@@ -41,14 +41,14 @@ export async function applyDispute(tx: Prisma.TransactionClient, effect: Dispute
   } else {
     const dispute = await tx.dispute.findUniqueOrThrow({ where: { issueId: issue.id } });
     if (effect.kind === "COUNTERPARTY_EVIDENCE_SUBMITTED") {
-      await tx.dispute.update({ where: { id: dispute.id }, data: { aiStatus: "QUEUED", counterpartyEvidenceHash: effect.evidenceManifestHash } });
+      await tx.dispute.update({ where: { id: dispute.id }, data: { aiStatus: "QUEUED", aiStartedAt: null, suggestedClientBps: null, aiConfidenceScore: null, counterpartyEvidenceHash: effect.evidenceManifestHash } });
       await attach(effect.evidenceManifestHash, dispute.id);
       await notify([dispute.raisedById], "EVIDENCE_SUBMITTED", "Counterparty evidence submitted");
     } else if (effect.kind === "RULING_CHALLENGED") {
       const challenger = await findUser(effect.challengedBy);
       if (!challenger) throw new Error("Ruling challenger has no matching user");
       const challengedAt = date(effect.challengedAt);
-      await tx.dispute.update({ where: { id: dispute.id }, data: { aiStatus: "QUEUED", status: "CHALLENGED", phase: "CHALLENGED", challengedAt, challengedById: challenger.id, arbiterTimeoutAt: new Date(challengedAt.getTime() + 30 * day) } });
+      await tx.dispute.update({ where: { id: dispute.id }, data: { aiStatus: "QUEUED", aiStartedAt: null, suggestedClientBps: null, aiConfidenceScore: null, status: "CHALLENGED", phase: "CHALLENGED", challengedAt, challengedById: challenger.id, arbiterTimeoutAt: new Date(challengedAt.getTime() + 30 * day) } });
       await notify([...parties, ...await admins()], "RULING_CHALLENGED", "The ruling was challenged");
     } else {
       const initial = effect.kind === "INITIAL_RULING_POSTED";

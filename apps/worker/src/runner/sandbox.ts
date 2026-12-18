@@ -74,14 +74,14 @@ print(json.dumps(r))`, file, JSON.stringify(files.map(({ id, path }) => ({ id, p
   if (result.code) throw new Error("Invalid JUnit report");
   return JSON.parse(result.log) as CaseResult[];
 }
-type SandboxSource = { snapshotPath: string; framework: "VITEST" | "PYTEST"; cacheDir?: string; onSecurityReport?: SourceSecurityObserver };
+type SandboxSource = { scanOwner?: string; snapshotPath: string; framework: "VITEST" | "PYTEST"; cacheDir?: string; onSecurityReport?: SourceSecurityObserver };
 
 async function extractExecutableSource(source: SandboxSource, destination: string, timeoutMs?: number) {
   await extractArchive(source.snapshotPath, destination, timeoutMs).catch(async error => {
     await source.onSecurityReport?.({ version: "", contentHash: "", complete: false, findings: [], engines: {}, scanMs: 0, issues: ["Source extraction could not be completed. Retry or replace the source."] });
     throw error;
   });
-  return assertExecutableSource(destination, source.onSecurityReport);
+  return assertExecutableSource(destination, source.onSecurityReport, source.scanOwner);
 }
 
 export const runnerImage = "bloodyroar-test-runner:4";
@@ -192,12 +192,60 @@ async function installCache(source: SandboxSource & { cacheDir: string }) {
   }
 }
 
-export async function runInSandbox(input: SandboxSource & { probe?: boolean; patchPath?: string; files: { id: string; path: string; code: string }[]; installCommand: string; timeoutMs?: number; deadlineMs?: number; onPhase?: (phase: "PREPARING" | "INSTALLING" | "RUNNING" | "GRADING") => unknown }) {
+export type LiveCase = { testCaseId: string; status: CaseResult["status"] | "running" | "pending"; message?: string; durationMs?: number };
+
+async function restoreDependencies(work: string, cacheDir: string, framework: SandboxSource["framework"]) {
+  const directory = framework === "PYTEST" ? ".br-deps" : "node_modules";
+  const source = path.join(cacheDir, directory);
+  const destination = path.join(work, directory);
+  if (!await lstat(source).then(stat => stat.isDirectory(), () => false)) return false;
+  if (framework === "VITEST") {
+    const manifest = JSON.stringify(JSON.parse(await readFile(path.join(cacheDir, "package.json"), "utf8")));
+    if (/workspaces|patchedDependencies|workspace:|file:|link:|portal:|":\s*"\.\.?\//.test(manifest)) return false;
+  }
+  await mkdir(destination);
+  try {
+    await copyDirectory(source, destination);
+    await touchCache(cacheDir);
+    return true;
+  } catch {
+    await rm(destination, { recursive: true, force: true });
+    return false;
+  }
+}
+
+export async function runInSandbox(input: SandboxSource & { onCase?: (item: LiveCase) => void; onPhase?: (phase: string) => void; probe?: boolean; patchPath?: string; files: { id: string; path: string; code: string }[]; installCommand: string; timeoutMs?: number; deadlineMs?: number }) {
   const started = performance.now();
   const timings = { extractionMs: 0, dependenciesMs: 0, importCollectionExecutionMs: 0, collectionMs: null as number | null, testExecutionMs: null as number | null, totalMs: 0 };
   let cache: "cold" | "warm" = "cold";
   const nonce = randomUUID(), probeNonce = randomUUID();
-  let reportText = "";
+  let reportText = "", buffer = "", received = 0;
+  const live = new Map<string, LiveCase>();
+  function receive(chunk: string) {
+    received += chunk.length;
+    if (received > 4_000_000) return;
+    const lines = (buffer + chunk).split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.startsWith("case ")) {
+        reportText += line + "\n";
+        continue;
+      }
+      if (!input.onCase || line.length > 20_000) continue;
+      let event;
+      try { event = JSON.parse(line.slice(5)); } catch { continue; }
+      if (event?.nonce !== nonce || !input.files.some(file => file.id === event.testCaseId && file.path === event.path)) continue;
+      const { testCaseId, status, durationMs } = event;
+      const previous = live.get(testCaseId);
+      if (previous && (previous.status !== "running" || status === "running")) continue;
+      if (!["running", "passed", "failed", "skipped"].includes(status)) continue;
+      const item: LiveCase = { testCaseId, status };
+      if (Number.isFinite(durationMs) && durationMs >= 0) item.durationMs = Math.round(durationMs);
+      if (status === "failed" && typeof event.message === "string") item.message = mask(event.message.slice(0, 2000));
+      live.set(testCaseId, item);
+      input.onCase(item);
+    }
+  }
   const root = await mkdtemp(path.join(tmpdir(), "br-run-")), work = path.join(root, "work");
   const cacheDir = input.patchPath ? undefined : input.cacheDir;
   const deadlineExpired = () => input.deadlineMs !== undefined && Date.now() >= input.deadlineMs;
@@ -208,11 +256,22 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
   let log = "";
   let privateOutput = false;
   let measurement: { actual: string } | { error: string } | undefined;
-  const finish = (status: "passed" | "failed" | "error" | "timeout", results: CaseResult[] = []) => ({ nonce, status, results: results.map(r => ({ ...r, message: privateOutput ? "Output withheld because source contains sensitive data" : scanAndMask(r.message ?? "").content })), measurement: privateOutput && measurement ? { error: "SENSITIVE_SOURCE_OUTPUT" } : measurement, cache, timings: { ...timings, totalMs: performance.now() - started }, log: privateOutput ? "Output withheld because source contains sensitive data" : scanAndMask(log).content.slice(-20_000) });
+  const mask = (text: string) => privateOutput ? "Output withheld because source contains sensitive data" : scanAndMask(text).content;
+  const finish = (status: "passed" | "failed" | "error" | "timeout", results: CaseResult[] = []) => ({
+    nonce, status, cache,
+    results: results.map(result => {
+      const durationMs = live.get(result.testCaseId)?.durationMs;
+      return { ...result, message: mask(result.message ?? ""), ...(durationMs !== undefined && { durationMs }) };
+    }),
+    measurement: privateOutput && measurement ? { error: "SENSITIVE_SOURCE_OUTPUT" } : measurement,
+    timings: { ...timings, totalMs: performance.now() - started },
+    log: mask(log).slice(-20_000),
+  });
   try {
-    await input.onPhase?.("PREPARING");
     if (!input.files.length || input.files.some((f) => !validTestPath(f.path)) || new Set(input.files.map((f) => f.path)).size !== input.files.length) throw new Error("Invalid test file paths");
     remaining(60_000);
+    input.onPhase?.("Verifying source");
+    const extractionStart = performance.now();
     await mkdir(work);
     const guarded = path.join(root, "guarded");
     await mkdir(guarded);
@@ -232,8 +291,7 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
         await mkdir(work);
       }
     }
-    const extractionStart = performance.now();
-    if (!cached) await extractArchive(input.snapshotPath, work, remaining(120_000));
+    if (!cached) await rename(guarded, work);
     timings.extractionMs = performance.now() - extractionStart;
     let pytestConfig = "[pytest]\n";
     if (input.framework === "PYTEST") {
@@ -259,7 +317,9 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
         break;
       }
     }
+    let canRestore = Boolean(input.patchPath && input.cacheDir);
     if (input.patchPath) {
+      input.onPhase?.("Applying patch");
       await writeFile(path.join(work, ".br.patch"), await readFile(input.patchPath));
       // git apply does not execute project code and rejects paths outside the work tree.
       const initialized = await command(["git", "init", "-q"], work);
@@ -273,6 +333,7 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
         if (!entry) continue;
         const name = entry.slice(entry.indexOf("\t", entry.indexOf("\t") + 1) + 1);
         const paths = name ? [name] : [fields[++i] ?? "", fields[++i] ?? ""];
+        if (paths.some(p => !/\.(?:[cm]?[jt]sx?|py)$/.test(p) || /(^|\/)(node_modules|\.br-deps|patches)(\/|$)/i.test(p))) canRestore = false;
         // Vitest 2.1.9 also loads workspace files with --config, so patches must not change them.
         if (paths.some((p) => /^(?:conftest\.py|pytest\.ini|sitecustomize\.py|usercustomize\.py|vitest\.config\..+|vite\.config\..+|vitest\.workspace\..+|br_(?:expect|report)\..+)$/.test(path.posix.basename(p)) || p.split("/").includes("br-reporters"))) {
           log += "PATCH_TOUCHES_RUNNER_CONFIG"; return finish("error");
@@ -308,12 +369,19 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
     if (input.patchPath) {
       await rm(path.join(work, ".git"), { recursive: true, force: true });
       await rm(path.join(work, ".br.patch"), { force: true });
-      const patchedSecurity = await assertExecutableSource(work);
+      input.onPhase?.("Scanning patched source");
+      const patchedSecurity = await assertExecutableSource(work, undefined, input.scanOwner);
       privateOutput ||= patchedSecurity.findings.some(f => f.kind === "secret" || f.kind === "sensitive_file");
     }
+    const dependencyStart = performance.now();
+    if (canRestore && input.cacheDir) {
+      input.onPhase?.("Restoring dependencies");
+      cached = await restoreDependencies(work, input.cacheDir, input.framework).catch(() => false);
+      if (cached) cache = "warm";
+      timings.dependenciesMs = performance.now() - dependencyStart;
+    }
     if (!cached) {
-      await input.onPhase?.("INSTALLING");
-      const dependencyStart = performance.now();
+      input.onPhase?.("Installing dependencies");
       const installed = await installDependencies(work, input.framework, remaining(300_000));
       timings.dependenciesMs = performance.now() - dependencyStart;
       const installLog = privateOutput ? "" : scanAndMask(installed.log).content;
@@ -356,13 +424,15 @@ export async function runInSandbox(input: SandboxSource & { probe?: boolean; pat
       await writeFile(path.join(work, testConfig), pytestConfig);
     }
     const testPaths = input.files.map((file) => `'${file.path.replaceAll("'", "'\\''")}'`).join(" ");
-    await input.onPhase?.("RUNNING");
+    input.onPhase?.("Running tests");
     const executionStart = performance.now();
-    const result = await docker(work, input.framework, input.framework === "VITEST" ? `node /opt/br-runner/node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths}` : `python -P -S -m pytest -p br_report -p pytest_asyncio.plugin -p pytest_mock -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} -q`, "none", remaining(input.timeoutMs ?? 600_000), { nonce, probeNonce: input.probe ? probeNonce : undefined, report: chunk => { if (reportText.length <= 2_000_000) reportText += chunk; } });
+    const result = await docker(work, input.framework, input.framework === "VITEST" ? `node /opt/br-runner/node_modules/vitest/vitest.mjs run --config .br-vitest.config.mjs ${testPaths}` : `python -P -S -m pytest -p br_report -p pytest_asyncio.plugin -p pytest_mock -c ${testConfig} --rootdir=/work --noconftest -p no:cacheprovider ${testPaths} -q`, "none", remaining(input.timeoutMs ?? 600_000), { nonce, probeNonce: input.probe ? probeNonce : undefined, report: receive });
     timings.importCollectionExecutionMs = performance.now() - executionStart;
-    await input.onPhase?.("GRADING");
     log = (log + result.log).slice(-20_000);
     if (result.timedOut) return finish("timeout");
+    input.onPhase?.("Verifying results");
+    if (received > 4_000_000) throw new Error("Oversized test output");
+    reportText += buffer;
     const lines = reportText.trim().split("\n");
     const text = lines[0] ?? "";
     if (lines.length > 1) { log = (log + "\nMultiple test reports").slice(-20_000); return finish("error"); }

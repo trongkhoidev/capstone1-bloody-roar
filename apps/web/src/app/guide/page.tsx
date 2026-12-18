@@ -174,6 +174,7 @@ export default async function GuidePage() {
 
         <Section id="review" audience="client" title="Review a delivery">
           <p>New deliveries appear in the {ui("Delivery & Submissions")} tab, with test results and an advisory AI report.</p>
+          <p>Download the patch and <a href="/run-patch.sh" download style={{ color: "var(--link)" }}>run-patch.sh</a> into the root of a fresh copy of the original source. Open a terminal there with Git installed (Git Bash on Windows). Run <code>bash run-patch.sh correct.patch</code> using the downloaded patch filename. After you see “Applied”, review the changes and run the checks in the developer’s summary.</p>
           <ReviewFigure />
           <Note warn>No answer for 7 days lets the developer claim the payment.</Note>
         </Section>
@@ -191,8 +192,8 @@ export default async function GuidePage() {
         <Section id="submit-work" audience="developer" title="Submit your code">
           <p>Open a pull request on the client&apos;s repo, then fill in {ui("Submit your delivery")}:</p>
           <Walk figure={<SubmitFigure />} items={[
-            ["Your changes", <>Write a summary. When the bounty has tests, a .patch or .diff file is required and the PR link is optional. Press {ui("Save and run tests")}.</>],
-            ["Automated checks", <>Watch the run move through its steps until {ui("All checks passed")}. If the patch does not apply, the panel lists the paths it could not find. Skipped when there are no tests.</>],
+            ["Your changes", <>Write a summary. When the bounty has tests, a .patch or .diff file is required and the PR link is optional. To export staged changes from the original commit, run <code>git diff --cached --binary --output=fix.patch</code>. Press {ui("Save and run tests")}.</>],
+            ["Automated checks", <>Watch the run move through its steps until {ui("All checks passed")}. At least half of the approved tests must pass. If the patch does not apply, the panel lists the paths it could not find. Skipped when there are no tests.</>],
             ["AI review", <>An advisory AI review of each acceptance criterion plus code quality: repo conventions, scope and paths, code review, security, tests and lint.</>],
             ["Prepare and sign", <>{ui("Prepare submission")} freezes the delivery, then {ui("Submit for review")} records it on-chain and starts the 7-day review.</>],
           ]} />

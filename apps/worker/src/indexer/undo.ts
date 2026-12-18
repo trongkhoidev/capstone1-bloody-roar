@@ -207,7 +207,7 @@ export async function undoDispute(tx: Prisma.TransactionClient, eventId: string,
   for (const manifest of snapshot.manifests) await tx.evidenceManifest.updateMany({ where: { id: manifest.id, onChainEventId: eventId }, data: { disputeId: manifest.disputeId, onChainEventId: manifest.onChainEventId } });
   if (snapshot.dispute) {
     const { id, ...data } = snapshot.dispute;
-    await tx.dispute.update({ where: { id }, data });
+    await tx.dispute.update({ where: { id }, data: { ...data, aiStatus: "STALE", aiStartedAt: null, suggestedClientBps: null, aiConfidenceScore: null } });
   } else {
     await tx.dispute.deleteMany({ where: { issueId: snapshot.issue.id } });
   }

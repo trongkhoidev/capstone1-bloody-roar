@@ -21,6 +21,16 @@ export function startAiMock() {
         })) };
       } else if (system.includes("same problem as newIssue")) {
         result = { matches: [] };
+      } else if (system.includes("quality entry for each area")) {
+        const criteria: { id: string }[] = JSON.parse(user.match(/<criteria>([\s\S]*?)<\/criteria>/)?.[1] ?? "[]");
+        result = {
+          summary: "The submitted patch passes the locked checks.",
+          criteria: criteria.map(({ id }) => ({ id, verdict: "met", evidence: [] })),
+          quality: ["conventions", "scope", "review", "security", "tests"].map(area => ({
+            area, verdict: "good", note: "No concerns in this test fixture.", evidence: [],
+          })),
+          risks: [],
+        };
       } else if (system.includes("suggestedClientBps")) {
         let evidence: { task?: { id?: string }; criteria?: { id: string }[] };
         try { evidence = JSON.parse(user.match(/<evidence>([\s\S]*?)<\/evidence>/)?.[1] ?? user); } catch { return new Response("Invalid evidence", { status: 400 }); }

@@ -75,9 +75,9 @@ describe("AcceptanceReport", () => {
     try {
       request.mockResolvedValueOnce({ submissionReview: review({}) }).mockResolvedValueOnce({ submissionReview: null });
       await act(async () => { render(<AcceptanceReport submissionId="s" followDraft />); });
-      expect(screen.getByLabelText("Acceptance report")).toBeInTheDocument();
+      expect(screen.getByLabelText("AI review")).toBeInTheDocument();
       await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-      expect(screen.queryByLabelText("Acceptance report")).toBeNull();
+      expect(screen.queryByLabelText("AI review")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -88,9 +88,9 @@ describe("AcceptanceReport", () => {
     try {
       request.mockResolvedValueOnce({ submissionReview: null }).mockResolvedValueOnce({ submissionReview: review({}) });
       await act(async () => { render(<AcceptanceReport submissionId="s" />); });
-      expect(screen.queryByLabelText("Acceptance report")).toBeNull();
+      expect(screen.queryByLabelText("AI review")).toBeNull();
       await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-      expect(screen.getByLabelText("Acceptance report")).toBeInTheDocument();
+      expect(screen.getByLabelText("AI review")).toBeInTheDocument();
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
       expect(request).toHaveBeenCalledTimes(2);
     } finally {
@@ -103,7 +103,7 @@ describe("AcceptanceReport", () => {
     try {
       await show(null);
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-      expect(screen.queryByLabelText("Acceptance report")).toBeNull();
+      expect(screen.queryByLabelText("AI review")).toBeNull();
       const requests = request.mock.calls.length;
       expect(requests).toBeGreaterThan(1);
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
@@ -113,14 +113,14 @@ describe("AcceptanceReport", () => {
     }
   });
 
-  it("shows each criterion verdict with evidence, risks, summary and the model", async () => {
+  it("shows criterion verdicts, evidence, risks and summary without the model name", async () => {
     const ai = { criteria: [
       { id: "tc-1", verdict: "met", evidence: [{ file: "src/fee.ts", line: 12, note: "fee uses 2.5 percent" }] },
       { id: "tc-2", verdict: "not_met", evidence: [] },
       { id: "tc-3", verdict: "unclear", evidence: [] },
     ], risks: [{ severity: "high", note: "no rounding" }], summary: "Mostly right" };
     await show(review({ ai: JSON.stringify(ai), aiModel: "review-model", patchUrl: "/api/uploads?key=delivery.patch" }));
-    expect(screen.getByText("tc-1")).toBeInTheDocument();
+    expect(screen.getByText("tc-1")).toHaveClass("mono");
     expect(screen.getByText("Met")).toBeInTheDocument();
     expect(screen.getByText("Not met")).toBeInTheDocument();
     expect(screen.getByText("Unclear")).toBeInTheDocument();
@@ -129,7 +129,7 @@ describe("AcceptanceReport", () => {
     expect(screen.getByText("fee uses 2.5 percent")).toBeInTheDocument();
     expect(screen.getByText("no rounding")).toBeInTheDocument();
     expect(screen.getByText("Mostly right")).toBeInTheDocument();
-    expect(screen.getByText(/review-model/)).toBeInTheDocument();
+    expect(screen.queryByText(/review-model/)).toBeNull();
     expect(screen.queryByText("AI review unavailable")).toBeNull();
   });
 
@@ -146,13 +146,21 @@ describe("AcceptanceReport", () => {
     const rows = screen.getAllByRole("listitem").filter((item) => item.dataset.verdict);
     expect(rows.map((row) => row.dataset.verdict)).toEqual(["not_met", "unclear", "met"]);
     expect(rows[0]).toHaveTextContent("sum(-2, -3) returns -5");
-    expect(rows[0]).toHaveTextContent("AC-2");
+    expect(screen.getByText("AC-2")).toHaveClass("mono");
     expect(rows[1]).toHaveTextContent("gone");
     expect(rows[2]).toHaveTextContent("sum(2, 3) returns 5");
     const summary = screen.getByText("Fails AC-2");
     expect(summary.compareDocumentPosition(rows[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("High")).toBeInTheDocument();
     expect(screen.getByText("flips the sign")).toBeInTheDocument();
+  });
+
+  it("gives a descriptive test title its own line above the criterion", async () => {
+    const label = "Verify that entering two negative numbers correctly returns their negative sum without any extra rounding";
+    const ai = { criteria: [{ id: "tc-1", verdict: "met", evidence: [] }], risks: [], summary: "OK" };
+    await show(review({ ai: JSON.stringify(ai), criteria: JSON.stringify([{ id: "tc-1", label, text: "Return the sum." }]) }));
+    expect(screen.getByText(label)).toHaveClass("block");
+    expect(screen.getByText(label)).not.toHaveClass("mono");
   });
 
   it("states when every criterion is met", async () => {
@@ -259,5 +267,44 @@ describe("AcceptanceReport", () => {
   it("treats malformed AI data as unavailable", async () => {
     await show(review({ ai: "{\"nope\":1}" }));
     expect(screen.getByText("AI review unavailable")).toBeInTheDocument();
+  });
+
+  it("shows a code quality card per area beyond the tests, problems first, with the suggested path", async () => {
+    const ai = { criteria: [{ id: "AC-1", verdict: "met", evidence: [] }], risks: [], summary: "Works", quality: [
+      { area: "conventions", verdict: "good", note: "Matches camelCase", evidence: [] },
+      { area: "scope", verdict: "problems", note: "New helper belongs in src/utils/money.ts", evidence: [{ file: "src/fee.ts", line: 3, note: "helper added here" }] },
+      { area: "review", verdict: "concerns", note: "No guard for negative amounts", evidence: [] },
+      { area: "security", verdict: "good", note: "No secrets", evidence: [] },
+      { area: "tests", verdict: "concerns", note: "No test for 0 points", evidence: [] },
+    ] };
+    await show(review({ ai: JSON.stringify(ai), criteria: JSON.stringify([{ id: "AC-1", label: "AC-1", text: "fee is 2.5%" }]) }));
+    expect(screen.getByRole("heading", { name: "Code quality" })).toBeInTheDocument();
+    const cards = screen.getAllByRole("listitem").filter((item) => item.dataset.area);
+    expect(cards.map((card) => card.dataset.area)).toEqual(["scope", "review", "tests", "conventions", "security"]);
+    expect(cards[0]).toHaveTextContent("Scope and paths");
+    expect(cards[0]).toHaveTextContent("Problems");
+    expect(cards[0]).toHaveTextContent("New helper belongs in src/utils/money.ts");
+    expect(cards[0]!.querySelector("details")).toHaveAttribute("open");
+    expect(cards[1]).toHaveTextContent("Concerns");
+    expect(cards[4]).toHaveTextContent("Security");
+    expect(cards[2]).toHaveTextContent("Tests");
+  });
+
+  it("still renders a report with the older combined tests and security area", async () => {
+    const ai = { criteria: [], risks: [], summary: "Old", quality: [{ area: "tests_security", verdict: "good", note: "No secrets", evidence: [] }] };
+    await show(review({ ai: JSON.stringify(ai) }));
+    expect(screen.getAllByRole("listitem").find((item) => item.dataset.area === "tests_security")).toHaveTextContent("Tests and security");
+  });
+
+  it("names the lint tool that checked the added lines", async () => {
+    await show(review({ lint: JSON.stringify({ tool: "eslint", version: "eslint 9.39.1", findings: [] }), flags: JSON.stringify([]) }));
+    expect(screen.getByText("Checked with eslint 9.39.1")).toHaveClass("text-[13px]");
+  });
+
+  it("renders an older report without a quality section", async () => {
+    await show(review({ ai: JSON.stringify({ criteria: [], risks: [], summary: "Old report" }) }));
+    expect(screen.getByText("Old report")).toBeInTheDocument();
+    expect(screen.getByText("This review has no code quality assessment.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Code quality" })).toBeNull();
   });
 });

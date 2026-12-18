@@ -248,7 +248,7 @@ export function SubmitFigure() {
       <div className="card" style={{ minWidth: 0 }}>
         <div className="card-h"><h2>Submit your delivery</h2><span className="badge b-prog" style={{ marginLeft: "auto" }}>Awaiting submission</span></div>
         <div className="card-b">
-          <Stepper labels={["Upload patch", "Run tests", "Prepare", "Sign"]} on={2} />
+          <Stepper labels={["Your changes", "Automated checks", "AI review", "Prepare and sign"]} on={2} />
           <Spot n={1} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <Field label="Summary of changes" value={"Fixed the reading band table in calculateBand().\nRun `bun test` to verify."} tall />
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
@@ -257,7 +257,7 @@ export function SubmitFigure() {
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, color: "var(--ink-2)" }}>
               <Paperclip size={15} /><span className="mono">fix-band.patch</span><span style={{ color: "var(--ink-3)" }}>attached</span>
-              <span className="btn btn-o btn-sm" style={{ marginLeft: "auto" }}>Save draft to run tests</span>
+              <span className="btn btn-o btn-sm" style={{ marginLeft: "auto" }}>Save and run tests</span>
             </div>
           </Spot>
           <Spot n={2} style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 10, display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>

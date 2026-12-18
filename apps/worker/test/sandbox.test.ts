@@ -594,3 +594,19 @@ test.skipIf(!process.env.DOCKER_TESTS).each([
   const result = await runHostile(framework, files, header);
   expect(result.results, result.log).toMatchObject([{ testCaseId: "hostile", status: "failed", assertion: true }]);
 }, 300_000);
+test.skipIf(!process.env.DOCKER_TESTS)("a patch for paths missing from the source lists them and suggests same-name files", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "br-missing-path-")), source = path.join(root, "source");
+  try {
+    await mkdir(path.join(source, "app/utils"), { recursive: true });
+    await writeFile(path.join(source, "package.json"), "{}");
+    await writeFile(path.join(source, "app/utils/grading.js"), "export const band = 1;\n");
+    const snapshotPath = path.join(root, "base.tar.gz"), patchPath = path.join(root, "moved.patch");
+    expect((await command(["tar", "czf", snapshotPath, "-C", source, "."], root)).code).toBe(0);
+    await writeFile(patchPath, "diff --git a/src/utils/grading.js b/src/utils/grading.js\n--- a/src/utils/grading.js\n+++ b/src/utils/grading.js\n@@ -1 +1 @@\n-export const band = 1;\n+export const band = 2;\n");
+    const phases: string[] = [];
+    const result = await runInSandbox({ snapshotPath, patchPath, framework: "VITEST", installCommand: "", onPhase: (phase) => phases.push(phase), files: [{ id: "x", path: "__bloodyroar__/x.test.ts", code: "" }] });
+    expect(result.status).toBe("error");
+    expect(result.log).toContain("Paths in the patch that are not in the source:\n- src/utils/grading.js (did you mean app/utils/grading.js?)");
+    expect(phases.at(-1)).toBe("Applying patch");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 120_000);

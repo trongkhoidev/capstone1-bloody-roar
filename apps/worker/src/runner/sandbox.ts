@@ -342,7 +342,28 @@ export async function runInSandbox(input: SandboxSource & { onCase?: (item: Live
       const checked = await command(["git", "apply", "--check", ".br.patch"], work);
       const patch = checked.code ? checked : await command(["git", "apply", ".br.patch"], work);
       log += patch.log;
-      if (patch.code) { log += "\nPatch does not apply"; return finish(patch.timedOut ? "timeout" : "error"); }
+      if (patch.code) {
+        const missing = [...new Set([...patch.log.matchAll(/^error: (.+): No such file or directory$/gm)].map((match) => match[1]!))].slice(0, 20);
+        if (missing.length) {
+          const byName = new Map(missing.map((file) => [path.posix.basename(file), [] as string[]]));
+          const walk = async (dir: string, depth: number): Promise<void> => {
+            if (depth > 12) return;
+            remaining(1);
+            for (const entry of await readdir(path.join(work, dir), { withFileTypes: true })) {
+              if (entry.name === ".git" || entry.name === "node_modules" || entry.isSymbolicLink()) continue;
+              const rel = dir ? `${dir}/${entry.name}` : entry.name;
+              if (entry.isDirectory()) await walk(rel, depth + 1);
+              else if ((byName.get(entry.name)?.length ?? 3) < 3) byName.get(entry.name)!.push(rel);
+            }
+          };
+          await walk("", 0);
+          log += "\nPaths in the patch that are not in the source:\n" + missing.map((file) => {
+            const similar = byName.get(path.posix.basename(file)) ?? [];
+            return `- ${file}${similar.length ? ` (did you mean ${similar.join(" or ")}?)` : ""}`;
+          }).join("\n");
+        }
+        log += "\nPatch does not apply"; return finish(patch.timedOut ? "timeout" : "error");
+      }
     }
     await rm(path.join(work, "__bloodyroar__"), { recursive: true, force: true });
     if (input.patchPath) {

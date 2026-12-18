@@ -78,9 +78,9 @@ export function PatchEvidence({ item, patchUrl }: { item: Evidence; patchUrl: st
       .catch(() => { if (!signal.aborted) setPreview("failed"); });
   };
 
-  return <li>
-    <button type="button" className="mono cursor-pointer break-all text-left text-[var(--link)] underline" aria-expanded={preview !== null} aria-controls={previewId} onClick={toggle}>{location}</button>{" "}
-    <span>{item.note}</span>
+  return <li className="flex flex-col gap-0.5 border-l-2 border-[var(--line)] pl-2.5">
+    <span className="break-words text-[15px] text-[var(--ink)]">{item.note}</span>
+    <button type="button" className="mono cursor-pointer self-start break-all text-left text-[13px] text-[var(--link)] hover:underline" aria-expanded={preview !== null} aria-controls={previewId} onClick={toggle}>{location}</button>
     <div id={previewId}>
       {typeof preview === "string" && <p role="status" className="mt-1 text-[var(--ink-3)]">{preview === "loading"
         ? "Loading patch evidence…"

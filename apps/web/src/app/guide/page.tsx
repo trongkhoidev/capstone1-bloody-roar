@@ -192,10 +192,10 @@ export default async function GuidePage() {
         <Section id="submit-work" audience="developer" title="Submit your code">
           <p>Open a pull request on the client&apos;s repo, then fill in {ui("Submit your delivery")}:</p>
           <Walk figure={<SubmitFigure />} items={[
-            ["Upload patch", <>Include a summary and PR link. If the bounty has approved tests, a .patch or .diff file is required. To export staged changes from the original commit, run <code>git diff --cached --binary --output=fix.patch</code>. Press {ui("Save draft to run tests")}.</>],
-            ["Run tests", <>Get {ui("All checks passed")}. Skipped when there are no tests.</>],
-            ["Prepare", <>{ui("Prepare submission")} freezes the delivery.</>],
-            ["Sign", <>{ui("Submit for review")} records it on-chain and starts the 7-day review.</>],
+            ["Your changes", <>Write a summary. When the bounty has tests, a .patch or .diff file is required and the PR link is optional. To export staged changes from the original commit, run <code>git diff --cached --binary --output=fix.patch</code>. Press {ui("Save and run tests")}.</>],
+            ["Automated checks", <>Watch the run move through its steps until {ui("All checks passed")}. At least half of the approved tests must pass. If the patch does not apply, the panel lists the paths it could not find. Skipped when there are no tests.</>],
+            ["AI review", <>An advisory AI review of each acceptance criterion plus code quality: repo conventions, scope and paths, code review, security, tests and lint.</>],
+            ["Prepare and sign", <>{ui("Prepare submission")} freezes the delivery, then {ui("Submit for review")} records it on-chain and starts the 7-day review.</>],
           ]} />
           <Note warn>A signed delivery cannot change. Submit a new version instead.</Note>
         </Section>

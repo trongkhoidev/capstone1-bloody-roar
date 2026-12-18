@@ -72,7 +72,7 @@ describe("what happens if nobody acts", () => {
 
 describe("role panels", () => {
   const submission = { id: "s1", status: "SUBMITTED", onChain: true, deliveryHash: "0xabc", submittedAt: "2026-12-08T00:00:00.000Z", developer: { walletAddress: "0x1" } };
-  const review = { isWorking: false, reviewDeadline: null, notes: "", onNotesChange: () => undefined, onRequestChanges: () => undefined, onRelease: () => undefined };
+  const review = { isWorking: false, reviewDeadline: null, notes: "", onNotesChange: () => undefined, onRequestChanges: () => undefined, onRelease: () => undefined, checked: () => new Set<string>(), onToggleCheck: () => undefined };
 
   it("shows review controls only when the panel gets a review handler", () => {
     const { rerender } = render(<DeliveriesPanel issueId="i1" submissions={[submission]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={null} />);

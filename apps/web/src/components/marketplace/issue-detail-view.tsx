@@ -174,6 +174,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [pullRequestUrl, setPullRequestUrl] = useState("");
   const [commitSha, setCommitSha] = useState("");
   const [reviewNotes, setReviewNotes] = useState("");
+  const [criteriaChecks, setCriteriaChecks] = useState<{ key: string; ids: Set<string> }>({ key: "", ids: new Set() });
+  const checkKey = (sub: Submission) => `${sub.id}:${sub.deliveryHash}`;
+  const checksOf = (sub: Submission) => criteriaChecks.key === checkKey(sub) ? criteriaChecks.ids : new Set<string>();
+  const toggleCheck = (sub: Submission, id: string) => setCriteriaChecks((current) => {
+    const ids = new Set(current.key === checkKey(sub) ? current.ids : []);
+    if (!ids.delete(id)) ids.add(id);
+    return { key: checkKey(sub), ids };
+  });
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
@@ -1204,6 +1212,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       onNotesChange: setReviewNotes,
                       onRequestChanges: (sub) => void reviewDelivery(sub.id, false),
                       onRelease: setReleaseTarget,
+                      checked: checksOf,
+                      onToggleCheck: toggleCheck,
                     } : null}
                   />
                   {releaseTarget?.deliveryHash && (
@@ -1217,6 +1227,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       feePercent={feePercent}
                       tokenSymbol={issue.token.symbol}
                       newVersion={newVersion}
+                      checked={checksOf(releaseTarget)}
+                      onToggle={(id) => toggleCheck(releaseTarget, id)}
                       onCancel={() => setReleaseTarget(null)}
                       onConfirm={confirmRelease}
                     />

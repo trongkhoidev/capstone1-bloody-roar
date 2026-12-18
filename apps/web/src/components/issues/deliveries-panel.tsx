@@ -18,7 +18,7 @@ function PatchInstructions({ name, url }: { name: string; url: string }) {
 
   return (
     <Dialog.Root>
-      <Dialog.Trigger type="button" className="inline-flex items-center gap-1 text-xs font-medium text-[var(--link)] hover:underline">
+      <Dialog.Trigger type="button" className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-[var(--link)] hover:underline">
         <BookOpen size={14} aria-hidden="true" />How to apply this patch
       </Dialog.Trigger>
       <Dialog.Portal>
@@ -111,9 +111,9 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                     <li key={file.url} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 13 }}>
                       <FileText className="ico" aria-hidden="true" style={{ width: 14, height: 14 }} />
                       <a href={file.url} download={file.name} style={{ color: "var(--link)", wordBreak: "break-all" }}>{file.name}</a>
-                      {version !== undefined && isPatchFile(file.name) && <PatchInstructions name={file.name} url={file.url} />}
                       <span className="mut">{formatFileSize(file.size)}</span>
                       <span className="mono mut" style={{ fontSize: 11 }} title={`sha256 ${file.sha256}`}>{file.sha256.slice(0, 12)}…</span>
+                      {version !== undefined && isPatchFile(file.name) && <PatchInstructions name={file.name} url={file.url} />}
                     </li>
                   ))}
                 </ul>

@@ -91,7 +91,10 @@ describe("client review of deliveries (US-38)", () => {
     expect(screen.getByRole("link", { name: "correct.patch" })).toHaveAttribute("href", "/api/uploads?key=fix");
     expect(screen.queryByText("bash run-patch.sh correct.patch")).toBeNull();
     const row = screen.getByRole("link", { name: "correct.patch" }).closest("li")!;
-    fireEvent.click(within(row).getByRole("button", { name: "How to apply this patch" }));
+    const instructions = within(row).getByRole("button", { name: "How to apply this patch" });
+    expect(instructions.previousElementSibling).toBe(within(row).getByTitle("sha256 abc"));
+    expect(instructions).toHaveClass("ml-auto");
+    fireEvent.click(instructions);
     const dialog = screen.getByRole("dialog", { name: "How to apply this patch" });
     expect(within(dialog).getByRole("link", { name: "Download run-patch.sh" })).toHaveAttribute("href", "/run-patch.sh");
     expect(within(dialog).getByRole("link", { name: "Download correct.patch" })).toHaveAttribute("href", "/api/uploads?key=fix");

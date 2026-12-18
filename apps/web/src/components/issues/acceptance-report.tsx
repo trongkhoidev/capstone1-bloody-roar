@@ -74,13 +74,13 @@ function AiSection({ ai, criteria, patchUrl }: { ai: string | null; criteria: st
       <ul className="flex flex-col gap-2">{rows.map((criterion) => {
         const name = criteriaById.get(criterion.id);
         return <li key={criterion.id} data-verdict={criterion.verdict} className="flex flex-col gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] p-4">
-          <div className="flex items-start gap-2">
+          <div className="flex flex-wrap items-start gap-2">
             <span className={`badge shrink-0 ${VERDICTS[criterion.verdict][1]}`}>{VERDICTS[criterion.verdict][0]}</span>
-            <div className="min-w-0 flex-1 break-words text-[15px] leading-6">
+            <div className="order-last min-w-0 basis-full break-words text-[15px] leading-6 sm:order-none sm:basis-0 sm:flex-1">
               {name && name.label !== name.id && <span className="block font-semibold">{name.label}</span>}
               {name ? name.text : <span className="mono">{criterion.id}</span>}
             </div>
-            {name && name.label === name.id && <span className="mono shrink-0 text-[13px] text-[var(--ink-3)]">{name.label}</span>}
+            {name && name.label === name.id && <span className="mono ml-auto shrink-0 text-[13px] text-[var(--ink-3)]">{name.label}</span>}
           </div>
           <Evidence items={criterion.evidence} patchUrl={patchUrl} open={criterion.verdict !== "met"} />
         </li>;
@@ -94,14 +94,14 @@ function AiSection({ ai, criteria, patchUrl }: { ai: string | null; criteria: st
           <span className={`badge ml-auto ${QUALITY[item.verdict][1]}`}>{QUALITY[item.verdict][0]}</span>
         </div>
         <p className="text-[13px] text-[var(--ink-3)]">{AREA_LABELS[item.area][1]}</p>
-        <p className="text-[15px] leading-relaxed">{item.note}</p>
+        <p className="break-words text-[15px] leading-relaxed">{item.note}</p>
         <Evidence items={item.evidence} patchUrl={patchUrl} open={item.verdict !== "good"} />
       </li>)}</ul>
     </Block>}
     {result.risks.length > 0 && <Block title="Risks">
       <ul className="flex flex-col gap-1.5">{result.risks.map((risk, index) => <li key={index} className="flex items-start gap-2 text-[15px]">
         <span className={`badge shrink-0 ${RISKS[risk.severity][1]}`}>{RISKS[risk.severity][0]}</span>
-        <span>{risk.note}</span>
+        <span className="min-w-0 break-words">{risk.note}</span>
       </li>)}</ul>
     </Block>}
   </>;

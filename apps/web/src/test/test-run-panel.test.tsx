@@ -51,7 +51,7 @@ describe("TestRunPanel (US-39)", () => {
     ] });
     runs = [Object.assign(run("RUNNING"), { progress })];
     await show({ canRun: true, onPassed });
-    expect(screen.getByRole("progressbar")).toHaveAttribute("value", "1");
+    expect(screen.getByRole("progressbar", { name: "Checks completed" })).toHaveAttribute("aria-valuenow", "1");
     expect(screen.getByText("Passed")).toBeInTheDocument();
     expect(screen.getByText("Running")).toBeInTheDocument();
     expect(onPassed).toHaveBeenLastCalledWith(false);

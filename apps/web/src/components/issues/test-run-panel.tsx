@@ -79,7 +79,7 @@ function ResultRow({ title, result }: { title: string; result: CaseResult | unde
   </li>;
 }
 
-export function TestRunPanel({ issueId, submissionId, canRun = false, autoRun = false, onPassed }: { issueId: string; submissionId?: string; canRun?: boolean; autoRun?: boolean; onPassed?: (passed: boolean) => void }) {
+export function TestRunPanel({ issueId, submissionId, canRun = false, autoRun = false, onPassed, onStatus }: { issueId: string; submissionId?: string; canRun?: boolean; autoRun?: boolean; onPassed?: (passed: boolean) => void; onStatus?: (status: string | null) => void }) {
   const [runs, setRuns] = useState<Run[]>([]), [cases, setCases] = useState<Case[]>([]);
   const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), [poll, setPoll] = useState(0);
   const [filter, setFilter] = useState("all"), [fullLog, setFullLog] = useState(false), [copied, setCopied] = useState(false);
@@ -116,6 +116,7 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, autoRun = 
         setError(null);
         setRuns(data.testRuns);
         onPassed?.(submittable(current));
+        onStatus?.(current?.status ?? null);
         if (!(current && ACTIVE.includes(current.status)) && autoRun && canRun && submissionId && !autoStarted.current) {
           autoStarted.current = true;
           void run();
@@ -133,7 +134,7 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, autoRun = 
     window.addEventListener("test-run:progress", update);
     void tick();
     return () => { active = false; clearTimeout(timer); window.removeEventListener("test-run:progress", update); };
-  }, [issueId, submissionId, onPassed, poll, run, autoRun, canRun]);
+  }, [issueId, submissionId, onPassed, onStatus, poll, run, autoRun, canRun]);
 
   useEffect(() => {
     void graphqlRequest<{ testCases: Case[] }>(`query TestCaseTitles($issueId: String!) { testCases(issueId: $issueId) { id title isApproved expectBaseFail testCode } }`, { issueId })
@@ -180,9 +181,11 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, autoRun = 
         <span>{progress.phase === status?.label ? "Waiting for a runner" : progress.phase}</span>
         <span className="mono text-xs">{completed} of {results.length} completed · {passed} passed · {failed} failed</span>
       </div>
-      <progress aria-label="Checks completed" className="mt-1 h-2 w-full accent-[var(--link)]" value={completed} max={results.length || 1} />
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--sunk)]" role="progressbar" aria-label="Checks completed" aria-valuemin={0} aria-valuemax={results.length} aria-valuenow={completed}>
+        <div className="h-full bg-[var(--link)] transition-[width]" style={{ width: `${results.length ? (completed / results.length) * 100 : 0}%` }} />
+      </div>
     </div>}
-    {!active && snapshot && <p className="text-[var(--ink-2)]">Stopped during {snapshot.phase.toLowerCase()}. Results below are provisional.</p>}
+    {!active && snapshot && results.length > 0 && <p className="text-[var(--ink-2)]">Stopped during {snapshot.phase.toLowerCase()}. Results below are provisional.</p>}
 
     {!active && results.length > 0 && <div className="flex flex-col gap-1.5">
       <p className="flex items-baseline gap-2"><span className={`mono text-2xl font-semibold ${passed === results.length ? "text-[var(--ok)]" : "text-[var(--bad)]"}`}>{passed} / {results.length}</span><span className="text-[var(--ink-2)]">checks passed</span></p>
@@ -206,10 +209,10 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, autoRun = 
       </div>
     </div>}
 
-    {!active && failed > 0 && passed > 0 && <div className="flex gap-2">
+    {!active && failed > 0 && passed > 0 && <div className="flex flex-wrap gap-2" role="group" aria-label="Filter checks">
       {["all", "failed", "passed"].map((key) => <button type="button" key={key} aria-pressed={filter === key}
-        className="rounded px-2 py-1 text-xs capitalize aria-pressed:bg-[var(--sunk)] aria-pressed:font-semibold"
-        onClick={() => setFilter(key)}>{key} <span className="mono">{key === "all" ? results.length : key === "failed" ? failed : passed}</span></button>)}
+        className="rounded-md border border-[var(--line)] px-2.5 py-1 text-[13px] aria-pressed:border-[var(--ink-2)] aria-pressed:bg-[var(--sunk)] aria-pressed:font-semibold"
+        onClick={() => setFilter(key)}>{key[0]!.toUpperCase() + key.slice(1)} <span className="mono">{key === "all" ? results.length : key === "failed" ? failed : passed}</span></button>)}
     </div>}
 
     {rows.length > 0 && groups.map(([group, label]) => {

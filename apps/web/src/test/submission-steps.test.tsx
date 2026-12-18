@@ -19,7 +19,10 @@ vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), di
 vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => null }));
 vi.mock("../components/issues/test-case-panel", () => ({ TestCasePanel: () => null }));
 vi.mock("../components/issues/test-run-panel", () => ({
-  TestRunPanel: ({ onPassed, submissionId }: { submissionId?: string; onPassed?: (passed: boolean) => void }) => submissionId === "old" ? <p>Some checks failed</p> : <button type="button" onClick={() => onPassed?.(true)}>Simulate passing run</button>,
+  TestRunPanel: ({ onPassed, onStatus, submissionId }: { submissionId?: string; onPassed?: (passed: boolean) => void; onStatus?: (status: string) => void }) => submissionId === "old" ? <p>Some checks failed</p> : <>
+    <button type="button" onClick={() => { onPassed?.(true); onStatus?.("FAILED"); }}>Simulate partial pass</button>
+    <button type="button" onClick={() => { onPassed?.(true); onStatus?.("PASSED"); }}>Simulate passing run</button>
+  </>,
 }));
 vi.mock("../components/marketplace/issue-comments", () => ({ IssueComments: () => null }));
 vi.mock("../components/chat/chat-room", () => ({ IssueChatRoom: () => null }));
@@ -125,6 +128,24 @@ describe("developer submission steps (US-39)", () => {
     expect(prepare).toBeDisabled();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate passing run" })); });
     expect(prepare).toBeEnabled();
+  });
+
+  it("keeps the AI review locked on a partial pass and collapses the checks once every check passes", async () => {
+    const form = await openDelivery();
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save and run tests" })); });
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate partial pass" })); });
+    const checks = within(form).getByRole("region", { name: "2. Automated checks" });
+    const review = within(form).getByRole("region", { name: "3. AI review" });
+    expect(checks).toHaveTextContent("Enough passed");
+    expect(review).toHaveTextContent("Locked");
+    expect(review).toHaveTextContent("The AI review runs only when every check passes.");
+    expect(within(form).getByRole("button", { name: "Prepare submission" })).toBeEnabled();
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate passing run" })); });
+    expect(checks).toHaveTextContent("All checks passed.");
+    expect(within(checks).queryByRole("button", { name: "Simulate passing run" })).toBeNull();
+    expect(review).toHaveTextContent("Advisory");
+    fireEvent.click(within(checks).getByRole("button", { name: "Show results" }));
+    expect(within(checks).getByRole("button", { name: "Simulate passing run" })).toBeVisible();
   });
 
   it.each([false, true])("explains patch creation without opening the picker (noExecutableTests %s)", async (noTests) => {

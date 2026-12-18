@@ -162,6 +162,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const checksRequired = useRef(false);
   const viewed = useRef<string | null>(null);
   const [passedState, setTestsPassed] = useState(false);
+  const [checkStatus, setCheckStatus] = useState<string | null>(null), [checksOpen, setChecksOpen] = useState(false);
   const [draftSaves, setDraftSaves] = useState(0);
   const [preparedState, setPreparedSubmit] = useState<PreparedStep | null>(null);
   const [txIntents, setTxIntents] = useState<string[] | null>(null);
@@ -504,12 +505,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
   const saveDraft = async () => {
     const draft = await graphqlRequest<{ createSubmissionDraft: { id: string } }>(CREATE_DRAFT, { issue: issueId, submission: draftId, description: deliveryDescription.trim(), pullRequestUrl: pullRequestUrl.trim() || null, commitSha: commitSha.trim() || null, files: deliveryFiles.map((file) => file.id) });
-    setTestsPassed(false); setPreparedSubmit(null); setDraftSaves((value) => value + 1);
+    setTestsPassed(false); setCheckStatus(null); setChecksOpen(false); setPreparedSubmit(null); setDraftSaves((value) => value + 1);
     setSavedDraft({ id: draft.createSubmissionDraft.id, inputs: draftInputs }); return draft.createSubmissionDraft.id;
   };
   const draftInputs = JSON.stringify([issueId, deliveryDescription, pullRequestUrl, commitSha, deliveryFiles.map((file) => file.id)]);
   const draftId = savedDraft?.inputs === draftInputs ? savedDraft.id : null;
   const testsPassed = Boolean(draftId) && passedState;
+  const allPassed = testsPassed && checkStatus === "PASSED";
   const preparedSubmit = draftId ? preparedState : null;
 
   const hasDelivery = Boolean(deliveryDescription.trim() || pullRequestUrl.trim() || deliveryFiles.length);
@@ -1111,7 +1113,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       </div>
                       <div className="card-b">
                         <p style={{ color: "var(--ink-2)", fontSize: "13px", margin: 0 }}>
-                          Submit your pull request link and verification notes. The client will review against the contract terms.
+                          {requiresTests ? "Describe your changes, attach your patch and pass the checks." : "Describe your changes and link or attach your work."} The client will review against the contract terms.
                         </p>
                         <form onSubmit={submitDelivery} aria-label="Submit your delivery" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                           <DeliveryStep n={1} title="Your changes" state={draftId ? "done" : "current"} open={changesOpen} onOpen={requiresTests ? () => setEditChanges(true) : undefined}
@@ -1185,9 +1187,9 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             {deliveryFiles.length > 0 && (
                               <ul aria-label="Attached files" style={{ display: "grid", gap: 6, margin: 0, padding: 0, listStyle: "none" }}>
                                 {deliveryFiles.map((file) => (
-                                  <li key={file.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                                  <li key={file.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 13 }}>
                                     <FileText size={16} aria-hidden="true" />
-                                    <span>{file.name}</span>
+                                    <span className="min-w-0 break-all">{file.name}</span>
                                     {isPatchFile(file.name) && <span className="badge b-info">Used to run tests</span>}
                                     <Button type="button" variant="outline" size="sm" disabled={isWorking} aria-label={`Remove ${file.name}`} onClick={() => void removeDeliveryFile(file.id).catch((reason) => setError(errorMessage(reason, "Could not remove the file. Please try again.")))}><X />Remove</Button>
                                   </li>
@@ -1197,10 +1199,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}
                             {requiresTests && <Button type="button" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().then(() => setEditChanges(false)).catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}><Save />Save and run tests</Button>}
                           </DeliveryStep>
-                          {requiresTests && <DeliveryStep n={2} title="Automated checks" state={!draftId ? "locked" : testsPassed ? "done" : "current"} open={Boolean(draftId)} summary="Save your changes to run the approved tests on them.">
-                            {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun autoRun onPassed={setTestsPassed} />}
+                          {requiresTests && <DeliveryStep n={2} title="Automated checks" state={!draftId ? "locked" : testsPassed ? "done" : "current"} badge={testsPassed && !allPassed ? "Enough passed" : draftId && (checkStatus === "ERROR" || checkStatus === "TIMEOUT") ? "Needs a fix" : undefined} open={Boolean(draftId) && (!allPassed || checksOpen)} keepMounted onOpen={allPassed ? () => setChecksOpen(true) : undefined} openLabel="Show results" summary={allPassed ? "All checks passed." : "Save your changes to run the approved tests on them."}>
+                            {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun autoRun onPassed={setTestsPassed} onStatus={setCheckStatus} />}
                           </DeliveryStep>}
-                          {requiresTests && <DeliveryStep n={3} title="AI review" state={testsPassed ? "current" : "locked"} badge={testsPassed ? "Advisory" : undefined} open={Boolean(draftId) && testsPassed} summary="After every check passes, an AI review compares your patch with the acceptance criteria and the repo's conventions.">
+                          {requiresTests && <DeliveryStep n={3} title="AI review" state={allPassed ? "current" : "locked"} badge={allPassed ? "Advisory" : undefined} open={allPassed} summary={testsPassed && !allPassed ? "The AI review runs only when every check passes. You can still prepare the submission." : "After every check passes, an AI review compares your patch with the acceptance criteria and the repo's conventions."}>
                             {draftId && <AcceptanceReport key={`report:${draftId}:${draftSaves}`} submissionId={draftId} followDraft title={false} />}
                           </DeliveryStep>}
                           <DeliveryStep n={requiresTests ? 4 : 2} title="Prepare and sign" state={readyToSign ? "current" : "locked"} open summary={null}>

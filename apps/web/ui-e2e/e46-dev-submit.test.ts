@@ -66,8 +66,8 @@ test.skipIf(!process.env.DOCKER_TESTS)("E46: the developer uploads a patch, runs
   await expect(prepare).toBeDisabled();
   await developer.getByRole("button", { name: "Save and run tests" }).click();
   const checks = developer.getByRole("region", { name: "2. Automated checks" });
-  await expect(checks.getByRole("list", { name: "Test run progress" })).toBeVisible();
-  await expect(checks.getByText("Pending").first()).toBeVisible();
+  await expect(checks.getByText(/Waiting to start|Running checks/)).toBeVisible();
+  await expect(checks.getByRole("button", { name: /Running/ })).toBeDisabled();
   await developer.screenshot({ path: shot("running"), fullPage: true });
   const run = await waitFor(async () => {
     const r = await f.prisma.testRun.findFirst({ where: { issueId: f.issueId, kind: "SUBMISSION" }, orderBy: { createdAt: "desc" } });
@@ -75,6 +75,8 @@ test.skipIf(!process.env.DOCKER_TESTS)("E46: the developer uploads a patch, runs
   }, 300_000);
   expect(run.status, run.log ?? "").toBe("PASSED");
   await expect(prepare).toBeEnabled({ timeout: 60_000 });
+  await expect(checks).toContainText("All checks passed.");
+  await checks.getByRole("button", { name: "Show results" }).click();
   await expect(checks.getByText("checks passed", { exact: true })).toBeVisible();
   await expect(developer.getByRole("region", { name: "1. Your changes" })).toContainText("draft saved");
   const review = developer.getByRole("region", { name: "3. AI review" });

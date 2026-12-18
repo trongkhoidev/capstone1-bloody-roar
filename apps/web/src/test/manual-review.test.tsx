@@ -65,12 +65,12 @@ describe("how to try a delivered patch", () => {
   it("loads the source only when opened and gives safe apply steps without run commands", async () => {
     answer({ framework: "VITEST", downloadUrl: "/api/source-snapshots/snap1" });
     panel({ files: [patch], withReview: false });
-    const help = screen.getByRole("group", { name: "How to try this patch" });
     expect(request).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText("How to try this patch"));
+    fireEvent.click(screen.getByRole("button", { name: "How to apply this patch" }));
+    const help = screen.getByRole("dialog");
     expect((await screen.findByRole("link", { name: "Download source snapshot" })).getAttribute("href")).toBe("/api/source-snapshots/snap1");
-    expect(help.textContent).toContain("git apply --check ./fix.patch");
-    expect(help.textContent).toContain("git apply ./fix.patch");
+    expect(help.textContent).toContain("git apply --check -- fix.patch");
+    expect(help.textContent).toContain("git apply -- fix.patch");
     expect(help.textContent).not.toContain("git commit");
     expect(help.textContent).toContain("This bounty has no automated checks.");
     expect(help.textContent).toContain("throwaway virtual machine or container");
@@ -82,15 +82,29 @@ describe("how to try a delivered patch", () => {
   it("keeps a dash-led file name from being read as a git option and names the sandbox only when checks exist", async () => {
     answer({ framework: "VITEST", downloadUrl: null });
     panel({ files: [{ ...patch, name: "-fix.patch" }], withReview: false, requiresTests: true });
-    const help = screen.getByRole("group", { name: "How to try this patch" });
-    expect(help.textContent).toContain("git apply --check ./-fix.patch");
+    fireEvent.click(screen.getByRole("button", { name: "How to apply this patch" }));
+    const help = screen.getByRole("dialog");
+    await screen.findByText(/Use the original bounty source/);
+    expect(help.textContent).toContain("git apply --check -- -fix.patch");
     expect(help.textContent).toContain("Automated checks for this bounty run in the platform sandbox.");
     expect(help.textContent).not.toContain("no automated checks");
+  });
+
+  it("shows loading and lets the client retry a failed snapshot request", async () => {
+    answer({ framework: null, downloadUrl: "/api/source-snapshots/snap1" });
+    request.mockRejectedValueOnce(new Error("offline"));
+    panel({ files: [patch], withReview: false });
+    fireEvent.click(screen.getByRole("button", { name: "How to apply this patch" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Loading source snapshot");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the source snapshot");
+    expect(screen.queryByText(/Use the original bounty source/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("link", { name: "Download source snapshot" })).toHaveAttribute("href", "/api/source-snapshots/snap1");
   });
 
   it("stays hidden when no patch was delivered", () => {
     answer(null);
     panel({ files: [{ ...patch, name: "report.pdf" }], withReview: false });
-    expect(screen.queryByRole("group", { name: "How to try this patch" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "How to apply this patch" })).toBeNull();
   });
 });

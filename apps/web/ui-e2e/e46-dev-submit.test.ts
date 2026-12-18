@@ -53,7 +53,7 @@ test.skipIf(!process.env.DOCKER_TESTS)("E46: the developer uploads a patch, runs
     developer.getByText("Upload files", { exact: true }).click(),
   ]);
   await chooser.setFiles({ name: "fix.patch", mimeType: "", buffer: Buffer.from(vitestSum.patch) });
-  await expect(developer.getByText("1 file(s) attached")).toBeVisible();
+  await expect(developer.getByRole("button", { name: "Remove fix.patch", exact: true })).toBeVisible();
   const attachment = await f.prisma.attachment.findFirstOrThrow({ where: { issueId: f.issueId, purpose: "DELIVERY", fileName: "fix.patch" } });
   expect([attachment.fileMime, attachment.status]).toEqual(["text/x-diff", "ATTACHED"]);
 

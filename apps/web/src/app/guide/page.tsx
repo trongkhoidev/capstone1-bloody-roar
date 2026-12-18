@@ -174,6 +174,7 @@ export default async function GuidePage() {
 
         <Section id="review" audience="client" title="Review a delivery">
           <p>New deliveries appear in the {ui("Delivery & Submissions")} tab, with test results and an advisory AI report.</p>
+          <p>Download the patch and <a href="/run-patch.sh" download style={{ color: "var(--link)" }}>run-patch.sh</a> into the root of a fresh copy of the original source. Open a terminal there with Git installed (Git Bash on Windows). Run <code>bash run-patch.sh correct.patch</code> using the downloaded patch filename. After you see “Applied”, review the changes and run the checks in the developer’s summary.</p>
           <ReviewFigure />
           <Note warn>No answer for 7 days lets the developer claim the payment.</Note>
         </Section>
@@ -191,7 +192,7 @@ export default async function GuidePage() {
         <Section id="submit-work" audience="developer" title="Submit your code">
           <p>Open a pull request on the client&apos;s repo, then fill in {ui("Submit your delivery")}:</p>
           <Walk figure={<SubmitFigure />} items={[
-            ["Upload patch", <>Summary, PR link and, if the bounty has tests, a .patch or .diff file is required. Press {ui("Save draft to run tests")}.</>],
+            ["Upload patch", <>Include a summary and PR link. If the bounty has approved tests, a .patch or .diff file is required. To export staged changes from the original commit, run <code>git diff --cached --binary --output=fix.patch</code>. Press {ui("Save draft to run tests")}.</>],
             ["Run tests", <>Get {ui("All checks passed")}. Skipped when there are no tests.</>],
             ["Prepare", <>{ui("Prepare submission")} freezes the delivery.</>],
             ["Sign", <>{ui("Submit for review")} records it on-chain and starts the 7-day review.</>],

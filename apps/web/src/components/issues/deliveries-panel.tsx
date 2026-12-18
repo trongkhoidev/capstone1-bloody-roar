@@ -7,6 +7,8 @@ import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { AcceptanceReport } from "@/components/issues/acceptance-report";
 import { FormField } from "@/components/ui/form-field";
 
+export const isPatchFile = (name: string) => /\.(patch|diff)$/i.test(name);
+
 export type Submission = { id: string; status: string; onChain: boolean; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; files?: Array<{ name: string; size: number; sha256: string; url: string }>; developer: { name?: string | null; walletAddress: string } };
 
 export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersion, onOpenNewVersion, review }: {
@@ -69,6 +71,13 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                     </li>
                   ))}
                 </ul>
+              )}
+              {version !== undefined && sub.files?.some(file => isPatchFile(file.name)) && (
+                <div className="text-sm">
+                  <a href="/run-patch.sh" download style={{ color: "var(--link)" }}>Download run-patch.sh</a>
+                  <p className="mut my-2">Save the script and the patch above in the root of a fresh copy of the original source. Open a terminal there (Git Bash on Windows) and replace correct.patch with your filename.</p>
+                  <code className="mono">bash run-patch.sh correct.patch</code>
+                </div>
               )}
               {requiresTests && <>
                 <TestRunPanel issueId={issueId} submissionId={sub.id} />

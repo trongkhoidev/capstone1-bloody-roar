@@ -16,7 +16,7 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { IssueChatRoom as ChatRoom } from "@/components/chat/chat-room";
 import { ChatContextBar } from "@/components/chat/chat-context-bar";
 import { ApplicantsPanel, type Application } from "@/components/issues/applicants-panel";
-import { DeliveriesPanel, type Submission } from "@/components/issues/deliveries-panel";
+import { DeliveriesPanel, isPatchFile, type Submission } from "@/components/issues/deliveries-panel";
 import { EscrowActionsPanel, visibleEscrowActions, type EscrowAction } from "@/components/issues/escrow-actions-panel";
 import { errorMessage } from "@/lib/error-messages";
 import { SourcePanel, type Source } from "@/components/issues/source-panel";
@@ -98,7 +98,6 @@ const PREPARE_SUBMIT = `mutation PrepareSubmit($id: ID!) { prepareSubmitWork(sub
 const PREPARE_RELEASE = `mutation PrepareRelease($id: ID!, $deliveryHash: String!) { prepareReleaseFunds(issueId: $id, deliveryHash: $deliveryHash) { intentId method contractAddress data value } }`;
 const REQUEST_CHANGES = `mutation RequestChanges($id: ID!, $notes: String!) { requestChanges(submissionId: $id, notes: $notes) { changesRequested } }`;
 const DELETE_DELIVERY_FILE = `mutation DeleteDeliveryFile($id: ID!) { deleteDeliveryAttachment(attachmentId: $id) }`;
-const isPatchFile = (name: string) => /\.(patch|diff)$/i.test(name);
 const CREATE_EVIDENCE = `mutation CreateEvidence($issue: ID!, $statement: String!, $files: [ID!]) { createEvidenceManifest(issueId: $issue, statement: $statement, attachmentIds: $files) { id } }`;
 const SUBMIT_COUNTERPARTY = `mutation PrepareCounterparty($issue: ID!, $manifest: ID!) { prepareSubmitCounterpartyEvidence(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const SUBMIT_REVIEW = `mutation SubmitReview($issue: ID!, $rating: Int!, $comment: String) { submitReview(issueId: $issue, rating: $rating, comment: $comment) { id } }`;
@@ -1122,7 +1121,12 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               />
                             </FormField>
                           </div>
-                          <FormField label="Attach files (optional)" hint="Up to 100 MB each; a .patch or .diff up to 50 MB.">
+                          <FormField
+                            label={requiresTests ? "Patch file (required)" : "Attach files (optional)"}
+                            hint={requiresTests
+                              ? "Attach one .patch or .diff file (up to 50 MB) against the original source. Tests run on this file. Other files can be up to 100 MB each."
+                              : "You can attach a .patch or .diff file up to 50 MB for the client to apply. Other files can be up to 100 MB each."}
+                          >
                             <input
                               type="file"
                               multiple

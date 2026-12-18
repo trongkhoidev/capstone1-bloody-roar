@@ -91,6 +91,8 @@ describe("developer submission steps (US-39)", () => {
     const upload = within(form).getByLabelText(/Upload files/);
     expect(upload).toHaveAttribute("type", "file");
     expect(upload).toHaveAttribute("multiple");
+    expect(within(form).getByText("Patch file (required)")).toBeVisible();
+    expect(within(form).getByText(/Attach one .patch or .diff file/)).toBeVisible();
     const steps = within(form).getAllByRole("listitem").map((item) => item.textContent);
     expect(steps).toEqual([expect.stringContaining("Upload patch"), expect.stringContaining("Run tests"), expect.stringContaining("Prepare"), expect.stringContaining("Sign")]);
     const prepare = within(form).getByRole("button", { name: "Prepare submission" });

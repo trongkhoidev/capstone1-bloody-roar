@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ExternalLink, FileText, HandCoins, PencilLine } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { BookOpen, Download, ExternalLink, FileText, HandCoins, PencilLine, X } from "lucide-react";
 import { formatFileSize } from "@bloody-roar/shared/utils";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { AcceptanceReport } from "@/components/issues/acceptance-report";
@@ -10,6 +11,50 @@ import { FormField } from "@/components/ui/form-field";
 export const isPatchFile = (name: string) => /\.(patch|diff)$/i.test(name);
 
 export type Submission = { id: string; status: string; onChain: boolean; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; files?: Array<{ name: string; size: number; sha256: string; url: string }>; developer: { name?: string | null; walletAddress: string } };
+
+function PatchInstructions({ name, url }: { name: string; url: string }) {
+  const filename = /^[a-zA-Z0-9._-]+$/.test(name) ? name : "'" + name.replaceAll("'", "'\\''") + "'";
+  const commandStyle = "mono block select-all break-all rounded-lg bg-[var(--sunk)] px-3 py-2 text-[13px]";
+
+  return (
+    <Dialog.Root>
+      <Dialog.Trigger type="button" className="inline-flex items-center gap-1 text-xs font-medium text-[var(--link)] hover:underline">
+        <BookOpen size={14} aria-hidden="true" />How to apply this patch
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/60" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-auto rounded-xl bg-[var(--surface)] p-5 text-sm text-[var(--ink)] shadow-xl">
+          <div className="flex items-center justify-between gap-3">
+            <Dialog.Title className="text-lg font-semibold">How to apply this patch</Dialog.Title>
+            <Dialog.Close type="button" aria-label="Close" className="rounded-md p-2 hover:bg-[var(--surface-2)]"><X size={18} /></Dialog.Close>
+          </div>
+          <Dialog.Description className="text-[var(--ink-2)]">
+            Save both files in the root folder of a fresh copy of the original bounty source.
+          </Dialog.Description>
+          <div className="flex flex-wrap gap-2">
+            <a href={url} download={name} className="inline-flex max-w-full items-center gap-2 rounded-lg bg-[var(--cta)] px-3 py-2 text-[var(--cta-ink)]">
+              <Download size={16} className="shrink-0" aria-hidden="true" /><span className="break-all">Download {name}</span>
+            </a>
+            <a href="/run-patch.sh" download className="inline-flex items-center gap-2 rounded-lg border border-[var(--line)] px-3 py-2 hover:bg-[var(--surface-2)]">
+              <Download size={16} aria-hidden="true" />Download run-patch.sh
+            </a>
+          </div>
+          <div className="space-y-2">
+            <p>Open a terminal in that folder with Git installed. On Windows, use Git Bash. Run this command once.</p>
+            <code className={commandStyle}>bash run-patch.sh {filename}</code>
+          </div>
+          <details className="space-y-2">
+            <summary className="cursor-pointer font-medium text-[var(--link)]">Use Git directly instead</summary>
+            <p>Download just the patch. Run the first command to check it. If it prints no errors, run the second command to apply it.</p>
+            <code className={commandStyle}>git apply --check -- {filename}</code>
+            <code className={commandStyle}>git apply -- {filename}</code>
+          </details>
+          <p className="border-t border-[var(--line)] pt-3 text-[var(--ink-2)]">Review the changes and run the project tests against your acceptance criteria. Use a fresh copy for each patch.</p>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
 
 export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersion, onOpenNewVersion, review }: {
   issueId: string;
@@ -63,21 +108,15 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
               {sub.files && sub.files.length > 0 && (
                 <ul aria-label="Delivered files" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
                   {sub.files.map((file) => (
-                    <li key={file.url} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
+                    <li key={file.url} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 13 }}>
                       <FileText className="ico" aria-hidden="true" style={{ width: 14, height: 14 }} />
                       <a href={file.url} download={file.name} style={{ color: "var(--link)", wordBreak: "break-all" }}>{file.name}</a>
+                      {version !== undefined && isPatchFile(file.name) && <PatchInstructions name={file.name} url={file.url} />}
                       <span className="mut">{formatFileSize(file.size)}</span>
                       <span className="mono mut" style={{ fontSize: 11 }} title={`sha256 ${file.sha256}`}>{file.sha256.slice(0, 12)}…</span>
                     </li>
                   ))}
                 </ul>
-              )}
-              {version !== undefined && sub.files?.some(file => isPatchFile(file.name)) && (
-                <div className="text-sm">
-                  <a href="/run-patch.sh" download style={{ color: "var(--link)" }}>Download run-patch.sh</a>
-                  <p className="mut my-2">Save the script and the patch above in the root of a fresh copy of the original source. Open a terminal there (Git Bash on Windows) and replace correct.patch with your filename.</p>
-                  <code className="mono">bash run-patch.sh correct.patch</code>
-                </div>
               )}
               {requiresTests && <>
                 <TestRunPanel issueId={issueId} submissionId={sub.id} />

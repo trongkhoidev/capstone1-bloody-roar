@@ -89,8 +89,16 @@ describe("client review of deliveries (US-38)", () => {
     await openDeliveries();
     expect(screen.getByText(hashSeen)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "correct.patch" })).toHaveAttribute("href", "/api/uploads?key=fix");
-    expect(screen.getByRole("link", { name: "Download run-patch.sh" })).toHaveAttribute("href", "/run-patch.sh");
-    expect(screen.getByText("bash run-patch.sh correct.patch")).toBeVisible();
+    expect(screen.queryByText("bash run-patch.sh correct.patch")).toBeNull();
+    const row = screen.getByRole("link", { name: "correct.patch" }).closest("li")!;
+    fireEvent.click(within(row).getByRole("button", { name: "How to apply this patch" }));
+    const dialog = screen.getByRole("dialog", { name: "How to apply this patch" });
+    expect(within(dialog).getByRole("link", { name: "Download run-patch.sh" })).toHaveAttribute("href", "/run-patch.sh");
+    expect(within(dialog).getByRole("link", { name: "Download correct.patch" })).toHaveAttribute("href", "/api/uploads?key=fix");
+    expect(within(dialog).getByText("bash run-patch.sh correct.patch")).toBeVisible();
+    expect(within(dialog).getByText("git apply --check -- correct.patch")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText(hashOld)).toBeInTheDocument();
     expect(screen.getByText("Checks for seen")).toBeInTheDocument();
     expect(screen.getByText("Checks for old")).toBeInTheDocument();

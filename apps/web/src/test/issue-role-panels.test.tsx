@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { PLATFORM_FEE_BPS } from "@bloody-roar/shared/constants";
 import { depositTotal, formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
 import { chatReadOnlyReason } from "../lib/chat-access";
@@ -84,10 +84,21 @@ describe("role panels", () => {
   it("lists delivered files with download links, size and hash (US-205)", () => {
     const files = [{ name: "report.pdf", size: 2048, sha256: "ab".repeat(32), url: "/api/uploads?key=dev%2Freport.pdf" }];
     render(<DeliveriesPanel issueId="i1" submissions={[{ ...submission, files }]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={null} />);
+    expect(screen.queryByRole("button", { name: "How to apply this patch" })).toBeNull();
     const link = screen.getByRole("link", { name: "report.pdf" });
     expect(link.getAttribute("href")).toBe("/api/uploads?key=dev%2Freport.pdf");
     expect(screen.getByText("2 KB")).toBeTruthy();
     expect(screen.getByTitle("sha256 " + "ab".repeat(32))).toBeTruthy();
+  });
+
+  it("quotes the delivered diff filename in both instructions", () => {
+    const files = [{ name: "fix v2.diff", size: 123, sha256: "ab".repeat(32), url: "/api/uploads?key=diff" }];
+    render(<DeliveriesPanel issueId="i1" submissions={[{ ...submission, files }]} requiresTests={false} newVersion={false} onOpenNewVersion={() => undefined} review={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "How to apply this patch" }));
+    expect(screen.getByText("bash run-patch.sh 'fix v2.diff'")).toBeVisible();
+    expect(screen.getByText("git apply -- 'fix v2.diff'")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("numbers on-chain deliveries and folds off-chain test drafts away", () => {

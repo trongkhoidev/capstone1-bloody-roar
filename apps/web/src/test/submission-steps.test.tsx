@@ -103,6 +103,23 @@ describe("developer submission steps (US-39)", () => {
     expect(prepare).toBeEnabled();
   });
 
+  it.each([false, true])("explains patch creation without opening the picker (noExecutableTests %s)", async (noTests) => {
+    noExecutableTests = noTests;
+    const form = await openDelivery();
+    const picker = vi.fn();
+    within(form).getByLabelText(/Upload files/).addEventListener("click", picker);
+    fireEvent.click(within(form).getByRole("button", { name: "How to create a patch" }));
+    const help = within(screen.getByRole("dialog", { name: "How to create a patch" }));
+    expect(help.getByText(/A patch records/)).toBeVisible();
+    expect(help.getByText("git diff --cached --binary --output=../fix.patch HEAD")).toBeVisible();
+    expect(help.getByText("git apply --check -- ../fix.patch")).toBeVisible();
+    expect(help.getByText("git init")).toBeInTheDocument();
+    expect(picker).not.toHaveBeenCalled();
+    fireEvent.click(help.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(form).getByLabelText("Summary of changes")).toHaveValue("Fixed the sum.");
+  });
+
   it("lists attached files, replaces the patch, skips duplicates and removes a file", async () => {
     const form = await openDelivery();
     const input = within(form).getByLabelText(/Upload files/);

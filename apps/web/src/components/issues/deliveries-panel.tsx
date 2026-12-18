@@ -12,47 +12,91 @@ export const isPatchFile = (name: string) => /\.(patch|diff)$/i.test(name);
 
 export type Submission = { id: string; status: string; onChain: boolean; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; files?: Array<{ name: string; size: number; sha256: string; url: string }>; developer: { name?: string | null; walletAddress: string } };
 
-function PatchInstructions({ name, url }: { name: string; url: string }) {
-  const filename = /^[a-zA-Z0-9._-]+$/.test(name) ? name : "'" + name.replaceAll("'", "'\\''") + "'";
-  const commandStyle = "mono block select-all break-all rounded-lg bg-[var(--sunk)] px-3 py-2 text-[13px]";
+const commandStyle = "mono block select-all break-all rounded-lg bg-[var(--sunk)] px-3 py-2 text-[13px]";
 
+function PatchHelp({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <Dialog.Root>
       <Dialog.Trigger type="button" className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-[var(--link)] hover:underline">
-        <BookOpen size={14} aria-hidden="true" />How to apply this patch
+        <BookOpen size={14} aria-hidden="true" />{title}
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/60" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-auto rounded-xl bg-[var(--surface)] p-5 text-sm text-[var(--ink)] shadow-xl">
           <div className="flex items-center justify-between gap-3">
-            <Dialog.Title className="text-lg font-semibold">How to apply this patch</Dialog.Title>
+            <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
             <Dialog.Close type="button" aria-label="Close" className="rounded-md p-2 hover:bg-[var(--surface-2)]"><X size={18} /></Dialog.Close>
           </div>
-          <Dialog.Description className="text-[var(--ink-2)]">
-            Save both files in the root folder of a fresh copy of the original bounty source.
-          </Dialog.Description>
-          <div className="flex flex-wrap gap-2">
-            <a href={url} download={name} className="inline-flex max-w-full items-center gap-2 rounded-lg bg-[var(--cta)] px-3 py-2 text-[var(--cta-ink)]">
-              <Download size={16} className="shrink-0" aria-hidden="true" /><span className="break-all">Download {name}</span>
-            </a>
-            <a href="/run-patch.sh" download className="inline-flex items-center gap-2 rounded-lg border border-[var(--line)] px-3 py-2 hover:bg-[var(--surface-2)]">
-              <Download size={16} aria-hidden="true" />Download run-patch.sh
-            </a>
-          </div>
-          <div className="space-y-2">
-            <p>Open a terminal in that folder with Git installed. On Windows, use Git Bash. Run this command once.</p>
-            <code className={commandStyle}>bash run-patch.sh {filename}</code>
-          </div>
-          <details className="space-y-2">
-            <summary className="cursor-pointer font-medium text-[var(--link)]">Use Git directly instead</summary>
-            <p>Download just the patch. Run the first command to check it. If it prints no errors, run the second command to apply it.</p>
-            <code className={commandStyle}>git apply --check -- {filename}</code>
-            <code className={commandStyle}>git apply -- {filename}</code>
-          </details>
-          <p className="border-t border-[var(--line)] pt-3 text-[var(--ink-2)]">Review the changes and run the project tests against your acceptance criteria. Use a fresh copy for each patch.</p>
+          {children}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+export function CreatePatchInstructions() {
+  return (
+    <PatchHelp title="How to create a patch">
+      <Dialog.Description className="text-[var(--ink-2)]">
+        A patch records the changes between the original source and your fix. A .patch or .diff file lets the client and automated tests apply those changes to the same starting version.
+      </Dialog.Description>
+      <div className="space-y-2">
+        <h3 className="font-semibold">1. Start from the original source</h3>
+        <p>Open a terminal in the project root (Git Bash on Windows). In a Git repo, start at the exact commit the client provided.</p>
+        <details className="space-y-2">
+          <summary className="cursor-pointer font-medium text-[var(--link)]">Starting from a ZIP?</summary>
+          <p>Extract a fresh copy and run these commands before editing. If you already edited the source, copy your changes into this folder after the commit and repeat any deletions.</p>
+          <code className={commandStyle}>git init</code>
+          <code className={commandStyle}>git add .</code>
+          <code className={commandStyle}>git commit -m &quot;Original source&quot;</code>
+        </details>
+      </div>
+      <div className="space-y-2">
+        <h3 className="font-semibold">2. Export your changes</h3>
+        <p>Run git status to see your changes. Replace the example path with the files you changed, added or deleted. Review the diff for secrets and unrelated files. Press q to exit the viewer.</p>
+        <code className={commandStyle}>git add -- src/example.py</code>
+        <code className={commandStyle}>git diff --cached</code>
+        <p>If you already committed your fix, replace HEAD below with the original commit SHA. The command saves fix.patch one folder above the project.</p>
+        <code className={commandStyle}>git diff --cached --binary --output=../fix.patch HEAD</code>
+      </div>
+      <div className="space-y-2">
+        <h3 className="font-semibold">3. Check and upload</h3>
+        <p>Open a second, clean copy of the original source beside the first one. Run this from its root to check the patch without changing any files.</p>
+        <code className={commandStyle}>git apply --check -- ../fix.patch</code>
+        <p>If there are no errors, click <strong>Upload files</strong> and select fix.patch. Upload one .patch or .diff file up to 50 MB.</p>
+      </div>
+    </PatchHelp>
+  );
+}
+
+function PatchInstructions({ name, url }: { name: string; url: string }) {
+  const filename = /^[a-zA-Z0-9._-]+$/.test(name) ? name : "'" + name.replaceAll("'", "'\\''") + "'";
+
+  return (
+    <PatchHelp title="How to apply this patch">
+      <Dialog.Description className="text-[var(--ink-2)]">
+        Save both files in the root folder of a fresh copy of the original bounty source.
+      </Dialog.Description>
+      <div className="flex flex-wrap gap-2">
+        <a href={url} download={name} className="inline-flex max-w-full items-center gap-2 rounded-lg bg-[var(--cta)] px-3 py-2 text-[var(--cta-ink)]">
+          <Download size={16} className="shrink-0" aria-hidden="true" /><span className="break-all">Download {name}</span>
+        </a>
+        <a href="/run-patch.sh" download className="inline-flex items-center gap-2 rounded-lg border border-[var(--line)] px-3 py-2 hover:bg-[var(--surface-2)]">
+          <Download size={16} aria-hidden="true" />Download run-patch.sh
+        </a>
+      </div>
+      <div className="space-y-2">
+        <p>Open a terminal in that folder with Git installed. On Windows, use Git Bash. Run this command once.</p>
+        <code className={commandStyle}>bash run-patch.sh {filename}</code>
+      </div>
+      <details className="space-y-2">
+        <summary className="cursor-pointer font-medium text-[var(--link)]">Use Git directly instead</summary>
+        <p>Download just the patch. Run the first command to check it. If it prints no errors, run the second command to apply it.</p>
+        <code className={commandStyle}>git apply --check -- {filename}</code>
+        <code className={commandStyle}>git apply -- {filename}</code>
+      </details>
+      <p className="border-t border-[var(--line)] pt-3 text-[var(--ink-2)]">Review the changes and run the project tests against your acceptance criteria. Use a fresh copy for each patch.</p>
+    </PatchHelp>
   );
 }
 

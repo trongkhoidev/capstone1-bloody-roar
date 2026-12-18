@@ -9,7 +9,7 @@ const RELEASE_CRITERIA = `query ReleaseCriteria($issueId: String!) {
 type Criterion = { id: string; title: string; given: string; when: string; bddThen: string; isApproved: boolean };
 type Criteria = { status: "loading" | "failed" } | { status: "ready"; cases: Criterion[] };
 
-export function ReleaseDialog({ issueId, deliveryHash, developerShare, platformFee, clientTotal, feePercent, tokenSymbol, newVersion, onCancel, onConfirm }: {
+export function ReleaseDialog({ issueId, deliveryHash, developerShare, platformFee, clientTotal, feePercent, tokenSymbol, newVersion, checked, onToggle, onCancel, onConfirm }: {
   issueId: string;
   deliveryHash: string;
   developerShare: string;
@@ -18,12 +18,13 @@ export function ReleaseDialog({ issueId, deliveryHash, developerShare, platformF
   feePercent: string;
   tokenSymbol: string;
   newVersion: boolean;
+  checked: Set<string>;
+  onToggle: (id: string) => void;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const [criteria, setCriteria] = useState<Criteria>({ status: "loading" });
-  const [checked, setChecked] = useState<Set<string>>(() => new Set());
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => { cancel.current?.focus(); }, []);
@@ -76,15 +77,7 @@ export function ReleaseDialog({ issueId, deliveryHash, developerShare, platformF
               <ul className="flex flex-col gap-2">
                 {criteria.cases.map(({ id, title, given, when, bddThen }) => <li key={id}>
                   <label className="flex cursor-pointer items-start gap-3 rounded-md border border-[var(--line)] p-2 text-xs text-[var(--ink-2)]">
-                    <input type="checkbox" className="mt-0.5 shrink-0 accent-[var(--link)]" checked={checked.has(id)} onChange={(event) => {
-                      const isChecked = event.currentTarget.checked;
-                      setChecked((current) => {
-                        const next = new Set(current);
-                        if (isChecked) next.add(id);
-                        else next.delete(id);
-                        return next;
-                      });
-                    }} />
+                    <input type="checkbox" className="mt-0.5 shrink-0 accent-[var(--link)]" checked={checked.has(id)} onChange={() => onToggle(id)} />
                     <span className="flex min-w-0 flex-col [overflow-wrap:anywhere]">
                       {title}
                       <span><strong>Given</strong> {given}</span>

@@ -7,10 +7,51 @@ import { formatFileSize } from "@bloody-roar/shared/utils";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
 import { AcceptanceReport } from "@/components/issues/acceptance-report";
 import { FormField } from "@/components/ui/form-field";
+import { graphqlRequest } from "@/lib/graphql-client";
 
 export const isPatchFile = (name: string) => /\.(patch|diff)$/i.test(name);
 
 export type Submission = { id: string; status: string; onChain: boolean; deliveryHash?: string | null; description?: string | null; pullRequestUrl?: string | null; submittedAt: string; reviewedAt?: string | null; reviewNotes?: string | null; files?: Array<{ name: string; size: number; sha256: string; url: string }>; developer: { name?: string | null; walletAddress: string } };
+
+type Criterion = { id: string; title: string; given: string | null; when: string | null; bddThen: string | null; isApproved: boolean };
+
+function ReviewChecklist({ issueId, checked, onToggle }: { issueId: string; checked: Set<string>; onToggle: (id: string) => void }) {
+  const [criteria, setCriteria] = useState<Criterion[] | "loading" | "failed">("loading");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void graphqlRequest<{ testCases: Criterion[] }>(`query ReviewCriteria($issueId: String!) { testCases(issueId: $issueId) { id title given when bddThen isApproved } }`, { issueId })
+      .then((result) => { if (active) setCriteria(result.testCases.filter((item) => item.isApproved)); })
+      .catch(() => { if (active) setCriteria("failed"); });
+    return () => { active = false; };
+  }, [issueId, attempt]);
+  if (criteria === "loading") return null;
+  if (criteria === "failed") return (
+    <div className="flex flex-wrap items-center gap-2">
+      <p role="alert" className="m-0 text-xs text-[var(--bad)]">Could not load the criteria.</p>
+      <button type="button" className="btn btn-o btn-sm" onClick={() => { setCriteria("loading"); setAttempt((current) => current + 1); }}>Retry</button>
+    </div>
+  );
+  if (!criteria.length) return null;
+  const count = criteria.filter((item) => checked.has(item.id)).length;
+  return (
+    <fieldset aria-label="Acceptance criteria checklist" style={{ margin: 0, padding: 10, border: "1px solid var(--line)", borderRadius: 6, display: "flex", flexDirection: "column", gap: 6 }}>
+      <legend style={{ fontSize: 12.5, fontWeight: 600, padding: "0 4px" }}>Check each criterion before releasing · <span className="mono">{count}</span> of <span className="mono">{criteria.length}</span> checked</legend>
+      {criteria.map((item) => (
+        <label key={item.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}>
+          <input type="checkbox" checked={checked.has(item.id)} onChange={() => onToggle(item.id)} style={{ marginTop: 3 }} />
+          <span style={{ display: "flex", flexDirection: "column", minWidth: 0, overflowWrap: "anywhere" }}>
+            {item.title}
+            {item.given && <span className="mut"><strong>Given</strong> {item.given}</span>}
+            {item.when && <span className="mut"><strong>When</strong> {item.when}</span>}
+            {item.bddThen && <span className="mut"><strong>Then</strong> {item.bddThen}</span>}
+          </span>
+        </label>
+      ))}
+      <p className="mut" style={{ margin: 0, fontSize: 12 }}>Your selections carry over to the Release dialog. All approved criteria must be checked before confirming payment.</p>
+    </fieldset>
+  );
+}
 
 const commandStyle = "mono block select-all break-all rounded-lg bg-[var(--sunk)] px-3 py-2 text-[13px]";
 
@@ -69,14 +110,48 @@ export function CreatePatchInstructions() {
   );
 }
 
-function PatchInstructions({ name, url }: { name: string; url: string }) {
+function PatchSource({ issueId }: { issueId: string }) {
+  const [source, setSource] = useState<{ downloadUrl: string | null } | "loading" | "failed">("loading");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = `query PatchSource($id: ID!) { issueSource(issueId: $id) { downloadUrl } }`;
+    void graphqlRequest<{ issueSource: { downloadUrl: string | null } | null }>(query, { id: issueId }, controller.signal)
+      .then(({ issueSource }) => {
+        if (!controller.signal.aborted) setSource(issueSource ?? { downloadUrl: null });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSource("failed");
+      });
+    return () => controller.abort();
+  }, [issueId, attempt]);
+
+  if (source === "loading") return <p role="status">Loading source snapshot…</p>;
+  if (source === "failed") return (
+    <div className="flex items-center gap-2">
+      <p role="alert">Could not load the source snapshot.</p>
+      <button type="button" className="btn btn-o btn-sm" onClick={() => {
+        setSource("loading");
+        setAttempt((current) => current + 1);
+      }}>Retry</button>
+    </div>
+  );
+  if (!source.downloadUrl) return <p>Use the original bounty source in a new folder.</p>;
+  return <p><a href={source.downloadUrl} className="text-[var(--link)] underline">Download source snapshot</a> and extract it into a new folder.</p>;
+}
+
+function PatchInstructions({ name, url, issueId, requiresTests }: { name: string; url: string; issueId: string; requiresTests: boolean }) {
   const filename = /^[a-zA-Z0-9._-]+$/.test(name) ? name : "'" + name.replaceAll("'", "'\\''") + "'";
 
   return (
     <PatchHelp title="How to apply this patch">
       <Dialog.Description className="text-[var(--ink-2)]">
-        Save both files in the root folder of a fresh copy of the original bounty source.
+        Read the patch first. Run code only in a throwaway virtual machine or container without keys or wallets.
+        {" "}{requiresTests ? "Automated checks for this bounty run in the platform sandbox." : "This bounty has no automated checks. Review the delivery manually before releasing payment."}
       </Dialog.Description>
+      <PatchSource issueId={issueId} />
+      <p>Save both files in the root folder of the fresh source copy.</p>
       <div className="flex flex-wrap gap-2">
         <a href={url} download={name} className="inline-flex max-w-full items-center gap-2 rounded-lg bg-[var(--cta)] px-3 py-2 text-[var(--cta-ink)]">
           <Download size={16} className="shrink-0" aria-hidden="true" /><span className="break-all">Download {name}</span>
@@ -117,6 +192,8 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
     onNotesChange: (value: string) => void;
     onRequestChanges: (submission: Submission) => void;
     onRelease: (submission: Submission) => void;
+    checked: (submission: Submission) => Set<string>;
+    onToggleCheck: (submission: Submission, id: string) => void;
   };
 }) {
   const isTestDraft = (sub: Submission) => !sub.onChain && (sub.status === "DRAFT" || sub.status === "SUPERSEDED");
@@ -157,7 +234,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                       <a href={file.url} download={file.name} style={{ color: "var(--link)", wordBreak: "break-all" }}>{file.name}</a>
                       <span className="mut">{formatFileSize(file.size)}</span>
                       <span className="mono mut" style={{ fontSize: 11 }} title={`sha256 ${file.sha256}`}>{file.sha256.slice(0, 12)}…</span>
-                      {version !== undefined && isPatchFile(file.name) && <PatchInstructions name={file.name} url={file.url} />}
+                      {version !== undefined && isPatchFile(file.name) && <PatchInstructions issueId={issueId} requiresTests={requiresTests} name={file.name} url={file.url} />}
                     </li>
                   ))}
                 </ul>
@@ -174,6 +251,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
               )}
               {review && (sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW") && (
                 <div style={{ borderTop: "1px solid var(--line)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+                  {!requiresTests && <ReviewChecklist issueId={issueId} checked={review.checked(sub)} onToggle={(id) => review.onToggleCheck(sub, id)} />}
                   <FormField label="Review notes" hint="Shown to the developer. Be specific when requesting changes.">
                     <textarea className="inp" rows={3} maxLength={2000} value={review.notes} onChange={(e) => review.onNotesChange(e.target.value)} placeholder="e.g. Looks good, but please add a test for the zero-balance case." />
                   </FormField>

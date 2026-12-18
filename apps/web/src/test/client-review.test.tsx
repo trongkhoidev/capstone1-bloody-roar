@@ -159,9 +159,27 @@ describe("client review of deliveries (US-38)", () => {
     expect(confirm).toBeEnabled();
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     await act(async () => { fireEvent.click(releaseButton()); });
-    expect(await dialogForRelease().findByRole("checkbox", { name: /zero input/ })).not.toBeChecked();
-    expect(dialogForRelease().getByRole("checkbox", { name: /positive integers/ })).not.toBeChecked();
-    expect(dialogForRelease().getByRole("button", { name: "Confirm release" })).toBeDisabled();
+    expect(await dialogForRelease().findByRole("checkbox", { name: /zero input/ })).toBeChecked();
+    expect(dialogForRelease().getByRole("button", { name: "Confirm release" })).toBeEnabled();
+  });
+
+  it("carries the criteria ticked while reviewing into the release dialog", async () => {
+    loadCriteria = async () => ({ testCases: approvedCases });
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      const result = await base(query, variables);
+      if (query.includes("query ReviewCriteria")) return loadCriteria();
+      if (!query.includes("query IssueDetail") && !query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, category: "UI_UX", noExecutableTests: true } };
+    });
+    await openDeliveries();
+    const list = within(await screen.findByRole("group", { name: "Acceptance criteria checklist" }));
+    fireEvent.click(list.getByRole("checkbox", { name: /Normal sum/ }));
+    fireEvent.click(list.getByRole("checkbox", { name: /Zero input/ }));
+    await act(async () => { fireEvent.click(releaseButton()); });
+    expect(await dialogForRelease().findByRole("checkbox", { name: /positive integers/ })).toBeChecked();
+    expect(dialogForRelease().getByRole("checkbox", { name: /zero input/ })).toBeChecked();
+    expect(dialogForRelease().getByRole("button", { name: "Confirm release" })).toBeEnabled();
   });
 
   it("blocks release while loading or after failure, and allows retry for a legacy issue", async () => {

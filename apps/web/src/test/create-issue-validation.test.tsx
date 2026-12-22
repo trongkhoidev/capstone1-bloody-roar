@@ -59,6 +59,17 @@ describe("create issue validation", () => {
     expect(screen.getByText("Title must contain 10–120 characters.")).toBeTruthy();
     expect(screen.getByText("Scope must contain 30–5000 characters.")).toBeTruthy();
   });
+  it("clears a field error while the value is being fixed, before the field loses focus", async () => {
+    useAuthStore.setState({ user: { id: "u", role: "CLIENT" } as never, status: "authenticated" });
+    renderForm();
+    await ready();
+    next();
+    expect(screen.getByText("Title must contain 10–120 characters.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "still bad" } });
+    expect(screen.getByText("Title must contain 10–120 characters.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "A valid bounty title" } });
+    expect(screen.queryByText("Title must contain 10–120 characters.")).toBeNull();
+  });
   it.each(["          ", "  short  "])("rejects a title that is too short after trimming: %j", async (title) => {
     useAuthStore.setState({ user: { id: "u", role: "CLIENT" } as never, status: "authenticated" });
     renderForm();

@@ -71,7 +71,7 @@ export function CreateIssueForm() {
   const [error, setError] = useToastState("error");
   const [similar, setSimilar] = useState<SimilarIssue[]>([]);
   const checkedDraft = useRef("");
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [flagged, setFlagged] = useState<Record<string, boolean>>({});
   const criteriaLines = criteria.split("\n").map((line) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "")).filter(Boolean);
   const descriptionHasCriteria = acceptanceCriteria(description).length > 0;
   const submittedDescription = description.trim() + (criteriaLines.length && !descriptionHasCriteria
@@ -96,6 +96,7 @@ export function CreateIssueForm() {
     { step: 2, field: "bounty-amount", ok: amountValid, message: amountError },
     { step: 2, field: "deadline", ok: !deadline || deadline >= minDeadline, message: "Deadline must be tomorrow or later." },
   ];
+  const fieldErrors: Record<string, string | undefined> = Object.fromEntries(checks.filter((check) => !check.ok && flagged[check.field]).reverse().map((check) => [check.field, check.message]));
   const passes = (index: number) => checks.every((check) => check.step !== index || check.ok);
   const goTo = (next: number, field = "") => {
     focusField.current = field;
@@ -106,7 +107,7 @@ export function CreateIssueForm() {
     const problem = checks.find((check) => check.step < next && !check.ok);
     if (!problem) { goTo(next); return true; }
     if (problem.field === "issue-description") setEditorTab("write");
-    setFieldErrors((current) => ({ ...current, [problem.field]: problem.message }));
+    setFlagged((current) => ({ ...current, [problem.field]: true }));
     goTo(problem.step, problem.field);
     return false;
   };
@@ -117,8 +118,8 @@ export function CreateIssueForm() {
   const inTokens = (raw: bigint) => `${formatTokenAmount(raw, selectedToken!.decimals)} ${selectedToken!.symbol}`;
 
   const validateField = (event: React.SyntheticEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    const field = event.currentTarget;
-    setFieldErrors((current) => ({ ...current, [field.id]: checks.find((check) => check.field === field.id && !check.ok)?.message ?? "" }));
+    const { id } = event.currentTarget;
+    setFlagged((current) => ({ ...current, [id]: checks.some((check) => check.field === id && !check.ok) }));
   };
 
   useEffect(() => {

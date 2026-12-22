@@ -5,8 +5,10 @@ import { MessageSquare } from "lucide-react";
 import { io } from "socket.io-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { graphqlRequest } from "@/lib/graphql-client";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 export function MessagesLink() {
+  const { t } = useUiPreferences();
   const user = useAuthStore((s) => s.user), [count, setCount] = useState(0);
   useEffect(() => {
     setCount(0); if (!user) return;
@@ -16,5 +18,5 @@ export function MessagesLink() {
     const timer = setInterval(refresh, 30_000);
     return () => { active = false; clearInterval(timer); socket.disconnect(); };
   }, [user]);
-  return user ? <Link href="/messages" className="ibtn" title="Messages" aria-label={count ? `Messages, ${count} unread` : "Messages"}><MessageSquare className="h-4 w-4" aria-hidden />{count > 0 && <span className="n mono">{count > 9 ? "9+" : count}</span>}</Link> : null;
+  return user ? <Link href="/messages" className="ibtn" title={t("Messages")} aria-label={count ? t("Messages, {count} unread", { count }) : t("Messages")}><MessageSquare className="h-4 w-4" aria-hidden />{count > 0 && <span className="n mono">{count > 9 ? "9+" : count}</span>}</Link> : null;
 }

@@ -9,7 +9,6 @@ vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace }), usePathname: () => "/issues/issue", useSearchParams: () => new URLSearchParams() }));
 vi.mock("../lib/upload", () => ({ uploadFile }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
-vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light", t: (key: string) => key === "comments" ? "Discussion" : key }) }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), disconnect: vi.fn() }) }));
 vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => <input aria-label="Repository URL" /> }));
 vi.mock("../components/issues/test-run-panel", () => ({ TestRunPanel: () => null }));
@@ -153,7 +152,7 @@ describe("workroom discussion and bounty management", () => {
       return handler(query);
     });
     await showIssue();
-    fireEvent.change(screen.getByRole("textbox", { name: "commentPlaceholder" }), { target: { value: "Keep this draft." } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask about scope, criteria or timing..." }), { target: { value: "Keep this draft." } });
     fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
     const replyField = screen.getByRole("textbox", { name: "Write a reply…" });
     expect(replyField).toHaveFocus();
@@ -162,7 +161,7 @@ describe("workroom discussion and bounty management", () => {
     const thread = await screen.findByRole("group", { name: "Replies" });
     expect(within(thread).getByText("Yes, two places.")).toBeVisible();
     expect(request).toHaveBeenCalledWith(expect.stringContaining("mutation AddIssueComment"), { input: { issueId: "issue", body: "Yes, two places.", parentId: "comment-1" } });
-    expect(screen.getByRole("textbox", { name: "commentPlaceholder" })).toHaveValue("Keep this draft.");
+    expect(screen.getByRole("textbox", { name: "Ask about scope, criteria or timing..." })).toHaveValue("Keep this draft.");
   });
 
   it("focuses the exact reply when opened from a Bell link", async () => {
@@ -239,7 +238,7 @@ describe("automated checks warning on the issue page", () => {
     expect(screen.getByText(explanation)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Set up checks" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Automated checks" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Next step" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Next step" })).not.toHaveTextContent("Add your source code");
     expect(request).toHaveBeenCalledWith(expect.stringContaining("noExecutableTests"), { id: "issue", initial: true, includeApplications: true });
     await act(async () => { fireEvent.click(screen.getByRole("tab", { name: /delivery/i })); });
     expect(screen.getByText(headline)).toBeInTheDocument();
@@ -321,7 +320,7 @@ describe("automated checks warning on the issue page", () => {
     noChecks = false; cases = [{ ...criterion, isApproved: true }];
     await showIssue();
     await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Delete" })); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm delete" })); });
+    await act(async () => { fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" })); });
     expect(await screen.findByText("Add your source code so submissions can be tested automatically.")).toBeVisible();
     expect(screen.queryByText(headline)).not.toBeInTheDocument();
   });

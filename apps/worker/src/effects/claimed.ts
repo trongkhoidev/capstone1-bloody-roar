@@ -16,7 +16,7 @@ export async function applyClaimed(tx: Prisma.TransactionClient, effect: Claimed
     await tx.user.findFirst({ where: { walletAddress: { equals: address, mode: "insensitive" } }, select: { id: true } });
   if (!recipient) return;
   const notification = await createNotificationIdempotent(tx, { userId: recipient.id, type: "PAYMENT_RECEIVED", title: "Payment received",
-    body: "Your claimable funds were sent to your wallet.", link: "/dashboard",
+    body: "Your claimable funds were sent to your wallet.", link: "/wallet",
     data: { chainId: String(meta.chainId), contractAddress, address, amountRaw: effect.amount.toString() },
     dedupeKey: `${meta.chainEventId}:${recipient.id}:PAYMENT_RECEIVED` });
   if (notification) await notifyNotificationCreated(tx, { userId: recipient.id, id: notification.id });

@@ -11,7 +11,6 @@ const { request, send, session } = vi.hoisted(() => ({
 }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
-vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light" }) }));
 vi.mock("../lib/web3/send-prepared", () => ({ sendPreparedCalls: send }));
 vi.mock("../lib/web3/funding-intent", () => ({ signFundingIntent: async () => ({ signature: "0xsig", nonce: "1", intentExpiry: "2" }) }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), disconnect: vi.fn() }) }));
@@ -40,8 +39,8 @@ beforeEach(() => {
       token: { symbol: "USDC", name: "USD Coin" }, requiredSkills: [], createdAt: "2026-11-17T00:00:00Z", viewCount: 0,
       attachments: [], viewerCapabilities: { canFund: true, canRelease: true },
       escrow: { availableActions: [{ action: "releaseFunds", reasonDisabled: null }] },
-      ownerApplications: status === "OPEN" ? [{ id: "application", status: "ACCEPTED", message: "I can fix it.", createdAt: "2026-11-18T00:00:00Z", developer: person("developer") }] : [],
-      reservation: status === "OPEN" ? reservation : null, viewerSubmissions: status === "IN_PROGRESS" ? [submission] : [],
+      ownerApplications: status === "AWAITING_FUNDING" ? [{ id: "application", status: "ACCEPTED", message: "I can fix it.", createdAt: "2026-11-18T00:00:00Z", developer: person("developer") }] : [],
+      reservation: status === "AWAITING_FUNDING" ? reservation : null, viewerSubmissions: status === "IN_PROGRESS" ? [submission] : [],
     } };
     if (query.includes("query Reservation")) return { reservation };
     if (query.includes("mutation FundingIntent")) return { submitFundingIntent: { id: "reservation" } };
@@ -62,13 +61,14 @@ async function show() {
 
 describe("funding and release share the transaction status (US-39)", () => {
   it("tracks both funding calls with the shared status", async () => {
-    status = "OPEN";
+    status = "AWAITING_FUNDING";
     transactions = [
       { id: "approve", method: "approve", status: "CONFIRMED", txHash: "0xa", failureReason: null },
       { id: "deposit", method: "deposit", status: "PENDING_SAFE_HEAD", txHash: "0xd", failureReason: null },
     ];
     await show();
     await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Fund escrow" })); });
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Continue to wallet" })); });
     expect(send).toHaveBeenCalledWith([step("approve", "approve"), step("deposit", "deposit")], expect.any(Function), session.user.walletAddress);
     expect(await screen.findByTestId("transaction-status")).toHaveTextContent("Waiting for safe block");
   });

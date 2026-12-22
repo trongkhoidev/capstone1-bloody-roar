@@ -1,9 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 type Escrow = { deliveryDeadline: string; reviewDeadline: string; deliveryHash: string | null };
 
 export function EscrowDeadlines({ status, escrow, fundBy }: { status?: string; escrow?: Escrow | null; fundBy?: string | null }) {
+  const { t, locale } = useUiPreferences();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   const live = status === "IN_PROGRESS" ? escrow : null;
@@ -19,9 +21,9 @@ export function EscrowDeadlines({ status, escrow, fundBy }: { status?: string; e
       const [d, h, m, s] = [Math.floor(left / 86_400), Math.floor(left / 3600) % 24, Math.floor(left / 60) % 60, left % 60];
       return <div key={label}>
         {left > 0
-          ? <p><span className="text-[var(--ink-3)]">{label}</span> <b className="mono">{d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m ${s}s`}</b></p>
-          : <p className="font-semibold text-[var(--bad)]">{expired}</p>}
-        <p className="text-xs text-[var(--ink-3)]"><time dateTime={until}>{new Date(until).toLocaleString()}</time>{note && <> · <span>{note}</span></>}</p>
+          ? <p><span className="text-[var(--ink-3)]">{t(label)}</span> <b className="mono">{d ? t("{d}d {h}h", { d, h }) : h ? t("{h}h {m}m", { h, m }) : t("{m}m {s}s", { m, s })}</b></p>
+          : <p className="font-semibold text-[var(--bad)]">{t(expired)}</p>}
+        <p className="text-xs text-[var(--ink-3)]"><time dateTime={until}>{new Date(until).toLocaleString(locale)}</time>{note && <> · <span>{t(note)}</span></>}</p>
       </div>;
     })}
   </div>;

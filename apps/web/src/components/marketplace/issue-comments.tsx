@@ -43,6 +43,7 @@ const EMPTY_DRAFT: CommentDraft = { body: "", images: [] };
 
 // Pictures are stored as ![image](url); only our own upload URLs render as images.
 function CommentBody({ text }: { text: string }) {
+  const { t } = useUiPreferences();
   const parts: React.ReactNode[] = [];
   let last = 0;
   for (const match of text.matchAll(IMAGE_MD)) {
@@ -50,7 +51,7 @@ function CommentBody({ text }: { text: string }) {
     const url = match[1] ?? "";
     let own = false;
     try { const parsed = new URL(url, window.location.origin); own = parsed.origin === window.location.origin && parsed.pathname === "/api/uploads" && parsed.searchParams.has("key"); } catch { /* not a URL */ }
-    parts.push(own ? <span key={match.index} className="my-2 block"><ImageZoom src={url} alt="Attached" className="max-h-72 max-w-full rounded-lg border border-[hsl(var(--border))]" /></span> : match[0]);
+    parts.push(own ? <span key={match.index} className="my-2 block"><ImageZoom src={url} alt={t("Attached")} className="max-h-72 max-w-full rounded-lg border border-[hsl(var(--border))]" /></span> : match[0]);
     last = (match.index ?? 0) + match[0].length;
   }
   parts.push(text.slice(last));
@@ -58,6 +59,7 @@ function CommentBody({ text }: { text: string }) {
 }
 
 function CommentItem({ comment, ownerId, onReply, busy }: { comment: IssueComment; ownerId: string; onReply?: () => void; busy?: boolean }) {
+  const { t, locale } = useUiPreferences();
   return (
     <article id={`comment-${comment.id}`} tabIndex={-1} className="flex scroll-mt-20 items-start gap-3 rounded-xl focus:outline focus:outline-2 focus:outline-offset-4 focus:outline-[var(--link)]">
       <div aria-hidden="true" className="shrink-0">
@@ -67,13 +69,13 @@ function CommentItem({ comment, ownerId, onReply, busy }: { comment: IssueCommen
         <div className="w-fit max-w-full rounded-2xl rounded-tl-md border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
             <Link href={`/users/${comment.user.id}`} className="hover:underline"><strong className="text-[var(--ink)] [overflow-wrap:anywhere]">{comment.user.name || `${comment.user.walletAddress.slice(0, 6)}…${comment.user.walletAddress.slice(-4)}`}</strong></Link>
-            {(comment.user.role === "ADMIN" || comment.user.id === ownerId) && <span className="rounded-full bg-[var(--tag-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--tag-ink)]">{comment.user.role === "ADMIN" ? "Admin" : "Owner"}</span>}
+            {(comment.user.role === "ADMIN" || comment.user.id === ownerId) && <span className="rounded-full bg-[var(--tag-bg)] px-2 py-0.5 text-xs font-medium text-[var(--tag-ink)]">{comment.user.role === "ADMIN" ? t("Admin") : t("Owner")}</span>}
           </div>
           <p className="mt-0.5 whitespace-pre-wrap text-sm leading-6 text-[var(--ink-2)] [overflow-wrap:anywhere]"><CommentBody text={comment.body} /></p>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 text-xs text-[var(--ink-3)]">
-          <time dateTime={comment.createdAt}>{new Date(comment.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
-          {onReply && <button id={`reply-to-${comment.id}`} type="button" className="font-semibold text-[var(--link)] hover:underline disabled:opacity-50" disabled={busy} onClick={onReply}><Reply aria-hidden="true" />Reply</button>}
+          <time dateTime={comment.createdAt}>{new Date(comment.createdAt).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}</time>
+          {onReply && <button id={`reply-to-${comment.id}`} type="button" className="font-semibold text-[var(--link)] hover:underline disabled:opacity-50" disabled={busy} onClick={onReply}><Reply aria-hidden="true" />{t("Reply")}</button>}
         </div>
       </div>
     </article>
@@ -191,7 +193,7 @@ export function IssueComments({ issueId, ownerId, focus, refreshKey, onCountChan
     repliesByParent.set(comment.parentId, replies);
   }
 
-  const placeholder = replyTo ? "Write a reply…" : t("commentPlaceholder");
+  const placeholder = replyTo ? t("Write a reply…") : t("commentPlaceholder");
   const composer = user && (
     <form onSubmit={submit} className={replyTo ? "w-full" : "mt-5 border-t border-[hsl(var(--border))] pt-4"}>
       <label htmlFor="issue-comment-input" className="sr-only">{placeholder}</label>
@@ -208,11 +210,11 @@ export function IssueComments({ issueId, ownerId, focus, refreshKey, onCountChan
         aria-describedby={tooLong ? "issue-comment-limit" : undefined}
         className="w-full resize-y rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] p-3 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)]" />
       {images.length > 0 && (
-        <ul className="mt-2 flex flex-wrap gap-2" aria-label="Attached images">
+        <ul className="mt-2 flex flex-wrap gap-2" aria-label={t("Attached images")}>
           {images.map(({ url, name }) => (
             <li key={url} className="relative">
               <Image src={url} alt={name} width={88} height={88} unoptimized className="h-[88px] w-[88px] rounded-lg border border-[var(--line)] bg-[var(--surface-2)] object-cover" />
-              <button type="button" aria-label={`Remove ${name}`} disabled={busy} onClick={() => updateDraft((draft) => ({ ...draft, images: draft.images.filter((image) => image.url !== url) }))}
+              <button type="button" aria-label={t("Remove {name}", { name })} disabled={busy} onClick={() => updateDraft((draft) => ({ ...draft, images: draft.images.filter((image) => image.url !== url) }))}
                 className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] shadow-sm hover:bg-[var(--surface-2)] disabled:opacity-50">
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -220,21 +222,21 @@ export function IssueComments({ issueId, ownerId, focus, refreshKey, onCountChan
           ))}
         </ul>
       )}
-      {tooLong && <p id="issue-comment-limit" className="mt-2 text-xs text-[var(--bad)]">Shorten the comment or remove an image to stay within the limit.</p>}
+      {tooLong && <p id="issue-comment-limit" className="mt-2 text-xs text-[var(--bad)]">{t("Shorten the comment or remove an image to stay within the limit.")}</p>}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))] hover:text-[hsl(var(--foreground))]">
-            <ImagePlus className="h-4 w-4" />{uploading ? "Uploading…" : "Add image"}
+            <ImagePlus className="h-4 w-4" />{uploading ? t("Uploading…") : t("Add image")}
             <input type="file" accept="image/*" multiple className="sr-only" disabled={busy} onChange={(event) => { void attachImages(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
           </label>
-          <span className="text-[10px] text-[hsl(var(--foreground-subtle))]">{body.length}/{COMMENT_LIMIT} · paste a screenshot to attach</span>
+          <span className="text-xs text-[hsl(var(--foreground-subtle))]">{`${body.length}/${COMMENT_LIMIT} · ${t("paste a screenshot to attach")}`}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {replyTo && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
             document.getElementById(`reply-to-${replyTo}`)?.focus();
             setReplyTo(null);
           }}><X />{t("cancel")}</Button>}
-          <Button type="submit" size="sm" disabled={!canPost}><Send />{replyTo ? "Post reply" : t("addComment")}</Button>
+          <Button type="submit" size="sm" disabled={!canPost}><Send />{replyTo ? t("Post reply") : t("addComment")}</Button>
         </div>
       </div>
     </form>
@@ -259,7 +261,7 @@ export function IssueComments({ issueId, ownerId, focus, refreshKey, onCountChan
                 else if (replying) replyField.current?.focus();
                 else setReplyTo(comment.id);
               }} />
-              {(replies?.length || replying) && <div role="group" aria-label="Replies" className="ml-4 mt-3 space-y-3 border-l border-[var(--line)] pl-3 sm:ml-5 sm:pl-6">
+              {(replies?.length || replying) && <div role="group" aria-label={t("Replies")} className="ml-4 mt-3 space-y-3 border-l border-[var(--line)] pl-3 sm:ml-5 sm:pl-6">
                 {replies?.map((reply) => <CommentItem key={reply.id} comment={reply} ownerId={ownerId} />)}
                 {replying && composer}
               </div>}

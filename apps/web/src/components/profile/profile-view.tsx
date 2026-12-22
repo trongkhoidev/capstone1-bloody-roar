@@ -96,8 +96,8 @@ export function ProfileView() {
   };
 
   if (authStatus === "restoring") return <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8"><div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--card))]" /></main>;
-  if (!authUser) return <main className="mx-auto max-w-4xl px-4 py-16"><AuthRequiredPanel title="Build your Bloody-Roar profile" description="Connect your wallet to add your skills, GitHub verification, and the information clients see before selecting a developer." actionLabel="Connect wallet to edit profile" /></main>;
-  if (!profile || profile.id !== authUserId) return <main className="mx-auto max-w-5xl px-4 py-8">{!loading && error ? <p role="alert">{error}</p> : <div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--card))]" />}</main>;
+  if (!authUser) return <main className="mx-auto max-w-4xl px-4 py-16"><AuthRequiredPanel title={t("Build your Bloody-Roar profile")} description={t("Connect your wallet to add your skills, GitHub verification, and the information clients see before selecting a developer.")} actionLabel={t("Connect wallet to edit profile")} /></main>;
+  if (!profile || profile.id !== authUserId) return <main className="mx-auto max-w-5xl px-4 py-8">{!loading && error ? <p role="alert">{t(error)}</p> : <div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--card))]" />}</main>;
 
   const updateScore = (profileScore: number) => {
     if (authStore.getState().user?.id !== authUserId) return;
@@ -118,13 +118,13 @@ export function ProfileView() {
           {loading ? <div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--muted))]" /> : <>
             {/* Identity header: avatar, name and the numbers clients look at first */}
             <section className={`${card} flex flex-col items-center gap-5 sm:flex-row`}>
-              <label className="group relative h-24 w-24 shrink-0 cursor-pointer overflow-hidden rounded-full border border-[var(--line)] bg-[var(--sunk)]" title="Upload photo">
+              <label className="group relative h-24 w-24 shrink-0 cursor-pointer overflow-hidden rounded-full border border-[var(--line)] bg-[var(--sunk)]" title={t("Upload photo")}>
                 {avatar
                   // eslint-disable-next-line @next/next/no-img-element
                   ? <img src={avatar} alt="" className="h-full w-full object-cover" />
                   : <span className="grid h-full w-full place-items-center text-3xl font-bold text-[var(--ink-3)]">{shownName.slice(0, 1).toUpperCase()}</span>}
                 <span className="absolute inset-0 grid place-items-center bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100"><Camera className="h-5 w-5" /></span>
-                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" aria-label="Upload photo" disabled={saving} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadAvatar(file); event.target.value = ""; }} />
+                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" aria-label={t("Upload photo")} disabled={saving} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadAvatar(file); event.target.value = ""; }} />
               </label>
               <div className="min-w-0 flex-1 text-center sm:text-left">
                 <h1 className="truncate font-outfit text-2xl font-bold text-[var(--ink)]">{shownName}</h1>
@@ -142,7 +142,7 @@ export function ProfileView() {
               <h2 className={heading}>{t("profileHeading")}</h2>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label={t("displayName")} error={fieldErrors.name}><Input maxLength={50} value={name} onChange={(event) => setName(event.target.value)} placeholder={t("namePlaceholder")} /></Field>
-                <Field label={t("locationLabel")} error={fieldErrors.location}><LocationPicker value={location} onChange={setLocation} placeholder="Search a city or country" /></Field>
+                <Field label={t("locationLabel")} error={fieldErrors.location}><LocationPicker value={location} onChange={setLocation} placeholder={t("Search a city or country")} /></Field>
               </div>
               <div className="mt-4">
                 <Field label={t("aboutYou")} error={fieldErrors.bio}>
@@ -153,30 +153,30 @@ export function ProfileView() {
             </section>
 
             <section className={card}>
-              <h2 className={heading}>Skills</h2>
-              <SkillPicker value={skills} onChange={setSkills} max={30} placeholder="TypeScript, Solidity, UI design" />
-              {fieldErrors.skills?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{message}</span>)}
-              <p className="mt-2 text-xs text-[var(--ink-3)]">Up to 30 skills. Bounties that match your skills notify you.</p>
+              <h2 className={heading}>{t("Skills")}</h2>
+              <SkillPicker value={skills} onChange={setSkills} max={30} placeholder={t("TypeScript, Solidity, UI design")} />
+              {fieldErrors.skills?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{t(message)}</span>)}
+              <p className="mt-2 text-xs text-[var(--ink-3)]">{t("Up to 30 skills. Bounties that match your skills notify you.")}</p>
             </section>
 
             <section className={card}>
-              <h2 className={heading}>Links</h2>
+              <h2 className={heading}>{t("Links")}</h2>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="GitHub" error={fieldErrors.githubUrl}><Input type="url" maxLength={300} value={githubUrl} onChange={(event) => setGithubUrl(event.target.value)} placeholder="https://github.com/you" /></Field>
-                <Field label="LinkedIn" error={fieldErrors.linkedinUrl}><Input type="url" maxLength={300} value={linkedinUrl} onChange={(event) => setLinkedinUrl(event.target.value)} placeholder="https://linkedin.com/in/you" /></Field>
-                <div className="sm:col-span-2"><Field label="Portfolio" error={fieldErrors.portfolioUrl}><Input type="url" maxLength={300} value={portfolioUrl} onChange={(event) => setPortfolioUrl(event.target.value)} placeholder="https://your-site.com" /></Field></div>
+                <Field label={t("GitHub")} error={fieldErrors.githubUrl}><Input type="url" maxLength={300} value={githubUrl} onChange={(event) => setGithubUrl(event.target.value)} placeholder="https://github.com/you" /></Field>
+                <Field label={t("LinkedIn")} error={fieldErrors.linkedinUrl}><Input type="url" maxLength={300} value={linkedinUrl} onChange={(event) => setLinkedinUrl(event.target.value)} placeholder="https://linkedin.com/in/you" /></Field>
+                <div className="sm:col-span-2"><Field label={t("Portfolio")} error={fieldErrors.portfolioUrl}><Input type="url" maxLength={300} value={portfolioUrl} onChange={(event) => setPortfolioUrl(event.target.value)} placeholder="https://your-site.com" /></Field></div>
               </div>
             </section>
 
             {profile && profile.role !== "ADMIN" && <section className={card}>
-              <Field label="Display label" error={fieldErrors.role}><select value={role} onChange={(event) => setRole(event.target.value as "CLIENT" | "DEVELOPER")} className={inputCls}><option value="DEVELOPER">{t("developerRole")}</option><option value="CLIENT">{t("clientRole")}</option></select><span className="mt-1 block text-xs text-[hsl(var(--foreground-muted))]">Does not change permissions</span></Field>
+              <Field label={t("Display label")} error={fieldErrors.role}><select value={role} onChange={(event) => setRole(event.target.value as "CLIENT" | "DEVELOPER")} className={inputCls}><option value="DEVELOPER">{t("developerRole")}</option><option value="CLIENT">{t("clientRole")}</option></select><span className="mt-1 block text-xs text-[hsl(var(--foreground-muted))]">{t("Does not change permissions")}</span></Field>
             </section>}
 
             {profile && profile.role !== "ADMIN" && profile.attestations.length > 0 && <section className={card}>
               <h2 className={heading}>{t("verifiableCredentials")}</h2>
               <div className="space-y-3">{profile.attestations.map((attestation) => <article key={attestation.attestationUid} className="rounded-lg border border-[hsl(var(--border))] p-3">
-                <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">{attestation.type.replaceAll("_", " ")}</span><span className={`rounded-full px-2 py-0.5 text-[10px] ${attestation.revokedAt ? "bg-[hsl(var(--destructive)/0.1)] text-[hsl(var(--destructive))]" : "bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success))]"}`}>{attestation.revokedAt ? "Revoked" : "Active"}</span></div>
-                <p className="mt-2 break-all font-mono text-[10px] text-[hsl(var(--foreground-muted))]">UID: {attestation.attestationUid}</p>
+                <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">{attestation.type.replaceAll("_", " ")}</span><span className={`rounded-full px-2 py-0.5 text-xs ${attestation.revokedAt ? "bg-[hsl(var(--destructive)/0.1)] text-[hsl(var(--destructive))]" : "bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success))]"}`}>{attestation.revokedAt ? t("Revoked") : t("Active")}</span></div>
+                <p className="mt-2 break-all font-mono text-xs text-[hsl(var(--foreground-muted))]">{t("UID: {attestationUid}", { attestationUid: attestation.attestationUid })}</p>
               </article>)}</div>
             </section>}
 
@@ -190,5 +190,6 @@ export function ProfileView() {
 }
 
 function Field({ label, children, error }: { label: string; children: React.ReactNode; error?: string[] | undefined }) {
-  return <label className="block"><span className="mb-1.5 block text-sm font-medium">{label}</span>{children}{error?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{message}</span>)}</label>;
+  const { t } = useUiPreferences();
+  return <label className="block"><span className="mb-1.5 block text-sm font-medium">{label}</span>{children}{error?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{t(message)}</span>)}</label>;
 }

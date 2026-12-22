@@ -6,7 +6,6 @@ import { MarketplaceView } from "../components/marketplace/marketplace-view";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../lib/graphql-client", () => ({ graphqlRequest: request }));
-vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light" }) }));
 vi.mock("../components/layout/left-sidebar", () => ({ LeftSidebar: () => null }));
 
 describe("marketplace URL filters", () => {
@@ -28,4 +27,14 @@ describe("marketplace URL filters", () => {
     expect(request.mock.calls.filter(([query]) => String(query).includes("MarketplaceIssues"))).toHaveLength(callsBeforeReturn);
     expect(first.type).toBe(MarketplaceView);
   });
+});
+
+it("counts only open bounties and does not call unfunded rewards locked", async () => {
+  request.mockImplementation(async (query: string) => query.includes("MarketplaceStats")
+    ? { marketplaceStats: { openBounties: 3, bountyPool: [{ symbol: "USDC", formatted: "250" }], activeHunters: 2 } }
+    : { issues: { edges: [], totalCount: 41, pageInfo: { hasNextPage: false, endCursor: null } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(<QueryClientProvider client={client}><MarketplaceView /></QueryClientProvider>);
+  await waitFor(() => expect(container.querySelector(".ph .sub")).toHaveTextContent("3 open · 250 USDC in open rewards"));
+  expect(container).not.toHaveTextContent(/locked in escrow/i);
 });

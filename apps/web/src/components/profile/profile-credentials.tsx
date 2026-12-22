@@ -4,6 +4,7 @@ import type { CredentialKind, CredentialStatus } from "@bloody-roar/database";
 import { Pencil, Trash2, Save, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog, type Confirmation } from "@/components/ui/confirm-dialog";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useToastState } from "@/lib/toast";
 import { useUiPreferences } from "@/lib/ui-preferences";
@@ -70,6 +71,7 @@ export function ProfileCredentials({ initialCredentials, onScoreChange }: {
   const [credentials, setCredentials] = useState(initialCredentials);
   const [editing, setEditing] = useState<ProfileCredential | null>(null);
   const [saving, setSaving] = useState(false);
+  const [ask, setAsk] = useState<Confirmation | null>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const [, setError] = useToastState("error");
   const [, setNotice] = useToastState("success");
@@ -123,10 +125,11 @@ export function ProfileCredentials({ initialCredentials, onScoreChange }: {
   return (
     <section className="card mt-4" id="credentials">
       <div className="card-h"><h2>{t("credentials")}</h2></div>
+      <ConfirmDialog ask={ask} onClose={() => setAsk(null)} />
       <div className="card-b space-y-4">
         {credentials.length > 0 && <CredentialList credentials={credentials} actions={(row) => <>
           <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => setEditing(row)}><Pencil />{t("credentialEdit")}</Button>
-          <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => void remove(row.id)}><Trash2 />{t("credentialDelete")}</Button>
+          <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => setAsk({ title: t("Delete this credential?"), text: t("“{title}” is removed from your profile. This cannot be undone.", { title: row.title }), action: t("credentialDelete"), danger: true, run: () => void remove(row.id) })}><Trash2 />{t("credentialDelete")}</Button>
         </>} />}
         <form key={editing?.id ?? "new"} onSubmit={save}>
           <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">

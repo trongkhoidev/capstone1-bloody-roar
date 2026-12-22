@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ProfileView } from "@/components/profile/profile-view";
 import { GraphQLRequestError } from "@/lib/graphql-client";
@@ -6,7 +6,6 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/lib/graphql-client", async (importOriginal) => ({ ...(await importOriginal<object>()), graphqlRequest: request }));
-vi.mock("@/lib/ui-preferences", () => ({ useUiPreferences: () => ({ language: "en", theme: "light", t: (key: string) => key }) }));
 
 describe("profile validation", () => {
   it("shows the server field error without losing the entered value", async () => {
@@ -19,7 +18,7 @@ describe("profile validation", () => {
     render(<ProfileView />);
     const portfolio = await screen.findByLabelText("Portfolio");
     fireEvent.change(portfolio, { target: { value: "ftp://example.com/site" } });
-    fireEvent.click(screen.getByRole("button", { name: /saveProfile/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Save profile/ }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Portfolio URL must use HTTP or HTTPS"));
     expect(request).toHaveBeenCalledWith(expect.stringContaining("mutation UpdateProfile"), {
       input: expect.objectContaining({ portfolioUrl: "ftp://example.com/site" }),
@@ -36,7 +35,7 @@ describe("profile validation", () => {
     act(() => useAuthStore.setState({ user: { ...user, id: "b", walletAddress: "0x456" } as never }));
     await screen.findByText("Profile unavailable");
     expect(screen.queryByDisplayValue("Account A")).toBeNull();
-    expect(screen.queryByRole("button", { name: /saveProfile/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Save profile/ })).toBeNull();
   });
 
   it("keeps empty credential fields visually neutral and uses mutation responses for the score", async () => {
@@ -49,20 +48,20 @@ describe("profile validation", () => {
       .mockResolvedValueOnce({ deleteCredential: { id: credential.id, profileScore: 0 } });
 
     render(<ProfileView />);
-    const title = await screen.findByLabelText("credentialTitle");
-    const issuer = screen.getByLabelText("credentialIssuer");
+    const title = await screen.findByLabelText("Title");
+    const issuer = screen.getByLabelText("Issuer or employer");
     for (const field of [title, issuer]) {
       expect(field).toBeRequired();
       expect(field.matches(":placeholder-shown")).toBe(true);
     }
-    const add = screen.getByRole("button", { name: "credentialAdd" });
+    const add = screen.getByRole("button", { name: "Add credential" });
     fireEvent.click(add);
     expect(request).toHaveBeenCalledTimes(1);
     fireEvent.change(title, { target: { value: credential.title } });
     fireEvent.change(issuer, { target: { value: credential.issuer } });
     fireEvent.click(add);
 
-    expect(await screen.findByText("credentialSelfReported")).toBeInTheDocument();
+    expect(await screen.findByText("Self-reported")).toBeInTheDocument();
     expect(screen.getByText("0.1")).toBeInTheDocument();
     expect(request).toHaveBeenCalledTimes(2);
     for (const field of [title, issuer]) {
@@ -70,7 +69,9 @@ describe("profile validation", () => {
       expect(field.matches(":placeholder-shown")).toBe(true);
     }
 
-    fireEvent.click(screen.getByRole("button", { name: "credentialDelete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(request).toHaveBeenCalledTimes(2);
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByText(credential.title)).toBeNull());
     expect(screen.getByText("0.0")).toBeInTheDocument();
     expect(request).toHaveBeenCalledTimes(3);

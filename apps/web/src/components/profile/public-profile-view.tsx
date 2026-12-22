@@ -22,8 +22,8 @@ export function PublicProfileView({ userId }: { userId: string }) {
   });
   const u = data?.user;
 
-  if (isLoading) return <div className="wrap py-10 text-[var(--ink-3)]">Loading profile…</div>;
-  if (error || !u) return <div className="wrap py-10 text-[var(--ink-3)]">This profile does not exist.</div>;
+  if (isLoading) return <div className="wrap py-10 text-[var(--ink-3)]">{t("Loading profile…")}</div>;
+  if (error || !u) return <div className="wrap py-10 text-[var(--ink-3)]">{t("This profile does not exist.")}</div>;
 
   const links = [
     u.githubUrl && { label: u.githubUsername ? `@${u.githubUsername}` : "GitHub", href: u.githubUrl },
@@ -40,15 +40,15 @@ export function PublicProfileView({ userId }: { userId: string }) {
             <h1 className="text-xl font-bold flex items-center gap-2">
               {u.name || `${u.walletAddress.slice(0, 6)}…${u.walletAddress.slice(-4)}`}
               {u.isGithubVerified && (u.githubUsername
-                ? <a href={`https://github.com/${encodeURIComponent(u.githubUsername)}`} target="_blank" rel="noopener noreferrer" aria-label={`GitHub verified: @${u.githubUsername}`}><BadgeCheck className="w-5 h-5 text-[var(--brand)]" aria-hidden /></a>
-                : <BadgeCheck className="w-5 h-5 text-[var(--brand)]" aria-label="GitHub verified" />)}
+                ? <a href={`https://github.com/${encodeURIComponent(u.githubUsername)}`} target="_blank" rel="noopener noreferrer" aria-label={t("GitHub verified: @{githubUsername}", { githubUsername: u.githubUsername })}><BadgeCheck className="w-5 h-5 text-[var(--brand)]" aria-hidden /></a>
+                : <BadgeCheck className="w-5 h-5 text-[var(--brand)]" aria-label={t("GitHub verified")} />)}
             </h1>
             <p className="text-sm text-[var(--ink-3)] flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
-              <span className="badge b-info">{u.role === "CLIENT" ? "Client" : u.role === "ADMIN" ? "Admin" : "Developer"}</span>
+              <span className="badge b-info">{u.role === "CLIENT" ? t("Client") : u.role === "ADMIN" ? t("Admin") : t("Developer")}</span>
               {u.location && <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{u.location}</span>}
             </p>
           </div>
-          {me?.id === u.id && <Link href="/profile" className="btn btn-sm"><Pencil aria-hidden="true" />Edit profile</Link>}
+          {me?.id === u.id && <Link href="/profile" className="btn btn-sm"><Pencil aria-hidden="true" />{t("Edit profile")}</Link>}
         </div>
 
         <div className="tiles">

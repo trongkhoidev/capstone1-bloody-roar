@@ -14,6 +14,7 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
 import type { ChatMessagePayload } from "@bloody-roar/shared/types";
 import { ChatCatchUp } from "./chat-catch-up";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 const CHAT_QUERY = `
   query TaskMessages($conversationId: ID!, $after: String) {
@@ -89,12 +90,13 @@ function toDisplayMessage(node: HistoryMessage): DisplayMessage {
 const REPORT_REASONS = ["MALWARE", "NSFW", "SPAM", "OTHER"] as const;
 
 function FileReport({ attachmentId }: { attachmentId: string }) {
+  const { t } = useUiPreferences();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<(typeof REPORT_REASONS)[number]>("SPAM");
   const [state, setState] = useState<"idle" | "sending" | "reported" | "duplicate">("idle");
   const [error, setError] = useState<string | null>(null);
-  if (state === "reported" || state === "duplicate") return <p className="mt-1 px-1 text-[10px] text-[color:var(--ink-3)]">{state === "reported" ? "Reported" : "Already reported"}</p>;
-  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-1 px-1 text-[10px] text-[color:var(--ink-3)] underline-offset-2 hover:underline">Report</button>;
+  if (state === "reported" || state === "duplicate") return <p className="mt-1 px-1 text-xs text-[color:var(--ink-3)]">{state === "reported" ? t("Reported") : t("Already reported")}</p>;
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-1 px-1 text-xs text-[color:var(--ink-3)] underline-offset-2 hover:underline">{t("Report")}</button>;
   const submit = async () => {
     setState("sending"); setError(null);
     try {
@@ -107,13 +109,13 @@ function FileReport({ attachmentId }: { attachmentId: string }) {
     }
   };
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[10px] text-[color:var(--ink-3)]">
-      <select aria-label="Report reason" value={reason} onChange={(event) => setReason(event.target.value as typeof reason)} className="rounded border border-[color:var(--line)] bg-[color:var(--surface)] px-1.5 py-1 text-[11px] text-[color:var(--ink)]">
-        {REPORT_REASONS.map((value) => <option key={value} value={value}>{value === "NSFW" ? "NSFW" : value.charAt(0) + value.slice(1).toLowerCase()}</option>)}
+    <div className="mt-1 flex flex-wrap items-center gap-2 px-1 text-xs text-[color:var(--ink-3)]">
+      <select aria-label={t("Report reason")} value={reason} onChange={(event) => setReason(event.target.value as typeof reason)} className="rounded border border-[color:var(--line)] bg-[color:var(--surface)] px-1.5 py-1 text-xs text-[color:var(--ink)]">
+        {REPORT_REASONS.map((value) => <option key={value} value={value}>{value === "NSFW" ? "NSFW" : t(value.charAt(0) + value.slice(1).toLowerCase())}</option>)}
       </select>
-      <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" disabled={state === "sending"} onClick={() => void submit()} aria-label="Confirm report">Report file</Button>
-      <button type="button" onClick={() => { setOpen(false); setError(null); }} className="hover:underline">Cancel</button>
-      {error && <span role="alert" className="text-[color:var(--bad)]">{error}</span>}
+      <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={state === "sending"} onClick={() => void submit()} aria-label={t("Confirm report")}>{t("Report file")}</Button>
+      <button type="button" onClick={() => { setOpen(false); setError(null); }} className="hover:underline">{t("Cancel")}</button>
+      {error && <span role="alert" className="text-[color:var(--bad)]">{t(error)}</span>}
     </div>
   );
 }
@@ -130,8 +132,8 @@ function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
 }
 
-function formatMessageTime(value: string) {
-  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(value));
+function formatMessageTime(value: string, locale?: string) {
+  return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(new Date(value));
 }
 
 export function ChatRoom({
@@ -147,6 +149,7 @@ export function ChatRoom({
   readOnly?: boolean;
   kind?: "ISSUE_WORK" | "APPLICATION";
 }) {
+  const { t, locale } = useUiPreferences();
   const user = useAuthStore((state) => state.user);
   const [socket, setSocket] = useState<Socket | null>(null);
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
@@ -323,7 +326,7 @@ export function ChatRoom({
     }
   }, [connection, content, issueId, conversationId, isSending, pendingFile, socket, user, setError]);
 
-  if (!user) return <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 text-sm text-[hsl(var(--foreground-muted))]">Connect your wallet to open task chat.</div>;
+  if (!user) return <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 text-sm text-[hsl(var(--foreground-muted))]">{t("Connect your wallet to open the bounty chat.")}</div>;
 
   const statusLabel = connection === "ready" ? "Room ready" : connection === "joining" ? "Joining room" : connection === "connecting" ? "Connecting" : "Reconnecting";
   const canDrop = !readOnly && connection === "ready" && !isSending;
@@ -354,19 +357,18 @@ export function ChatRoom({
   const sendDisabled = readOnly || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
 
   return (
-    <section onDragOver={(event) => { if (hasFiles(event)) event.preventDefault(); }} onDrop={(event) => { if (hasFiles(event)) { event.preventDefault(); setDragTarget(null); } }} className="overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm" aria-label="Task chat">
+    <section onDragOver={(event) => { if (hasFiles(event)) event.preventDefault(); }} onDrop={(event) => { if (hasFiles(event)) { event.preventDefault(); setDragTarget(null); } }} className="overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-sm" aria-label={t("Bounty chat")}>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[hsl(var(--border))] px-4 py-3.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[hsl(var(--background-secondary))] text-sm font-semibold text-[hsl(var(--foreground-muted))]" aria-hidden="true">BR</span>
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold">{issueTitle || "Task conversation"}</h2>
+            <h2 className="truncate text-sm font-semibold">{issueTitle || t("Bounty conversation")}</h2>
             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]">
               <span className={`h-1.5 w-1.5 rounded-full ${connection === "ready" ? "bg-[hsl(var(--success))]" : "bg-[hsl(var(--warning))]"}`} />
-              {statusLabel} · private workroom
-            </p>
+              {t("{statusLabel} · private workroom", { statusLabel: t(statusLabel) })}</p>
           </div>
         </div>
-        <span title="Messages are saved to the task and can only be read by its participants." className="flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]"><ShieldCheck className="h-4 w-4" /> Protected chat</span>
+        <span title={t("Messages are saved to the bounty and can only be read by its participants.")} className="flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]"><ShieldCheck className="h-4 w-4" />{" "}{t("Protected chat")}</span>
       </header>
       {kind === "ISSUE_WORK" && <ChatCatchUp conversationId={conversationId} />}
 
@@ -378,66 +380,66 @@ export function ChatRoom({
         }}
         {...dropZone("send")}
         className={`h-[min(58vh,520px)] min-h-[300px] space-y-4 overflow-y-auto bg-[hsl(var(--background))] px-3 py-4 sm:px-5 ${dragTarget === "send" ? "ring-2 ring-inset ring-[hsl(var(--primary))]" : ""}`}
-        aria-label="Messages"
+        aria-label={t("Messages")}
         aria-live="polite"
         aria-relevant="additions text"
       >
-        {hasOlderMessages && <div className="text-center"><Button type="button" size="sm" variant="ghost" disabled={isLoadingHistory} onClick={() => void loadOlderMessages()}><ChevronUp />{isLoadingHistory ? "Loading earlier messages…" : "Load earlier messages"}</Button></div>}
-        {messages.length === 0 && <div className="flex min-h-[230px] flex-col items-center justify-center text-center"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-[hsl(var(--card))] text-[hsl(var(--foreground-muted))]"><CircleHelp className="h-5 w-5" /></span><p className="mt-3 text-sm font-medium">No messages yet</p><p className="mt-1 max-w-xs text-xs leading-5 text-[hsl(var(--foreground-muted))]">Agree on scope, share progress and hand over the work here.</p></div>}
+        {hasOlderMessages && <div className="text-center"><Button type="button" size="sm" variant="ghost" disabled={isLoadingHistory} onClick={() => void loadOlderMessages()}><ChevronUp />{isLoadingHistory ? t("Loading earlier messages…") : t("Load earlier messages")}</Button></div>}
+        {messages.length === 0 && <div className="flex min-h-[230px] flex-col items-center justify-center text-center"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-[hsl(var(--card))] text-[hsl(var(--foreground-muted))]"><CircleHelp className="h-5 w-5" /></span><p className="mt-3 text-sm font-medium">{t("No messages yet")}</p><p className="mt-1 max-w-xs text-xs leading-5 text-[hsl(var(--foreground-muted))]">{t("Agree on scope, share progress and hand over the work here.")}</p></div>}
         {messages.map((message) => {
           if (message.type === "SYSTEM") return (
-            <p key={message.id} data-message-type="SYSTEM" className="truncate px-4 text-center text-[11px] leading-5 text-[color:var(--ink-3)]">
-              <span>{message.content}</span> · <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
+            <p key={message.id} data-message-type="SYSTEM" className="truncate px-4 text-center text-xs leading-5 text-[color:var(--ink-3)]">
+              <span>{t(message.content)}</span> · <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt, locale)}</time>
             </p>
           );
           const own = message.senderId === user.id;
           return (
             <article key={message.id} data-message-type={message.type} className={`flex items-end gap-2.5 ${own ? "justify-end" : "justify-start"}`}>
-              {!own && <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--card))] text-[10px] font-semibold text-[hsl(var(--foreground-muted))] ring-1 ring-[hsl(var(--border))]">
+              {!own && <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--card))] text-xs font-semibold text-[hsl(var(--foreground-muted))] ring-1 ring-[hsl(var(--border))]">
                 {message.senderAvatar ? <Image src={message.senderAvatar} alt="" width={28} height={28} unoptimized className="h-full w-full object-cover" /> : initials(message.senderName || "Member")}
               </span>}
               <div className={`max-w-[min(84%,620px)] ${own ? "items-end" : "items-start"}`}>
-                <div className={`mb-1 flex items-center gap-2 px-1 text-[10px] text-[hsl(var(--foreground-muted))] ${own ? "justify-end" : "justify-start"}`}>
-                  <span className="font-medium">{own ? "You" : message.senderName}</span>
-                  <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
+                <div className={`mb-1 flex items-center gap-2 px-1 text-xs text-[hsl(var(--foreground-muted))] ${own ? "justify-end" : "justify-start"}`}>
+                  <span className="font-medium">{own ? t("You") : message.senderName}</span>
+                  <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt, locale)}</time>
                 </div>
                 <div className={`rounded-2xl px-3.5 py-2.5 ${own ? "rounded-br-md bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]" : "rounded-bl-md border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))]"}`}>
                   <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</p>
                   {message.fileUrl && (message.fileMime && INLINE_IMAGE_TYPES.includes(message.fileMime) && !brokenImages.has(message.id)
-                    ? <button type="button" className="mt-2 block" onClick={(event) => { viewerOpener.current = event.currentTarget; setViewing(message); }} aria-label={`View ${message.fileName || "shared image"}`}><Image src={message.fileUrl} alt={message.fileName || "Shared image"} width={480} height={360} unoptimized onError={() => setBrokenImages((current) => new Set(current).add(message.id))} className="h-auto max-h-80 w-auto max-w-full rounded-lg object-contain" /></button>
-                    : <a className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs underline-offset-2 hover:underline ${own ? "border-current/25 bg-current/10" : "border-[hsl(var(--border))] text-[hsl(var(--foreground))]"}`} href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || "Open attachment"}</span>{message.fileSize != null && <span className="shrink-0 opacity-75">{formatFileSize(message.fileSize)}</span>}</a>)}
-                  {message.wasModified && <p className={`mt-2 flex items-center gap-1 text-[10px] ${own ? "opacity-75" : "text-[hsl(var(--warning))]"}`}><ShieldCheck className="h-3 w-3" />Sensitive details masked</p>}
+                    ? <button type="button" className="mt-2 block" onClick={(event) => { viewerOpener.current = event.currentTarget; setViewing(message); }} aria-label={t("View {fileName}", { fileName: message.fileName || t("shared image") })}><Image src={message.fileUrl} alt={message.fileName || t("Shared image")} width={480} height={360} unoptimized onError={() => setBrokenImages((current) => new Set(current).add(message.id))} className="h-auto max-h-80 w-auto max-w-full rounded-lg object-contain" /></button>
+                    : <a className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs underline-offset-2 hover:underline ${own ? "border-current/25 bg-current/10" : "border-[hsl(var(--border))] text-[hsl(var(--foreground))]"}`} href={message.fileUrl} target="_blank" rel="noreferrer"><FileText className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{message.fileName || t("Open attachment")}</span>{message.fileSize != null && <span className="shrink-0 opacity-75">{formatFileSize(message.fileSize)}</span>}</a>)}
+                  {message.wasModified && <p className={`mt-2 flex items-center gap-1 text-xs ${own ? "opacity-75" : "text-[hsl(var(--warning))]"}`}><ShieldCheck className="h-3 w-3" />{t("Sensitive details masked")}</p>}
                 </div>
                 {!own && message.attachmentId && <FileReport attachmentId={message.attachmentId} />}
-                {own && <p className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] text-[hsl(var(--foreground-subtle))]"><Check className="h-3 w-3" />Sent</p>}
+                {own && <p className="mt-1 flex items-center justify-end gap-1 px-1 text-xs text-[hsl(var(--foreground-subtle))]"><Check className="h-3 w-3" />{t("Sent")}</p>}
               </div>
             </article>
           );
         })}
       </div>
 
-      {readOnly ? <p className="border-t border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-4 py-3 text-xs text-[hsl(var(--foreground-muted))]">Read-only now. The bounty is complete, or a dispute is under review.</p> : <>
-        {(pendingFile || fileError) && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]">{previewUrl && pendingFile && <Image src={previewUrl} alt={`Preview of ${pendingFile.name}`} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded object-cover" />}<span className="min-w-0 flex-1">{pendingFile && <span className="block truncate">Attached: {pendingFile.name} · {formatFileSize(pendingFile.size)}</span>}{fileError && <span role="alert" className="block text-[color:var(--bad)]">{fileError}</span>}</span><button type="button" onClick={() => { setPendingFile(null); setFileError(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Remove attachment"><X className="h-3.5 w-3.5" /></button></div>}
+      {readOnly ? <p className="border-t border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-4 py-3 text-xs text-[hsl(var(--foreground-muted))]">{t("Read-only now. The bounty is complete, or a dispute is under review.")}</p> : <>
+        {(pendingFile || fileError) && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]">{previewUrl && pendingFile && <Image src={previewUrl} alt={t("Preview of {name}", { name: pendingFile.name })} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded object-cover" />}<span className="min-w-0 flex-1">{pendingFile && <span className="block truncate">{t("Attached: {name} · {size}", { name: pendingFile.name, size: formatFileSize(pendingFile.size) })}</span>}{fileError && <span role="alert" className="block text-[color:var(--bad)]">{t(fileError)}</span>}</span><button type="button" onClick={() => { setPendingFile(null); setFileError(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label={t("Remove attachment")}><X className="h-3.5 w-3.5" /></button></div>}
         <form onSubmit={send} {...dropZone("attach")} className={`flex items-end gap-2 border-t border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 sm:gap-3 sm:p-4 ${dragTarget === "attach" ? "ring-2 ring-inset ring-[hsl(var(--primary))]" : ""}`}>
-          <input ref={fileInputRef} type="file" accept={CHAT_FILE_TYPES.join(",")} className="hidden" onChange={(event) => { setPendingFile(event.target.files?.[0] ?? null); setFileError(null); }} aria-label="Attach file" />
-          <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label="Attach a file"><Paperclip /></Button>
-          <textarea value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection === "ready" ? "Write a message…" : "Connecting to the private room…"} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-none overflow-y-auto field-sizing-content rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
-          <Button type="submit" size="icon" disabled={sendDisabled} aria-label="Send message" title="Send message"><Send /></Button>
+          <input ref={fileInputRef} type="file" accept={CHAT_FILE_TYPES.join(",")} className="hidden" onChange={(event) => { setPendingFile(event.target.files?.[0] ?? null); setFileError(null); }} aria-label={t("Attach file")} />
+          <Button type="button" variant="ghost" size="icon" disabled={connection !== "ready" || isSending} onClick={() => fileInputRef.current?.click()} aria-label={t("Attach a file")}><Paperclip /></Button>
+          <textarea value={content} onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!sendDisabled) event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={4000} placeholder={connection === "ready" ? t("Write a message…") : t("Connecting to the private room…")} disabled={connection !== "ready"} className="min-h-10 max-h-28 flex-1 resize-none overflow-y-auto field-sizing-content rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 py-2.5 text-sm outline-none focus:border-[hsl(var(--primary)/0.5)] disabled:cursor-not-allowed disabled:opacity-60" />
+          <Button type="submit" size="icon" disabled={sendDisabled} aria-label={t("Send message")} title={t("Send message")}><Send /></Button>
         </form>
-        <p className="px-4 pb-3 text-[10px] text-[hsl(var(--foreground-subtle))]">{dragTarget ? "Drop on the message box to attach · drop on the messages to send now" : "Press Enter to send · Shift + Enter for a new line"}</p>
+        <p className="px-4 pb-3 text-xs text-[hsl(var(--foreground-subtle))]">{dragTarget ? t("Drop on the message box to attach · drop on the messages to send now") : t("Press Enter to send · Shift + Enter for a new line")}</p>
       </>}
       <Dialog.Root open={Boolean(viewing)} onOpenChange={(open) => { if (!open) setViewing(null); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80" />
           <Dialog.Content aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); viewerOpener.current?.focus(); }} className="fixed left-1/2 top-1/2 z-50 flex max-h-[95vh] max-w-[95vw] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-xl bg-[hsl(var(--card))] p-4 shadow-2xl">
             <div className="flex items-center justify-between gap-3">
-              <Dialog.Title className="min-w-0 truncate text-sm font-medium">{viewing?.fileName || "Shared image"}</Dialog.Title>
+              <Dialog.Title className="min-w-0 truncate text-sm font-medium">{viewing?.fileName || t("Shared image")}</Dialog.Title>
               <div className="flex shrink-0 items-center gap-2 text-xs">
-                <a href={viewing?.fileUrl} download={viewing?.fileName} className="underline-offset-2 hover:underline">Download</a>
-                <Dialog.Close className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label="Close image"><X className="h-4 w-4" /></Dialog.Close>
+                <a href={viewing?.fileUrl} download={viewing?.fileName} className="underline-offset-2 hover:underline">{t("Download")}</a>
+                <Dialog.Close className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label={t("Close image")}><X className="h-4 w-4" /></Dialog.Close>
               </div>
             </div>
-            {viewing?.fileUrl && <Image src={viewing.fileUrl} alt={viewing.fileName || "Shared image"} width={1600} height={1200} unoptimized className="h-auto max-h-[80vh] w-auto max-w-[90vw] object-contain" />}
+            {viewing?.fileUrl && <Image src={viewing.fileUrl} alt={viewing.fileName || t("Shared image")} width={1600} height={1200} unoptimized className="h-auto max-h-[80vh] w-auto max-w-[90vw] object-contain" />}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
@@ -447,8 +449,9 @@ export function ChatRoom({
 
 
 export function IssueChatRoom({ issueId, ...props }: { issueId: string; issueTitle?: string; readOnly?: boolean }) {
+  const { t } = useUiPreferences();
   const [id, setId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { let active = true; setId(null); setError(null); void graphqlRequest<{ workConversation: string }>(`mutation WorkRoom($issue: ID!) { workConversation(issueId: $issue) }`, { issue: issueId }).then((r) => { if (active) setId(r.workConversation); }).catch((e) => { if (active) setError(e.message); }); return () => { active = false; }; }, [issueId]);
-  return id ? <ChatRoom key={id} issueId={issueId} conversationId={id} kind="ISSUE_WORK" {...props} /> : <p role={error ? "alert" : "status"}>{error ?? "Loading conversation…"}</p>;
+  return id ? <ChatRoom key={id} issueId={issueId} conversationId={id} kind="ISSUE_WORK" {...props} /> : <p role={error ? "alert" : "status"}>{t(error ?? "Loading conversation…")}</p>;
 }

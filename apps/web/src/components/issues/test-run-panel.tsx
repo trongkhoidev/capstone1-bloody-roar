@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Play } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { Button } from "@/components/ui/button";
+import { useUiPreferences } from "@/lib/ui-preferences";
+import { ChecksDetailToggle } from "./checks-detail-toggle";
 
 type Run = { id: string; kind: string; status: string; results: string | null; log: string | null; createdAt: string };
 type CaseResult = { testCaseId: string; status: string; message?: string };
@@ -18,6 +20,7 @@ const ACTIVE = ["QUEUED", "RUNNING"];
 const POLL_MS = 5000;
 
 export function TestRunPanel({ issueId, submissionId, canRun = false, onPassed }: { issueId: string; submissionId?: string; canRun?: boolean; onPassed?: (passed: boolean) => void }) {
+  const { t, detailedChecks } = useUiPreferences();
   const [runs, setRuns] = useState<Run[]>([]), [titles, setTitles] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), [poll, setPoll] = useState(0);
 
@@ -57,22 +60,26 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, onPassed }
   const results: CaseResult[] = latest?.results ? JSON.parse(latest.results) : [];
   const passed = results.filter((result) => result.status === "passed").length;
 
-  return <section className="my-3 rounded-lg border border-[var(--line)] p-3 text-sm" aria-label="Automated checks">
+  return <section className="my-3 rounded-lg border border-[var(--line)] p-3 text-sm" aria-label={t("Automated checks")}>
     <div className="flex flex-wrap items-center gap-2">
-      {status ? <span className={`badge ${status.badge}`}>{status.label}</span> : <span className="text-[var(--ink-3)]">No checks have run on this draft yet.</span>}
-      {results.length > 0 && <span className="mono text-xs text-[var(--ink-2)]">{passed} of {results.length} checks passed</span>}
-      {canRun && submissionId && <Button type="button" variant="outline" size="sm" className="ml-auto" disabled={busy || ACTIVE.includes(latest?.status ?? "")} onClick={() => void run()}><Play />Run tests</Button>}
+      {status ? <span className={`badge ${status.badge}`}>{t(status.label)}</span> : <span className="text-[var(--ink-3)]">{t("No checks have run on this draft yet.")}</span>}
+      {results.length > 0 && <span className="mono text-xs text-[var(--ink-2)]">{t("{count} of {total} checks passed", { count: passed, total: results.length })}</span>}
+      {canRun && submissionId && <Button type="button" variant="outline" size="sm" className="ml-auto" disabled={busy || ACTIVE.includes(latest?.status ?? "")} onClick={() => void run()}><Play />{t("Run tests")}</Button>}
     </div>
-    {error && <p role="alert" className="mt-2 text-[var(--bad)]">{error}</p>}
+    {error && <p role="alert" className="mt-2 text-[var(--bad)]">{t(error)}</p>}
     {results.length > 0 && <ul className="mt-2 flex flex-col gap-1.5">
       {results.map((result) => <li key={result.testCaseId} className="flex flex-col gap-1">
         <span className="flex items-center gap-2">
-          <span className={`badge ${result.status === "passed" ? "b-open" : "b-bad"}`}>{result.status === "passed" ? "Passed" : "Failed"}</span>
-          <span>{titles[result.testCaseId] ?? "Unnamed check"}</span>
+          <span className={`badge ${result.status === "passed" ? "b-open" : "b-bad"}`}>{result.status === "passed" ? t("Passed") : t("Failed")}</span>
+          <span>{titles[result.testCaseId] ?? t("Unnamed check")}</span>
         </span>
-        {result.message && <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-[var(--surface-2)] p-2 text-xs">{result.message}</pre>}
+        {detailedChecks && result.message && <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-[var(--surface-2)] p-2 text-xs">{result.message}</pre>}
       </li>)}
     </ul>}
-    {latest && <details className="mt-2"><summary className="cursor-pointer text-xs text-[var(--ink-2)]">View test log</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap text-xs">{latest.log || "No log yet."}</pre></details>}
+    {latest && <div className="mt-3 flex flex-wrap items-center gap-3">
+      <ChecksDetailToggle />
+      {!detailedChecks && (latest.status === "FAILED" || latest.status === "ERROR") && <span className="text-xs text-[var(--ink-2)]">{t("Switch to Detailed to see why.")}</span>}
+    </div>}
+    {detailedChecks && latest && <details className="mt-2"><summary className="cursor-pointer text-xs text-[var(--ink-2)]">{t("View test log")}</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap text-xs">{latest.log || t("No log yet.")}</pre></details>}
   </section>;
 }

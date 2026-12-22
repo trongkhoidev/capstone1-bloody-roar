@@ -4,6 +4,7 @@ import { X, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { StoredBugBrief } from "@bloody-roar/shared/testgen";
 import { targetLabel } from "@bloody-roar/shared/testgen/target";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 export type TestGenRun = {
   id: string;
@@ -43,6 +44,7 @@ export function TestGenerationProgress({ run, brief, busy, canRetry, onCancel, o
   onRetry: () => void;
   onManual?: (exampleId: string) => void;
 }) {
+  const { t } = useUiPreferences();
   const active = run.status === "QUEUED" || run.status === "RUNNING";
   const stage = stageNames.findIndex((name) => name === run.stage);
   const stages = [run.reverifyCaseId ? "Loading the saved test" : "Generating", "Running on your current code", `Fixing tests${run.repairAttempt ? ` (${run.repairAttempt}/2)` : ""}`, "Re-running to drop flaky tests"];
@@ -53,46 +55,45 @@ export function TestGenerationProgress({ run, brief, busy, canRetry, onCancel, o
   const pending = examples.filter((example) => example.status === "unconfirmed" || example.status === "not_run");
 
   if (run.status === "DONE" && !needsInfo.length && !dropped.length && !pending.length && !planFailed) return null;
-  if (run.status === "CANCELLED") return <p role="status" className="mt-3 text-sm text-[var(--ink-3)]">Test generation cancelled.</p>;
+  if (run.status === "CANCELLED") return <p role="status" className="mt-3 text-sm text-[var(--ink-3)]">{t("Test generation cancelled.")}</p>;
 
-  return <section aria-label="AI test generation progress" aria-live="polite" className="mt-4 space-y-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-4 text-sm text-[var(--ink-2)]">
+  return <section aria-label={t("AI test generation progress")} aria-live="polite" className="mt-4 space-y-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-4 text-sm text-[var(--ink-2)]">
     {active && <>
-      <div><h3 className="text-[15px] font-semibold text-[var(--ink)]">{run.reverifyCaseId ? "Checking the saved test again" : "Writing tests and checking them on your code"}</h3><p>Bug tests must fail on your current code. Other tests must pass. Each test runs twice so flaky ones are dropped.</p></div>
-      <div role="progressbar" aria-label="Test generation progress" aria-valuemin={0} aria-valuemax={stages.length} aria-valuenow={Math.max(stage, 0)} className="h-2 overflow-hidden rounded-full bg-[var(--sunk)]"><div className="h-full bg-[var(--link)]" style={{ width: `${Math.round(((Math.max(stage, 0) + 0.5) / stages.length) * 100)}%` }} /></div>
-      <p className="mono text-[13px]">{run.status === "QUEUED" ? "Waiting for a test runner…" : `${examples.length} tests written · ${examples.filter((e) => e.status === "verified").length} verified · ${stages[Math.max(stage, 0)]}`}</p>
+      <div><h3 className="text-[15px] font-semibold text-[var(--ink)]">{run.reverifyCaseId ? t("Checking the saved test again") : t("Writing tests and checking them on your code")}</h3><p>{t("Bug tests must fail on your current code. Other tests must pass. Each test runs twice so flaky ones are dropped.")}</p></div>
+      <div role="progressbar" aria-label={t("Test generation progress")} aria-valuemin={0} aria-valuemax={stages.length} aria-valuenow={Math.max(stage, 0)} className="h-2 overflow-hidden rounded-full bg-[var(--sunk)]"><div className="h-full bg-[var(--link)]" style={{ width: `${Math.round(((Math.max(stage, 0) + 0.5) / stages.length) * 100)}%` }} /></div>
+      <p className="mono text-[13px]">{run.status === "QUEUED" ? t("Waiting for a test runner…") : t("{count} tests written · {verified} verified · {stages}", { count: examples.length, verified: examples.filter((e) => e.status === "verified").length, stages: t(stages[Math.max(stage, 0)]!) })}</p>
       {examples.length > 0 && <ul className="space-y-1 rounded-md border border-[var(--line)] bg-[var(--surface)] p-3">
         {examples.map(({ id, status, reason }) => {
           const example = brief?.examples.find((item) => item.id === id);
           const input = example && ("input" in example ? example.input : targetLabel(example.call));
           return <li key={id} className="break-words">
             <span className="mono">{id}{input && ` · ${input}`}</span>
-            <span> · {statusText[status]}{reason ? `: ${reason}` : ""}</span>
+            <span> · {t(statusText[status])}{reason ? `: ${reason}` : ""}</span>
           </li>;
         })}
       </ul>}
-      <p>You can close this page. {run.reverifyCaseId ? "Return here to see the verification result." : "We will notify you when the tests are ready."}</p>
-      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onCancel}><X />{run.reverifyCaseId ? "Cancel verification" : "Cancel generation"}</Button>
+      <p>{t("You can close this page.")} {run.reverifyCaseId ? t("Return here to see the verification result.") : t("We will notify you when the tests are ready.")}</p>
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onCancel}><X />{run.reverifyCaseId ? t("Cancel verification") : t("Cancel generation")}</Button>
     </>}
     {(run.status === "NEEDS_INFO" || run.status === "DONE") && needsInfo.length > 0 && <>
       <ul className="space-y-1 rounded-md bg-[var(--warn-bg)] p-3 text-[var(--warn)]">
         {needsInfo.map(({ exampleId, received, clientActual }) => {
           const example = examples.find((item) => item.id === exampleId);
-          return <li key={exampleId} className="break-words">{example?.reason === "ORACLE_TYPE_CONFIRMATION" ? <>Your code returns {received}, and you expect {clientActual}, which is a different type. Confirm the exact result in your bug brief, then generate again. Or add this test by hand.</> : <>On your current code, {exampleId} returns {received}, but your brief says {clientActual}.</>}{exampleId.startsWith("SC-") && onManual && <Button type="button" variant="outline" size="sm" className="ml-2" onClick={() => onManual(exampleId)}>Add {exampleId} manually</Button>}</li>;
+          return <li key={exampleId} className="break-words">{example?.reason === "ORACLE_TYPE_CONFIRMATION" ? <>{t("Your code returns {received}, and you expect {clientActual}, which is a different type. Confirm the exact result in your bug brief, then generate again. Or add this test by hand.", { received, clientActual })}</> : <>{t("On your current code, {exampleId} returns {received}, but your brief says {clientActual}.", { exampleId, received, clientActual })}</>}{exampleId.startsWith("SC-") && onManual && <Button type="button" variant="outline" size="sm" className="ml-2" onClick={() => onManual(exampleId)}>{t("Add {exampleId} manually", { exampleId })}</Button>}</li>;
         })}
       </ul>
     </>}
-    {run.status === "DONE" && planFailed && <p role="status" className="rounded-md bg-[var(--warn-bg)] p-3 text-[var(--warn)]">{errors.PLAN_FAILED} You can generate again to retry the plan.</p>}
+    {run.status === "DONE" && planFailed && <p role="status" className="rounded-md bg-[var(--warn-bg)] p-3 text-[var(--warn)]">{t(errors.PLAN_FAILED!)} {t("You can generate again to retry the plan.")}</p>}
     {(run.status === "DONE" || run.status === "FAILED") && pending.length > 0 && <p role="status" className="rounded-md bg-[var(--warn-bg)] p-3 text-[var(--warn)]">
-      {pending.filter((example) => example.status === "not_run").length} planned cases did not run and {pending.filter((example) => example.status === "unconfirmed").length} ran only once because the time or sandbox budget ran out. Generate again to continue. Finished cases are kept.
-    </p>}
+      {t("{count} planned cases did not run and {once} ran only once because the time or sandbox budget ran out. Generate again to continue. Finished cases are kept.", { count: pending.filter((example) => example.status === "not_run").length, once: pending.filter((example) => example.status === "unconfirmed").length })}</p>}
     {run.status === "DONE" && dropped.length > 0 && <ul className="space-y-1">
-      {dropped.map(({ id, reason, detail }) => <li key={id} className="break-words">No verified test for {id}: {reason}. Add a clearer example or write the test by hand.{detail && <span className="block text-xs text-[var(--ink-3)]">{detail}</span>}</li>)}
+      {dropped.map(({ id, reason, detail }) => <li key={id} className="break-words">{t("No verified test for {id}: {reason}. Add a clearer example or write the test by hand.", { id, reason })}{detail && <span className="block text-xs text-[var(--ink-3)]">{detail}</span>}</li>)}
     </ul>}
     {run.status === "FAILED" && <>
       <p role="alert" className="text-[var(--bad)]">{run.error === "NO_VERIFIED_TESTS" && dropped.some(({ reason }) => reason === "STATIC_LITERAL")
-        ? "AI could not produce a verified test. The expected value must be one concrete value: a number, a BigInt such as 1000001n, a quoted string, true, false or null, or JSON for Vitest."
-        : errors[run.error ?? ""] ?? "AI test generation failed. Try again or write the test by hand."}</p>
-      <Button type="button" variant="outline" size="sm" disabled={busy || !canRetry} onClick={onRetry}><RotateCw />Retry</Button>
+        ? t("AI could not produce a verified test. The expected value must be one concrete value: a number, a BigInt such as 1000001n, a quoted string, true, false or null, or JSON for Vitest.")
+        : t(errors[run.error ?? ""] ?? "") || t("AI test generation failed. Try again or write the test by hand.")}</p>
+      <Button type="button" variant="outline" size="sm" disabled={busy || !canRetry} onClick={onRetry}><RotateCw />{t("Retry")}</Button>
     </>}
   </section>;
 }

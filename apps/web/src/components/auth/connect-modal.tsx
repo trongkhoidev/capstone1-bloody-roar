@@ -18,6 +18,7 @@ import {
   signMessageWithInjected,
 } from "../../lib/web3/client";
 import { setWalletKind } from "@/lib/web3/wallet-kind";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 interface ConnectModalProps {
   isOpen: boolean;
@@ -25,6 +26,7 @@ interface ConnectModalProps {
 }
 
 export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
+  const { t, rich } = useUiPreferences();
   const [isDetected, setIsDetected] = useState(false);
 
   const router = useRouter();
@@ -117,16 +119,16 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
           <WolfLogo size={38} />
           <div style={{ minWidth: 0, flex: 1 }}>
             <h2 id="login-t" style={{ fontSize: 16, fontWeight: 700, margin: 0, color: "var(--ink)" }}>
-              {isProcessing ? "Connecting to MetaMask…" : "Sign in to Bloody-Roar"}
+              {isProcessing ? t("Connecting to MetaMask…") : t("Sign in to Bloody-Roar")}
             </h2>
             <p style={{ fontSize: 12, color: "var(--ink-3)", margin: "2px 0 0 0" }}>
-              {isProcessing ? "Confirm the request in your MetaMask window." : "Your wallet is your account. New wallets get an account on first sign-in."}
+              {isProcessing ? t("Confirm the request in your MetaMask window.") : t("Your wallet is your account. New wallets get an account on first sign-in.")}
             </p>
           </div>
           <button
             type="button"
             className="ibtn"
-            aria-label="Close"
+            aria-label={t("Close")}
             onClick={onClose}
             disabled={status === "authenticated"}
             style={{ width: 32, height: 32, marginLeft: 8 }}
@@ -141,22 +143,11 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
               {status === "signing" && (
                 <div className="st">
                   <div className="st-h">
-                    <span className="dot" style={{ background: "var(--warn)" }} />
-                    Waiting for signature
+                    <span className="dot" style={{ background: "var(--warn)" }} />{t("Waiting for signature")}</div>
+                  <div className="siwe">{`bloody-roar.app wants you to sign in with your Ethereum account:\n\nSign in to Bloody-Roar.\n\nURI: https://bloody-roar.app\nVersion: 1\nChain ID: ${ACTIVE_CHAIN.chainId}`}
                   </div>
-                  <div className="siwe">
-                    bloody-roar.app wants you to sign in with your Ethereum account:
-                    {"\n\n"}Sign in to Bloody-Roar.
-                    {"\n\n"}URI: https://bloody-roar.app
-                    {"\n"}Version: 1
-                    {"\n"}Chain ID: {ACTIVE_CHAIN.chainId}
-                  </div>
-                  <p style={{ color: "var(--ink-2)", fontSize: "12.5px" }}>
-                    Sign the one-time SIWE message in MetaMask. No gas fee is charged.
-                  </p>
-                  <button type="button" onClick={handleBack} className="btn btn-g btn-sm" style={{ alignSelf: "flex-start" }}><X aria-hidden="true" />
-                    Cancel
-                  </button>
+                  <p style={{ color: "var(--ink-2)", fontSize: "12.5px" }}>{t("Sign the one-time SIWE message in MetaMask. No gas fee is charged.")}</p>
+                  <button type="button" onClick={handleBack} className="btn btn-g btn-sm" style={{ alignSelf: "flex-start" }}><X aria-hidden="true" />{t("Cancel")}</button>
                 </div>
               )}
 
@@ -164,32 +155,26 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
                 <div className="st">
                   <div className="st-h">
                     <span className="spin" aria-hidden="true" />
-                    {status === "connecting" ? "Connecting…" : status === "requesting_nonce" ? "Requesting authentication challenge..." : "Verifying signature..."}
+                    {status === "connecting" ? t("Connecting…") : status === "requesting_nonce" ? t("Requesting authentication challenge...") : t("Verifying signature...")}
                   </div>
-                  <p style={{ color: "var(--ink-2)" }}>Securing your session with the Bloody-Roar backend.</p>
+                  <p style={{ color: "var(--ink-2)" }}>{t("Securing your session with the Bloody-Roar backend.")}</p>
                 </div>
               )}
 
               {status === "authenticated" && (
                 <div className="st">
                   <div className="st-h" style={{ color: "var(--ok)" }}>
-                    <span className="dot" style={{ background: "var(--ok)" }} />
-                    Connected successfully!
-                  </div>
-                  <p style={{ color: "var(--ink-2)" }}>Entering Bloody-Roar workspace...</p>
+                    <span className="dot" style={{ background: "var(--ok)" }} />{t("Connected successfully!")}</div>
+                  <p style={{ color: "var(--ink-2)" }}>{t("Entering Bloody-Roar workspace...")}</p>
                 </div>
               )}
 
               {error && (
                 <div className="st">
                   <div className="st-h" style={{ color: "var(--bad)" }}>
-                    <AlertCircle className="ico" />
-                    Connection failed
-                  </div>
-                  <p className="err">{error}</p>
-                  <button type="button" onClick={handleBack} className="btn btn-o btn-sm" style={{ alignSelf: "flex-start" }}><RotateCw aria-hidden="true" />
-                    Try again
-                  </button>
+                    <AlertCircle className="ico" />{t("Connection failed")}</div>
+                  <p className="err">{t(error)}</p>
+                  <button type="button" onClick={handleBack} className="btn btn-o btn-sm" style={{ alignSelf: "flex-start" }}><RotateCw aria-hidden="true" />{t("Try again")}</button>
                 </div>
               )}
             </div>
@@ -200,41 +185,29 @@ export function ConnectModal({ isOpen, onClose }: ConnectModalProps) {
                   <WalletLogo walletId={METAMASK.id} size={40} />
                 </span>
                 <span className="wopt-txt">
-                  <span>Continue with MetaMask</span>
-                  <span className="wopt-sub">{isDetected ? "Extension found in this browser" : "Browser extension required"}</span>
+                  <span>{t("Continue with MetaMask")}</span>
+                  <span className="wopt-sub">{isDetected ? t("Extension found in this browser") : t("Browser extension required")}</span>
                 </span>
-                {isDetected && <span className="badge b-open" style={{ marginLeft: "auto" }}>Detected</span>}
+                {isDetected && <span className="badge b-open" style={{ marginLeft: "auto" }}>{t("Detected")}</span>}
                 <ChevronRight aria-hidden="true" className="ico" style={{ marginLeft: isDetected ? 0 : "auto", color: "var(--ink-3)" }} />
               </button>
 
               {!isDetected && (
-                <p style={{ fontSize: 12.5, color: "var(--ink-2)", margin: 0 }}>
-                  No MetaMask yet?{" "}
-                  <a href="https://metamask.io/download/" target="_blank" rel="noreferrer" style={{ color: "var(--link)" }}>
-                    Install the extension
-                  </a>
-                  , then reload this page.
-                </p>
+                <p style={{ fontSize: 12.5, color: "var(--ink-2)", margin: 0 }}>{rich("No MetaMask yet? {link}, then reload this page.", { link: <a href="https://metamask.io/download/" target="_blank" rel="noreferrer" style={{ color: "var(--link)" }}>{t("Install the extension")}</a> })}</p>
               )}
 
               <div className="how">
-                <b style={{ color: "var(--ink)" }}>What happens next</b>
+                <b style={{ color: "var(--ink)" }}>{t("What happens next")}</b>
                 <ol className="steps">
-                  <li><span className="mono">1</span><span>MetaMask connects to this site.</span></li>
-                  <li><span className="mono">2</span><span>We ask it to switch to {ACTIVE_CHAIN.name} (chain <span className="mono">{ACTIVE_CHAIN.chainId}</span>).</span></li>
-                  <li><span className="mono">3</span><span>You sign a one-time message. No transaction, no gas.</span></li>
+                  <li><span className="mono">1</span><span>{t("MetaMask connects to this site.")}</span></li>
+                  <li><span className="mono">2</span><span>{rich("We ask it to switch to {name} (chain {chain}).", { name: ACTIVE_CHAIN.name, chain: <span className="mono">{ACTIVE_CHAIN.chainId}</span> })}</span></li>
+                  <li><span className="mono">3</span><span>{t("You sign a one-time message. No transaction, no gas.")}</span></li>
                 </ol>
               </div>
 
               <p style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: "var(--ink-3)", margin: 0 }}>
                 <ShieldCheck aria-hidden="true" style={{ width: 14, height: 14, flex: "none", marginTop: 1 }} />
-                <span>
-                  We never ask for your seed phrase. By signing in you accept the{" "}
-                  <Link href="/guide" prefetch onClick={onClose} style={{ color: "var(--link)" }}>
-                    escrow rules
-                  </Link>
-                  .
-                </span>
+                <span>{rich("We never ask for your seed phrase. By signing in you accept the {rules}.", { rules: <Link href="/guide" prefetch onClick={onClose} style={{ color: "var(--link)" }}>{t("escrow rules")}</Link> })}</span>
               </p>
             </>
           )}

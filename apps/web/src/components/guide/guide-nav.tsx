@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BookOpen, CircleHelp, ClipboardCheck, ClipboardList, Compass, FileText, Flag, GitBranch, Lock, Map as MapIcon, PlusCircle, Scale, Send, Settings, UserCheck, Wallet } from "lucide-react";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 const GROUPS = [
   { label: "Start here", icon: BookOpen, items: [{ id: "overview", title: "Overview", icon: MapIcon }, { id: "account", title: "Account & roles", icon: Settings }] },
@@ -13,6 +14,7 @@ const GROUPS = [
 const IDS = GROUPS.flatMap((group) => group.items.map((item) => item.id));
 
 export function GuideNav() {
+  const { t } = useUiPreferences();
   const [active, setActive] = useState(IDS[0]);
 
   useEffect(() => {
@@ -33,20 +35,20 @@ export function GuideNav() {
   }, []);
 
   return (
-    <nav aria-label="Guide sections" className="lnav" style={{ position: "sticky", top: 76, maxHeight: "calc(100vh - 96px)", overflowY: "auto", paddingTop: 0 }}>
+    <nav aria-label={t("Guide sections")} className="lnav" style={{ position: "sticky", top: 76, maxHeight: "calc(100vh - 96px)", overflowY: "auto", paddingTop: 0 }}>
       {GROUPS.map(({ label, icon: GroupIcon, items }) => {
         const open = items.some((item) => item.id === active);
         return (
           <div key={label} style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 12 }}>
             <p style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", margin: 0, fontWeight: 600, color: "var(--ink)" }}>
               <GroupIcon aria-hidden="true" style={{ width: 16, height: 16, color: open ? "var(--brand)" : "var(--ink-3)" }} />
-              {label}
+              {t(label)}
             </p>
             <div style={{ display: "flex", flexDirection: "column", gap: 2, marginLeft: 17, paddingLeft: 8, borderLeft: "1px solid var(--line)" }}>
               {items.map(({ id, title, icon: Icon }) => (
                 <a key={id} href={`#${id}`} className={active === id ? "on" : ""} aria-current={active === id ? "location" : undefined}>
                   <Icon aria-hidden="true" />
-                  {title}
+                  {t(title)}
                 </a>
               ))}
             </div>

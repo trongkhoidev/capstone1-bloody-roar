@@ -11,7 +11,6 @@ const { request, send, session } = vi.hoisted(() => ({
 }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
-vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light" }) }));
 vi.mock("../lib/web3/send-prepared", () => ({ sendPreparedCalls: send }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), disconnect: vi.fn() }) }));
 vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => null }));
@@ -66,6 +65,8 @@ async function openDelivery() {
 describe("developer submission steps (US-39)", () => {
   it("shows four steps and keeps Prepare locked until the current draft passes", async () => {
     const form = await openDelivery();
+    expect(within(form).getByText("Patch file (required)")).toBeVisible();
+    expect(within(form).getByText(/Attach a .patch or .diff file/)).toBeVisible();
     const steps = within(form).getAllByRole("listitem").map((item) => item.textContent);
     expect(steps).toEqual([expect.stringContaining("Upload patch"), expect.stringContaining("Run tests"), expect.stringContaining("Prepare"), expect.stringContaining("Sign")]);
     const prepare = within(form).getByRole("button", { name: "Prepare submission" });
@@ -84,7 +85,7 @@ describe("developer submission steps (US-39)", () => {
     expect(within(form).getByRole("button", { name: "Prepare submission" })).toBeDisabled();
   });
 
-  it("signs only the prepared call, after a warning, and then tracks it", async () => {
+  it("signs only the prepared call, after confirmation, and then tracks it", async () => {
     const form = await openDelivery();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate passing run" })); });
@@ -92,11 +93,28 @@ describe("developer submission steps (US-39)", () => {
     expect(sign).toBeDisabled();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Prepare submission" })); });
     expect(request).toHaveBeenCalledWith(expect.stringContaining("mutation PrepareSubmit"), { id: "draft-1" });
-    expect(within(form).getByText("You cannot change this delivery after you sign.")).toBeInTheDocument();
+    expect(within(form).getByText("Submission ready")).toBeInTheDocument();
     expect(send).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(sign); });
+    fireEvent.click(sign);
+    expect(screen.getByRole("dialog", { name: "Submit delivery for review?" })).toHaveTextContent("revision");
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(sign);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign & submit" })); });
     expect(send).toHaveBeenCalledWith([prepared], expect.any(Function), session.user.walletAddress);
     expect(await screen.findByText("Sent")).toBeInTheDocument();
+  });
+
+  it("returns to editing without signing and requires new checks after changes", async () => {
+    const form = await prepareDelivery();
+    fireEvent.click(within(form).getByRole("button", { name: "Edit delivery" }));
+    const summary = within(form).getByLabelText("Summary of changes");
+    expect(summary).toHaveFocus();
+    expect(within(form).getByRole("button", { name: "Submit for review" })).toBeDisabled();
+    fireEvent.change(summary, { target: { value: "Revised patch" } });
+    expect(within(form).getByRole("button", { name: "Prepare submission" })).toBeDisabled();
+    expect(send).not.toHaveBeenCalled();
   });
 
   async function prepareDelivery() {
@@ -111,6 +129,7 @@ describe("developer submission steps (US-39)", () => {
     expiresAt = new Date(Date.now() - 1000).toISOString();
     const form = await prepareDelivery();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Submit for review" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign & submit" })); });
     expect(send).not.toHaveBeenCalled();
     expect(within(form).getByRole("button", { name: "Prepare submission" })).toBeEnabled();
   });
@@ -119,6 +138,7 @@ describe("developer submission steps (US-39)", () => {
     send.mockRejectedValue(new Error("User rejected the request."));
     const form = await prepareDelivery();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Submit for review" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign & submit" })); });
     expect(within(form).getByRole("button", { name: "Prepare submission" })).toBeEnabled();
     expect(within(form).getByRole("button", { name: "Submit for review" })).toBeDisabled();
     expect(screen.queryByTestId("transaction-status")).toBeNull();
@@ -132,6 +152,7 @@ describe("developer submission steps (US-39)", () => {
     });
     const form = await prepareDelivery();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Submit for review" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign & submit" })); });
     expect(await screen.findByText("Failed")).toBeInTheDocument();
   });
 

@@ -44,11 +44,11 @@ export function Navbar() {
         <div className="flex items-center gap-5 shrink-0">
           <Link href="/" className="logo text-[var(--ink)] hover:opacity-95 transition-opacity" data-testid="navbar-logo">
             <WolfLogo size={30} />
-            <span className="font-bold tracking-tight text-base">Bloody-Roar</span>
+            <span className="font-bold tracking-tight text-base">{t("Bloody-Roar")}</span>
           </Link>
 
           {/* Claude Design Top Nav Links */}
-          <nav className="topnav !hidden lg:!flex items-center" aria-label="Main navigation">
+          <nav className="topnav !hidden lg:!flex items-center" aria-label={t("Main navigation")}>
             <Link
               href="/marketplace"
               className={isMarketplace ? "on" : ""}
@@ -61,9 +61,7 @@ export function Navbar() {
               prefetch
               className={isGuide ? "on" : ""}
             >
-              <BookOpen aria-hidden="true" />
-              Guide
-            </Link>
+              <BookOpen aria-hidden="true" />{t("Guide")}</Link>
             {isMounted && user && (
               <Link
                 href={user.role === "ADMIN" ? "/admin" : "/dashboard"}
@@ -83,17 +81,15 @@ export function Navbar() {
         {/* Right side controls */}
         <div className="tb-r ml-auto flex items-center gap-2">
           <MessagesLink />
-          <div className="hidden sm:block">
-            <NotificationsMenu />
-          </div>
+          <NotificationsMenu />
 
           {isMounted && (
             <Link
               href="/issues/create"
-              className="btn btn-p !hidden sm:!inline-flex items-center gap-1.5 ml-2" aria-label={t("createBounty") || "Post a bounty"}
+              className="btn btn-p !hidden sm:!inline-flex items-center gap-1.5 ml-2" aria-label={t("createBounty")}
             >
               <Plus className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">{t("createBounty") || "Post a bounty"}</span>
+              <span className="hidden lg:inline">{t("createBounty")}</span>
             </Link>
           )}
 

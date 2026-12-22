@@ -1,3 +1,4 @@
+import { officialEvidence } from "@bloody-roar/shared/dispute/evidence";
 import { sourceUploadType } from "@bloody-roar/shared/source-upload";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -22,6 +23,10 @@ const FILE_NAME_LIMIT = 160;
 const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
 // The browser shrinks avatars to 256px WebP (~20 KB); anything bigger or in another format is refused.
 const PROFILE_AVATAR_MAX_BYTES = 256 * 1024;
+function allowedUpload(purpose: unknown, type: string) {
+  return ALLOWED_FILE_TYPES.includes(type as never) || (purpose === "EVIDENCE" && ["text/csv", "video/mp4"].includes(type));
+}
+
 const UPLOAD_PURPOSES = ["ISSUE_IMAGE", "DELIVERY", "EVIDENCE", "AVATAR", "COMMENT_IMAGE", "SOURCE", "CHAT"] as const;
 type UploadPurpose = (typeof UPLOAD_PURPOSES)[number];
 
@@ -66,7 +71,7 @@ export async function POST(request: Request) {
   if (
     !fileName ||
     typeof fileType !== "string" ||
-    (body?.purpose !== "SOURCE" && !ALLOWED_FILE_TYPES.includes(fileType as never))
+    (body?.purpose !== "SOURCE" && !allowedUpload(body?.purpose, fileType))
   ) {
     return NextResponse.json({ error: "File type is not supported" }, { status: 400 });
   }
@@ -114,7 +119,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "S3 storage is not configured" }, { status: 503 });
   }
 
-  const origin = new URL(request.url).origin;
+  const origin = process.env.NEXT_PUBLIC_APP_URL ?? new URL(request.url).origin;
   const fileUrl = `${origin}/api/uploads?key=${encodeURIComponent(key)}`;
   const attachment = await prisma.$transaction(async (tx) => purpose === "CHAT" && !(await chatQuotaAllows(tx, user.id, fileSize)) ? null : tx.attachment.create({
     data: {
@@ -172,7 +177,7 @@ export async function PUT(request: Request) {
   const contentLength = Number(request.headers.get("content-length") || 0);
   const pending = await prisma.attachment.findFirst({ where: { uploaderId: user.id, fileUrl: { endsWith: `/api/uploads?key=${encodeURIComponent(key)}` }, status: "PENDING" } });
   if (!pending) return NextResponse.json({ error: "Pending upload not found" }, { status: 403 });
-  if ((pending.purpose === "SOURCE" ? !sourceUploadType(pending.fileName) : !ALLOWED_FILE_TYPES.includes(fileType as never)) || contentLength > MAX_FILE_SIZE_BYTES) {
+  if ((pending.purpose === "SOURCE" ? !sourceUploadType(pending.fileName) : !allowedUpload(pending.purpose, fileType)) || contentLength > MAX_FILE_SIZE_BYTES) {
     return NextResponse.json({ error: "File type or size is not supported" }, { status: 400 });
   }
   const reader = request.body?.getReader();
@@ -203,7 +208,7 @@ export async function PUT(request: Request) {
 
 // Who may download an attachment, by purpose (P1-30b). Guests can only see avatars and public issue images.
 async function canDownload(
-  attachment: { purpose: AttachmentPurpose | null; issueId: string | null; uploaderId: string },
+  attachment: { fileUrl: string; sha256: string | null; purpose: AttachmentPurpose | null; issueId: string | null; uploaderId: string },
   issue: { id: string; clientId: string; developerId: string | null; status: string; hiddenAt: Date | null } | null,
   user: { id: string; role: string } | null,
 ): Promise<boolean> {
@@ -223,9 +228,12 @@ async function canDownload(
       return Boolean(user && issue && (issue.clientId === user.id || issue.developerId === user.id));
     case "EVIDENCE": {
       if (!user || !issue) return false;
-      if (issue.clientId === user.id || issue.developerId === user.id) return true;
-      if (user.role !== "ADMIN") return false;
-      return Boolean(await prisma.dispute.findUnique({ where: { issueId: issue.id }, select: { id: true } }));
+      if (user.id === attachment.uploaderId) return true;
+      if (user.role !== "ADMIN" && issue.clientId !== user.id && issue.developerId !== user.id) return false;
+      const dispute = await prisma.dispute.findUnique({ where: { issueId: issue.id } });
+      if (!dispute) return false;
+      const rows = await officialEvidence(prisma, dispute);
+      return rows.some(row => row.manifest.files.some(file => file.key === attachment.fileUrl && file.sha256 === attachment.sha256));
     }
     default:
       return Boolean(user && issue && canReadIssueChat(issue, user as never));

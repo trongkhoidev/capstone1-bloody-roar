@@ -45,6 +45,12 @@ export async function saveConversationMessage(db: PrismaClient, user: User, raw:
         const message = await tx.message.create({ data: { issueId: room.issueId, conversationId: room.id, senderId: user.id, type: input.type, content: guard.content,
           clientMessageId: input.clientMessageId ?? null, replyToId: input.replyToId ?? null, createdAt,
           wasModified: guard.wasModified || maskedName.wasModified, originalHash: guard.wasModified ? auditHash(input.content) : null, afterDispute: Boolean(dispute?.raisedAt && dispute.raisedAt <= new Date()) } });
+        if (dispute && room.kind === "ISSUE_WORK") {
+          await tx.dispute.updateMany({
+            where: { issueId: room.issueId, status: { not: "RESOLVED" }, aiStatus: { in: ["ANALYZING", "COMPLETED"] } },
+            data: { aiStatus: "STALE", aiStartedAt: null, suggestedClientBps: null, aiConfidenceScore: null },
+          });
+        }
         if (attachment) await tx.attachment.update({ where: { id: attachment.id }, data: { messageId: message.id, conversationId: room.id, purpose: "CHAT", fileName: maskedName.content } });
         await tx.conversation.update({ where: { id: room.id }, data: { lastMessageAt: message.createdAt } });
         const link = room.kind === "ISSUE_WORK" ? `/issues/${room.issueId}` : `/messages?c=${room.id}`;

@@ -93,14 +93,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("dispute evidence on test databa
     expect((await run(client)).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
     expect((await run(admin)).errors?.[0]?.extensions?.code).toBe("NOT_FOUND");
     await prisma.dispute.create({ data: { issueId, raisedById: client.id, reason: "A dispute for evidence" } });
+    const draft = await run(admin);
+    expect(draft.data?.evidenceFiles).toEqual([]);
+    const manifest = await prisma.evidenceManifest.findFirstOrThrow({ where: { issueId } });
+    const dispute = await prisma.dispute.update({ where: { issueId }, data: { evidenceManifestHash: manifest.manifestHash } });
+    await prisma.evidenceManifest.update({ where: { id: manifest.id }, data: { disputeId: dispute.id, onChainEventId: "event" } });
     const result = await run(admin);
     expect(result.errors).toBeUndefined();
     const rows = result.data?.evidenceFiles as Array<{ files: Array<{ key: string; downloadUrl: string }> }>;
     expect(rows).toHaveLength(1);
     expect(rows[0]!.files[0]!.downloadUrl).toContain("/api/uploads?key=");
-    expect(await prisma.adminLog.count({ where: { targetId: issueId, action: "view_evidence", adminId: admin.id } })).toBe(1);
-    await run(admin);
     expect(await prisma.adminLog.count({ where: { targetId: issueId, action: "view_evidence", adminId: admin.id } })).toBe(2);
+    await run(admin);
+    expect(await prisma.adminLog.count({ where: { targetId: issueId, action: "view_evidence", adminId: admin.id } })).toBe(3);
   }, 60_000);
   it("rejects outsiders, bad files, invalid ranges and late counter evidence", async () => {
     expect((await call(outsider, "valid statement")).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");

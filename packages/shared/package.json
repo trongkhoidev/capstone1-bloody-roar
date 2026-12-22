@@ -14,6 +14,8 @@
     "./test-runner": "./src/test-runner.ts",
     "./test-verdict": "./src/test-verdict.ts",
     "./ai/model-router": "./src/ai/model-router.ts",
+    "./dispute/analyze": "./src/dispute/analyze.ts",
+    "./dispute/evidence": "./src/dispute/evidence.ts",
     "./ai/hash": "./src/ai/hash.ts",
     "./ai/scanner": "./src/ai/scanner.ts",
     "./testgen": "./src/testgen/index.ts",

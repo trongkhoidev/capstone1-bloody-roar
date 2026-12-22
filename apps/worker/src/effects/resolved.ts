@@ -21,6 +21,12 @@ export async function applyResolved(tx: Prisma.TransactionClient, effect: Resolv
     const key = { chainId: meta.chainId, contractAddress: meta.contractAddress.toLowerCase(), address };
     await tx.claimableBalance.upsert({ where: { chainId_contractAddress_address: key }, create: { ...key, amountRaw: amount.toString() }, update: { amountRaw: { increment: amount.toString() } } });
   }
+  if (projection.issueId) {
+    await tx.dispute.updateMany({
+      where: { issueId: projection.issueId, aiStatus: { in: ["ANALYZING", "QUEUED"] } },
+      data: { aiStatus: "STALE", aiStartedAt: null },
+    });
+  }
   if (!projection.issueId) {
     const recipients = await tx.user.findMany({ where: { walletAddress: { in: [...credits.keys()], mode: "insensitive" } }, select: { id: true } });
     for (const recipient of recipients) {

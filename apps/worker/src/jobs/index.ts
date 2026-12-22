@@ -1,3 +1,4 @@
+import { disputeAnalysisJob } from "./dispute-analysis";
 // One import and one array entry per job. Other agents add their job here.
 import { alertsJob } from "../alerts";
 import { sourceSnapshotJob } from "./source-snapshot";
@@ -14,4 +15,4 @@ import { reservationsJob } from "./reservations";
 import { reconciliationJob } from "./reconciliation";
 import { contractConfigJob } from "./contract-config";
 
-export const jobs: Job[] = [indexerJob, intentsJob, reservationsJob, deadlinesJob, reconciliationJob, alertsJob, cleanupJob, contractConfigJob, autoClaimJob, sourceSnapshotJob, testRunsJob, testgenJob, bugProbeJob];
+export const jobs: Job[] = [indexerJob, intentsJob, reservationsJob, deadlinesJob, reconciliationJob, alertsJob, cleanupJob, contractConfigJob, autoClaimJob, sourceSnapshotJob, testRunsJob, testgenJob, bugProbeJob, disputeAnalysisJob];

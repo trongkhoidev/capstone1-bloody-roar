@@ -24,7 +24,7 @@ Run the marketplace locally with **Bun**, **Node.js** for Hardhat, **PostgreSQL*
 ### 1. Install the project
 
 ```bash
-git clone --branch demo/kihodev https://github.com/trongkhoidev/capstone1-bloody-roar.git
+git clone https://github.com/trongkhoidev/capstone1-bloody-roar.git
 cd capstone1-bloody-roar
 bun install --frozen-lockfile
 cp .env.example .env
@@ -129,10 +129,10 @@ Open **Guide** in the app for illustrated instructions on [submitting code](http
 
 ## Contributing
 
-1. Branch from `origin/demo/kihodev` using `feat/US-N-short-name` or `fix/US-N-short-name`. Replace `N` with the Jira story number.
+1. Branch from `origin/main` using `feat/US-N-short-name` or `fix/US-N-short-name`. Replace `N` with the Jira story number.
 2. Write a failing test for the behavior, then implement the change. Use a separate local database ending in `_test` for database tests.
 3. Run `bun run typecheck`, `bun run lint`, and the checks for the area you changed.
-4. Open a pull request into **`demo/kihodev`**. Include the Jira key, what changed, and how you verified it.
+4. Open a pull request into **`main`**. Include the Jira key, what changed, and how you verified it.
 
 | Area | Command |
 | --- | --- |

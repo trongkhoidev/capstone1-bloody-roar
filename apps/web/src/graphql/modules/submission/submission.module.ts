@@ -1,4 +1,5 @@
 import { type Prisma, SubmissionStatus } from "@bloody-roar/database";
+import { submissionPatch } from "@bloody-roar/shared/test-runner";
 import { builder } from "../../builder";
 import { requireAuth, type GraphQLContext } from "../../context";
 import { gqlError } from "../../errors";
@@ -26,6 +27,16 @@ export const SubmissionRef = builder.prismaObject("Submission", {
     status: t.expose("status", { type: SubmissionStatusEnum }),
     onChain: t.boolean({ resolve: s => s.onChainEventId !== null }),
     deliveryHash: t.exposeString("deliveryHash", { nullable: true }),
+    patchUrl: t.string({
+      nullable: true,
+      resolve: async (submission, _, ctx) => {
+        if (ctx.user?.id !== submission.issue.clientId || !submission.manifest) return null;
+        const patch = await submissionPatch(ctx.db, submission);
+        if (!patch) return null;
+        const url = new URL(patch.fileUrl, "http://localhost");
+        return url.pathname === "/api/uploads" ? url.pathname + url.search : null;
+      },
+    }),
     changesRequested: t.exposeBoolean("changesRequested"),
     submittedAt: t.string({
       resolve: (submission) => submission.submittedAt.toISOString(),

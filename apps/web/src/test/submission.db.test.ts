@@ -30,6 +30,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Submission on the test database
     if (issueId) {
       await prisma.notification.deleteMany({ where: { data: { path: ["issueId"], equals: issueId } } });
       await prisma.transactionIntent.deleteMany({ where: { issueId } });
+      await prisma.attachment.deleteMany({ where: { issueId } });
       await prisma.escrowProjection.deleteMany({ where: { escrowIdHash } });
       await prisma.issue.deleteMany({ where: { id: issueId } });
     }
@@ -143,6 +144,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Submission on the test database
     expect(failed.errors).toBeDefined();
     expect(await prisma.submission.findUniqueOrThrow({ where: { id } })).toEqual(original);
     expect(await prisma.submission.count({ where: { issueId, developerId: developer.id, status: "DRAFT" } })).toBe(1);
+  });
+
+  it("returns the client download only while the patch matches the delivery manifest", async () => {
+    const key = encodeURIComponent(`${developer.id}/fix.patch`);
+    const fileUrl = `http://localhost/api/uploads?key=${key}`;
+    const file = await prisma.attachment.create({ data: {
+      issueId, uploaderId: developer.id, purpose: "DELIVERY", status: "ATTACHED",
+      fileName: "fix.patch", fileMime: "text/x-diff", fileSize: 5, sha256: sha("patch"), fileUrl,
+    } });
+    const draft = await execute(`mutation($issue: ID!, $file: ID!) {
+      createSubmissionDraft(issueId: $issue, description: "fix", attachmentIds: [$file]) { id }
+    }`, { user: developer, db: prisma }, { issue: issueId, file: file.id });
+    expect(draft.errors).toBeUndefined();
+    const { id } = draft.data?.createSubmissionDraft as { id: string };
+    await prisma.submission.update({ where: { id }, data: { status: "SUBMITTED" } });
+    const downloads = async () => {
+      const result = await execute(`query($id: String!) { submissions(issueId: $id) { id patchUrl } }`,
+        { user: client, db: prisma }, { id: issueId });
+      expect(result.errors).toBeUndefined();
+      return result.data?.submissions;
+    };
+    expect(await downloads()).toContainEqual({ id, patchUrl: `/api/uploads?key=${key}` });
+    await prisma.attachment.update({ where: { id: file.id }, data: { sha256: sha("changed") } });
+    expect(await downloads()).toContainEqual({ id, patchUrl: null });
   });
 
   it("never leaves two drafts after concurrent new-draft requests", async () => {

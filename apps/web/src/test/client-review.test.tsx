@@ -13,7 +13,6 @@ const { request, send, session, socketHandlers } = vi.hoisted(() => ({
 }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
-vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light" }) }));
 vi.mock("../lib/web3/send-prepared", () => ({ sendPreparedCalls: send }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: (event: string, handler: () => void) => socketHandlers.set(event, handler), disconnect: vi.fn() }) }));
 vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => null }));
@@ -27,6 +26,7 @@ const hashOld = `0x${"a".repeat(64)}`;
 const hashSeen = `0x${"b".repeat(60)}beef`;
 const hashNew = `0x${"c".repeat(60)}cafe`;
 const delivery = (id: string, deliveryHash: string, status = "SUBMITTED") => ({
+  patchUrl: id === "seen" ? "/api/uploads?key=dev%2Fcorrect.patch" : null,
   id, status, deliveryHash, description: `Delivery ${id}`, pullRequestUrl: null, submittedAt: "2026-11-28T00:00:00Z",
   reviewedAt: null, reviewNotes: null, developer: { name: "developer", walletAddress: "0x2" },
 });
@@ -73,6 +73,9 @@ describe("client review of deliveries (US-38)", () => {
   it("shows each delivery's full hash next to its own checks, with the disclaimer", async () => {
     await openDeliveries();
     expect(screen.getByText(hashSeen)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download patch" })).toHaveAttribute("href", "/api/uploads?key=dev%2Fcorrect.patch");
+    expect(screen.getByRole("link", { name: "Download run-patch.sh" })).toHaveAttribute("href", "/run-patch.sh");
+    expect(screen.getByText("bash run-patch.sh correct.patch")).toBeVisible();
     expect(screen.getByText(hashOld)).toBeInTheDocument();
     expect(screen.getByText("Checks for seen")).toBeInTheDocument();
     expect(screen.getByText("Checks for old")).toBeInTheDocument();

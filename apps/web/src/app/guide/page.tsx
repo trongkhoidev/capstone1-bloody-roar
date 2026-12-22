@@ -195,7 +195,7 @@ export default async function GuidePage() {
             ["Upload patch", <>Include a summary and PR link. If the bounty has approved tests, a .patch or .diff file is required. To export staged changes from the original commit, run <code>git diff --cached --binary --output=fix.patch</code>. Press {ui("Save draft to run tests")}.</>],
             ["Run tests", <>Get {ui("All checks passed")}. Skipped when there are no tests.</>],
             ["Prepare", <>{ui("Prepare submission")} freezes the delivery.</>],
-            ["Sign", <>{ui("Submit for review")} records it on-chain and starts the 7-day review.</>],
+            ["Sign", <>Choose {ui("Submit for review")}, then {ui("Sign & submit")} to open your wallet. The confirmed transaction records this version on-chain and starts the 7-day review.</>],
           ]} />
           <Note warn>A signed delivery cannot change. Submit a new version instead.</Note>
         </Section>

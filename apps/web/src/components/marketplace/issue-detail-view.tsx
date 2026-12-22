@@ -9,6 +9,7 @@ import { DescriptionMarkdown } from "@/components/ui/description-markdown";
 import { useRouter, useSearchParams } from "next/navigation";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat, chatReadOnlyReason } from "@/lib/chat-access";
+import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, Users, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, FileUp, Package, Lock, X, UserX, PackageCheck, Send, Star, ClipboardCheck, Undo2, Flag } from "lucide-react";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -162,6 +163,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const viewed = useRef<string | null>(null);
   const [testsPassed, setTestsPassed] = useState(false);
   const [draftSaves, setDraftSaves] = useState(0);
+  const deliverySummary = useRef<HTMLTextAreaElement>(null);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [preparedSubmit, setPreparedSubmit] = useState<PreparedStep | null>(null);
   const [txIntents, setTxIntents] = useState<string[] | null>(null);
   const [disputeConfirm, setDisputeConfirm] = useState(false);
@@ -506,7 +509,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     setTestsPassed(false); setPreparedSubmit(null); setDraftSaves((value) => value + 1);
     setDraftId(draft.createSubmissionDraft.id); return draft.createSubmissionDraft.id;
   };
-  useEffect(() => { setDraftId(null); setTestsPassed(false); setPreparedSubmit(null); }, [issueId, deliveryDescription, pullRequestUrl, commitSha, deliveryFiles]);
+  useEffect(() => { setDraftId(null); setTestsPassed(false); setPreparedSubmit(null); setConfirmSubmit(false); }, [issueId, deliveryDescription, pullRequestUrl, commitSha, deliveryFiles]);
 
   const hasDelivery = Boolean(deliveryDescription.trim() || pullRequestUrl.trim() || deliveryFiles.length);
   const deliverySteps = [
@@ -527,9 +530,9 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     finally { setIsWorking(false); }
   };
 
-  const submitDelivery = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!preparedSubmit) return;
+  const submitDelivery = async () => {
+    setConfirmSubmit(false);
+    if (!preparedSubmit || isWorking) return;
     setError(null); setNotice(null);
     if (preparedSubmit.expiresAt && Date.parse(preparedSubmit.expiresAt) <= Date.now()) {
       setPreparedSubmit(null);
@@ -1092,7 +1095,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         <p style={{ color: "var(--ink-2)", fontSize: "13px", margin: 0 }}>
                           Submit your pull request link and verification notes. The client will review against the contract terms.
                         </p>
-                        <form onSubmit={submitDelivery} aria-label="Submit your delivery" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                        <form onSubmit={(event) => { event.preventDefault(); if (preparedSubmit && !isWorking) setConfirmSubmit(true); }} aria-label="Submit your delivery" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                           <ol className="stepper" aria-label="Submission steps">
                             {deliverySteps.map((step, index) => (
                               <li key={step.label} className={step.done ? "done" : index === currentStep ? "on" : ""}><span className="n mono">{index + 1}</span>{step.label}</li>
@@ -1100,6 +1103,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           </ol>
                           <FormField label="Summary of changes" hint="What changed and how the client can verify it.">
                             <textarea
+                              ref={deliverySummary}
                               aria-label="Summary of changes"
                               className="inp"
                               rows={4}
@@ -1184,20 +1188,41 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             {!testsPassed && <p className="text-sm">Pass at least half of the approved tests on this draft before you prepare the submission.</p>}
                           </>}
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end" }}>
-                            <button
+                            {preparedSubmit ? <>
+                              <span role="status" className="badge b-open mr-auto">Submission ready</span>
+                              <button type="button" className="btn btn-o" disabled={isWorking} onClick={() => {
+                                setPreparedSubmit(null);
+                                deliverySummary.current?.focus();
+                              }}><Pencil aria-hidden="true" />Edit delivery</button>
+                            </> : <button
                               type="button"
                               className="btn btn-o"
-                              disabled={isWorking || !hasDelivery || Boolean(preparedSubmit) || (requiresTests && (!draftId || !testsPassed)) || !actionEnabled("submitWork")}
+                              disabled={isWorking || !hasDelivery || (requiresTests && (!draftId || !testsPassed)) || !actionEnabled("submitWork")}
                               title={actionOf("submitWork")?.reasonDisabled ?? undefined}
                               onClick={() => void prepareDelivery()}
                             ><PackageCheck aria-hidden="true" />
                               Prepare submission
-                            </button>
+                            </button>}
                             <button type="submit" className="btn btn-p" disabled={isWorking || !preparedSubmit}><Send aria-hidden="true" />
                               Submit for review
                             </button>
                           </div>
-                          {preparedSubmit && <p className="banner bn-warn" style={{ margin: 0 }}><AlertTriangle size={16} aria-hidden="true" /><span>You cannot change this delivery after you sign.</span></p>}
+                          {preparedSubmit && <Dialog.Root open={confirmSubmit} onOpenChange={setConfirmSubmit}>
+                            <Dialog.Portal>
+                              <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/60" />
+                              <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] max-h-[90vh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl bg-[var(--surface)] p-5 text-[var(--ink)] shadow-xl">
+                                <Dialog.Title className="text-lg font-semibold">Submit delivery for review?</Dialog.Title>
+                                <Dialog.Description className="mt-2 text-sm text-[var(--ink-2)]">
+                                  Signing records this version on-chain and starts the client’s review period.
+                                  You can’t edit this version once submitted. You can submit a revision before the deadline while the bounty is still open.
+                                </Dialog.Description>
+                                <div className="mt-5 flex flex-wrap justify-end gap-2">
+                                  <Dialog.Close type="button" className="btn btn-o">Cancel</Dialog.Close>
+                                  <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => void submitDelivery()}>Sign &amp; submit</button>
+                                </div>
+                              </Dialog.Content>
+                            </Dialog.Portal>
+                          </Dialog.Root>}
                           {reasonLine("submitWork")}
                         </form>
                       </div>

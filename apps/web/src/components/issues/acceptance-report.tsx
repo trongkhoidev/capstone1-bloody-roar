@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { z } from "zod";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { PATCH_FLAG_LABELS } from "@bloody-roar/shared/patch-scan";
@@ -107,7 +108,10 @@ function SubmissionReport({ submissionId, followDraft }: { submissionId: string;
   return <section className="my-3 rounded-lg border border-[var(--line)] p-3 text-sm" aria-label="Acceptance report">
     <div className="flex flex-wrap items-center gap-2">
       <h3 className="font-medium">Acceptance report</h3>
-      {ACTIVE.includes(review.status) && <span className="badge b-prog">Report is being prepared</span>}
+      {ACTIVE.includes(review.status) && <span role="status" className="inline-flex items-center gap-2 text-[var(--ink-2)]">
+        <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" />
+        Report is being prepared{followDraft && ". You can submit while you wait."}
+      </span>}
       {review.status === "FAILED" && <span className="badge b-bad">The report could not be made</span>}
     </div>
     {review.patchUrl && <a className="text-xs text-[var(--link)] underline" href={review.patchUrl}>Download submitted patch</a>}

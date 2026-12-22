@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { TestCasePriority } from "@bloody-roar/database";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { vi as vietnamese } from "@/lib/i18n";
@@ -33,6 +34,11 @@ describe("Vietnamese dictionary", () => {
     const texts = files.flatMap((name) => translatedTexts(join(componentsDir, name))).filter((text) => /[A-Za-z]{2}/.test(text) && !text.startsWith("https://"));
     expect(texts.length).toBeGreaterThan(900);
     expect([...new Set(texts)].filter((text) => !Object.hasOwn(vietnamese, text))).toEqual([]);
+  });
+
+  it("covers labels that are built at run time", () => {
+    const texts = ["NEUTRAL", ...Object.values(TestCasePriority).map((priority) => priority.toLowerCase()), ...["given", "when", "then"].map((field) => `New criterion ${field}`)];
+    expect(texts.filter((text) => !Object.hasOwn(vietnamese, text))).toEqual([]);
   });
 
   it("only uses placeholders that exist in the English text", () => {

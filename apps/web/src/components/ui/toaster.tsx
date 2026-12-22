@@ -2,11 +2,13 @@
 
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 import { useToastStore } from "@/lib/toast";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 const ICON = { success: CheckCircle2, error: AlertCircle, info: Info };
 
 // Top-right stack; sits above the sticky header and never shifts page layout.
 export function Toaster() {
+  const { t } = useUiPreferences();
   const items = useToastStore((state) => state.items);
   const dismiss = useToastStore((state) => state.dismiss);
   return (
@@ -16,8 +18,8 @@ export function Toaster() {
         return (
           <div key={item.id} role={item.kind === "error" ? "alert" : "status"} className={`tst tst-${item.kind}`}>
             <Icon className="tst-ico" aria-hidden />
-            <p>{item.message}</p>
-            <button type="button" aria-label="Dismiss" onClick={() => dismiss(item.id)}><X /></button>
+            <p>{t(item.message)}</p>
+            <button type="button" aria-label={t("Dismiss")} onClick={() => dismiss(item.id)}><X /></button>
           </div>
         );
       })}

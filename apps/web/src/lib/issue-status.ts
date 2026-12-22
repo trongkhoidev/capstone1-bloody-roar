@@ -10,5 +10,10 @@ export const ISSUE_STATUS: Record<IssueStatusKey, { label: string; badge: string
   DISPUTED: { label: "Disputed", badge: "b-bad", variant: "danger" },
 };
 
+export const CATEGORY_LABELS: Record<string, string> = {
+  BUG_FIX: "Bug fix", FEATURE: "Feature", SMART_CONTRACT: "Smart contract", AUDIT: "Security & audit",
+  UI_UX: "Frontend & design", DATA_SCIENCE: "AI & data", DEVOPS: "DevOps", DOCUMENTATION: "Documentation", OTHER: "Other",
+};
+
 export const issueStatus = (status: string) =>
   ISSUE_STATUS[status as IssueStatusKey] ?? { label: status.replaceAll("_", " ").toLowerCase(), badge: "b-mut", variant: "secondary" as const };

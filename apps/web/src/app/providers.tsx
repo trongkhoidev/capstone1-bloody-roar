@@ -9,8 +9,9 @@ import { AuthStoreContext, createAuthStore, useAuthStore, type AuthUser } from "
 import { Toaster } from "@/components/ui/toaster";
 import { getWalletKind } from "@/lib/web3/wallet-kind";
 import { UiPreferencesProvider } from "@/lib/ui-preferences";
+import type { Language } from "@/lib/i18n";
 
-export function Providers({ children, initialUser }: { children: ReactNode; initialUser?: AuthUser | null | undefined }) {
+export function Providers({ children, initialUser, initialLanguage = "en" }: { children: ReactNode; initialUser?: AuthUser | null | undefined; initialLanguage?: Language }) {
   const [authStore] = useState(() => initialUser === undefined ? useAuthStore : createAuthStore(initialUser));
   const [queryClient] = useState(
     () =>
@@ -53,7 +54,7 @@ export function Providers({ children, initialUser }: { children: ReactNode; init
 
   return (
     <AuthStoreContext.Provider value={authStore}>
-      <UiPreferencesProvider>
+      <UiPreferencesProvider initialLanguage={initialLanguage}>
         <QueryClientProvider client={queryClient}>{children}<Toaster /></QueryClientProvider>
       </UiPreferencesProvider>
     </AuthStoreContext.Provider>

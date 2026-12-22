@@ -1,0 +1,5 @@
+#!/usr/bin/env bun
+import { askMock, flag } from "../dispute-cli";
+
+const result = await askMock(flag("--system-prompt"), await Bun.stdin.text());
+console.log(JSON.stringify({ subtype: "success", is_error: false, stop_reason: "end_turn", result, modelUsage: { [flag("--model")]: { inputTokens: 1, outputTokens: 1 } } }));

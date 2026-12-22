@@ -76,8 +76,8 @@ try {
   await command("seed", ["bun", "run", "tests/e2e/harness/seed.ts"], env);
   await start("ai-mock", ["bun", "run", "tests/e2e/mocks/ai-server.ts"], env);
   const worker = await start("worker", ["bun", "--preload", "../../tests/e2e/mocks/ai-server.ts", "src/index.ts"], {
-    ...env, E2E_MOCK_DISPUTE_AI: "true", DEEPSEEK_API_KEY: "fake-deepseek", GEMINI_API_KEYS: "fake-google",
-    DISPUTE_MODEL_FLASH: "fake-flash", DISPUTE_MODEL_PRO: "fake-pro", DISPUTE_MODEL_GEMINI: "fake-gemini",
+    ...env, E2E_MOCK_DISPUTE_AI: "true", DEEPSEEK_API_KEY: "fake-deepseek", DISPUTE_JUDGE: "claude",
+    PATH: `${process.cwd()}/tests/e2e/mocks/bin:${process.env.PATH}`,
   }, `${process.cwd()}/apps/worker`);
   await waitHealthy("http://localhost:4011/health", worker, 60_000);
   const web = await start("web", ["bun", "server.ts"], env, `${process.cwd()}/apps/web`);

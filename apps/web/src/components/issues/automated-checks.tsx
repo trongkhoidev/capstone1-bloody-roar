@@ -5,8 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, Check, Loader2, Sparkles } from "lucide-react";
 import type { BugBrief, BugBriefV2, ProbeTarget } from "@bloody-roar/shared/testgen";
-import { MAX_EXAMPLES, isScenario, targetLabel } from "@bloody-roar/shared/testgen/target";
+import { MAX_EXAMPLES, deniesProviderRequirement, isScenario, targetLabel } from "@bloody-roar/shared/testgen/target";
 import { Button } from "@/components/ui/button";
+import { readGenerationJson } from "./test-generation-progress";
 import { graphqlRequest } from "@/lib/graphql-client";
 
 const probeFields = "id call status actual error";
@@ -31,7 +32,12 @@ export type Question = { framework?: "VITEST" | "PYTEST" | undefined; probe: Pro
 type Answer = { pick: "suggested" | "keep" | "skip" | "other"; text: string; literal: string | null; confirmed: boolean; contract?: string };
 type ImageAnswer = { pick: "same" | "ignore" | "other"; text: string };
 export type IssueSummary = { description: string; imageCount: number; skills: string[] };
-type Phase = "idle" | "analyzing" | "measuring" | "clarifying" | "asking" | "saving" | "drafting" | "legacy";
+type Selections = { picks: Answer[]; image: ImageAnswer | null; editing: Record<number, boolean> };
+type PendingChecks = Selections & {
+  scope: string; expected: string; answers: ClientAnswer[]; session: string | null;
+  questions: Question[]; analysis: Analysis | null; ignoreImages: boolean;
+};
+type Phase = "idle" | "retrying" | "analyzing" | "measuring" | "clarifying" | "asking" | "saving" | "drafting" | "legacy";
 
 const quoted = (quote?: string) => quote ? `“${quote.length > 60 ? `${quote.slice(0, 59)}…` : quote}”` : "from your expected result";
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -57,24 +63,39 @@ const pyText = (node: unknown): string => {
   const [tag, ...rest] = node as [string, ...unknown[]];
   const list = (items: unknown[]) => items.map(pyText).join(", ");
   return tag === "s" ? `'${String(rest[0]).replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'` : tag === "b" ? (rest[0] ? "True" : "False") : tag === "z" ? "None"
+    : tag === "f" && /^-?\d+$/.test(String(rest[0])) ? `${rest[0]}.0`
     : tag === "l" ? `[${list(rest)}]` : tag === "t" ? `(${list(rest)}${rest.length === 1 ? "," : ""})` : tag === "d" ? `{${rest.map((entry) => (entry as unknown[]).map(pyText).join(": ")).join(", ")}}` : String(rest[0]);
 };
 const targetFramework = (call: ProbeTarget) => (isScenario(call) ? call.imports.some((item) => /\.py$/.test(item.file)) : /\.py$/.test(call.file)) ? "PYTEST" : "VITEST";
 const storageKey = (issueId: string) => `br:testgen:${issueId}`;
 
-export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, needsInfo, recoveryId, focus, autoStart, onConfirmed, onManual, onUseSaved, onStatus, onCancelFocus }: {
+export function pendingChecks(issueId: string, scope: string) {
+  if (typeof window === "undefined") return null;
+  const saved = readGenerationJson<PendingChecks>(window.sessionStorage.getItem(`br:testgen:confirm:${issueId}`));
+  return saved?.scope === scope && saved.questions?.length && saved.questions.length === saved.picks?.length ? saved : null;
+}
+
+export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, needsInfo, recoveryId, focus, autoStart, scope, onConfirmed, onManual, onUseSaved, onStatus, onCancelFocus }: {
   issueId: string; issue: IssueSummary; fileCount: number; stored: BugBriefV2 | null; legacy?: BugBrief | null; needsInfo?: NeedsInfo[]; recoveryId?: string | undefined;
   focus?: { index: number; text: string } | null; onConfirmed: () => Promise<void>; onManual: () => void; onUseSaved?: (() => void) | undefined;
-  onStatus?: ((text: string | null) => void) | undefined; onCancelFocus?: () => void; autoStart?: string | undefined;
+  onStatus?: ((text: string | null) => void) | undefined; onCancelFocus?: () => void; autoStart?: string | undefined; scope: string;
 }) {
-  const [expected, setExpected] = useState(focus ? `Requirement ${focus.index}: ${focus.text}` : stored?.expectedResult || legacy?.expected || issue.description.slice(0, 2000));
-  const [phase, setPhase] = useState<Phase>("idle");
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
-  const [questions, setQuestions] = useState<Question[]>([]);
+  const draftKey = `br:testgen:confirm:${issueId}`;
+  const [pending, setPending] = useState(() => focus || recoveryId ? null : pendingChecks(issueId, scope));
+  const clearDraft = () => {
+    setPending(null);
+    window.sessionStorage.removeItem(draftKey);
+    window.sessionStorage.removeItem(storageKey(issueId));
+    window.localStorage.removeItem(storageKey(issueId));
+  };
+  const [expected, setExpected] = useState(pending?.expected ?? (focus ? `Requirement ${focus.index}: ${focus.text}` : stored?.expectedResult || legacy?.expected || issue.description.slice(0, 2000)));
+  const [phase, setPhase] = useState<Phase>(pending ? "asking" : "idle");
+  const [analysis, setAnalysis] = useState<Analysis | null>(pending?.analysis ?? null);
+  const [questions, setQuestions] = useState<Question[]>(pending?.questions ?? []);
   const [clarify, setClarify] = useState<AiQuestion[]>([]);
-  const [answers, setAnswers] = useState<ClientAnswer[]>([]);
-  const [session, setSession] = useState<string | null>(null);
-  const [ignoreImages, setIgnoreImages] = useState(false);
+  const [answers, setAnswers] = useState<ClientAnswer[]>(pending?.answers ?? []);
+  const [session, setSession] = useState<string | null>(pending?.session ?? null);
+  const [ignoreImages, setIgnoreImages] = useState(pending?.ignoreImages ?? false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(() => !expected.trim());
   useEffect(() => { if (outcome) setDetailsOpen(true); }, [outcome]);
@@ -95,19 +116,28 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
   const legacyNeedsInfo = legacy && needsInfo?.length ? needsInfo : null;
 
   useEffect(() => {
-    if (focus) return;
-    const saved = window.localStorage.getItem(storageKey(issueId));
+    if (focus || recoveryId || pending) return;
+    const saved = readGenerationJson<{ scope?: string; expected?: string; answers?: ClientAnswer[]; outcome?: Outcome; session?: string; analysis?: Analysis }>(
+      window.sessionStorage.getItem(storageKey(issueId)) ?? window.localStorage.getItem(storageKey(issueId))
+    );
+    if (saved?.scope && saved.scope !== scope) {
+      window.sessionStorage.removeItem(storageKey(issueId));
+      window.localStorage.removeItem(storageKey(issueId));
+      return;
+    }
     if (!saved) return;
-    const value = JSON.parse(saved) as { expected?: string; answers?: ClientAnswer[]; outcome?: Outcome; session?: string };
-    if (value.expected) setExpected(value.expected);
-    if (value.answers) setAnswers(value.answers);
-    if (value.outcome) setOutcome(value.outcome);
-    if (value.session) setSession(value.session);
-  }, [issueId, focus]);
+    if (saved.expected) setExpected(saved.expected);
+    if (saved.answers) setAnswers(saved.answers);
+    const staleSetup = saved.outcome?.reason === "NEEDS_SETUP" && saved.outcome.failures.some(f =>
+      f.label === "Missing capability: http_provider" && deniesProviderRequirement(f.error));
+    if (saved.outcome && !staleSetup) setOutcome(saved.outcome);
+    if (saved.session) setSession(saved.session);
+    if (saved.analysis && saved.expected && !saved.outcome) void resume.current(saved.expected, saved.answers ?? [], saved.session ?? null, saved.analysis);
+  }, [issueId, focus, pending, scope, recoveryId]);
   useEffect(() => {
     if (focus || !outcome) return;
-    window.localStorage.setItem(storageKey(issueId), JSON.stringify({ expected, answers, outcome, session }));
-  }, [issueId, focus, expected, answers, outcome, session]);
+    window.localStorage.setItem(storageKey(issueId), JSON.stringify({ scope, expected, answers, outcome, session }));
+  }, [issueId, focus, expected, answers, outcome, session, scope]);
   useEffect(() => {
     if (phase !== "analyzing" && phase !== "measuring" && phase !== "drafting") return;
     setNow(Date.now());
@@ -115,7 +145,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     return () => clearInterval(timer);
   }, [phase]);
   useEffect(() => {
-    onStatus?.(phase === "analyzing" || phase === "measuring" || phase === "drafting" ? "AI is reading your bounty and code. Keep this page open."
+    onStatus?.(phase === "retrying" ? "Retrying failed checks…" : phase === "analyzing" || phase === "measuring" || phase === "drafting" ? "AI is reading your bounty and code. Keep this page open."
       : phase === "clarifying" ? "Answer AI's questions so it can write tests."
       : phase === "asking" || phase === "saving" ? "Confirm the expected results so AI can write tests."
       : phase === "legacy" ? "Check the brief AI drafted, then write tests."
@@ -147,13 +177,25 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     await task(abort.signal).then(() => { if (!abort.signal.aborted) autoPending.current = null; }, (error: unknown) => {
       if (abort.signal.aborted) return;
       autoPending.current = null;
-      setPhase("idle");
+      setPhase(current => {
+        if (current === "retrying") return "asking";
+        if (current !== "saving") return "idle";
+        return legacyDraft ? "legacy" : "asking";
+      });
       setMessage(error instanceof Error ? error.message : "Could not prepare the tests. Try again.");
     });
   };
   const fingerprint = (text: string, given: ClientAnswer[]) => JSON.stringify([text.trim(), given]);
 
+  const measureAnalysis = async (result: Analysis, signal: AbortSignal, next: string | null) => {
+    const probes = await measure(result.calls.map((call): ProbeTarget => isScenario(call) ? { title: call.title, imports: call.imports, body: call.body } : { file: call.file, export: call.export, args: call.args }), false, signal, next);
+    const asked = probes.flatMap((probe, i) => measured(probe) && probes.findIndex((p) => p.id === probe.id) === i ? [{ probe, call: JSON.parse(probe.call) as ProbeTarget, suggested: result.calls[i]?.expected, source: quoted(result.calls[i]?.quote), criterion: result.calls[i]?.criterion, suspect: result.calls[i]?.suspect, fields: result.calls[i]?.fields, quote: result.calls[i]?.quote, framework: result.framework }] : []);
+    const failures = [...(result.failures ?? []), ...probes.filter((probe) => !measured(probe)).map((probe) => ({ label: targetLabel(JSON.parse(probe.call) as ProbeTarget), error: probe.error ?? "PROBE_FAILED" }))];
+    return { probes, asked, failures };
+  };
+
   const pass = async (signal: AbortSignal, text: string, given: ClientAnswer[], sessionId: string | null, options: { ignoreImages?: boolean; attempts?: Failure[]; repaired?: boolean; analysis?: Analysis }) => {
+    clearDraft();
     setPhase("analyzing"); setRecovering(false); setAnalysis(null); setOutcome(null); setStartedAt(Date.now());
     const result = options.analysis ?? JSON.parse((await graphqlRequest<{ analyzeBugForTests: string }>(ANALYZE, {
       issueId, expectedResult: text, ignoreImages: options.ignoreImages ?? false, session: sessionId, criterion: focus?.index ?? null,
@@ -161,11 +203,12 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     }, signal)).analyzeBugForTests) as Analysis;
     if (signal.aborted) return;
     const next = result.session ?? sessionId;
-    if (!focus) window.localStorage.setItem(storageKey(issueId), JSON.stringify({ expected: text, answers: given, session: next, analysis: result }));
+    if (!focus) window.sessionStorage.setItem(storageKey(issueId), JSON.stringify({ scope, expected: text, answers: given, session: next, analysis: result }));
     setSession(next);
     setAnalysis(result);
     const stuck = (reason: string, failures: Failure[] = []) => {
       setPhase("idle");
+      window.sessionStorage.removeItem(storageKey(issueId));
       setOutcome({ reason, files: result.files ?? [], failures, tried: fingerprint(text, given), images: result.images.status });
     };
     if (!result.calls.length) {
@@ -173,10 +216,8 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       return stuck(result.reason ?? "NEEDS_SETUP", [...(result.failures ?? []), ...(result.setup ? [{ label: `Missing capability: ${result.setup.capability}`, error: result.setup.action }] : [])]);
     }
     setPhase("measuring"); setStartedAt(Date.now());
-    const probes = await measure(result.calls.map((call): ProbeTarget => isScenario(call) ? { title: call.title, imports: call.imports, body: call.body } : { file: call.file, export: call.export, args: call.args }), false, signal, next);
+    const { probes, asked, failures } = await measureAnalysis(result, signal, next);
     if (signal.aborted) return;
-    const asked = probes.flatMap((probe, i) => measured(probe) && probes.findIndex((p) => p.id === probe.id) === i ? [{ probe, call: JSON.parse(probe.call) as ProbeTarget, suggested: result.calls[i]?.expected, source: quoted(result.calls[i]?.quote), criterion: result.calls[i]?.criterion, suspect: result.calls[i]?.suspect, fields: result.calls[i]?.fields, quote: result.calls[i]?.quote, framework: result.framework }] : []);
-    const failures = [...(result.failures ?? []), ...probes.filter((probe) => !measured(probe)).map((probe) => ({ label: targetLabel(JSON.parse(probe.call) as ProbeTarget), error: probe.error ?? "PROBE_FAILED" }))];
     setAnalysis({ ...result, failures });
     if (asked.length) {
       if (room < 1) return stuck("FULL");
@@ -185,7 +226,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       return;
     }
     if (!options.repaired && probes.some((probe) => isScenario(JSON.parse(probe.call) as ProbeTarget) || probe.error === "NEEDS_SETUP")) {
-      return pass(signal, text, given, next, { ...options, attempts: failures.map((f) => ({ label: f.label.slice(0, 200), error: probeError(f.error).slice(0, 300) })), repaired: true });
+      return pass(signal, text, given, next, { ignoreImages: options.ignoreImages ?? false, attempts: failures.map((f) => ({ label: f.label.slice(0, 200), error: probeError(f.error).slice(0, 300) })), repaired: true });
     }
     stuck("PROBES_FAILED", failures);
   };
@@ -194,25 +235,20 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     return work((signal) => pass(signal, text, given, session, { ignoreImages }));
   };
   const generateFresh = () => { setAnswers([]); setSession(null); setIgnoreImages(false); void work((signal) => pass(signal, expected.trim(), [], null, {})); };
+  const resume = useRef((text: string, given: ClientAnswer[], sessionId: string | null, result: Analysis) =>
+    work(signal => pass(signal, text, given, sessionId, { analysis: result })));
   const start = useRef(generateFresh);
   start.current = generateFresh;
   const started = useRef(false);
   useEffect(() => {
-    if (!autoStart || started.current || focus || recoveryId || legacyNeedsInfo || stored || legacy || !initialExpected.current.trim()) return;
+    if (!autoStart || pending || started.current || focus || recoveryId || legacyNeedsInfo || stored || legacy || !initialExpected.current.trim()) return;
     const key = `br:testgen:auto:${issueId}:${autoStart}`;
-    if (window.localStorage.getItem(key) || window.localStorage.getItem(storageKey(issueId))) return;
+    if (window.localStorage.getItem(key) || window.sessionStorage.getItem(storageKey(issueId)) || window.localStorage.getItem(storageKey(issueId))) return;
     started.current = true;
     window.localStorage.setItem(key, "1");
     autoPending.current = key;
     start.current();
-  }, [autoStart, issueId, focus, recoveryId, legacyNeedsInfo, stored, legacy]);
-  const resume = useRef((saved: { expected: string; answers?: ClientAnswer[]; session?: string; analysis: Analysis }) => void saved);
-  resume.current = (saved) => void work((signal) => pass(signal, saved.expected, saved.answers ?? [], saved.session ?? null, { analysis: saved.analysis }));
-  useEffect(() => {
-    if (focus || recoveryId) return;
-    const saved = JSON.parse(window.localStorage.getItem(storageKey(issueId)) ?? "null") as { expected: string; answers?: ClientAnswer[]; session?: string; analysis?: Analysis; outcome?: Outcome } | null;
-    if (saved?.analysis && !saved.outcome) resume.current({ ...saved, analysis: saved.analysis });
-  }, [issueId, focus, recoveryId]);
+  }, [autoStart, pending, issueId, focus, recoveryId, legacyNeedsInfo, stored, legacy]);
   const answerClarify = (pairs: ClientAnswer[]) => {
     const given = [...answers, ...pairs].slice(-9);
     setAnswers(given);
@@ -229,6 +265,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     setPhase("asking");
   });
   const draftLegacy = () => work(async (signal) => {
+    setQuestions([]);
     setPhase("drafting"); setStartedAt(Date.now());
     const draft = JSON.parse((await graphqlRequest<{ draftBugBrief: string }>(DRAFT, { issueId, expectedResult: expected.trim(), answers: answers.length ? JSON.stringify(answers) : null, session }, signal)).draftBugBrief) as LegacyDraft;
     if (signal.aborted) return;
@@ -248,7 +285,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     const { saveIssueBrief: result } = await graphqlRequest<{ saveIssueBrief: { errors: string[]; warnings: string[]; briefHash: string | null } }>(SAVE_LEGACY, { issueId, brief: JSON.stringify(brief) }, signal);
     if (signal.aborted) return;
     if (!result.briefHash) { setPhase("legacy"); setMessage(result.errors.join(" ") || "Could not save this brief."); return; }
-    window.localStorage.removeItem(storageKey(issueId));
+    clearDraft();
     setPhase("idle"); setLegacyDraft(null); setOutcome(null);
     await onConfirmed();
   });
@@ -272,14 +309,24 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       }, signal);
       if (signal.aborted) return;
       if (!result.briefHash) { setPhase("asking"); setMessage(result.errors.join(" ") || "Could not save these answers."); return; }
-      window.localStorage.removeItem(storageKey(issueId));
+      clearDraft();
       setPhase("idle"); setQuestions([]); setOutcome(null);
       await onConfirmed();
     });
   };
-  const cancel = () => { controller.current?.abort(); if (!focus) window.localStorage.removeItem(storageKey(issueId)); setPhase("idle"); };
+  const cancel = () => {
+    controller.current?.abort();
+    if (phase === "retrying") return setPhase("asking");
+    autoPending.current = null;
+    clearDraft();
+    setPhase("idle");
+  };
   const elapsed = startedAt && now >= startedAt ? Math.floor((now - startedAt) / 1000) : 0;
 
+  if (phase === "retrying") return <div role="status" className="flex items-center gap-3 text-sm">
+    <Loader2 className="h-4 w-4 animate-spin" /> Retrying failed checks…
+    <Button type="button" variant="outline" onClick={cancel}>Cancel</Button>
+  </div>;
   if (phase === "analyzing" || phase === "measuring" || phase === "drafting") {
     const images = analysis?.images;
     const target = analysis?.calls[0];
@@ -309,6 +356,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     </div>;
   }
 
+  const failedCalls = analysis?.calls.filter(call => analysis.failures?.some(f => f.label === targetLabel(call))) ?? [];
   const ready = expected.trim().length > 0 && expected.length <= 2000;
   const needsChanges = !!outcome && outcome.reason !== "PROBES_REJECTED" && outcome.tried === fingerprint(expected, answers);
   const blocked = !ready ? "Write what should happen first." : room < 1 ? `This bounty already has ${MAX_EXAMPLES} examples, the most one bounty can hold.` : needsChanges ? "Add details to the expected result to try again." : "";
@@ -370,9 +418,29 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       <span id="generate-hint" className="text-sm text-[var(--ink-3)]">{blocked || "About 1 minute. AI reads your bounty and runs your code; you only confirm the list."}</span>
       {onUseSaved && !focus && <Button type="button" variant="link" className="h-11 px-0" onClick={onUseSaved}>Use the saved brief</Button>}
     </div>}
-    {phase === "clarifying" && <ClarifyDialog questions={clarify} round={answers.length ? 2 : 1} onClose={() => { setPhase("idle"); setClarify([]); }} onSubmit={answerClarify} />}
+    {phase === "clarifying" && <ClarifyDialog questions={clarify} round={answers.length ? 2 : 1} onClose={() => { clearDraft(); setPhase("idle"); setClarify([]); }} onSubmit={answerClarify} />}
     {(phase === "asking" || (phase === "saving" && !legacyDraft)) && <ExamplesTable questions={questions} imageQuestion={recovering ? undefined : analysis?.imageQuestion} busy={phase === "saving"} error={message}
-      onClose={() => { controller.current?.abort(); setPhase("idle"); setMessage(""); }} onSubmit={submit} failures={analysis?.failures}
+      onRetry={analysis && failedCalls.length && !focus && !recovering ? () => {
+        setPending(pendingChecks(issueId, scope));
+        const retry = { ...analysis, calls: failedCalls, failures: [] };
+        void work(async signal => {
+          setPhase("retrying");
+          const { asked, failures } = await measureAnalysis(retry, signal, session);
+          if (signal.aborted) return;
+          const previous = analysis.failures?.filter(f => !failedCalls.some(call => targetLabel(call) === f.label)) ?? [];
+          setAnalysis({ ...analysis, failures: [...previous, ...failures] });
+          const added = asked.filter(item => !questions.some(q => q.probe.id === item.probe.id));
+          setQuestions([...questions, ...added].slice(0, room));
+          setPhase("asking");
+        });
+      } : undefined}
+      initial={pending} onDraft={selection => {
+        if (focus || recovering || phase !== "asking") return;
+        const draft: PendingChecks = { scope, expected, answers, session, questions, analysis, ignoreImages, ...selection };
+        window.sessionStorage.setItem(draftKey, JSON.stringify(draft));
+        window.sessionStorage.removeItem(storageKey(issueId));
+      }}
+      onClose={() => { clearDraft(); setAnswers([]); setSession(null); setPhase("idle"); setMessage(""); }} onSubmit={submit} failures={analysis?.failures}
       hasBug={(recovering && stored ? stored.examples.filter((e) => e.id !== recoveryId) : kept).some((e) => e.kind === "bug")}
       criteria={analysis?.criteria} onMissing={recovering ? undefined : (text) => answerClarify([{ question: "What did AI miss?", answer: text }])}
       normalize={(call, text) => graphqlRequest<{ normalizeExpected: string }>(NORMALIZE, { issueId, call: JSON.stringify(call), text }).then((r) => r.normalizeExpected)} />}
@@ -486,39 +554,99 @@ export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { d
   </Dialog.Portal></Dialog.Root>;
 }
 
-export function ExamplesTable({ questions, imageQuestion, busy, error, onClose, onSubmit, normalize, onMissing, hasBug = false, criteria = [], failures = [] }: {
+function pythonAnswer(text: string) {
+  const literal = text.trim().replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\b(?:true|false|null)\b/g, token => {
+    if (token === "true") return "True";
+    if (token === "false") return "False";
+    return token === "null" ? "None" : token;
+  });
+  return pythonLiteral(literal) ? literal : null;
+}
+
+export function ExamplesTable({ initial, onRetry, onDraft, questions, imageQuestion, busy, error, onClose, onSubmit, normalize, onMissing, hasBug = false, criteria = [], failures = [] }: {
+  onRetry?: (() => void) | undefined; initial?: Selections | null; onDraft?: (selection: Selections) => void;
   hasBug?: boolean; failures?: Failure[] | undefined; questions: Question[]; imageQuestion?: string | undefined; busy: boolean; error: string; criteria?: string[] | undefined;
   onClose: () => void; onSubmit: (answers: Answer[], image: ImageAnswer | null) => void; normalize: (call: ProbeTarget, text: string) => Promise<string>; onMissing?: ((text: string) => void) | undefined;
 }) {
   const framework = (q: Question) => q.framework ?? targetFramework(q.call);
   const same = (a: string, b: string, q: Question) => framework(q) === "PYTEST" ? pythonLiteral(a, true) !== null && pythonLiteral(a, true) === pythonLiteral(b, true) : a.trim() === b.trim();
   const base = (q: Question): Answer["pick"] => !q.suggested ? "keep" : same(q.suggested, q.probe.actual ?? "", q) ? "keep" : "suggested";
-  const [answers, setAnswers] = useState<Answer[]>(() => questions.map((q) => ({ pick: q.suggested ? base(q) : "skip", text: q.suggested ?? q.probe.actual ?? "", literal: null, confirmed: false, ...(q.quote && q.quote.trim().length >= 10 ? { contract: q.quote.trim() } : {}) })));
-  const [image, setImage] = useState<ImageAnswer | null>(imageQuestion ? { pick: "same", text: "" } : null);
-  const [checking, setChecking] = useState<number | null>(null);
+  const [answers, setAnswers] = useState<Answer[]>(() => questions.map((q, index) => initial?.picks[index] ?? ({
+    pick: q.suggested ? base(q) : "skip", text: q.suggested ?? q.probe.actual ?? "", literal: null, confirmed: false,
+  })));
+  const [image, setImage] = useState<ImageAnswer | null>(initial?.image ?? (imageQuestion ? { pick: "same", text: "" } : null));
+  const [checking, setChecking] = useState<Record<number, boolean>>({});
+  const revisions = useRef<number[]>([]);
   const [checkError, setCheckError] = useState<Record<number, string>>({});
-  const [editing, setEditing] = useState<Record<number, boolean>>({});
+  const [editing, setEditing] = useState<Record<number, boolean>>(initial?.editing ?? {});
+  useEffect(() => {
+    onDraft?.({ picks: answers, image, editing });
+  }, [answers, image, editing, onDraft]);
   const [missing, setMissing] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   const set = (i: number, change: Partial<Answer>) => setAnswers((old) => old.map((a, j) => j === i ? { ...a, ...change } : a));
+  const edit = (i: number, text: string) => {
+    revisions.current[i] = (revisions.current[i] ?? 0) + 1;
+    setChecking(old => ({ ...old, [i]: false }));
+    setCheckError(old => ({ ...old, [i]: "" }));
+    const q = questions[i]!;
+    const literal = framework(q) === "PYTEST" ? pythonAnswer(text) : null;
+    const pick = text === q.suggested ? base(q) : same(literal ?? text, q.probe.actual!, q) ? "keep" : "other";
+    set(i, { text, pick, literal, confirmed: !!literal });
+  };
   const check = async (i: number) => {
-    setChecking(i);
-    setCheckError((old) => ({ ...old, [i]: "" }));
-    const text = answers[i]!.text;
-    await normalize(questions[i]!.call, text)
-      .then((literal) => setAnswers((old) => old.map((a, j) => j === i && a.text === text ? { ...a, literal, confirmed: true } : a)))
-      .catch((e: unknown) => setCheckError((old) => ({ ...old, [i]: e instanceof Error ? e.message : "Could not check this value." })));
-    setChecking(null);
+    const revision = revisions.current[i];
+    const q = questions[i]!;
+    setChecking(old => ({ ...old, [i]: true }));
+    setCheckError(old => ({ ...old, [i]: "" }));
+    try {
+      const literal = await normalize(q.call, answers[i]!.text);
+      if (revision === revisions.current[i]) {
+        const pick = same(literal, q.probe.actual!, q) ? "keep" : "other";
+        set(i, { literal, confirmed: true, pick });
+      }
+    } catch (error) {
+      if (revision === revisions.current[i]) setCheckError(old => ({ ...old, [i]: error instanceof Error ? error.message : "Could not check this value." }));
+    } finally {
+      if (revision === revisions.current[i]) setChecking(old => ({ ...old, [i]: false }));
+    }
   };
   const typeOf = (value: string, q: Question) => literalType(value, framework(q));
   const article = (type: string) => /^[aeiou]/i.test(type) ? "an" : "a";
   const selected = (a: Answer, q: Question) => a.pick === "suggested" ? q.suggested : a.pick === "other" ? a.literal : null;
   const mismatched = (a: Answer, q: Question) => !!selected(a, q) && literalTypesDiffer(q.probe.actual!, selected(a, q)!, framework(q));
+  const contracts = answers.map((answer, i) => {
+    const q = questions[i]!;
+    if (!mismatched(answer, q)) return null;
+    if (answer.contract !== undefined) return answer.contract.trim();
+    const value = selected(answer, q)!;
+    const quote = q.quote?.trim();
+    if (quote && quote.length >= 10 && quote.length <= 500 && value === q.suggested) return quote;
+    const criterion = q.criterion && criteria[q.criterion - 1]?.trim();
+    if (!criterion || criterion.length < 10 || criterion.length > 500) return "";
+    if (q.fields?.length && framework(q) === "PYTEST") {
+      const actual = JSON.parse(pythonLiteral(q.probe.actual!, true) ?? "null");
+      const expected = JSON.parse(pythonLiteral(value, true) ?? "null");
+      if (actual && expected && ["l", "t"].includes(actual[0]) && actual[0] === expected[0]
+          && actual.length === expected.length && expected.length === q.fields.length + 1) {
+        const assignments = Array.from(criterion.matchAll(/\b(\w+)\s*=\s*([+-]?\d+(?:\.\d+)?)(?![\w%]|\.\d|,\d)/g));
+        const supported = q.fields.every((field, index) => {
+          const before = actual[index + 1], after = expected[index + 1];
+          if (JSON.stringify(before) === JSON.stringify(after)) return true;
+          if (before[0] === after[0] && ["n", "f"].includes(after[0])) return true;
+          return assignments.some(([, name, number]) => name === field && pythonLiteral(number!, true) === JSON.stringify(after));
+        });
+        return supported ? criterion : "";
+      }
+    }
+    const outputs = criterion.matchAll(/(?:=|→|\breturns?|\bsends?|\bgửi|\btrả về)\s*([+-]?\d+(?:\.\d+)?)(?![\w%]|\.\d|,\d)/giu);
+    return Array.from(outputs).some(match => match[1] === value) ? criterion : "";
+  });
   const wrong = (a: Answer) => a.pick === "suggested" || a.pick === "other";
   const returned = (q: Question, value = q.probe.actual ?? "") => {
     const py = framework(q) === "PYTEST";
-    const parsed = !q.fields ? null : py ? pythonLiteral(value) : value;
+    const parsed = !q.fields ? null : py ? pythonLiteral(value, true) : value;
     const values: unknown = parsed ? (() => { try { return JSON.parse(parsed); } catch { return null; } })() : null;
     const items = Array.isArray(values) ? py ? ["l", "t"].includes(values[0]) ? values.slice(1) : null : values : null;
     return items && items.length === q.fields!.length ? q.fields!.map((name, i) => `${name}=${py ? pyText(items[i]) : JSON.stringify(items[i])}`).join(", ") : value;
@@ -527,8 +655,13 @@ export function ExamplesTable({ questions, imageQuestion, busy, error, onClose, 
   const name = (q: Question) => targetLabel(q.call);
   const reason = image?.pick === "other" && !image.text.trim() ? "Tell us what the screenshot shows."
     : reanalyze ? ""
-    : answers.map((a, i) => a.pick !== "other" ? "" : !a.text.trim() ? `Type the right result for ${name(questions[i]!)}.` : !a.confirmed ? `Checking the value for ${name(questions[i]!)}.` : "").find(Boolean)
-    ?? (answers.some((a, i) => mismatched(a, questions[i]!) && (a.contract?.trim().length ?? 0) < 10) ? "Explain why the result should change type in at least 10 characters."
+    : answers.map((answer, i) => {
+      if (answer.pick !== "other" || answer.confirmed) return "";
+      const label = name(questions[i]!);
+      if (!answer.text.trim()) return `Type the right result for ${label}.`;
+      return checking[i] ? `Checking the value for ${label}.` : `Check or correct the result for ${label}.`;
+    }).find(Boolean)
+    ?? (contracts.some(contract => contract !== null && contract.length < 10) ? "Explain why the result should change type in at least 10 characters."
     : !hasBug && !answers.some(wrong) ? "Mark at least one result as wrong: use Edit to set the right result." : "");
   const count = answers.filter((a) => a.pick !== "skip").length;
   const covered = [...new Set(questions.flatMap((q, i) => answers[i]!.pick !== "skip" && q.criterion ? [q.criterion] : []))].sort((a, b) => a - b);
@@ -538,9 +671,16 @@ export function ExamplesTable({ questions, imageQuestion, busy, error, onClose, 
   const row = (i: number) => {
     const q = questions[i]!, a = answers[i]!;
     const on = a.pick !== "skip";
+    const contract = contracts[i];
     const value = a.pick === "other" ? a.literal ?? a.text : a.pick === "suggested" ? q.suggested! : null;
     return <li key={q.probe.id} className="flex items-start gap-3 border-t border-[var(--line)] py-3">
-      <input type="checkbox" aria-label={name(q)} checked={on} disabled={busy} onChange={(e) => set(i, { pick: !e.target.checked ? "skip" : a.literal ? "other" : q.suggested ? base(q) : "keep" })} className="mt-1 h-[18px] w-[18px] shrink-0 accent-[var(--ink)]" />
+      <input type="checkbox" aria-label={name(q)} checked={on} disabled={busy} onChange={(e) => {
+        if (e.target.checked && editing[i]) return edit(i, a.text);
+        revisions.current[i] = (revisions.current[i] ?? 0) + 1;
+        setChecking(old => ({ ...old, [i]: false }));
+        setCheckError(old => ({ ...old, [i]: "" }));
+        set(i, { pick: !e.target.checked ? "skip" : base(q) });
+      }} className="mt-1 h-[18px] w-[18px] shrink-0 accent-[var(--ink)]" />
       <div className="min-w-0 flex-1 space-y-1">
         <p className="text-sm font-semibold">{name(q)}</p>
         <p className="mono break-all text-xs text-[var(--ink-2)]">{value !== null
@@ -550,22 +690,27 @@ export function ExamplesTable({ questions, imageQuestion, busy, error, onClose, 
         <p className="text-xs text-[var(--ink-3)]">{q.suspect || (q.suggested ? `From your words: ${q.source}` : "AI could not tell from your bounty what this should return.")}</p>
         {editing[i] && <div className="space-y-1 pt-1">
           <input type="text" aria-label={`Right result for ${name(q)}`} aria-describedby={checkError[i] ? `check-error-${i}` : undefined} maxLength={500} disabled={busy} placeholder={q.probe.actual ?? ""} value={a.text}
-            onChange={(e) => set(i, { text: e.target.value, pick: e.target.value === q.suggested ? base(q) : "other", literal: null, confirmed: false })}
-            onBlur={() => { if (a.pick === "other" && a.text.trim() && !a.literal && checking !== i) void check(i); }} className={`${field} h-11`} />
+            onChange={(e) => edit(i, e.target.value)}
+            onBlur={(event) => { if (a.pick === "other" && a.text.trim() && !a.literal && !checking[i] && event.relatedTarget?.id !== `check-${i}`) void check(i); }} className={`${field} h-11`} />
+          {a.pick === "other" && !a.confirmed && <Button id={`check-${i}`} type="button" size="sm" variant="outline" disabled={busy || checking[i] || !a.text.trim()} onClick={() => void check(i)}>Check value</Button>}
           {checkError[i] ? <p id={`check-error-${i}`} role="alert" className="text-xs text-[var(--bad)]">{checkError[i]}</p>
-            : <p className="text-xs text-[var(--ink-3)]">Write it the way you would say it; we turn it into a value.</p>}
+            : <p className="text-xs text-[var(--ink-3)]">{framework(q) === "PYTEST" ? "Enter the expected Python value, e.g. 32, True or None." : "Enter the expected value or describe it, then check the value."}</p>}
         </div>}
-        {mismatched(a, q) && <label className="block pt-1 text-xs">Your code returns {article(typeOf(q.probe.actual!, q))} {typeOf(q.probe.actual!, q)}; you expect {article(typeOf(selected(a, q)!, q))} {typeOf(selected(a, q)!, q)}. Why should it change type?
+        {contract && a.contract === undefined ? <p className="text-xs text-[var(--ink-2)]">
+          From your requirements “{contract}” <button type="button" disabled={busy} className="text-[var(--link)]" onClick={() => set(i, { contract })}>Edit reason</button>
+        </p> : contract != null && <label className="block pt-1 text-xs">Your code returns {article(typeOf(q.probe.actual!, q))} {typeOf(q.probe.actual!, q)}; you expect {article(typeOf(selected(a, q)!, q))} {typeOf(selected(a, q)!, q)}. Why should it change type?
           <textarea aria-label={`Return contract for ${name(q)}`} maxLength={500} value={a.contract ?? ""} onChange={(e) => set(i, { contract: e.target.value })} className={`${field} mt-1 py-2`} /></label>}
       </div>
-      {!editing[i] && <Button type="button" variant="link" className="h-11 shrink-0 px-0" disabled={busy} aria-label={`Edit ${name(q)}`} onClick={() => { setEditing((old) => ({ ...old, [i]: true })); if (!on) set(i, { pick: "other", literal: null, confirmed: false }); }}>Edit</Button>}
+      {!editing[i] && <Button type="button" variant="link" className="h-11 shrink-0 px-0" disabled={busy} aria-label={`Edit ${name(q)}`} onClick={() => { setEditing((old) => ({ ...old, [i]: true })); if (!on) edit(i, a.text); }}>Edit</Button>}
     </li>;
   };
 
   return <section aria-labelledby="examples-title" className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-5 py-4">
     <h3 id="examples-title" ref={heading} tabIndex={-1} className="text-[15px] font-semibold outline-none">AI will write a test for each of these</h3>
-    <p className="text-sm text-[var(--ink-2)]">Untick anything that is wrong, or edit the value. Each test runs on your code before you approve it.</p>
-    {failures.length > 0 && <div role="status" className="rounded-md bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]"><p>We could not run some checks on your code. The requirements they cover still need a test.</p><ul>{failures.map((f, i) => <li key={i}><span className="mono text-xs">{f.label}</span>: {probeError(f.error)}</li>)}</ul></div>}
+    <p className="text-sm text-[var(--ink-2)]">{hasBug ? "Use Edit to correct a wrong result." : "Use Edit to correct at least one wrong result."} Tick correct results to keep them as regression tests. Untick a case to skip it.</p>
+    {failures.length > 0 && <div role="status" className="rounded-md bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]"><p>We could not run some checks on your code. The requirements they cover still need a test.</p><ul>{failures.map((f, i) => <li key={i}><span className="mono text-xs">{f.label}</span>: {probeError(f.error)}</li>)}</ul>
+      {onRetry && <Button type="button" variant="outline" disabled={busy} className="mt-2" onClick={onRetry}>Retry failed checks</Button>}
+    </div>}
     {imageQuestion && image && <fieldset className="py-2">
       <legend className="text-sm font-semibold">{imageQuestion}</legend>
       <div className="mt-2 flex flex-wrap gap-2">{([["same", "Yes, same bug"], ["ignore", "No, ignore the screenshot"], ["other", "Something else"]] as const).map(([pick, label]) => <label key={pick} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm ${image.pick === pick ? "border-[var(--ink)] bg-[var(--surface-2)]" : "border-[var(--line)]"}`}>
@@ -574,7 +719,7 @@ export function ExamplesTable({ questions, imageQuestion, busy, error, onClose, 
       {image.pick === "other" && <input type="text" aria-label="Your answer about the screenshot" maxLength={500} placeholder="Tell us what the screenshot shows" value={image.text} onChange={(e) => setImage({ ...image, text: e.target.value })} className={`${field} mt-2 h-11`} />}
     </fieldset>}
     {sure.length > 0 && <ul aria-label="Tests AI will write">{sure.map(row)}</ul>}
-    {unsure.length > 0 && <details open={!sure.length} className="border-t border-[var(--line)] pt-2">
+    {unsure.length > 0 && <details open={!sure.length || unsure.some(i => answers[i]!.pick === "other")} className="border-t border-[var(--line)] pt-2">
       <summary className="flex min-h-11 cursor-pointer items-center text-sm text-[var(--ink-2)]">AI isn&apos;t sure about {plural(unsure.length, "case")}. Tick one if its current result is right, or Edit it.</summary>
       <ul aria-label="Cases AI is not sure about">{unsure.map(row)}</ul>
     </details>}
@@ -588,7 +733,7 @@ export function ExamplesTable({ questions, imageQuestion, busy, error, onClose, 
       {reason && <p id="write-tests-reason" className="mr-auto text-sm text-[var(--ink-3)]">{reason}</p>}
       <Button type="button" variant="link" className="h-11 px-0" disabled={busy} onClick={onClose}>Start over</Button>
       {onMissing && missing === null && <Button type="button" variant="outline" className="h-11" disabled={busy} onClick={() => setMissing("")}>Something is missing</Button>}
-      <Button type="button" className="h-11 px-5" disabled={busy || !!reason} aria-describedby={reason ? "write-tests-reason" : undefined} onClick={() => onSubmit(answers.map((a, i) => mismatched(a, questions[i]!) ? a : (({ contract: _, ...rest }) => rest)(a)), image)}>{busy ? "Saving…" : reanalyze ? "Read the bounty again" : `Looks right, write ${plural(count, "test")}`}</Button>
+      <Button type="button" className="h-11 px-5" disabled={busy || !!reason} aria-describedby={reason ? "write-tests-reason" : undefined} onClick={() => onSubmit(answers.map(({ contract: _, ...answer }, i) => contracts[i] ? { ...answer, contract: contracts[i] } : answer), image)}>{busy ? "Saving…" : reanalyze ? "Read the bounty again" : `Looks right, write ${plural(count, "test")}`}</Button>
     </div>
   </section>;
 }

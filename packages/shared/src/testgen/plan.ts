@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isPlanDiagnostic } from "./gaps";
 import type { AIMessage } from "../ai/model-router";
 import { scanAndMask } from "../ai/scanner";
 import { BugBriefV2, ProbeTarget, sourceFilePaths, targetFiles, targetLabel } from "./brief";
@@ -346,7 +347,7 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
     ...(plan.rejectedCandidates ?? []).map(item => `${item.id ?? "Unidentified candidate"}: ${item.reason}`),
   ]);
   for (const gap of plan.gaps) {
-    if (/^(?:SC-\d+: |Unidentified candidate: )?(?:candidates\.|OUTPUT_|Repair |REPAIR_)/.test(gap.text)) {
+    if (isPlanDiagnostic(gap.text)) {
       if (![...diagnostics].some(message => message.includes(gap.text))) diagnostics.add(gap.text);
     } else gaps.push({ kind: "PLANNER", text: gap.text, ...(gap.obligation && { obligation: gap.obligation }) });
   }
@@ -425,10 +426,10 @@ Target counts: ${Object.entries(PLAN_TARGETS).map(([level, range]) => level + " 
 For a lookup table or ranges, test each changed range once at its lower edge, plus one unchanged range as a guard. Never one case per value. Use technique "partition" for table rows such as 4–5 → 2.5. Copy the ENTIRE matching acceptance criterion verbatim into expectedSource.quote, including all ranges on that line. For direct lookups expectedSource must have exactly {"type":"rule","quote":"<whole criterion>"} with no derivation. An isolated grading table correction is medium impact. Count EX examples toward the limit and skip ranges they already test.
 Use technique "boundary" only for an explicit threshold AND comparison in the criteria. Include boundary:{quote,threshold,comparison:"lt"|"lte"|"gt"|"gte"|"eq"} and units or clock only if specified. Never infer precision, tolerance or inclusive semantics.
 
-Write clientSummary, why and questions in the language of the issue text. Use the same language for gaps. Summarize the bug in one short sentence (aim for 120 characters). Leave test counts and outcomes to the server.
+Write all generated prose in English regardless of the issue language, including clientSummary, impact analysis, obligations, technical explanations, questions and gaps. Preserve verbatim quotes, identifiers, paths, code and literal values exactly. Keep validation errors out of gaps. Summarize the bug in one short sentence (aim for 120 characters). Leave test counts and outcomes to the server.
 Each cases entry: {"id":"SC-1","criterion":1,"kind":"bug","call":"fn(4)","expected":"2.5","why":"short purpose"}. Use unique SC-n ids. kind is bug for a wrong current result or guard for correct behavior. why is at most 100 characters and states the correct behavior; for a bug case never say the value "still" or "remains" correct. Use the original criterion number when available.
 For each case include a matching technical candidate with the same id, criterion, kind and expected, plus obligation (O-n), target, expectedSource, technique and optional fault (F-n from faults), seed (EX-n) or boundary. Omit partition, condition, observable, hypothesis and reason from candidates. List each distinct fault once.
-Group uncertain expected results by rule in questions, never ask one question per value. At most 3 questions, 1-6 rows each. Each row must match a candidate call and proposed literal exactly. Use fn(arg1, arg2) or the scenario title as call. Return [] if nothing needs clarification.
+Group uncertain expected results by rule in questions, never ask one question per value. At most 3 questions, 1-6 rows each. questions[].text: at most 300 characters. Each row must match a candidate call and proposed literal exactly. Use fn(arg1, arg2) or the scenario title as call. Return [] if nothing needs clarification.
 target is either {"file":"src/x.ts","export":"fn","args":["[1,2]","2"]} (each arg one source literal in the project language) or a scenario {"title":"...","imports":[{"file":"src/x.ts","names":["fn"]}],"body":"... return value"} when state must be built first. Use only files and exports from <repository_content>.
 expected must be a JSON string containing a source literal, for example "True" for a Python boolean or "30" for a number. Scenario title is at most 120 characters; use at most 4 imports with at most 8 names each. Body is at most 2000 characters and 40 lines, returns the relevant value, and contains no import, require, file, network, process or environment access. Declare snapshot imports in imports using exact file paths. If a renderer, clock or external fixture is missing, report a gap instead of an import-only test.
 expectedSource, in this order of preference:

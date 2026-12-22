@@ -105,6 +105,7 @@ test("limits pending answers to five and promotes deferred cases after a confirm
 test("keeps planner errors in diagnostics for saved plans and enforces the new gap limit on replies", () => {
   const legacy = feePlan();
   legacy.gaps = Array.from({ length: 20 }, (_, i) => ({ text: `candidates.${i}.expected: Expected string` }));
+  legacy.gaps[0] = { text: "questions.0.text: String must contain at most 300 character(s)" };
   const saved = CoveragePlan.parse(legacy);
   const report = coverageReport(saved, review(saved, feeBrief(), feeTree), {});
   expect(report.gaps.some(gap => gap.kind === "PLANNER")).toBe(false);
@@ -126,7 +127,8 @@ test("uses compact multilingual plans and limits the client fields while accepti
   expect(PLAN_TARGETS).toEqual({ low: [3, 5], medium: [4, 8], high: [8, 15], critical: [12, 25] });
   expect(prompt).toContain("low 3-5, medium 4-8, high 8-15, critical 12-25");
   expect(prompt).toContain("For a lookup table or ranges, test each changed range once at its lower edge");
-  expect(prompt).toContain("Write clientSummary, why and questions in the language of the issue text");
+  expect(prompt).toContain("Write all generated prose in English");
+  expect(prompt).toContain("questions[].text: at most 300 characters");
   expect(prompt).not.toMatch(/try to find at least|just below, at/i);
   const legacy = feePlan();
   expect(CoveragePlan.safeParse(legacy).success).toBe(true);

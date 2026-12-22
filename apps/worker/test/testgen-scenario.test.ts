@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { preparePythonProbe } from "@bloody-roar/shared/testgen";
 import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
@@ -41,6 +42,27 @@ test("accepts a scenario built only from imported names and refuses one that rea
   expect(refused({ imports: [sla[0]!, { file: "python:os", names: ["system"] }], body: "return 1" }, "PYTEST")).toThrow("IMPORT_PATH");
   expect(refused({ imports: [{ file: "python:datetime", names: ["datetime"] }], body: "return 1" }, "PYTEST")).toThrow();
   expect(refused({ imports: [replay.imports[0]!, { file: "python:datetime", names: ["datetime"] }] })).toThrow("IMPORT_PATH");
+});
+
+test("prepares a recording model with an omitted helper import and an absent optional keyword", () => {
+  const file = "app/transcribe.py";
+  const input = {
+    title: "Record decode settings", imports: [{ file, names: ["decode"] }],
+    body: `class Recorder:
+    calls = []
+    def transcribe(self, audio, **kwargs):
+        self.calls.append(kwargs)
+        return [], SimpleNamespace(duration=1.0)
+model = Recorder()
+await decode(model)
+return model.calls[0]['max_new_tokens']`,
+  };
+  const probe = preparePythonProbe(input);
+  expect(probe.body).toContain("return model.calls[0].get('max_new_tokens')");
+  expect(preparePythonProbe(probe)).toEqual(probe);
+  expect(callHarness(probe, "PYTEST", [{ path: file }]).imports).toContain(".SimpleNamespace");
+  const other = { ...input, body: "return model.calls[0]['required']" };
+  expect(preparePythonProbe(other)).toEqual(other);
 });
 
 test("builds an in-memory PCM probe for an injected transcription model", () => {

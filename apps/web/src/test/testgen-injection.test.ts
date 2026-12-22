@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildTestgenMessages } from "../graphql/modules/ai/ai.module";
+import { buildCriteriaMessages } from "@bloody-roar/shared/testgen";
+
+const buildTestgenMessages = (task: Record<string, unknown>) => buildCriteriaMessages({ task, category: "FEATURE" });
 
 const task = { title: "Range check", description: "inRange must accept both ends" };
 

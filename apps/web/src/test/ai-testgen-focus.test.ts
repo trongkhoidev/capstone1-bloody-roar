@@ -16,6 +16,9 @@ const secret = ["sk-", "abcdefghijklmnopqrstuvwxyz012345"].join("");
 const db = {
   issue: { findUnique: async () => ({ id: "issue-1", clientId: client.id, status: "OPEN", title: "Cart", description: "Cart totals", category: "FEATURE", requiredSkills: [] }) },
   sourceSnapshot: { findUnique: async () => null },
+  testCase: { findMany: async () => [] },
+  attachment: { findMany: async () => [] },
+  $queryRaw: async () => [],
 };
 
 function callGenerate(args: Record<string, unknown>) {

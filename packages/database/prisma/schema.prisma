@@ -266,6 +266,7 @@ model User {
   conversationMemberships ConversationParticipant[]
   issueViews       IssueView[]
   similarFixes     IssueSimilarity[]
+  criteriaFeedback CriteriaFeedback[]
   reports          Report[]
 
   @@index([walletAddress])
@@ -633,6 +634,21 @@ model TestCase {
 
   @@index([issueId])
   @@map("test_cases")
+}
+
+model CriteriaFeedback {
+  id            String        @id @default(cuid())
+  clientId      String
+  client        User          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  testCaseId    String        @unique
+  category      IssueCategory
+  technique     String
+  outcome       String
+  promptVersion String
+  createdAt     DateTime      @default(now())
+
+  @@index([category, clientId])
+  @@map("criteria_feedback")
 }
 
 // Submission — a developer's work delivery / PR (Sprint 3 GitHub integration)

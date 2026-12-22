@@ -28,7 +28,7 @@ describe("AI mutation rate limit", () => {
     const user = client("rate-client");
     // Generation checks its input before the limit, so the issue must exist; the model then fails each allowed call.
     completeAI.mockRejectedValue(new Error("model down"));
-    const db = { issue: { findUnique: vi.fn().mockResolvedValue({ id: "issue-1", clientId: user.id, status: "OPEN", title: "t", description: "d", requiredSkills: [] }) }, sourceSnapshot: { findUnique: vi.fn().mockResolvedValue(null) } };
+    const db = { issue: { findUnique: vi.fn().mockResolvedValue({ id: "issue-1", clientId: user.id, status: "OPEN", title: "t", description: "d", requiredSkills: [] }) }, sourceSnapshot: { findUnique: vi.fn().mockResolvedValue(null) }, testCase: { findMany: vi.fn().mockResolvedValue([]) }, attachment: { findMany: vi.fn().mockResolvedValue([]) }, $queryRaw: vi.fn().mockResolvedValue([]) };
     const codes: Array<string | undefined> = [];
     for (let call = 0; call < 11; call += 1) {
       const result = await execute(GENERATE, { user, db }, { issueId: "issue-1" });

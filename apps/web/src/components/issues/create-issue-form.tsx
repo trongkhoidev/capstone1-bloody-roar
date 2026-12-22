@@ -4,12 +4,14 @@ import { useToastState } from "@/lib/toast";
 import { uploadFile } from "@/lib/upload";
 import { SkillPicker } from "@/components/ui/skill-picker";
 import { DescriptionMarkdown } from "@/components/ui/description-markdown";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Settings, Rocket, Pencil, Eye, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Settings, Rocket, Pencil, Eye, X } from "lucide-react";
 import { ISSUE_CATEGORIES, ISSUE_DIFFICULTY, BOUNTY_MIN_AMOUNT, BOUNTY_MAX_AMOUNT } from "@bloody-roar/shared/constants";
+import { bpsOf, depositTotal, formatTokenAmount, parseTokenAmount } from "@bloody-roar/shared/money";
+import { PLATFORM_FEE_BPS } from "@bloody-roar/shared/constants";
 import { acceptanceCriteria } from "@bloody-roar/shared/testgen/focus";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -17,30 +19,28 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { useUiPreferences } from "@/lib/ui-preferences";
+import { CATEGORY_LABELS } from "@/lib/issue-status";
 
 const TOKENS_QUERY = `query ActiveTokens { tokens { id symbol name decimals chainId } }`;
 const CREATE_ISSUE = `mutation CreateIssue($input: CreateIssueInput!) {
   createIssue(input: $input) { id title status }
 }`;
 
+const SIMILAR_ISSUES = `query SimilarIssues($title: String!, $description: String!, $githubRepo: String) {
+  similarIssues(title: $title, description: $description, githubRepo: $githubRepo) { id title status verdict mine }
+}`;
+type SimilarIssue = { id: string; title: string; status: string; verdict: "DUPLICATE" | "RELATED" | "SIMILAR_WORDING"; mine: boolean };
+const VERDICT_LABELS = { DUPLICATE: "Possible duplicate", RELATED: "Related problem", SIMILAR_WORDING: "Similar wording" };
+const STATUS_LABELS: Record<string, string> = { OPEN: "Open", AWAITING_FUNDING: "Developer selected", IN_PROGRESS: "In progress", COMPLETED: "Solved" };
+
 type Token = { id: string; symbol: string; name: string; decimals: number; chainId: number };
 type TokenResponse = { tokens: Token[] };
 const MAX_IMAGES = 4;
 const ATTACH_ISSUE_FILE = `mutation AttachIssueFile($issue: ID!, $attachment: ID!) { attachIssueFile(issueId: $issue, attachmentId: $attachment) { id } }`;
 
-type CreateResponse = { createIssue: { id: string; title: string; status: string } };
+const STEPS = ["Basics", "Scope & criteria", "Budget & deadlines"];
 
-const CATEGORY_NAMES: Record<(typeof ISSUE_CATEGORIES)[number], string> = {
-  BUG_FIX: "Bug fix",
-  FEATURE: "Feature",
-  SMART_CONTRACT: "Smart contract",
-  AUDIT: "Security audit",
-  UI_UX: "UI / UX",
-  DATA_SCIENCE: "Data science",
-  DEVOPS: "DevOps",
-  DOCUMENTATION: "Documentation",
-  OTHER: "Other",
-};
+type CreateResponse = { createIssue: { id: string; title: string; status: string } };
 
 export function CreateIssueForm() {
   const router = useRouter();
@@ -49,15 +49,12 @@ export function CreateIssueForm() {
   const authStatus = useAuthStore((state) => state.status);
   const { t, theme } = useUiPreferences();
 
-  const categoryNames = CATEGORY_NAMES;
-
   const [tokens, setTokens] = useState<Token[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [criteria, setCriteria] = useState("");
   const [category, setCategory] = useState<(typeof ISSUE_CATEGORIES)[number]>("BUG_FIX");
   const [amount, setAmount] = useState("100");
-  const [budgetTouched, setBudgetTouched] = useState(false);
   const [tokenId, setTokenId] = useState("");
   const [skills, setSkills] = useState<string[]>([]);
   const [difficulty, setDifficulty] = useState<(typeof ISSUE_DIFFICULTY)[number] | "">("");
@@ -72,6 +69,8 @@ export function CreateIssueForm() {
   const previews = useMemo(() => imageFiles.map((file) => URL.createObjectURL(file)), [imageFiles]);
   useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
   const [error, setError] = useToastState("error");
+  const [similar, setSimilar] = useState<SimilarIssue[]>([]);
+  const checkedDraft = useRef("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const criteriaLines = criteria.split("\n").map((line) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "")).filter(Boolean);
   const descriptionHasCriteria = acceptanceCriteria(description).length > 0;
@@ -84,22 +83,42 @@ export function CreateIssueForm() {
     && Number(amount) >= BOUNTY_MIN_AMOUNT && Number(amount) <= BOUNTY_MAX_AMOUNT
     && (amount.split(".")[1]?.length ?? 0) <= (selectedToken?.decimals ?? 0);
   const amountError = `Reward must be between ${BOUNTY_MIN_AMOUNT} and ${BOUNTY_MAX_AMOUNT} with at most ${selectedToken?.decimals ?? 0} decimal places.`;
-  const steps = [
-    { label: "Basics", done: title.trim().length >= 10 && title.trim().length <= 120 },
-    { label: "Scope & criteria", done: description.trim().length >= 30 && submittedDescription.length <= 5000 && (descriptionHasCriteria || criteriaLines.length <= 20) },
-    { label: "Budget & deadlines", done: budgetTouched && amountValid && Boolean(tokenId) && (!deadline || deadline >= minDeadline) },
+  const [step, setStep] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusField = useRef("");
+  const [moves, setMoves] = useState(0);
+  const checks: Array<{ step: number; field: string; ok: boolean; message: string }> = [
+    { step: 0, field: "issue-title", ok: title.trim().length >= 10 && title.trim().length <= 120, message: "Title must contain 10–120 characters." },
+    { step: 1, field: "issue-description", ok: description.trim().length >= 30, message: "Scope must contain 30–5000 characters." },
+    { step: 1, field: "issue-criteria", ok: descriptionHasCriteria || criteriaLines.length <= 20, message: "Enter at most 20 acceptance criteria." },
+    { step: 1, field: "issue-criteria", ok: submittedDescription.length <= 5000, message: "Description and acceptance criteria must fit within 5000 characters." },
+    { step: 1, field: "github-repo", ok: !githubRepo.trim() || (githubRepo.trim().startsWith("https://github.com/") && githubRepo.trim().length <= 200), message: "Enter a full repository URL, such as https://github.com/owner/repo." },
+    { step: 2, field: "bounty-amount", ok: amountValid, message: amountError },
+    { step: 2, field: "deadline", ok: !deadline || deadline >= minDeadline, message: "Deadline must be tomorrow or later." },
   ];
-  const activeStep = steps.findIndex((step) => !step.done);
+  const passes = (index: number) => checks.every((check) => check.step !== index || check.ok);
+  const goTo = (next: number, field = "") => {
+    focusField.current = field;
+    setStep(next);
+    setMoves((count) => count + 1);
+  };
+  const tryGoTo = (next: number) => {
+    const problem = checks.find((check) => check.step < next && !check.ok);
+    if (!problem) { goTo(next); return true; }
+    if (problem.field === "issue-description") setEditorTab("write");
+    setFieldErrors((current) => ({ ...current, [problem.field]: problem.message }));
+    goTo(problem.step, problem.field);
+    return false;
+  };
+  useEffect(() => {
+    if (moves) (document.getElementById(focusField.current) ?? heading.current)?.focus();
+  }, [moves]);
+  const amountRaw = amountValid && selectedToken ? parseTokenAmount(amount, selectedToken.decimals) : null;
+  const inTokens = (raw: bigint) => `${formatTokenAmount(raw, selectedToken!.decimals)} ${selectedToken!.symbol}`;
 
   const validateField = (event: React.SyntheticEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const field = event.currentTarget;
-    const messages: Record<string, string> = {
-      "issue-title": "Title must contain 10–120 characters.",
-      "issue-description": "Scope must contain 30–5000 characters.",
-      "bounty-amount": amountError,
-      deadline: "Deadline must be tomorrow or later.",
-    };
-    setFieldErrors((current) => ({ ...current, [field.id]: (field.id === "bounty-amount" ? amountValid : field.validity.valid) ? "" : messages[field.id] ?? field.validationMessage }));
+    setFieldErrors((current) => ({ ...current, [field.id]: checks.find((check) => check.field === field.id && !check.ok)?.message ?? "" }));
   };
 
   useEffect(() => {
@@ -121,6 +140,17 @@ export function CreateIssueForm() {
     };
   }, [setError]);
 
+  const checkSimilar = async () => {
+    const draft = { title: title.trim(), description: description.trim(), githubRepo: githubRepo.trim() || null };
+    const key = JSON.stringify(draft);
+    if (draft.title.length < 10 || draft.description.length < 30 || key === checkedDraft.current) return;
+    checkedDraft.current = key;
+    const found = await graphqlRequest<{ similarIssues?: SimilarIssue[] }>(SIMILAR_ISSUES, draft).catch(() => null);
+    if (checkedDraft.current !== key) return;
+    if (found) setSimilar(found.similarIssues ?? []);
+    else checkedDraft.current = "";
+  };
+
   const addImages = (files: File[]) => {
     const picked = files.filter((file) => file.type.startsWith("image/") && file.size <= 5 * 1024 * 1024);
     if (picked.length < files.length) setError("Only images up to 5 MB can be attached.");
@@ -129,31 +159,8 @@ export function CreateIssueForm() {
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (title.trim().length < 10 || title.trim().length > 120) {
-      setFieldErrors((current) => ({ ...current, "issue-title": "Title must contain 10–120 characters." }));
-      document.getElementById("issue-title")?.focus();
-      return;
-    }
-    if (description.trim().length < 30) {
-      setEditorTab("write");
-      setFieldErrors((current) => ({ ...current, "issue-description": "Scope must contain 30–5000 characters." }));
-      return;
-    }
-    if (!descriptionHasCriteria && criteriaLines.length > 20) {
-      setFieldErrors((current) => ({ ...current, "issue-criteria": "Enter at most 20 acceptance criteria." }));
-      document.getElementById("issue-criteria")?.focus();
-      return;
-    }
-    if (submittedDescription.length > 5000) {
-      setFieldErrors((current) => ({ ...current, "issue-criteria": "Description and acceptance criteria must fit within 5000 characters." }));
-      document.getElementById("issue-criteria")?.focus();
-      return;
-    }
-    if (!amountValid) {
-      setFieldErrors((current) => ({ ...current, "bounty-amount": amountError }));
-      document.getElementById("bounty-amount")?.focus();
-      return;
-    }
+    if (step < STEPS.length - 1) { tryGoTo(step + 1); return; }
+    if (saving || createdId || !tokenId || loadingTokens || !tryGoTo(STEPS.length)) return;
     setError(null);
     setSaving(true);
     try {
@@ -256,35 +263,26 @@ export function CreateIssueForm() {
     <div className={`br min-h-screen py-6 ${theme === "dark" ? "dark" : ""}`}>
       <main className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 animate-fade-in" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <div style={{ fontSize: "12.5px", color: "var(--ink-3)" }}>
-        <Link href="/dashboard" style={{ color: "var(--ink-2)" }}>
-          My bounties
-        </Link>{" "}
-        / New bounty · draft
-      </div>
+        <Link href="/dashboard" style={{ color: "var(--ink-2)" }}>{t("My bounties")}</Link>{" "}{t("/ New bounty · draft")}</div>
 
       <div className="ph">
         <div>
-          <h1 className="h1">Post a bounty</h1>
-          <p className="sub">
-            Publishing is free and needs no signature. You sign only when you fund a selected developer.
-            By publishing you agree that the developer keeps a non-exclusive licence to reuse their fix.
-            You can add criteria now or after publishing. Approve at least one before you select a developer.
-          </p>
+          <h1 className="h1">{t("Post a bounty")}</h1>
+          <p className="sub">{t("Publishing is free and needs no signature. You sign only when you fund a selected developer. By publishing you agree that the developer keeps a non-exclusive licence to reuse their fix. You can add criteria now or after publishing. Approve at least one before you select a developer.")}</p>
         </div>
       </div>
 
-      <ol className="stepper" aria-label="Steps">
-        {steps.map((step, index) => <li key={step.label} className={step.done ? "done" : index === activeStep ? "on" : ""} aria-current={index === activeStep ? "step" : undefined}><span className="n">{index + 1}</span>{step.label}</li>)}
+      <ol className="stepper" aria-label={t("Steps")}>
+        {STEPS.map((label, index) => <li key={label} className={index === step ? "on" : index < step && passes(index) ? "done" : ""} aria-current={index === step ? "step" : undefined}>
+          <button type="button" className="flex items-center gap-2" onClick={() => tryGoTo(index)}><span className="n">{index + 1}</span>{t(label)}</button>
+        </li>)}
       </ol>
 
-      {error && createdId && <div className="err" role="alert">{error}{createdId && <> <Link href={`/issues/${createdId}`} style={{ textDecoration: "underline" }}>Open bounty</Link></>}</div>}
+      {error && createdId && <div className="err" role="alert">{t(error)}{createdId && <> <Link href={`/issues/${createdId}`} style={{ textDecoration: "underline" }}>{t("Open bounty")}</Link></>}</div>}
 
-      <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-        {/* Section 1: Basics */}
-        <section className="form">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>1 · Basics</h2>
-          </div>
+      <form noValidate onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+        <h2 ref={heading} tabIndex={-1} style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{t("Step {current} of {total}: {name}", { current: step + 1, total: STEPS.length, name: t(STEPS[step]!) })}</h2>
+        <section className="form" hidden={step !== 0}>
 
           <div className="field">
             <label htmlFor="issue-title">{t("titleLabel")}</label>
@@ -296,15 +294,14 @@ export function CreateIssueForm() {
               maxLength={120}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              onBlur={validateField}
-              onInvalid={validateField}
-              placeholder="e.g. Fix reentrancy in StakingVault.withdraw()"
+              onBlur={(e) => { validateField(e); void checkSimilar(); }}
+              placeholder={t("e.g. Fix reentrancy in StakingVault.withdraw()")}
             />
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span className="hint">{t("titleHint")}</span>
               <span className="hint mono">{title.length} / 120</span>
             </div>
-            {fieldErrors["issue-title"] && <span role="alert" className="err">{fieldErrors["issue-title"]}</span>}
+            {fieldErrors["issue-title"] && <span role="alert" className="err">{t(fieldErrors["issue-title"])}</span>}
           </div>
 
           <div className="two">
@@ -318,7 +315,7 @@ export function CreateIssueForm() {
               >
                 {ISSUE_CATEGORIES.map((val) => (
                   <option key={val} value={val}>
-                    {categoryNames[val]}
+                    {t(CATEGORY_LABELS[val] ?? val)}
                   </option>
                 ))}
               </select>
@@ -336,7 +333,7 @@ export function CreateIssueForm() {
                     className={difficulty === diff ? "on" : ""}
                     onClick={() => setDifficulty((current) => current === diff ? "" : diff)}
                   >
-                    {diff}
+                    {t(diff)}
                   </button>
                 ))}
               </div>
@@ -346,30 +343,26 @@ export function CreateIssueForm() {
           <div className="field">
             <label htmlFor="required-skills">{t("skillsLabel")}</label>
             <SkillPicker id="required-skills" value={skills} onChange={setSkills} max={10} placeholder={t("skillsPlaceholder")} />
-            <span className="hint">Up to 10 skills. Developers who match will be notified.</span>
+            <span className="hint">{t("Up to 10 skills. Developers who match will be notified.")}</span>
           </div>
         </section>
 
-        {/* Section 2: Scope & Acceptance Criteria */}
-        <section className="form">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>2 · Scope &amp; Criteria</h2>
-          </div>
+        <section className="form" hidden={step !== 1}>
 
           <div className="field">
             <label htmlFor="issue-description">{t("descriptionLabel")}</label>
             <div className="editor">
-              <div className="ed-bar" role="toolbar" aria-label="Formatting">
+              <div className="ed-bar" role="toolbar" aria-label={t("Formatting")}>
                 <button
                   type="button"
-                  aria-label="Bold"
+                  aria-label={t("Bold")}
                   onClick={() => setDescription((prev) => `${prev}**bold**`)}
                 >
                   B
                 </button>
                 <button
                   type="button"
-                  aria-label="Italic"
+                  aria-label={t("Italic")}
                   style={{ fontStyle: "italic" }}
                   onClick={() => setDescription((prev) => `${prev}*italic*`)}
                 >
@@ -377,7 +370,7 @@ export function CreateIssueForm() {
                 </button>
                 <button
                   type="button"
-                  aria-label="Inline code"
+                  aria-label={t("Inline code")}
                   className="mono"
                   onClick={() => setDescription((prev) => `${prev}\`code\``)}
                 >
@@ -385,7 +378,7 @@ export function CreateIssueForm() {
                 </button>
                 <button
                   type="button"
-                  aria-label="Code block"
+                  aria-label={t("Code block")}
                   className="mono"
                   onClick={() => setDescription((prev) => `${prev}\n\`\`\`\n// code\n\`\`\`\n`)}
                 >
@@ -397,17 +390,13 @@ export function CreateIssueForm() {
                     role="tab"
                     className={editorTab === "write" ? "on" : ""}
                     onClick={() => setEditorTab("write")}
-                  ><Pencil aria-hidden="true" />
-                    Write
-                  </button>
+                  ><Pencil aria-hidden="true" />{t("Write")}</button>
                   <button
                     type="button"
                     role="tab"
                     className={editorTab === "preview" ? "on" : ""}
                     onClick={() => setEditorTab("preview")}
-                  ><Eye aria-hidden="true" />
-                    Preview
-                  </button>
+                  ><Eye aria-hidden="true" />{t("Preview")}</button>
                 </div>
               </div>
 
@@ -420,38 +409,59 @@ export function CreateIssueForm() {
                   maxLength={5000}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  onBlur={validateField}
-                  onInvalid={validateField}
+                  onBlur={(e) => { validateField(e); void checkSimilar(); }}
                   onPaste={(e) => {
                     // Pasted screenshots join the bounty's images; plain-text paste is untouched.
                     const images = Array.from(e.clipboardData.files).filter((file) => file.type.startsWith("image/"));
                     if (images.length) { e.preventDefault(); addImages(images); }
                   }}
-                  placeholder="## Problem&#10;Describe the vulnerability or feature...&#10;&#10;For a bug, include at least one example: calling X with Y should return Z."
+                  placeholder={t("## Problem\nDescribe the vulnerability or feature...\n\nFor a bug, include at least one example: calling X with Y should return Z.")}
                 />
               ) : (
                 <div className="ed-area prose-d" data-testid="description-preview" style={{ color: "var(--ink-2)" }}>
-                  <DescriptionMarkdown>{description || "No description provided yet."}</DescriptionMarkdown>
+                  <DescriptionMarkdown>{description || t("No description provided yet.")}</DescriptionMarkdown>
                 </div>
               )}
 
               <div className="ed-foot">
-                <span>Markdown supported</span>
+                <span>{t("Markdown supported")}</span>
                 <span className="mono">{description.length} / 5000</span>
               </div>
             </div>
-            {fieldErrors["issue-description"] && <span role="alert" className="err">{fieldErrors["issue-description"]}</span>}
+            {fieldErrors["issue-description"] && <span role="alert" className="err">{t(fieldErrors["issue-description"])}</span>}
+          </div>
+          <div aria-live="polite">
+            {similar.length > 0 && <section aria-label={t("Similar bounties")} className="rounded-lg border border-[var(--line)] bg-[var(--sunk)] p-3.5 text-sm">
+              <h3 className="font-semibold">{similar.some((item) => item.verdict === "DUPLICATE") ? t("This may already be posted") : t("Similar bounties")}</h3>
+              <p className="mt-0.5 text-xs text-[var(--ink-2)]">{t("Check these before you publish. You can still post yours.")}</p>
+              <ul className="mt-2 divide-y divide-[var(--line)]">{similar.map((item) => <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                <Link href={`/issues/${item.id}`} target="_blank" className="min-w-0 flex-1 break-words text-[var(--link)] hover:underline">{item.title}<span className="sr-only">{" "}{t("(opens in a new tab)")}</span></Link>
+                <span className={`text-xs font-medium ${item.verdict === "DUPLICATE" ? "text-[var(--warn)]" : "text-[var(--ink-2)]"}`}>{t(VERDICT_LABELS[item.verdict])}</span>
+                <span className="text-xs text-[var(--ink-3)]">{item.mine ? t("Your bounty · ") : ""}{t(STATUS_LABELS[item.status] ?? item.status)}</span>
+              </li>)}</ul>
+            </section>}
           </div>
           <div className="field">
-            <label htmlFor="issue-criteria">Acceptance criteria</label>
-            <textarea id="issue-criteria" className="inp" rows={4} value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="One criterion per line, up to 20" disabled={descriptionHasCriteria} aria-describedby={fieldErrors["issue-criteria"] && !descriptionHasCriteria ? "issue-criteria-error" : "issue-criteria-hint"} />
-            <span id="issue-criteria-hint" className={descriptionHasCriteria && criteria.trim() ? "text-xs text-[var(--warn)]" : "hint"}>{descriptionHasCriteria ? criteria.trim() ? "Your description already has an Acceptance criteria section, so the lines below will not be saved. Remove that section to use this box." : "The description's acceptance criteria are used." : "One per line. Each becomes a checklist item developers must meet."}</span>
-            {!descriptionHasCriteria && fieldErrors["issue-criteria"] && <span id="issue-criteria-error" role="alert" className="err">{fieldErrors["issue-criteria"]}</span>}
+            <label htmlFor="issue-criteria">{t("Acceptance criteria")}</label>
+            <textarea id="issue-criteria" className="inp" rows={4} value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder={t("One criterion per line, up to 20")} disabled={descriptionHasCriteria} aria-describedby={fieldErrors["issue-criteria"] && !descriptionHasCriteria ? "issue-criteria-error" : "issue-criteria-hint"} />
+            <span id="issue-criteria-hint" className={descriptionHasCriteria && criteria.trim() ? "text-xs text-[var(--warn)]" : "hint"}>{descriptionHasCriteria ? criteria.trim() ? t("Your description already has an Acceptance criteria section, so the lines below will not be saved. Remove that section to use this box.") : t("The description's acceptance criteria are used.") : t("One per line. Each becomes a checklist item developers must meet.")}</span>
+            {!descriptionHasCriteria && fieldErrors["issue-criteria"] && <span id="issue-criteria-error" role="alert" className="err">{t(fieldErrors["issue-criteria"])}</span>}
+          </div>
+          <div className="field">
+            <label htmlFor="github-repo">{t("githubRepository")}</label>
+            <Input
+              id="github-repo"
+              className="inp"
+              type="url"
+              value={githubRepo}
+              onChange={(e) => setGithubRepo(e.target.value)}
+              onBlur={(e) => { validateField(e); void checkSimilar(); }}
+              placeholder="https://github.com/org/repository"
+            />
+            {fieldErrors["github-repo"] && <span role="alert" className="err">{t(fieldErrors["github-repo"])}</span>}
           </div>
         <div style={{ marginTop: 12 }}>
-          <label style={{ fontSize: 13 }}>
-            Images (optional, up to {MAX_IMAGES})
-            <input
+          <label style={{ fontSize: 13 }}>{t("Images (optional, up to {max})", { max: MAX_IMAGES })}<input
               type="file"
               accept="image/*"
               multiple
@@ -462,14 +472,14 @@ export function CreateIssueForm() {
               }}
             />
           </label>
-          <p style={{ fontSize: 12, color: "var(--ink-3)", marginTop: 4 }}>Images only, 5 MB each. Paste a screenshot into the box above, or choose files. The first image is the cover in the marketplace.</p>
+          <p style={{ fontSize: 12, color: "var(--ink-3)", marginTop: 4 }}>{t("Images only, 5 MB each. Paste a screenshot into the box above, or choose files. The first image is the cover in the bounty list.")}</p>
           {previews.length > 0 && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
               {previews.map((url, index) => (
                 <div key={url} style={{ position: "relative" }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={url} alt={imageFiles[index]?.name ?? ""} style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }} />
-                  <button type="button" aria-label="Remove image" onClick={() => setImageFiles((current) => current.filter((_, i) => i !== index))} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
+                  <button type="button" aria-label={t("Remove image")} onClick={() => setImageFiles((current) => current.filter((_, i) => i !== index))} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 12, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
                 </div>
               ))}
             </div>
@@ -478,11 +488,7 @@ export function CreateIssueForm() {
 
         </section>
 
-        {/* Section 3: Budget & Deadlines */}
-        <section className="form">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>3 · Budget &amp; Deadlines</h2>
-          </div>
+        <section className="form" hidden={step !== 2}>
 
           <div className="two">
             <div className="field">
@@ -496,14 +502,12 @@ export function CreateIssueForm() {
                 max={BOUNTY_MAX_AMOUNT}
                 step="any"
                 value={amount}
-                onChange={(e) => { setAmount(e.target.value); setBudgetTouched(true); }}
-                onBlur={(e) => { setBudgetTouched(true); validateField(e); }}
-                onInvalid={validateField}
+                onChange={(e) => setAmount(e.target.value)}
+                onBlur={validateField}
               />
               <span className="hint">
-                {t("allowedRange")}: {BOUNTY_MIN_AMOUNT.toLocaleString()}–{BOUNTY_MAX_AMOUNT.toLocaleString()} tokens.
-              </span>
-              {fieldErrors["bounty-amount"] && <span role="alert" className="err">{fieldErrors["bounty-amount"]}</span>}
+                {t("allowedRange")}: {BOUNTY_MIN_AMOUNT.toLocaleString()}–{BOUNTY_MAX_AMOUNT.toLocaleString()} {t("tokens")}.</span>
+              {fieldErrors["bounty-amount"] && <span role="alert" className="err">{t(fieldErrors["bounty-amount"])}</span>}
             </div>
 
             <div className="field">
@@ -513,10 +517,10 @@ export function CreateIssueForm() {
                 className="inp"
                 required
                 value={tokenId}
-                onChange={(e) => { setTokenId(e.target.value); setBudgetTouched(true); }}
+                onChange={(e) => setTokenId(e.target.value)}
                 disabled={loadingTokens || tokens.length === 0}
               >
-                {tokens.length === 0 && <option value="">No supported tokens available</option>}
+                {tokens.length === 0 && <option value="">{t("No supported tokens available")}</option>}
                 {tokens.map((token) => (
                   <option key={token.id} value={token.id}>
                     {token.symbol} · {token.name}
@@ -536,7 +540,7 @@ export function CreateIssueForm() {
                 maxLength={50}
                 value={timeEstimate}
                 onChange={(e) => setTimeEstimate(e.target.value)}
-                placeholder="e.g. 3 days"
+                placeholder={t("e.g. 3 days")}
               />
             </div>
 
@@ -548,36 +552,32 @@ export function CreateIssueForm() {
                 type="date"
                 min={minDeadline}
                 value={deadline}
-                onChange={(e) => { setDeadline(e.target.value); setBudgetTouched(true); }}
+                onChange={(e) => setDeadline(e.target.value)}
                 onBlur={validateField}
-                onInvalid={validateField}
               />
-              {fieldErrors.deadline && <span role="alert" className="err">{fieldErrors.deadline}</span>}
+              {fieldErrors.deadline && <span role="alert" className="err">{t(fieldErrors.deadline)}</span>}
             </div>
           </div>
 
-          <div className="field">
-            <label htmlFor="github-repo">{t("githubRepository")}</label>
-            <Input
-              id="github-repo"
-              className="inp"
-              type="url"
-              value={githubRepo}
-              onChange={(e) => setGithubRepo(e.target.value)}
-              placeholder="https://github.com/org/repository"
-            />
-          </div>
+          {amountRaw !== null && <div className="field">
+            <span className="flab">{t("What you will pay")}</span>
+            <dl className="kv">
+              <dt>{t("Developer receives")}</dt><dd className="mono" data-testid="post-reward">{inTokens(amountRaw)}</dd>
+              <dt>{t("Platform fee ({feePercent})", { feePercent: `${PLATFORM_FEE_BPS / 100}%` })}</dt><dd className="mono" data-testid="post-fee">{inTokens(bpsOf(amountRaw, PLATFORM_FEE_BPS))}</dd>
+              <dt>{t("You deposit")}</dt><dd className="mono" style={{ color: "var(--gold)", fontWeight: 600 }} data-testid="post-total">{inTokens(depositTotal(amountRaw, PLATFORM_FEE_BPS))}</dd>
+            </dl>
+            <span className="hint">{t("You pay nothing now. The deposit is due only after you choose a developer.")}</span>
+          </div>}
         </section>
 
         {/* Action Buttons */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8 }}>
-          <Button asChild variant="outline">
-            <Link href="/marketplace"><ArrowLeft />{t("cancel")}</Link>
-          </Button>
-          <Button type="submit" isLoading={saving} disabled={!tokenId || loadingTokens || Boolean(createdId)}>
-            <Rocket />
-            {t("publishBounty")}
-          </Button>
+          {step > 0
+            ? <Button type="button" variant="outline" onClick={() => goTo(step - 1)}><ArrowLeft />{t("Back")}</Button>
+            : <Button asChild variant="outline"><Link href="/marketplace"><ArrowLeft />{t("cancel")}</Link></Button>}
+          {step < STEPS.length - 1
+            ? <Button type="submit">{t("Continue")}<ArrowRight /></Button>
+            : <Button type="submit" isLoading={saving} disabled={!tokenId || loadingTokens || Boolean(createdId)}><Rocket />{t("publishBounty")}</Button>}
         </div>
       </form>
     </main>

@@ -3,6 +3,16 @@ const SKIP = /(?:^|\/)(?:__tests__|tests?|node_modules|dist|build)\/|\.(?:test|s
 
 export const isSourceCode = (path: string) => CODE.test(path) && !SKIP.test(path);
 
+const CONTRACT = /\.(?:sol|vy|rs|move|cairo)$/i;
+const CATEGORY_SOURCE: Record<string, RegExp> = { SMART_CONTRACT: CONTRACT, AUDIT: CONTRACT, DEVOPS: /(?:^|\/)(?:Dockerfile[^/]*|Makefile|[^/]+\.(?:ya?ml|tf|sh))$/i, DOCUMENTATION: /\.(?:mdx?|rst)$/i };
+const APP_SOURCE = /\.(?:[cm]?[jt]sx?|py|sol|rs|go|rb|php|java|kt|cs|swift|dart|vue|svelte|sql)$/i;
+
+export function categorySource(category: string, paths: string[]) {
+  const files = paths.filter((path) => !SKIP.test(path) && !/\.t\.sol$|(?:^|\/)pnpm-lock\.yaml$/.test(path));
+  const own = files.filter((path) => CATEGORY_SOURCE[category]?.test(path));
+  return own.length ? own : files.filter((path) => APP_SOURCE.test(path));
+}
+
 export function sourceExcerpt(content: string, hints: string[], limit = 20_480) {
   if (content.length <= limit || !hints.length) return content.slice(0, limit);
   const names = mentionedSymbols(hints.join("\n"));
@@ -62,8 +72,7 @@ export function listedFiles(paths: string[], chosen: string[], max = 200): strin
   return [...new Set([...chosen, ...paths.filter((path) => near.has(dir(path))), ...paths])].slice(0, max);
 }
 
-export async function rankFocusFiles(paths: string[], hints: string[], read: (file: string) => Promise<string>, limit = 3, symbols?: Record<string, string[]> | null): Promise<string[]> {
-  const code = paths.filter(isSourceCode);
+export async function rankFocusFiles(paths: string[], hints: string[], read: (file: string) => Promise<string>, limit = 3, symbols?: Record<string, string[]> | null, code = paths.filter(isSourceCode)): Promise<string[]> {
   const text = hints.join("\n");
   const mentioned = code.filter((path) => text.includes(path))
     .concat(code.filter((path) => {
@@ -71,7 +80,7 @@ export async function rankFocusFiles(paths: string[], hints: string[], read: (fi
       return base.length >= 4 && new RegExp(`(^|[^\\w./-])${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w])`).test(text);
     }));
   const named = code.filter((path) => {
-    const stem = path.split("/").at(-1)!.replace(CODE, "");
+    const stem = path.split("/").at(-1)!.replace(/\.[^.]+$/, "");
     return stem.length >= 4 && new RegExp(`\\b${stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text);
   });
   const weight = new Map<string, number>();

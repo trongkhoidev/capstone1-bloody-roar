@@ -9,7 +9,7 @@ const { verifyJWT, prisma, tx } = vi.hoisted(() => {
     notification: { create: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     message: { create: vi.fn(), findFirst: vi.fn().mockResolvedValue(null), findUniqueOrThrow: vi.fn() },
     attachment: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
-    dispute: { findUnique: vi.fn(async (_args?: unknown) => null as { raisedAt: Date } | null) },
+    dispute: { findUnique: vi.fn(async (_args?: unknown) => null as { raisedAt: Date } | null), updateMany: vi.fn() },
   };
   const prisma = {
     ...tx,
@@ -138,6 +138,10 @@ describe("socket message:send after a dispute", () => {
 
     expect(callback.mock.calls[0]).toEqual([]);
     expect(tx.message.create.mock.calls[0]?.[0].data).toMatchObject({ afterDispute: true });
+    expect(tx.dispute.updateMany).toHaveBeenCalledWith({
+      where: { issueId: "issue-1", status: { not: "RESOLVED" }, aiStatus: { in: ["ANALYZING", "COMPLETED"] } },
+      data: { aiStatus: "STALE", aiStartedAt: null, suggestedClientBps: null, aiConfidenceScore: null },
+    });
   });
 
   it("does not mark messages sent before any dispute", async () => {
@@ -147,5 +151,6 @@ describe("socket message:send after a dispute", () => {
     await send({}, vi.fn());
 
     expect(tx.message.create.mock.calls[0]?.[0].data).toMatchObject({ afterDispute: false });
+    expect(tx.dispute.updateMany).not.toHaveBeenCalled();
   });
 });

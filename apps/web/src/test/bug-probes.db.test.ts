@@ -61,6 +61,12 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("polls probes without loading the file
     expect(polled.data).toEqual({ bugProbes: [{ id, status: "QUEUED" }] });
     expect(loaded).toHaveLength(1);
     for (const column of ["fileTree", "skeleton", "symbols", "context"]) expect(loaded[0]).not.toContain(column);
+    const eight = await execute("mutation($i:String!,$c:String!){enqueueBugProbes(issueId:$i,calls:$c){id}}", { user: owner, db }, { i: issue.id, c: JSON.stringify(Array.from({ length: 8 }, (_, n) => ({ ...call, args: [String(n)] }))) });
+    expect(eight.errors).toBeUndefined();
+    const ids = (eight.data!.enqueueBugProbes as { id: string }[]).map((p) => p.id);
+    const all = await execute("query($i:String!,$ids:[String!]!){bugProbes(issueId:$i,ids:$ids){id}}", { user: owner, db }, { i: issue.id, ids });
+    expect(all.errors).toBeUndefined();
+    expect(all.data).toEqual({ bugProbes: ids.map((id) => ({ id })) });
   } finally {
     await prisma.issue.delete({ where: { id: issue.id } });
     await prisma.user.delete({ where: { id: owner.id } });

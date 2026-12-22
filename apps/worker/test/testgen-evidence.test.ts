@@ -15,6 +15,7 @@ test("approval binds source, brief, test and plan while preserving manual and st
   const issue = { brief, briefHash: briefHash(brief), sourceSnapshot: source, testPlan: plan };
   expect(testApprovalEligible({ ...testCase, validation: { ...testCase.validation, plan: { basis: "derived", provenance: "ai_inference" } } }, issue)).toBe(false);
   expect(testApprovalEligible(testCase, issue)).toBe(true);
+  expect(testApprovalEligible({ ...testCase, validation: { ...testCase.validation, plan: { basis: "client", provenance: "client_criteria" } } }, issue)).toBe(true);
   expect(testApprovalEligible(testCase, { ...issue, briefHash: "changed" })).toBe(false);
   expect(testApprovalEligible(testCase, { ...issue, sourceSnapshot: { ...source, sha256: "b".repeat(64) } })).toBe(false);
   expect(testApprovalEligible(testCase, { ...issue, testPlan: { ...plan, plan: { behavior: "Changed" } } })).toBe(false);

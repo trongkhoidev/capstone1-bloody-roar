@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { BugBriefV2, CoveragePlan, PLAN_TARGETS, coverageReport, evaluateDerivation, parseCoveragePlan, reviewPlan, type PlanReview } from "@bloody-roar/shared/testgen";
+import { BugBriefV2, CoveragePlan, PLAN_TARGETS, buildPlanMessages, coverageReport, evaluateDerivation, parseCoveragePlan, reviewPlan, type PlanReview } from "@bloody-roar/shared/testgen";
 import { feeDescription, feeFile, feePlan, feeSeed, searchCandidate, searchDescription, searchFile, searchPlan, searchSeed } from "./testgen-plan-fixtures";
 
 const searchTree = [{ path: searchFile }];
@@ -11,13 +11,140 @@ const searchConfirmations = { "SC-1": "1", "SC-2": "0", "SC-3": "2", "SC-4": "0"
 const reviewConfirmed = (plan: CoveragePlan, brief: BugBriefV2, fileTree: unknown) => review(plan, brief, fileTree, searchConfirmations);
 const status = (result: PlanReview, id: string) => result.decisions.find((item) => item.id === id)!;
 
+test("trusts only literal input and result pairs quoted from the same client criterion", () => {
+  const quote = "Reading 40 câu: 4–5 câu đúng ra 2.5, 6–7 ra 3.0.";
+  const plan = feePlan();
+  const check = (score: string, expected: string, text = quote, derivation?: string, where = "criterion 1") => {
+    plan.candidates = [searchCandidate({
+      id: "SC-1", criterion: 1, target: { file: feeFile, export: "calculateBand", args: [score, "40", '"reading"'] },
+      expected, expectedSource: { type: "rule", quote: text, appliesWhen: "Reading", derivation },
+    })];
+    return reviewPlan({ plan, brief: feeBrief(), framework: "VITEST", fileTree: feeTree, texts: [{ where, text: quote }] }).decisions[0]!;
+  };
+  expect(check("4", "2.5")).toMatchObject({ status: "eligible", provenance: "client_criteria", expected: "2.5" });
+  expect(check("6", "3")).toMatchObject({ status: "eligible", provenance: "client_criteria" });
+  expect(check("4", "2.5", quote, "$1 + 99")).toMatchObject({ status: "needs_confirmation", reason: "DERIVATION_UNBOUND" });
+  expect(check("4", "2.5", quote, "$3")).toMatchObject({ status: "eligible", provenance: "client_criteria" });
+  expect(check("4", "2.5", quote, undefined, "brief.description").status).toBe("needs_confirmation");
+  expect(check("4", "2.5", "4–5 câu đúng ra 2.5").status).toBe("needs_confirmation");
+  expect(check("4", "2.5", quote, undefined, "criterion 2").status).toBe("needs_confirmation");
+  for (const [score, result] of [["2", "2.5"], ["-4", "2.5"], ["4", "2"], ["4", "3"], ["4", "0"]] as const) {
+    expect(check(score, result).status).toBe("needs_confirmation");
+  }
+});
+
+test("uses the lower edge once per quoted range including ranges already covered by seeds", () => {
+  const quote = "Reading 40 câu: 4–5 câu đúng ra 2.5, 6–7 ra 3.0, 8–9 ra 3.5.";
+  const call = (n: number) => ({ file: feeFile, export: "calculateBand", args: [String(n), "40", '"reading"'] });
+  const brief = feeBrief();
+  brief.examples[0] = { ...brief.examples[0]!, call: call(6), actual: "3.5", expected: "3", criterion: 1 };
+  const plan = feePlan();
+  plan.candidates = [5, 4, 7, 8].map((n, i) => searchCandidate({
+    id: `SC-${i + 1}`, criterion: 1, target: call(n), partition: `score ${n}`,
+    expected: n <= 5 ? "2.5" : n === 7 ? "3" : "3.5", expectedSource: { type: "rule", quote },
+  }));
+  const result = reviewPlan({ plan, brief, framework: "VITEST", fileTree: feeTree, texts: [{ where: "criterion 1", text: quote }] });
+  expect(result.selected).toEqual(["SC-2", "SC-4"]);
+  expect(status(result, "SC-1")).toMatchObject({ status: "duplicate", duplicateOf: "SC-2" });
+  expect(status(result, "SC-3")).toMatchObject({ status: "duplicate", duplicateOf: "EX-1" });
+});
+
+test("fits the LexiLearn table and one unchanged guard in eight tests", () => {
+  const texts = [
+    { where: "criterion 1", text: "Reading 40 câu: 4–5 ra 2.5, 6–7 ra 3.0, 8–9 ra 3.5, 10–12 ra 4.0." },
+    { where: "criterion 2", text: "Listening 40 câu: 4–5 ra 2.5, 6–7 ra 3.0, 8–10 ra 3.5, 11–12 ra 4.0." },
+    { where: "criterion 3", text: "Giữ nguyên Reading 30 ra 7.0." },
+  ];
+  const call = (score: number, criterion: number) => ({
+    file: feeFile, export: "calculateBand", args: [String(score), "40", criterion === 2 ? '"listening"' : '"reading"'],
+  });
+  const brief = feeBrief();
+  brief.examples = [
+    { ...brief.examples[0]!, call: call(6, 1), criterion: 1, actual: "3.5", expected: "3" },
+    { ...brief.examples[0]!, id: "EX-2", call: call(4, 2), criterion: 2, actual: "3", expected: "2.5" },
+    { ...brief.examples[0]!, id: "EX-3", call: call(30, 3), criterion: 3, kind: "guard", actual: "7", expected: "7" },
+  ];
+  const plan = searchPlan();
+  const ranges = [[4, 1, "2.5"], [8, 1, "3.5"], [10, 1, "4"], [6, 2, "3"], [8, 2, "3.5"], [11, 2, "4"]] as const;
+  plan.obligations = ranges.map((_, i) => ({ ...plan.obligations[0]!, id: `O-${i + 1}` }));
+  plan.candidates = ranges.map(([score, criterion, expected], i) => searchCandidate({
+    id: `SC-${i + 1}`, obligation: plan.obligations[i]!.id, criterion, target: call(score, criterion), expected,
+    expectedSource: { type: "rule", quote: texts[criterion - 1]!.text },
+  }));
+  const result = reviewPlan({ plan, brief, framework: "VITEST", fileTree: feeTree, texts });
+  expect(result.seeds).toHaveLength(3);
+  expect(result.selected).toEqual(["SC-1", "SC-2", "SC-4", "SC-5", "SC-6"]);
+});
+
+test("limits pending answers to five and promotes deferred cases after a confirmation", () => {
+  const plan = feePlan();
+  const result = review(plan, feeBrief(), feeTree);
+  expect(result.decisions.slice(0, 5).every(item => item.status === "needs_confirmation" && item.reason === "DERIVATION_REQUIRES_REVIEW")).toBe(true);
+  expect(result.decisions.slice(5).every(item => item.status === "deferred" && item.reason === "asked in the next round")).toBe(true);
+  const next = review(plan, feeBrief(), feeTree, { "SC-1": "0", "SC-2": "50" });
+  expect(status(next, "SC-6").reason).toBe("DERIVATION_REQUIRES_REVIEW");
+  expect(status(next, "SC-7").status).toBe("needs_info");
+  expect(status(next, "SC-8").status).toBe("deferred");
+});
+
+test("keeps planner errors in diagnostics for saved plans and enforces the new gap limit on replies", () => {
+  const legacy = feePlan();
+  legacy.gaps = Array.from({ length: 20 }, (_, i) => ({ text: `candidates.${i}.expected: Expected string` }));
+  legacy.gaps[0] = { text: "questions.0.text: String must contain at most 300 character(s)" };
+  const saved = CoveragePlan.parse(legacy);
+  const report = coverageReport(saved, review(saved, feeBrief(), feeTree), {});
+  expect(report.gaps.some(gap => gap.kind === "PLANNER")).toBe(false);
+  expect(report.diagnostics).toContain(legacy.gaps[0]!.text);
+  expect(parseCoveragePlan(JSON.stringify({ ...legacy, gaps: Array(4).fill("Chưa có test") })).plan).toBeNull();
+});
+
+test("does not attach a repaired case's explanation to a different call with the same ID", () => {
+  const plan = feePlan();
+  const row = { id: "SC-1", criterion: 1, kind: "bug", call: 'computeFee(5000, "VIP")', expected: "50", why: "Large fee" };
+  const parsed = parseCoveragePlan(JSON.stringify({ ...plan, cases: [row] }));
+  expect(parsed.plan?.candidates[0]?.why).toBeUndefined();
+  expect(parsed.plan?.cases).toEqual([]);
+});
+
+test("uses compact multilingual plans and limits the client fields while accepting saved plans", () => {
+  const brief = feeBrief();
+  const prompt = buildPlanMessages({ context: "", issue: { title: "Fees", description: brief.description }, brief, framework: "VITEST" })[0]!.content;
+  expect(PLAN_TARGETS).toEqual({ low: [3, 5], medium: [4, 8], high: [8, 15], critical: [12, 25] });
+  expect(prompt).toContain("low 3-5, medium 4-8, high 8-15, critical 12-25");
+  expect(prompt).toContain("For a lookup table or ranges, test each changed range once at its lower edge");
+  expect(prompt).toContain("Write all generated prose in English");
+  expect(prompt).toContain("questions[].text: at most 300 characters");
+  expect(prompt).not.toMatch(/try to find at least|just below, at/i);
+  const legacy = feePlan();
+  expect(CoveragePlan.safeParse(legacy).success).toBe(true);
+  const call = 'computeFee(49, "VIP")';
+  const row = { call, proposed: "0" };
+  const question = { id: "Q-1", text: "Phí đúng chưa?", rows: [row] };
+  const item = { id: "SC-1", criterion: 1, kind: "bug", call, expected: "0", why: "Phí VIP" };
+  const plan = { ...legacy, clientSummary: "Phí là 2.5. Có 2 test.", cases: [item], questions: [question], gaps: ["Chưa rõ phí."] };
+  expect(CoveragePlan.safeParse(plan).success).toBe(true);
+  for (const change of [
+    { clientSummary: "Một. Hai! Ba?" }, { cases: [{ ...item, why: "x".repeat(101) }] },
+    { questions: Array(4).fill(question) }, { questions: [{ ...question, rows: Array(7).fill(row) }] },
+    { gaps: Array(4).fill("Thiếu quy tắc") },
+  ]) expect(CoveragePlan.safeParse({ ...plan, ...change }).success).toBe(false);
+  const { id, obligation, target, expected, expectedSource, kind } = legacy.candidates[0]!;
+  const compact = { id, obligation, target, expected, expectedSource, kind, technique: "boundary", why: item.why, boundary: { quote: "at least 49", threshold: "49", comparison: "gte" } };
+  expect(parseCoveragePlan(JSON.stringify({ ...plan, candidates: [compact] })).errors).toEqual([]);
+});
+
 test("keeps valid coverage candidates and reports an exact schema path instead of discarding the plan", () => {
   const valid = feePlan();
   const candidates = valid.candidates.map((candidate, i) => i === 0 ? { ...candidate, expected: 30 } : candidate);
   const parsed = parseCoveragePlan(JSON.stringify({ ...valid, candidates }));
   expect(parsed.plan?.candidates).toEqual(valid.candidates.slice(1));
   expect(parsed.errors.join("\n")).toContain("candidates.0.expected: Expected string, received number");
-  expect(parsed.plan?.gaps).toContainEqual(expect.objectContaining({ text: expect.stringContaining("candidates.0.expected") }));
+  expect(parsed.plan?.gaps).toEqual(valid.gaps);
+  const plan = parsed.plan!;
+  plan.repairDiagnostics = ["OUTPUT_TRUNCATED"];
+  const report = coverageReport(plan, review(plan, feeBrief(), feeTree), {});
+  expect(report.gaps.map(gap => gap.text).join(" ")).not.toMatch(/candidates\.|OUTPUT_TRUNCATED|not supplied/);
+  expect(report.diagnostics).toEqual(expect.arrayContaining([expect.stringContaining("candidates.0.expected"), "OUTPUT_TRUNCATED", expect.stringContaining("not supplied")]));
   expect(parseCoveragePlan(JSON.stringify(valid), "length").plan).toBeNull();
 });
 
@@ -52,7 +179,9 @@ test("evaluates a derivation on the candidate's own arguments and refuses anythi
 });
 
 test("keeps each valid case, filters the duplicate partition and the unsupported technique, and asks about the open question", () => {
-  const result = reviewConfirmed(searchPlan(), searchBrief(), searchTree);
+  const plan = searchPlan();
+  plan.impact.level = "high";
+  const result = reviewConfirmed(plan, searchBrief(), searchTree);
   expect(status(result, "SC-9")).toMatchObject({ status: "duplicate", reason: "SAME_PARTITION", duplicateOf: "SC-1" });
   expect(status(result, "SC-11")).toMatchObject({ status: "unsupported", reason: "UNSUPPORTED_TECHNIQUE" });
   expect(status(result, "SC-12")).toMatchObject({ status: "needs_info", question: "What should firstIndex return when the array is not sorted?" });
@@ -62,12 +191,13 @@ test("keeps each valid case, filters the duplicate partition and the unsupported
   expect(result.selected).toHaveLength(kept.length);
   expect(status(result, "SC-1")).toMatchObject({ basis: "client" });
   expect(result.gaps.map((gap) => gap.kind)).toContain("UNSUPPORTED_TECHNIQUE");
-  expect(result.severity).toBe("medium");
-  expect(result.range).toEqual(PLAN_TARGETS.medium);
+  expect(result.severity).toBe("high");
+  expect(result.range).toEqual(PLAN_TARGETS.high);
 });
 
 test("a candidate that only changes the numbers inside one partition is dropped, one that guards another wrong handling is kept", () => {
   const plan = searchPlan();
+  plan.impact.level = "high";
   plan.candidates.push(searchCandidate({ id: "SC-13", target: { file: searchFile, export: "firstIndex", args: ["[9,9,9,10]", "9"] }, partition: "duplicates in the middle", hypothesis: "returns the last duplicate", expected: "0", expectedSource: { type: "rule", quote: "returns the index of the first occurrence of the value", appliesWhen: "ascending array", derivation: "indexOf($1, $2)" } }));
   const result = reviewConfirmed(plan, searchBrief(), searchTree);
   expect(status(result, "SC-13")).toMatchObject({ status: "eligible" });
@@ -113,34 +243,34 @@ test("two derived cases that disagree about the same condition are both held as 
 
 test("a spec gap stays needs_info even though the baseline is stable, and a client confirmation makes the concrete expected eligible", () => {
   const plan = feePlan();
-  let result = review(plan, feeBrief(), feeTree);
+  let result = review(plan, feeBrief(), feeTree, { "SC-1": "0", "SC-2": "50", "SC-3": "2500" });
   expect(status(result, "SC-7")).toMatchObject({ status: "needs_info", question: expect.stringContaining("zero amount") });
   expect(status(result, "SC-8")).toMatchObject({ status: "needs_confirmation", reason: "NO_DERIVATION", proposed: "50" });
   expect(result.selected).not.toContain("SC-7");
   expect(result.selected).not.toContain("SC-8");
-  expect(["SC-1", "SC-2", "SC-3", "SC-4", "SC-5", "SC-6"].every((id) => status(result, id).reason === "DERIVATION_REQUIRES_REVIEW")).toBe(true);
+  expect(["SC-4", "SC-5", "SC-6"].every((id) => status(result, id).reason === "DERIVATION_REQUIRES_REVIEW")).toBe(true);
   result = review(plan, feeBrief(), feeTree, { "SC-8": "50", "SC-7": "0" });
   expect(status(result, "SC-8")).toMatchObject({ status: "eligible", basis: "client" });
   expect(status(result, "SC-7")).toMatchObject({ status: "eligible", basis: "client", expected: "0" });
 });
 
-test("a narrow issue returns fewer than five cases with the reason, and the cap never pads or exceeds the target", () => {
+test("a narrow issue reports only the shortfall counts, and the cap never pads or exceeds the target", () => {
   const narrow = searchPlan();
   narrow.candidates = narrow.candidates.filter((item) => ["SC-1", "SC-3", "SC-5"].includes(item.id));
   narrow.gaps = [{ text: "Only three behaviours are grounded in the brief" }];
   narrow.candidates = narrow.candidates.filter((item) => item.id !== "SC-1");
-  narrow.impact.level = "low";
+  narrow.impact.level = "medium";
   const single = BugBriefV2.parse({ ...searchBrief(), examples: [searchSeed("EX-1", "p1", "2")] });
   const result = reviewConfirmed(narrow, single, searchTree);
   expect(result.selected).toEqual(["SC-3", "SC-5"]);
-  expect(result.shortfall).toMatchObject({ min: 5, found: 3, reasons: ["Only three behaviours are grounded in the brief"] });
+  expect(result.shortfall).toEqual({ min: 4, found: 3 });
   expect(result.gaps.some((gap) => gap.kind === "UNCOVERED_OBLIGATION")).toBe(true);
 
   const wide = searchPlan();
   wide.impact.level = "low";
   const capped = reviewConfirmed(wide, searchBrief(), searchTree);
-  expect(capped.range).toEqual([5, 8]);
-  expect(capped.selected.length + 2).toBeLessThanOrEqual(8);
+  expect(capped.range).toEqual([3, 5]);
+  expect(capped.selected.length + 2).toBe(5);
   expect(capped.decisions.filter((item) => item.reason === "OVER_TARGET").length).toBeGreaterThan(0);
   expect(capped.selected).toContain("SC-1");
 });
@@ -151,6 +281,18 @@ test("selection covers every high-priority obligation before filling a second ca
   const result = reviewConfirmed(plan, searchBrief(), searchTree);
   const covered = new Set(plan.candidates.filter((item) => result.selected.includes(item.id)).map((item) => item.obligation));
   expect(["O-1", "O-2", "O-3"].every((id) => covered.has(id))).toBe(true);
+});
+
+test("reserves a guard when all examples and the first proposals are bug cases", () => {
+  const plan = searchPlan();
+  plan.impact.level = "low";
+  plan.candidates = plan.candidates.filter(item => ["SC-1", "SC-3", "SC-5", "SC-8", "SC-10"].includes(item.id));
+  for (const item of plan.candidates) item.kind = item.id === "SC-10" ? "guard" : "bug";
+  const brief = searchBrief();
+  brief.examples = brief.examples.slice(0, 1);
+  const result = reviewConfirmed(plan, brief, searchTree);
+  expect(result.selected).toHaveLength(4);
+  expect(result.selected).toContain("SC-10");
 });
 
 test("reports obligations with no verified case and keeps candidates, runs and verified cases apart", () => {
@@ -193,6 +335,7 @@ test("a formula for a function with no confirmed example has no anchor and waits
 
 test("a reworded hypothesis of the same wrong behaviour is a duplicate, the same expected for another wrong behaviour is kept", () => {
   const plan = searchPlan();
+  plan.impact.level = "high";
   plan.faults = [{ id: "F-1", text: "returns a middle duplicate instead of the first" }, { id: "F-2", text: "returns the last duplicate" }];
   const first = plan.candidates.find((item) => item.id === "SC-1")!, twin = plan.candidates.find((item) => item.id === "SC-9")!;
   first.fault = "F-1";
@@ -301,7 +444,7 @@ test("all sixty rejections remain visible when the prose gap budget is full", ()
   expect(parsed.plan?.rejectedCandidates).toHaveLength(60);
   expect(parsed.plan?.rejectedCandidates?.at(-1)).toMatchObject({ id: "SC-60", reason: expect.stringContaining("expected") });
   const result = review(parsed.plan!, searchBrief(), searchTree);
-  expect(result.gaps.some(item => item.text.includes("SC-60"))).toBe(true);
+  expect(coverageReport(parsed.plan!, result, {}).diagnostics.some(item => item.includes("SC-60"))).toBe(true);
 });
 
 test("only an explicit client executable contract bound to the target validates a rule beyond its seeds", () => {

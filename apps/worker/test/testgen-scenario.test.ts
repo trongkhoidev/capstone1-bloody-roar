@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { preparePythonProbe } from "@bloody-roar/shared/testgen";
 import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
@@ -41,6 +42,51 @@ test("accepts a scenario built only from imported names and refuses one that rea
   expect(refused({ imports: [sla[0]!, { file: "python:os", names: ["system"] }], body: "return 1" }, "PYTEST")).toThrow("IMPORT_PATH");
   expect(refused({ imports: [{ file: "python:datetime", names: ["datetime"] }], body: "return 1" }, "PYTEST")).toThrow();
   expect(refused({ imports: [replay.imports[0]!, { file: "python:datetime", names: ["datetime"] }] })).toThrow("IMPORT_PATH");
+});
+
+test("prepares a recording model with an omitted helper import and an absent optional keyword", () => {
+  const file = "app/transcribe.py";
+  const input = {
+    title: "Record decode settings", imports: [{ file, names: ["decode"] }],
+    body: `class Recorder:
+    calls = []
+    def transcribe(self, audio, **kwargs):
+        self.calls.append(kwargs)
+        return [], SimpleNamespace(duration=1.0)
+model = Recorder()
+await decode(model)
+return model.calls[0]['max_new_tokens']`,
+  };
+  const probe = preparePythonProbe(input);
+  expect(probe.body).toContain("return model.calls[0].get('max_new_tokens')");
+  expect(preparePythonProbe(probe)).toEqual(probe);
+  expect(callHarness(probe, "PYTEST", [{ path: file }]).imports).toContain(".SimpleNamespace");
+  const explicit = { ...input, body: "from types import SimpleNamespace\n" + input.body };
+  expect(canonicalScenario(explicit, "PYTEST", [{ path: file }]).imports).toEqual(probe.imports);
+  expect(() => canonicalScenario({ ...input, body: "from types import CodeType\nreturn CodeType()" }, "PYTEST", [{ path: file }])).toThrow("SCENARIO_BODY");
+  const other = { ...input, body: "return model.calls[0]['required']" };
+  expect(preparePythonProbe(other)).toEqual(other);
+});
+
+test("builds an in-memory PCM probe for an injected transcription model", () => {
+  const file = "app/integrations/stt/local.py";
+  const scenario = {
+    title: "One second PCM decode budget",
+    imports: [{ file, names: ["LocalWhisperService"] }],
+    body: `import struct
+class Recorder:
+    duration = 1
+    def transcribe(self, stream, **kwargs):
+        self.options = kwargs
+        return [], self
+model = Recorder()
+pcm = bytes(16000)
+header = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(pcm), b"WAVE", b"fmt ", 16, 1, 1, 8000, 16000, 2, 16, b"data", len(pcm))
+await LocalWhisperService(model=model).transcribe(header + pcm)
+return model.options.get("max_new_tokens")`,
+  };
+  const probe = canonicalScenario(scenario, "PYTEST", [{ path: file }]);
+  expect(callHarness(probe, "PYTEST", [{ path: file }]).imports).toContain('importlib.import_module("struct")');
 });
 
 test("moves the standard-library imports of a Python scenario body into imports and still refuses other modules", () => {

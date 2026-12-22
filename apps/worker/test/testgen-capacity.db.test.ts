@@ -7,13 +7,14 @@ import { coverageFixture, plannerAI } from "./testgen-fixture";
 
 const enabled = Boolean(process.env.TEST_DATABASE_URL && process.env.DOCKER_TESTS);
 
-for (const total of [5, 20, 50]) {
-  test.skipIf(!enabled)(`runner capacity: ${total} distinct cases through batches, probes and the confirmation run (capacity only, not planner quality)`, async () => {
+for (const proposed of [5, 20, 50]) {
+  const total = Math.min(25, proposed);
+  test.skipIf(!enabled)(`runner capacity: ${total} of ${proposed} distinct cases through batches, probes and the confirmation run (capacity only, not planner quality)`, async () => {
     const fixture = await coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription + "\nReviewed oracle src/band.ts#band: floor($1 / 7) * 7", seeds: [bandSeed] });
     try {
       const run = await fixture.queue();
       const started = Date.now();
-      await runTestGeneration(fixture.ctx, plannerAI(capacityPlan(total - 1, total === 5 ? "low" : "critical")).complete);
+      await runTestGeneration(fixture.ctx, plannerAI(capacityPlan(proposed - 1, total === 5 ? "low" : "critical")).complete);
       const seconds = Math.round((Date.now() - started) / 1000);
       const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: run.id } });
       const cases = await prisma.testCase.findMany({ where: { issueId: fixture.issue.id } });

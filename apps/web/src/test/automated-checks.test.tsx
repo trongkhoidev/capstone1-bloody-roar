@@ -43,7 +43,7 @@ const generate = async (text = "fee(100) should return 2.5") => {
   return examples();
 };
 
-beforeEach(() => { request.mockReset(); window.localStorage.clear(); });
+beforeEach(() => { request.mockReset(); window.localStorage.clear(); window.sessionStorage.clear(); });
 afterEach(() => { vi.restoreAllMocks(); });
 
 it("starts from the bounty description, lists what AI reads and has one primary action", async () => {
@@ -115,7 +115,7 @@ it("reviews generated tests with one approve action, then shows the done state",
   mock({ run: { id: "r", status: "DONE", stage: null, repairAttempt: null, error: null, examples: "[]", needsInfo: "[]" }, cases: [testCase], stored: brief });
   const approve = await screen.findByRole("button", { name: "Approve 1 test" });
   expect(primaries()).toEqual([approve]);
-  expect(screen.getByText("fee(100)")).toBeVisible();
+  expect(screen.queryByText("fee(100)")).toBeNull();
   expect(screen.getByText("Now: 2")).toBeVisible();
   expect(screen.getByText("Expected: 2.5")).toBeVisible();
   expect(screen.getByText("Reproduces the bug")).toBeVisible();
@@ -183,7 +183,7 @@ it("ignores a checked value once the owner has changed the answer", async () => 
   fireEvent.change(input, { target: { value: "three" } });
   await act(async () => { resolve({ normalizeExpected: "2" }); });
   expect(write(dialog)).toBeDisabled();
-  expect(within(dialog).getByText("Checking the value for fee(100).")).toBeVisible();
+  expect(within(dialog).getByRole("button", { name: "Check value" })).toBeEnabled();
 });
 
 it("rebuilds the brief from the kept examples and the re-measured one in recovery", async () => {
@@ -335,6 +335,29 @@ it("runs a scenario, lets AI fix it once when it fails, and shows the scenario i
   expect(JSON.parse(confirm.examples)).toEqual([{ id: "EX-1", kind: "bug", call: fixed, probeId: "s-ok", expected: "2.5", criterion: 2 }]);
 });
 
+it("retries failed measurements from a saved list and keeps the selected case", async () => {
+  let retry = false;
+  const enqueue = vi.fn((vars: Record<string, unknown>) => ({
+    enqueueBugProbes: (JSON.parse(String(vars.calls)) as typeof call[]).map(target => {
+      const failed = target.args[0] === "100" && !retry;
+      return { id: target.args[0], call: JSON.stringify(target), status: failed ? "FAILED" : "DONE", actual: failed ? null : "0", error: failed ? "EXCEPTION: measurement" : null };
+    }),
+  }));
+  mock({ override: { EnqueueBugProbes: enqueue } });
+  const dialog = await generate();
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: "fee(0)" }));
+  cleanupPanel();
+  retry = true;
+  mock({ override: { EnqueueBugProbes: enqueue } });
+  fireEvent.click(await screen.findByRole("button", { name: "Retry failed checks" }));
+  expect(await screen.findByRole("checkbox", { name: "fee(100)" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "fee(0)" })).toBeChecked();
+  expect(write()).toBeEnabled();
+  expect(screen.queryByText(/We could not run some checks/)).toBeNull();
+  expect(JSON.parse(String(enqueue.mock.lastCall?.[0].calls))).toEqual([call]);
+  expect(analyses()).toHaveLength(1);
+});
+
 it("stops after one automatic fix and lists why each scenario failed", async () => {
   mock({ override: {
     AnalyzeBugForTests: () => ({ analyzeBugForTests: JSON.stringify({ session: "s1", calls: [scenario], files: ["src/fee.ts"], images: { count: 0, status: "NONE" } }) }),
@@ -385,6 +408,7 @@ it("lists why the server rejected every check, in its own words", async () => {
   expect(await screen.findByRole("heading", { name: "AI's checks did not follow the rules for your code" })).toBeVisible();
   expect(screen.getByText("fee(2027-02-01)")).toBeVisible();
   expect(screen.getByText(error)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Generate tests" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Let AI write the tests" })).toBeVisible();
 });
 
@@ -436,7 +460,7 @@ it("shows which acceptance criteria have a test and adds tests for one that has 
   const table = await screen.findByRole("region", { name: "Acceptance criteria" });
   const rows = within(table).getAllByRole("listitem");
   expect(within(rows[0]!).getByLabelText("Mapped test, behavior review pending")).toBeInTheDocument();
-  expect(within(rows[0]!).getByText("EX-1")).toBeVisible();
+  expect(within(rows[0]!).getByText("1 test")).toBeVisible();
   expect(within(rows[1]!).getByLabelText("No test yet")).toBeInTheDocument();
   fireEvent.click(within(rows[1]!).getByRole("button", { name: "Add tests" }));
   expect(await screen.findByText(/Adding tests for requirement 2/)).toBeVisible();
@@ -533,6 +557,18 @@ it("requires a return contract when measured and expected types differ", async (
   await waitFor(() => expect(request.mock.calls.some(([q]) => q.includes("ConfirmBugBriefV2"))).toBe(true));
   const variables = request.mock.calls.find(([q]) => q.includes("ConfirmBugBriefV2"))![1];
   expect(JSON.parse(variables.examples)[0].oracleConfirmation).toEqual({ actual: "2", expected: '\"2.5\"', contract: "The public API must return decimal text." });
+});
+
+it("lets a draft with a stale offline provider warning generate tests without editing the brief", async () => {
+  const expected = "LocalWhisperService should send 32 tokens.";
+  const failures = [{ label: "Missing capability: http_provider", error: "No external setup is needed for an offline injected model; the probes run locally." }];
+  window.localStorage.setItem("br:testgen:i", JSON.stringify({ expected, answers: [], outcome: { reason: "NEEDS_SETUP", failures, tried: JSON.stringify([expected, []]), files: [] } }));
+  mock();
+  await waitFor(() => expect(screen.getByLabelText("What should happen instead?")).toHaveValue(expected));
+  expect(screen.queryByText(/Missing capability/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
+  fireEvent.click(write(await examples()));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("StartTestGeneration"), { issueId: "i" }));
 });
 
 it("shows missing capability setup and the required local recovery action", async () => {
@@ -632,6 +668,96 @@ it("checks an edited value on blur and shows the error under its row", async () 
   expect(normalize).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("listitem").contains(message)).toBe(true);
   expect(input).toHaveAttribute("aria-describedby", message.id);
+  expect(screen.queryByText(/Checking the value/)).toBeNull();
+  normalize.mockResolvedValue("2.5");
+  fireEvent.click(screen.getByRole("button", { name: "Check value" }));
+  await waitFor(() => expect(write()).toBeEnabled());
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("writes all five restored WAV checks using the linked criteria for numeric type changes", () => {
+  const criteria = [
+    "PCM WAV 1 giây gửi max_new_tokens=32; clip 4 giây gửi 48.",
+    "Clip từ 30 giây trở lên hoặc dữ liệu không đọc được header WAV giữ max_new_tokens=None.",
+    "Mọi lượt decode bắt đầu từ byte 0, temperature=0.0, word_timestamps và vad_filter vẫn bật.",
+  ];
+  const fields = ["stream_position", "temperature", "word_timestamps", "vad_filter"];
+  const questions = [1, 1, 2, 2, 3].map((criterion, i) => row({
+    framework: "PYTEST", criterion, fields: i === 4 ? fields : undefined,
+    probe: { id: String(i), actual: i === 4 ? "[-1, None, True, True]" : "None" },
+  }));
+  const picks = ["32", "48", null, null, "[0, 0.0, True, True]"].map(literal => ({
+    pick: literal ? "other" : "keep", literal, text: literal ?? "None", confirmed: true,
+  }));
+  const submit = vi.fn();
+  table(questions, { criteria, onSubmit: submit, initial: { picks, image: null, editing: { 4: true } } });
+  expect(write()).toBeEnabled();
+  expect(screen.getByText(/temperature=0\.0, word_timestamps=True/)).toBeVisible();
+  fireEvent.click(write());
+  expect(submit.mock.lastCall?.[0].map((answer: { contract?: string }) => answer.contract))
+    .toEqual([criteria[0], criteria[0], undefined, undefined, criteria[2]]);
+  fireEvent.change(screen.getByLabelText("Right result for fee(100)"), { target: { value: "[0, 0.5, True, True]" } });
+  expect(write()).toBeDisabled();
+});
+
+it("uses the linked criterion for a typed Python result and rechecks it after edits", () => {
+  const submit = vi.fn();
+  const criterion = "PCM WAV 1 giây gửi max_new_tokens=32; clip 4 giây gửi 48.";
+  table([row({ framework: "PYTEST", criterion: 1, probe: { id: "p", actual: "None" } })], { criteria: [criterion], onSubmit: submit });
+  fireEvent.click(screen.getByRole("button", { name: "Edit fee(100)" }));
+  const input = screen.getByLabelText("Right result for fee(100)");
+  for (const value of ["32", "48"]) {
+    fireEvent.change(input, { target: { value } });
+    expect(screen.queryByLabelText("Return contract for fee(100)")).toBeNull();
+    expect(write()).toBeEnabled();
+    fireEvent.click(write());
+    expect(submit.mock.lastCall?.[0][0]).toMatchObject({ literal: value, contract: criterion });
+  }
+  fireEvent.change(input, { target: { value: "3" } });
+  expect(write()).toBeDisabled();
+  expect(screen.getByLabelText("Return contract for fee(100)")).toBeVisible();
+});
+
+it("accepts mixed Python and JSON booleans without changing strings or counting an unchanged dict as a bug", () => {
+  const submit = vi.fn();
+  const actual = "{'true': 'null', 'temperature': None, 'vad_filter': True}";
+  table([row({ framework: "PYTEST", probe: { id: "p", actual } })], { onSubmit: submit });
+  fireEvent.click(screen.getByRole("button", { name: "Edit fee(100)" }));
+  const input = screen.getByLabelText("Right result for fee(100)");
+  fireEvent.change(input, { target: { value: actual.replace("True", "true") } });
+  expect(write()).toBeDisabled();
+  fireEvent.change(input, { target: { value: actual.replace("True", "true").replace("None", "0.0") } });
+  fireEvent.change(screen.getByLabelText("Return contract for fee(100)"), { target: { value: "Temperature must be 0.0" } });
+  fireEvent.click(write());
+  expect(submit.mock.calls[0]![0][0]).toMatchObject({ pick: "other", literal: actual.replace("None", "0.0") });
+});
+
+it("restores selected checks after navigating back and clears them on start over", async () => {
+  mock({ run: { id: "old", status: "CANCELLED" } });
+  const dialog = await generate();
+  expect(screen.queryByText("Test generation cancelled.")).toBeNull();
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: "fee(0)" }));
+  cleanupPanel();
+  mock({ run: { id: "old", status: "CANCELLED" } });
+  expect(write(await examples())).toHaveTextContent("write 2 tests");
+  expect(analyses()).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+  cleanupPanel();
+  mock({ run: { id: "old", status: "CANCELLED" } });
+  expect(await screen.findByRole("button", { name: "Generate tests" })).toBeEnabled();
+});
+
+it("resumes regeneration from review and lets the owner return to the existing tests", async () => {
+  const saved = { cases: [testCase], stored: brief, run: { id: "r", status: "DONE", examples: "[]", needsInfo: "[]" } };
+  mock(saved);
+  fireEvent.click(await screen.findByRole("button", { name: "Regenerate tests" }));
+  await generate();
+  cleanupPanel();
+  mock(saved);
+  fireEvent.click(within(await examples()).getByRole("button", { name: "Start over" }));
+  fireEvent.click(screen.getByRole("button", { name: "Back to tests" }));
+  expect(screen.getByRole("button", { name: "Approve 1 test" })).toBeEnabled();
+  expect(analyses()).toHaveLength(1);
 });
 
 it("refuses a list where every kept result is the current one", () => {
@@ -665,9 +791,46 @@ it("reads the bounty and runs the code by itself once per source snapshot", asyn
   await examples();
   expect(analyses()).toHaveLength(1);
   expect(analyses()[0]).toMatchObject({ expectedResult: issue.description });
+  fireEvent.click(screen.getByRole("button", { name: "Start over" }));
   view.unmount();
   window.localStorage.removeItem("br:testgen:i");
   render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={ready} issue={issue} />);
   await screen.findByRole("button", { name: "Generate tests" });
   expect(analyses()).toHaveLength(1);
+});
+
+it("resumes measuring after a reload mid-run without asking AI to read the bounty again", async () => {
+  window.localStorage.setItem("br:testgen:i", JSON.stringify({ expected: "fee(100) should return 2.5", answers: [], session: "s1", analysis: { session: "s1", calls: [{ ...call, expected: "2.5", quote: "should return 2.5" }, zero], images: { count: 1, status: "READ" } } }));
+  mock();
+  await examples();
+  expect(request.mock.calls.some(([query]) => String(query).includes("EnqueueBugProbes"))).toBe(true);
+  expect(request.mock.calls.some(([query]) => String(query).includes("AnalyzeBugForTests"))).toBe(false);
+});
+
+it("never starts AI while the owner types into an empty expected result", async () => {
+  mock();
+  cleanup();
+  render(<TestCasePanel issueId="auto" owner issueStatus="OPEN" category="BUG_FIX" source={{ ...source, id: "s1" }} issue={{ description: "", imageCount: 0, skills: [] }} />);
+  const box = await screen.findByLabelText("What should happen instead?");
+  for (const text of ["a", "ab", "abc"]) fireEvent.change(box, { target: { value: text } });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.getByLabelText("What should happen instead?")).toBe(box);
+  expect(box).toHaveValue("abc");
+  expect(box.closest("details")).toHaveAttribute("open");
+  expect(request.mock.calls.some(([query]) => String(query).includes("AnalyzeBugForTests"))).toBe(false);
+});
+
+it("starts AI once on open when the bounty already describes the result", async () => {
+  mock();
+  cleanup();
+  render(<TestCasePanel issueId="auto2" owner issueStatus="OPEN" category="BUG_FIX" source={{ ...source, id: "s1" }} issue={issue} />);
+  await examples();
+  expect(request.mock.calls.filter(([query]) => String(query).includes("AnalyzeBugForTests"))).toHaveLength(1);
+});
+
+it("finishes the opening AI run under StrictMode's mount, unmount and mount", async () => {
+  mock();
+  cleanup();
+  render(<React.StrictMode><TestCasePanel issueId="auto3" owner issueStatus="OPEN" category="BUG_FIX" source={{ ...source, id: "s1" }} issue={issue} /></React.StrictMode>);
+  await examples();
 });

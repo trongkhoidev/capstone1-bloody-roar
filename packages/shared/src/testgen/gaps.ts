@@ -1,5 +1,9 @@
 import type { BugBrief } from "./brief";
 
+export function isPlanDiagnostic(text: string) {
+  return /^(?:SC-\d+: |Unidentified candidate: )?(?:candidates\.|OUTPUT_|Repair[: ]|REPAIR_|INVALID_JSON:|(?:questions|cases|gaps|obligations|faults|impact|behavior|clientSummary|notRead)(?:\.[\w]+)*:)/.test(text.trim());
+}
+
 export function briefGaps(draft: BugBrief, filePaths: string[]): string[] {
   const gaps: string[] = [];
   if (draft.actual.trim().length < 20) gaps.push("Describe the current behavior in at least 20 characters.");

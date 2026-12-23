@@ -153,7 +153,7 @@ Luồng chính ở mục 7 không cần phần này.
   OPENAI_API_KEY trong .env. Không có khóa thì tự nhập tiêu chí bằng tay.
 - Phân tích tranh chấp bằng AI: máy chạy worker cần cài và đăng nhập sẵn CLI
   claude và codex. Quản trị viên vẫn phân xử được khi không có AI.
-- Đăng nhập Google: điền THIRDWEB_CLIENT_ID và NEXT_PUBLIC_THIRDWEB_CLIENT_ID.
+- Đăng nhập Google: điền THIRDWEB_CLIENT_ID trong .env rồi mở lại web.
 - Chạy test tự động trên bài nộp: cần Docker. Chạy
   "sh apps/worker/runner/build-images.sh", đặt TEST_RUNNER_ENABLED="true"
   trong .env rồi mở lại worker.

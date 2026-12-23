@@ -42,7 +42,7 @@ const LAG_WARN_SECONDS = 300;
 export function AdminView() {
   const user = useAuthStore((state) => state.user);
   const authStatus = useAuthStore((state) => state.status);
-  const { t, theme } = useUiPreferences();
+  const { t, theme, locale } = useUiPreferences();
   const params = useSearchParams();
   const tab: Tab = TABS.find((value) => value === params.get("tab")) ?? "overview";
   const openId = params.get("dispute");
@@ -192,7 +192,7 @@ export function AdminView() {
             <tbody>{active.slice(0, 5).map((dispute) => {
               const phase = phaseBadge(dispute);
               return <tr key={dispute.id}>
-                <td className="max-w-[260px]"><Link href={`/admin?tab=disputes&dispute=${dispute.id}`} className="line-clamp-2 font-medium text-[var(--ink)] hover:underline">{dispute.reason}</Link><span className={`badge ${phase.cls} mt-1`}>{phase.label}</span></td>
+                <td className="max-w-[260px]"><Link href={`/admin?tab=disputes&dispute=${dispute.id}`} className="line-clamp-2 font-medium text-[var(--ink)] hover:underline">{dispute.reason}</Link><span className={`badge ${phase.cls} mt-1`}>{t(phase.label)}</span></td>
                 <td><DeadlineCell dispute={dispute} /></td>
               </tr>;
             })}</tbody>
@@ -236,7 +236,7 @@ export function AdminView() {
       <div className="panel tscroll">{loading ? <RowsSkeleton /> : <table className="t">
         <thead><tr><th>{t("Bounty")}</th><th>{t("Status")}</th><th>{t("Visibility")}</th><th className="r">{t("Action")}</th></tr></thead>
         <tbody>{issues.map((issue) => <tr key={issue.id}>
-          <td><Link href={`/issues/${issue.id}`} className="font-medium text-[var(--ink)] hover:underline">{issue.title}</Link><p className="hint">{formatDate(issue.createdAt)}</p></td>
+          <td><Link href={`/issues/${issue.id}`} className="font-medium text-[var(--ink)] hover:underline">{issue.title}</Link><p className="hint">{formatDate(issue.createdAt, locale)}</p></td>
           <td><span className="badge b-mut">{issue.status.replaceAll("_", " ").toLowerCase()}</span></td>
           <td>{issue.hidden ? <span className="badge b-prog">{t("Hidden")}</span> : <span className="hint">{t("Visible")}</span>}</td>
           <td className="r"><div className="flex justify-end gap-2">{issue.hidden
@@ -253,10 +253,10 @@ export function AdminView() {
         <thead><tr><th>{t("File")}</th><th>{t("Reason")}</th><th>{t("Bounty")}</th><th>{t("Reporter")}</th><th>{t("Reported")}</th></tr></thead>
         <tbody>{reports.map((report) => <tr key={report.id}>
           <td><p className="break-all font-medium text-[var(--ink)]">{report.fileName ?? t("reportFile")}</p><p className="mono hint">{report.fileMime ?? "—"} · {report.fileSize != null ? `${report.fileSize.toLocaleString()} ${t("bytes")}` : "—"}</p></td>
-          <td><span className="badge b-bad">{report.reason}</span> <span className="hint">{report.status}</span></td>
+          <td><span className="badge b-bad">{t(report.reason)}</span> <span className="hint">{t(report.status)}</span></td>
           <td>{report.issueId ? <Link href={`/issues/${report.issueId}`} className="text-[var(--link)]">{report.issueTitle || t("reportTask")}</Link> : <span className="hint">—</span>}</td>
           <td className="text-xs">{report.reporterName || t("reportMember")}<p className="mono hint">{short(report.reporterAddress)}</p></td>
-          <td className="mono text-xs">{formatDate(report.createdAt)}</td>
+          <td className="mono text-xs">{formatDate(report.createdAt, locale)}</td>
         </tr>)}</tbody>
       </table>}
         {moreReports && <div className="border-t border-[var(--line)] p-4 text-center"><button type="button" className="btn btn-o btn-sm" onClick={() => void loadReports(reports.at(-1)?.id)}>{t("loadMore")}</button></div>}</div>
@@ -288,7 +288,7 @@ function Health({ ok, label, value }: { ok: boolean; label: string; value: strin
 }
 
 function OpsPanel({ ops, onRefresh }: { ops: OpsData | null; onRefresh: () => void }) {
-  const { t, rich } = useUiPreferences();
+  const { t, rich, locale } = useUiPreferences();
   return <>
     <div className="ph"><div><h1 className="h1">{t("Operations")}</h1><p className="sub">{t("Indexer, contract roles and on-chain mismatches for the configured escrow contract.")}</p></div>
       <button type="button" className="btn btn-o btn-sm" onClick={onRefresh}><RefreshCw />{t("Refresh")}</button></div>
@@ -312,7 +312,7 @@ function OpsPanel({ ops, onRefresh }: { ops: OpsData | null; onRefresh: () => vo
         {ops && ops.reconciliationFindings.length === 0 && <p className="hint">{t("No open findings.")}</p>}
       </div></section>
       <section className="panel"><div className="panel-h"><h2>{t("Stuck transactions")}</h2><span className="mono hint">{ops?.stuckIntents.length ?? 0}</span></div><div className="panel-b">
-        {(ops?.stuckIntents ?? []).map((intent) => <div key={intent.id} className="hrow"><span>{intent.method}</span><span className="mono hint">{intent.status} · {formatDate(intent.createdAt)}</span></div>)}
+        {(ops?.stuckIntents ?? []).map((intent) => <div key={intent.id} className="hrow"><span>{intent.method}</span><span className="mono hint">{intent.status} · {formatDate(intent.createdAt, locale)}</span></div>)}
         {ops && ops.stuckIntents.length === 0 && <p className="hint">{t("None older than 30 minutes.")}</p>}
       </div></section>
     </div>

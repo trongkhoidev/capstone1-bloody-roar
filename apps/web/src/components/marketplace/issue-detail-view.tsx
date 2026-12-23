@@ -1044,7 +1044,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
           <header className="dh">
             <div className="dh-title">
               <h1 className="h1">{issue.title}</h1>
-              <span className={`badge ${statusInfo.badge}`}>{statusInfo.label}</span>
+              <span className={`badge ${statusInfo.badge}`}>{t(statusInfo.label)}</span>
             </div>
             <div className="dh-meta">
               <span>{t("Client")}{" "}<Link href={`/users/${issue.client.id}`} className="hover:underline"><b>{issue.client.name || t("Client")}</b></Link></span>
@@ -1052,13 +1052,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                 {issue.developer ? (
                   <>{t("Developer")}{" "}<Link href={`/users/${issue.developer.id}`} className="hover:underline"><b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b></Link></>
                 ) : (
-                  "Accepting applications"
+                  t("Accepting applications")
                 )}
               </span>
-              <span>{t("Posted")}{" "}<b>{new Date(issue.createdAt).toLocaleDateString()}</b></span>
+              <span>{t("Posted")}{" "}<b>{new Date(issue.createdAt).toLocaleDateString(locale)}</b></span>
               <span><Eye className="ico" aria-hidden /> <b className="mono">{issue.viewCount}</b>{" "}{t("views")}</span>
               <span><Users className="ico" aria-hidden /> <b className="mono">{issue.applicationCount ?? applications.length}</b>{" "}{t("applicants")}</span>
-              <span><Clock className="ico" aria-hidden />{" "}{t("Deadline")}{" "}<b>{issue.expiresAt ? new Date(issue.expiresAt).toLocaleDateString() : t("Flexible")}</b></span>
+              <span><Clock className="ico" aria-hidden />{" "}{t("Deadline")}{" "}<b>{issue.expiresAt ? new Date(issue.expiresAt).toLocaleDateString(locale) : t("Flexible")}</b></span>
               {issue.viewerCapabilities?.similarFixIssueId && (
                 <Link href={`/issues/${issue.viewerCapabilities.similarFixIssueId}`} className="cd" data-testid="similar-fix-label">{t("You fixed a similar problem")}</Link>
               )}
@@ -1139,7 +1139,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
             </Dialog.Portal>
           </Dialog.Root>
 
-          {!["COMPLETED", "CANCELLED"].includes(issue.status) && issue.noExecutableTests === true && isClient && <span className="badge b-attn">{t("No automated checks")}</span>}
+          {!["COMPLETED", "CANCELLED"].includes(issue.status) && issue.noExecutableTests === true && isClient && <span className="badge b-attn self-start">{t("No automated checks")}</span>}
           {!["COMPLETED", "CANCELLED"].includes(issue.status) && issue.noExecutableTests === true && !isClient && (
             <aside role="alert" aria-label={t("Automated checks warning")} style={{ display: "flex", gap: 12, padding: 18, borderRadius: 10, border: "1px solid var(--gold-line)", background: "var(--warn-bg)", color: "var(--warn)" }}>
               <AlertTriangle aria-hidden="true" style={{ width: 24, height: 24, flexShrink: 0 }} />
@@ -1226,7 +1226,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             >
                               {Object.keys(CATEGORY_LABELS).map((cat) => (
                                 <option key={cat} value={cat}>
-                                  {CATEGORY_LABELS[cat] ?? cat}
+                                  {t(CATEGORY_LABELS[cat] ?? cat)}
                                 </option>
                               ))}
                             </select>
@@ -1264,7 +1264,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       <div className="card-h">
                         <h2>{t("Description")}</h2>
                         <span className="badge b-info" style={{ marginLeft: "auto" }}>
-                          {CATEGORY_LABELS[issue.category] ?? issue.category}
+                          {t(CATEGORY_LABELS[issue.category] ?? issue.category)}
                         </span>
                       </div>
                       <div className="card-b">
@@ -1318,7 +1318,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         <form onSubmit={(event) => { event.preventDefault(); if (preparedSubmit && !isWorking) setConfirmSubmit(true); }} aria-label={t("Submit your delivery")} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                           <ol className="stepper" aria-label={t("Submission steps")}>
                             {deliverySteps.map((step, index) => (
-                              <li key={step.label} className={step.done ? "done" : index === currentStep ? "on" : ""}><span className="n mono">{index + 1}</span>{step.label}</li>
+                              <li key={step.label} className={step.done ? "done" : index === currentStep ? "on" : ""}><span className="n mono">{index + 1}</span>{t(step.label)}</li>
                             ))}
                           </ol>
                           <FormField label={t("Summary of changes")} hint={t("What changed and how the client can verify it.")}>

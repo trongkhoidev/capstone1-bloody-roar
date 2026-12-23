@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, MessageSquare, Users, Eye, Send } from "luci
 import { useQueryClient } from "@tanstack/react-query";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
+import { CATEGORY_LABELS } from "@/lib/issue-status";
 import { shortenAddress } from "@/lib/utils";
 import { useUiPreferences } from "@/lib/ui-preferences";
 
@@ -159,7 +160,7 @@ export function HomeBanner({ stats }: { stats: BannerStats }) {
               <article className="hb-main" key={current.id}>
                 <div className="hb-top">
                   <span className="mono rank">#{(index % n) + 1}</span>
-                  <span className="badge b-info">{t(current.category)}</span>
+                  <span className="badge b-info">{t(CATEGORY_LABELS[current.category] ?? current.category)}</span>
                   {left && <span className="mono hb-left">{t(left)}</span>}
                 </div>
                 <Link href={`/issues/${current.id}`} className="hb-title">{current.title}</Link>

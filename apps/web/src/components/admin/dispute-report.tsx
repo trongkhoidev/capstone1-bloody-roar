@@ -15,7 +15,6 @@ type Evidence = {
 };
 const query = `query AdminEvidence($issueId: ID!) { evidenceFiles(issueId: $issueId) { id side statement manifestHash files { name downloadUrl sha256 size } } }`;
 const percent = (bps: number) => (bps / 100).toFixed(2) + "%";
-const date = (value: string | Date) => new Date(value).toLocaleString();
 const box = "rounded-lg border border-[var(--line)] bg-[var(--surface)] p-4 space-y-2";
 const link = "text-[var(--link)] underline underline-offset-2";
 const split = (bps: number | null, t: ReturnType<typeof useUiPreferences>["t"]) =>
@@ -38,7 +37,8 @@ export function DisputeReport({
   status?: string | null | undefined;
   issueId: string;
 }) {
-  const { t, rich } = useUiPreferences();
+  const { t, rich, locale } = useUiPreferences();
+  const date = (value: string | Date) => new Date(value).toLocaleString(locale);
   const [selected, setSelected] = useState<{ id: string; quote: string }>();
   const [evidence, setEvidence] = useState<Evidence[]>();
   const [error, setError] = useState("");

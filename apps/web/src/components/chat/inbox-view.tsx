@@ -20,7 +20,7 @@ const ONE = `query InboxConversation($id: ID!) { conversation(id: $id) { ${FIELD
 export function InboxView() {
   const { t } = useUiPreferences();
   const authStore = useAuthStoreApi();
-  const user = useAuthStore((s) => s.user), { theme } = useUiPreferences(), params = useSearchParams();
+  const user = useAuthStore((s) => s.user), { theme, locale } = useUiPreferences(), params = useSearchParams();
   const [cachedRows, setRows] = useState<Conversation[]>([]), [loadedFor, setLoadedFor] = useState<string | null>(null), [selected, setSelected] = useState<string | null>(params.get("c"));
   const [fetched, setFetched] = useState<Conversation | null>(null);
   const [unreadOnly, setUnreadOnly] = useState(false), [error, setError] = useState<string | null>(null), [more, setMore] = useState(false);
@@ -74,7 +74,7 @@ export function InboxView() {
         {rows.filter((r) => !unreadOnly || r.unreadCount > 0).map((row) => <div key={row.id} className="group relative mb-2"><button data-testid={`conversation-${row.id}`} onClick={() => open(row.id)} className={`block w-full rounded-lg border p-3 pr-10 text-left ${selected === row.id ? "border-[var(--link)] bg-[var(--tag-bg)]" : "border-[var(--line)]"}`}>
           <span className="flex justify-between gap-2 text-sm font-semibold"><span>{nameOf(row)}</span>{row.unreadCount > 0 && <span aria-label={t("{count} unread messages", { count: row.unreadCount })}>{row.unreadCount}</span>}</span>
           <span className="mt-1 block truncate text-xs text-[var(--ink-3)]">{row.issue.title}</span><span className="mt-2 block truncate text-sm">{row.lastMessage?.type === "SECRET" ? t("Secret") : row.lastMessage?.content || t("No messages yet")}</span>
-          {row.lastMessageAt && <time className="mt-1 block text-xs text-[var(--ink-3)]" dateTime={row.lastMessageAt}>{new Date(row.lastMessageAt).toLocaleString()}</time>}
+          {row.lastMessageAt && <time className="mt-1 block text-xs text-[var(--ink-3)]" dateTime={row.lastMessageAt}>{new Date(row.lastMessageAt).toLocaleString(locale)}</time>}
         </button><button type="button" aria-label={t("Delete conversation with {name}", { name: nameOf(row) })} title={t("Delete conversation")} onClick={() => void remove(row)} className="absolute right-2 top-2 rounded p-1.5 text-[var(--ink-3)] opacity-0 hover:bg-[var(--tag-bg)] hover:text-[color:var(--bad)] focus:opacity-100 group-hover:opacity-100"><Trash2 className="h-4 w-4" /></button></div>)}
         {!rows.length && <p className="text-sm text-[var(--ink-3)]">{t("No conversations yet. Open a chat from an application or assigned task.")}</p>}
         {more && <Button variant="outline" onClick={() => void load(rows.at(-1)?.id)}><ChevronDown />{t("Load more")}</Button>}

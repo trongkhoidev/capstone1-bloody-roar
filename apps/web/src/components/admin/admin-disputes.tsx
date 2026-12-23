@@ -29,7 +29,7 @@ const SOON_MS = 3 * 86_400_000;
 
 export const pendingAnalysis = (dispute: AdminDispute) => dispute.aiStatus === "QUEUED" || dispute.aiStatus === "ANALYZING";
 export const rulingKind = (phase: AdminDispute["escrowPhase"]) => phase === "DISPUTED" ? "INITIAL" : phase === "CHALLENGED" ? "FINAL" : null;
-export const formatDate = (value: string | Date) => new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+export const formatDate = (value: string | Date, locale?: string) => new Date(value).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 const percent = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 
 export function relative(at: Date) {
@@ -80,13 +80,13 @@ export function rulingState(dispute: AdminDispute, kind: string | null) {
 }
 
 export function DeadlineCell({ dispute }: { dispute: AdminDispute }) {
-  const { t } = useUiPreferences();
+  const { t, locale } = useUiPreferences();
   const next = nextDeadline(dispute);
   if (!next) return <span className="hint">—</span>;
   const soon = next.at.getTime() - Date.now() < SOON_MS;
   return <div>
-    <div className={`mono ${soon ? "dl hot" : ""}`}>{relative(next.at)}</div>
-    <div className="hint">{t(next.label)} · {formatDate(next.at)}</div>
+    <div className={`mono ${soon ? "dl hot" : ""}`}>{t(relative(next.at))}</div>
+    <div className="hint">{t(next.label)} · {formatDate(next.at, locale)}</div>
     {soon && <span className="badge b-bad mt-1">{t("Due within 3 days")}</span>}
   </div>;
 }
@@ -116,7 +116,7 @@ export function DisputeQueue({ disputes, loading }: { disputes: AdminDispute[]; 
             <td><DeadlineCell dispute={dispute} /></td>
             <td><span className={`badge ${ai.cls}`}>{t(ai.label)}</span></td>
             <td className="text-xs text-[var(--ink-2)]">{dispute.adminIsParty ? t("You are a party") : t(rulingState(dispute, rulingKind(dispute.escrowPhase)))}</td>
-            <td className="r"><Link className="btn btn-o btn-sm" href={`/admin?tab=disputes&dispute=${dispute.id}`}>{t("Open")}</Link></td>
+            <td className="r"><Link className="btn btn-o btn-sm" href={`/admin?tab=disputes&dispute=${dispute.id}`}>{t("View")}</Link></td>
           </tr>;
         })}</tbody>
       </table>}
@@ -215,7 +215,7 @@ function AiReport({ dispute, onQueue, busy }: { dispute: AdminDispute; onQueue: 
 }
 
 export function DisputeConsole({ dispute, wallet, onChanged }: { dispute: AdminDispute; wallet: string; onChanged: () => Promise<void> }) {
-  const { t, rich } = useUiPreferences();
+  const { t, rich, locale } = useUiPreferences();
   const [form, setForm] = useState({ clientPercent: "50", rationale: "" });
   const [draft, setDraft] = useState<RulingDraft | null>(null);
   const [evidence, setEvidence] = useState<EvidenceView[] | null>(null);
@@ -293,7 +293,7 @@ export function DisputeConsole({ dispute, wallet, onChanged }: { dispute: AdminD
         <section className="panel">
           <div className="panel-h"><h2>{t("Timeline")}</h2></div>
           <dl className="kv panel-b !grid">{milestones(dispute).map(({ label, at }) => <div key={label} className="contents">
-            <dt>{t(label)}</dt><dd className={`mono ${at.getTime() > Date.now() && at.getTime() - Date.now() < SOON_MS ? "font-semibold !text-[var(--warn)]" : ""}`}>{formatDate(at)}</dd></div>)}</dl>
+            <dt>{t(label)}</dt><dd className={`mono ${at.getTime() > Date.now() && at.getTime() - Date.now() < SOON_MS ? "font-semibold !text-[var(--warn)]" : ""}`}>{formatDate(at, locale)}</dd></div>)}</dl>
         </section>
         <section className="panel">
           <div className="panel-h"><h2>{kind === "FINAL" ? t("Final ruling") : t("Initial ruling")}</h2></div>
@@ -302,8 +302,8 @@ export function DisputeConsole({ dispute, wallet, onChanged }: { dispute: AdminD
             {!dispute.adminIsParty && dispute.escrowPhase && <p>{t("Ruling status:")}{" "}<strong>{rulingState(dispute, kind)}</strong></p>}
             {!kind && !dispute.adminIsParty && <p className="hint">{t("No ruling can be drafted in this phase.")}</p>}
             {kind && <>
-              {tooEarly && opensAt && <p className="hint">{rich("Ruling window opens at {opensAt}", { opensAt: formatDate(opensAt) })}</p>}
-              {closed && closesAt && <p className="text-[var(--bad)]">{rich("Ruling window closed at {closesAt}", { closesAt: formatDate(closesAt) })}</p>}
+              {tooEarly && opensAt && <p className="hint">{rich("Ruling window opens at {opensAt}", { opensAt: formatDate(opensAt, locale) })}</p>}
+              {closed && closesAt && <p className="text-[var(--bad)]">{rich("Ruling window closed at {closesAt}", { closesAt: formatDate(closesAt, locale) })}</p>}
               <div className="field"><label htmlFor={`client-percent-${dispute.id}`}>{t("Client share (%)")}</label>
                 <input id={`client-percent-${dispute.id}`} className="inp mono" type="number" min={0} max={100} step="0.01" value={form.clientPercent} onChange={(event) => setForm({ ...form, clientPercent: event.target.value })} /></div>
               {clientBps >= 0 && clientBps <= 10000 && <SplitBar bps={clientBps} />}

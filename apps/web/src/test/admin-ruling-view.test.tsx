@@ -183,7 +183,7 @@ it("orders the dispute queue by the nearest deadline and warns when one is under
   expect(screen.getAllByText(/ dispute$/).map((node) => node.textContent)).toEqual(["Near dispute", "Far dispute", "Undated dispute"]);
   expect(screen.getAllByText("Due within 3 days")).toHaveLength(1);
   expect(screen.getAllByText(/Ruling window closes/)).toHaveLength(2);
-  expect(screen.getAllByRole("link", { name: "Open" })[0]).toHaveAttribute("href", "/admin?tab=disputes&dispute=near");
+  expect(screen.getAllByRole("link", { name: "View" })[0]).toHaveAttribute("href", "/admin?tab=disputes&dispute=near");
   fireEvent.click(screen.getByRole("button", { name: /Resolved/ }));
   expect(screen.getAllByText(/ dispute$/).map((node) => node.textContent)).toEqual(["Closed dispute"]);
 });

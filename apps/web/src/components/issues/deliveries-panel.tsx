@@ -197,7 +197,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
     onToggleCheck: (submission: Submission, id: string) => void;
   };
 }) {
-  const { t, rich } = useUiPreferences();
+  const { t, rich, locale } = useUiPreferences();
   const isTestDraft = (sub: Submission) => !sub.onChain && (sub.status === "DRAFT" || sub.status === "SUPERSEDED");
   const deliveries = submissions.filter((sub) => !isTestDraft(sub));
   const testDrafts = submissions.filter(isTestDraft);
@@ -213,7 +213,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
             <div key={sub.id} style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 14, background: "var(--surface)", display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ fontWeight: 600, fontSize: "13.5px" }}>{version === undefined ? t("Test draft") : <>{t("Delivery v")}<span className="mono">{version}</span></>}</span>
-                <span className={version === undefined ? "badge b-mut" : "badge b-open"}>{sub.status.replaceAll("_", " ")}</span>
+                <span className={version === undefined ? "badge b-mut" : "badge b-open"}>{t(sub.status.replaceAll("_", " "))}</span>
               </div>
               {sub.deliveryHash && (
                 <details>
@@ -272,7 +272,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                   </div>
                   {reviewClosed
                     ? <p className="mut" style={{ margin: 0, fontSize: 12 }}>{review.reviewClosedReason ?? t("The review window has closed. Request changes no longer applies.")}</p>
-                    : <p role="note" style={{ margin: 0, fontSize: 12, color: "var(--warn)" }}>{rich("Requesting changes does not stop the review timer. To hold payment, open a Dispute before {deadline}.", { deadline: review.reviewDeadline ? new Date(review.reviewDeadline).toLocaleString() : t("the review deadline") })}</p>}
+                    : <p role="note" style={{ margin: 0, fontSize: 12, color: "var(--warn)" }}>{rich("Requesting changes does not stop the review timer. To hold payment, open a Dispute before {deadline}.", { deadline: review.reviewDeadline ? new Date(review.reviewDeadline).toLocaleString(locale) : t("the review deadline") })}</p>}
                 </div>
               )}
             </div>

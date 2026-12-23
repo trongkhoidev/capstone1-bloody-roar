@@ -203,8 +203,8 @@ function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
 }
 
-function formatMessageTime(value: string) {
-  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(value));
+function formatMessageTime(value: string, locale?: string) {
+  return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(new Date(value));
 }
 
 export function ChatRoom({
@@ -226,7 +226,7 @@ export function ChatRoom({
   header?: React.ReactNode;
   onConversationChanged?: () => void;
 }) {
-  const { t, rich } = useUiPreferences();
+  const { t, rich, locale } = useUiPreferences();
   const user = useAuthStore((state) => state.user);
   const [socket, setSocket] = useState<Socket | null>(null);
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
@@ -611,11 +611,11 @@ export function ChatRoom({
             <h2 className="truncate text-sm font-semibold">{issueTitle || t("Task conversation")}</h2>
             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[hsl(var(--foreground-muted))]">
               <span className={`h-1.5 w-1.5 rounded-full ${connection === "ready" ? "bg-[hsl(var(--success))]" : "bg-[hsl(var(--warning))]"}`} />
-              {statusLabel} · {kind === "APPLICATION" ? t("Application chat") : t("Work room")}
+              {t(statusLabel)} · {kind === "APPLICATION" ? t("Application chat") : t("Work room")}
             </p>
             {context && <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[color:var(--ink-3)]">
-              <span className={`badge ${issueStatus(context.status).badge}`}>{issueStatus(context.status).label}</span>
-              {context.deliveryDeadline && <span>{rich("Due {deliveryDeadline}", { deliveryDeadline: new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(context.deliveryDeadline)) })}</span>}
+              <span className={`badge ${issueStatus(context.status).badge}`}>{t(issueStatus(context.status).label)}</span>
+              {context.deliveryDeadline && <span>{rich("Due {deliveryDeadline}", { deliveryDeadline: new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(context.deliveryDeadline)) })}</span>}
               {context.canOpenIssue ? <Link href={`/issues/${issueId}?tab=overview&checks=open`} className="text-[color:var(--link)] underline-offset-2 hover:text-[color:var(--link-h)] hover:underline">{criteriaCount}</Link> : <span>{criteriaCount}</span>}
             </p>}
             {contextFailed && <p role="alert" className="mt-1 text-xs text-[color:var(--bad)]">{t("Could not load the bounty status.")}</p>}
@@ -649,7 +649,7 @@ export function ChatRoom({
         {messages.map((message, index) => {
           if (message.type === "SYSTEM") return (
             <p key={message.id} data-message-type="SYSTEM" className="mt-4 truncate px-4 text-center text-[11px] leading-5 text-[color:var(--ink-3)]">
-              <span>{message.content}</span> · <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
+              <span>{t(message.content)}</span> · <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt, locale)}</time>
             </p>
           );
           const own = message.senderId === user.id;
@@ -666,7 +666,7 @@ export function ChatRoom({
               <div className={`max-w-[min(84%,620px)] ${own ? "items-end" : "items-start"}`}>
                 {first && <div className={`mb-1 flex items-center gap-2 px-1 text-[10px] text-[hsl(var(--foreground-muted))] ${own ? "justify-end" : "justify-start"}`}>
                   <span className="font-medium">{own ? t("You") : message.senderName}</span>
-                  <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
+                  <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt, locale)}</time>
                 </div>}
                 {!message.isDeleted && message.replyToId && <button type="button" onClick={() => { if (!parent) { setError("The original message is no longer available."); return; } jumpPages.current = 0; setJumpTarget({ id: message.replyToId!, missing: "The original message is no longer available." }); }} className={`mb-1 block max-w-full truncate rounded-lg border-l-2 border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-2.5 py-1 text-left text-xs text-[hsl(var(--foreground-muted))] ${own ? "ml-auto" : ""}`}>{parent ? `${parent.senderId === user.id ? t("You") : parent.senderName ?? t("Member")}: ${snippet(parent)}` : t("Original message")}</button>}
                 <div className={`group flex items-center gap-1 ${own ? "flex-row-reverse" : ""}`}>
@@ -714,7 +714,7 @@ export function ChatRoom({
       {locked ? <p className="border-t border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-4 py-3 text-xs text-[hsl(var(--foreground-muted))]" data-testid="chat-read-only">{(readOnly && readOnlyReason) || t("Read-only now. The bounty is complete, or a dispute is under review.")}</p> : <>
         {(pendingFile || fileError) && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]">{previewUrl && pendingFile && <Image src={previewUrl} alt={t("Preview of {name}", { name: pendingFile.name })} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded object-cover" />}<span className="min-w-0 flex-1">{pendingFile && <span className="block truncate">{rich("Attached: {pendingFile} · {size}", { pendingFile: pendingFile.name, size: formatFileSize(pendingFile.size) })}</span>}{fileError && <span role="alert" className="block text-[color:var(--bad)]">{fileError}</span>}</span><button type="button" onClick={() => { setPendingFile(null); setFileError(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label={t("Remove attachment")}><X className="h-3.5 w-3.5" /></button></div>}
         {prompts.length > 0 && <div role="group" aria-label={t("Suggested questions")} className="flex flex-wrap gap-2 border-t border-[color:var(--line)] px-3 pt-3 sm:px-4">
-          {prompts.map((prompt) => <Button key={prompt} type="button" size="sm" variant="outline" className="h-auto max-w-full whitespace-normal py-1 text-left text-xs" onClick={() => { setContent(prompt); textareaRef.current?.focus(); }}>{prompt}</Button>)}
+          {prompts.map((prompt) => <Button key={prompt} type="button" size="sm" variant="outline" className="h-auto max-w-full whitespace-normal py-1 text-left text-xs" onClick={() => { setContent(t(prompt)); textareaRef.current?.focus(); }}>{t(prompt)}</Button>)}
         </div>}
         {(replyTo || editing) && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]">
           <span className="min-w-0 truncate">{editing ? t("Editing message") : t("Replying to {name}: {message}", { name: replyTo!.senderId === user.id ? t("yourself") : replyTo!.senderName, message: snippet(replyTo!) })}</span>

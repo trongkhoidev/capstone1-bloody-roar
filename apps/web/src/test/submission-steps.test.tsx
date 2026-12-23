@@ -4,13 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IssueDetailView } from "../components/marketplace/issue-detail-view";
 
-const { request, send, session } = vi.hoisted(() => ({
+const { request, send, session, upload } = vi.hoisted(() => ({
   request: vi.fn(),
+  upload: vi.fn(async (file: File) => ({ attachmentId: `att-${file.name}`, sha256: "", fileUrl: "" })),
   send: vi.fn(),
   session: { user: { id: "developer", role: "DEVELOPER", walletAddress: "0x2222222222222222222222222222222222222222" } },
 }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
+vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light" }) }));
+vi.mock("../lib/upload", () => ({ uploadFile: upload }));
 vi.mock("../lib/web3/send-prepared", () => ({ sendPreparedCalls: send }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), disconnect: vi.fn() }) }));
 vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => null }));
@@ -26,18 +29,20 @@ const prepared = { expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(), 
 let drafts: number;
 let expiresAt: string;
 let intentStatus: string;
+let noExecutableTests: boolean;
 
 beforeEach(() => {
   drafts = 0;
   expiresAt = prepared.expiresAt;
   intentStatus = "SUBMITTED";
+  noExecutableTests = false;
   send.mockReset();
   send.mockResolvedValue(undefined);
   request.mockReset();
   request.mockImplementation(async (query: string) => {
     if (query.includes("query IssueDetail") || query.includes("query IssueActions")) return { issue: {
       id: "issue", title: "Fix addition", description: "Fix the sum function.", category: "BUG_FIX", status: "IN_PROGRESS",
-      noExecutableTests: false, bountyAmount: { formatted: "100", raw: "100000000", decimals: 6 },
+      noExecutableTests, bountyAmount: { formatted: "100", raw: "100000000", decimals: 6 },
       clientId: "client", developerId: "developer", client: person("client"), developer: person("developer"),
       token: { symbol: "USDC", name: "USD Coin" }, requiredSkills: [], createdAt: "2026-11-17T00:00:00Z", viewCount: 0,
       attachments: [], viewerCapabilities: { canSubmit: true }, escrow: { availableActions: [{ action: "submitWork", reasonDisabled: null }] },
@@ -62,11 +67,32 @@ async function openDelivery() {
   return form;
 }
 
+describe("delivery summary input (US-196)", () => {
+  it.each([false, true])("keeps every typed character and raises no update-depth error (noExecutableTests %s)", async (noTests) => {
+    noExecutableTests = noTests;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const form = await openDelivery();
+    const box = within(form).getByLabelText("Summary of changes");
+    const text = "fixed 'instal' -> 'install' in the README setup section. Verify by reading the setup section.";
+    fireEvent.change(box, { target: { value: "" } });
+    for (let i = 1; i <= text.length; i++) await act(async () => { fireEvent.change(box, { target: { value: text.slice(0, i) } }); });
+    expect(box).toHaveValue(text);
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: noTests ? "Prepare submission" : "Save draft to run tests" })); });
+    const draft = request.mock.calls.find(([query]) => String(query).includes("mutation CreateDraft"));
+    expect(draft?.[1]).toMatchObject({ description: text });
+    expect(error.mock.calls.flat().join(" ")).not.toMatch(/Maximum update depth|#185/);
+    error.mockRestore();
+  });
+});
+
 describe("developer submission steps (US-39)", () => {
   it("shows four steps and keeps Prepare locked until the current draft passes", async () => {
     const form = await openDelivery();
+    const upload = within(form).getByLabelText(/Upload files/);
+    expect(upload).toHaveAttribute("type", "file");
+    expect(upload).toHaveAttribute("multiple");
     expect(within(form).getByText("Patch file (required)")).toBeVisible();
-    expect(within(form).getByText(/Attach a .patch or .diff file/)).toBeVisible();
+    expect(within(form).getByText(/Attach one .patch or .diff file/)).toBeVisible();
     const steps = within(form).getAllByRole("listitem").map((item) => item.textContent);
     expect(steps).toEqual([expect.stringContaining("Upload patch"), expect.stringContaining("Run tests"), expect.stringContaining("Prepare"), expect.stringContaining("Sign")]);
     const prepare = within(form).getByRole("button", { name: "Prepare submission" });
@@ -75,6 +101,50 @@ describe("developer submission steps (US-39)", () => {
     expect(prepare).toBeDisabled();
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Simulate passing run" })); });
     expect(prepare).toBeEnabled();
+  });
+
+  it.each([false, true])("explains patch creation without opening the picker (noExecutableTests %s)", async (noTests) => {
+    noExecutableTests = noTests;
+    const form = await openDelivery();
+    const picker = vi.fn();
+    within(form).getByLabelText(/Upload files/).addEventListener("click", picker);
+    fireEvent.click(within(form).getByRole("button", { name: "How to create a patch" }));
+    const help = within(screen.getByRole("dialog", { name: "How to create a patch" }));
+    expect(help.getByText(/A patch records/)).toBeVisible();
+    expect(help.getByText("git diff --cached --binary --output=../fix.patch HEAD")).toBeVisible();
+    expect(help.getByText("git apply --check -- ../fix.patch")).toBeVisible();
+    expect(help.getByText("git init")).toBeInTheDocument();
+    expect(picker).not.toHaveBeenCalled();
+    fireEvent.click(help.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(form).getByLabelText("Summary of changes")).toHaveValue("Fixed the sum.");
+  });
+
+  it("lists attached files, replaces the patch, skips duplicates and removes a file", async () => {
+    const form = await openDelivery();
+    const input = within(form).getByLabelText(/Upload files/);
+    const pick = async (...files: File[]) => { await act(async () => { fireEvent.change(input, { target: { files } }); }); };
+    await pick(new File(["old"], "wrong.patch"), new File(["n"], "notes.txt"));
+    await pick(new File(["new"], "correct.patch"), new File(["n"], "notes.txt"));
+    const list = within(form).getByRole("list", { name: "Attached files" });
+    expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([expect.stringContaining("notes.txt"), expect.stringContaining("correct.patch")]);
+    expect(upload.mock.calls.filter(([file]) => (file as File).name === "notes.txt")).toHaveLength(1);
+    const deleted = () => request.mock.calls.filter(([query]) => String(query).includes("DeleteDeliveryFile")).map(([, variables]) => variables);
+    expect(deleted()).toEqual([{ id: "att-wrong.patch" }]);
+    await act(async () => { fireEvent.click(within(list).getByRole("button", { name: "Remove notes.txt" })); });
+    expect(deleted()).toEqual([{ id: "att-wrong.patch" }, { id: "att-notes.txt" }]);
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    const draft = request.mock.calls.filter(([query]) => String(query).includes("mutation CreateDraft")).at(-1);
+    expect(draft?.[1]).toMatchObject({ files: ["att-correct.patch"] });
+  });
+
+  it("gives the test panel and the report their own keys on each draft save", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const form = await openDelivery();
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Save draft to run tests" })); });
+    expect(error.mock.calls.flat().join(" ")).not.toContain("same key");
+    error.mockRestore();
   });
 
   it("locks Prepare again when the draft is edited after a pass", async () => {

@@ -1,10 +1,9 @@
 import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir, userInfo } from "node:os";
+import { delimiter, join } from "node:path";
 import { prisma } from "@bloody-roar/database";
 import { auditHash } from "@bloody-roar/shared/ai/hash";
-import { demoTokenBoost } from "@bloody-roar/shared/ai/model-router";
 
 function parseCodex(stdout: string) {
   const events: Array<{
@@ -132,7 +131,6 @@ function cliModel(provider: "codex" | "claude") {
                 "--json",
                 "-",
               ];
-        const boosted = demoTokenBoost();
         const stdout = await new Promise<string>((resolve, reject) => {
           const child = execFile(
             provider,
@@ -140,21 +138,27 @@ function cliModel(provider: "codex" | "claude") {
             {
               cwd,
               env: {
-                PATH: process.env.PATH,
+                PATH:
+                  provider === "claude"
+                    ? [process.env.PATH, join(homedir(), ".local", "bin")].filter(Boolean).join(delimiter)
+                    : process.env.PATH,
                 HOME: process.env.HOME,
                 ...(provider === "claude" ? { USER: process.env.USER || userInfo().username } : {}),
-                ...(provider === "claude" && boosted ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: "128000" } : {}),
                 ...(provider === "claude" && process.env.CLAUDE_CONFIG_DIR
                   ? { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR }
                   : {}),
                 ...(provider === "codex" && process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {}),
               },
               timeout: timeoutMs,
-              maxBuffer: (boosted ? 8 : 1) * 1024 * 1024,
+              maxBuffer: 1024 * 1024,
               killSignal: "SIGKILL",
               encoding: "utf8",
             },
-            (err, output) => {
+            (err, output, stderr) => {
+              if (err && provider === "codex" && /not logged in|login required|unauthorized/i.test(stderr)) {
+                reject(new Error("Codex login required"));
+                return;
+              }
               if (err && provider === "claude" && /not logged in|invalid api key|authentication_error/i.test(output)) {
                 reject(new Error("Claude authentication required"));
                 return;

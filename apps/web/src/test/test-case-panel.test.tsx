@@ -194,7 +194,10 @@ describe("verified bug test generation", () => {
     show("DONE", undefined, null, [derived]);
     expect(await screen.findByText(/computeFee\(49, "VIP"\)/)).toBeInTheDocument();
     expect(screen.getByText("Expected: 0")).toBeInTheDocument();
-    expect(screen.getByText("What it checks: applies the minimum fee on top of rounding to zero")).toBeInTheDocument();
+    expect(screen.getByText("What it checks: applies the minimum fee on top of rounding to zero")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Details"));
+    expect(screen.getByText("What it checks: applies the minimum fee on top of rounding to zero")).toBeVisible();
+    expect(screen.getByText("locked test code")).toBeVisible();
   });
 
   it("reports the failed title after approving an earlier selected test", async () => {
@@ -202,7 +205,7 @@ describe("verified bug test generation", () => {
     show("DONE", undefined, null, [criterion, second], "tc2");
     fireEvent.click(await screen.findByRole("button", { name: "Approve 2 tests" }));
     expect(await screen.findByText(/Could not approve:/)).toHaveTextContent("Fee rejects negative input");
-    fireEvent.click(screen.getByRole("button", { name: "View code" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show full list" }));
     expect(await screen.findByText("Approved")).toBeInTheDocument();
   });
 
@@ -214,13 +217,32 @@ describe("verified bug test generation", () => {
     expect(screen.queryByText(/fails as expected/i)).toBeNull();
   });
 
+  it("keeps the scenario, evidence and code folded under Details and hides the base rerun once tests are verified", async () => {
+    request.mockResolvedValue({ testCases: [{ ...criterion, isApproved: true }] });
+    render(<TestCasePanel issueId="folded" owner issueStatus="OPEN" />);
+    expect(await screen.findByText("Fee works")).toBeVisible();
+    expect(screen.getByText("Automated")).toBeVisible();
+    expect(screen.getByText("returns 2.5")).not.toBeVisible();
+    expect(screen.queryByRole("button", { name: "Run base check again" })).toBeNull();
+    expect(screen.queryByText(/wrong reason|did not match/)).toBeNull();
+    fireEvent.click(screen.getByText("Details"));
+    expect(screen.getByText("returns 2.5")).toBeVisible();
+  });
+
+  it("flags a test whose base run failed for the wrong reason", async () => {
+    request.mockResolvedValue({ testCases: [{ ...criterion, baseFailureKind: "IMPORT_ERROR" }] });
+    render(<TestCasePanel issueId="wrong" owner issueStatus="OPEN" />);
+    expect(await screen.findByText("Fails for the wrong reason: IMPORT_ERROR")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Run base check again" })).toBeEnabled();
+  });
+
   it("flags a legacy approved red test for a base recheck", async () => {
     request.mockResolvedValue({
       testCases: [{ ...criterion, isApproved: true, baseFailureKind: null, criterionRef: null, validation: null }],
     });
     renderDetailed(<TestCasePanel issueId="legacy" owner issueStatus="OPEN" />);
 
-    expect(await screen.findByText(/base: needs recheck/)).toBeVisible();
+    expect(await screen.findByText("Base check needs a rerun")).toBeVisible();
     expect(screen.getByRole("button", { name: "Run base check again" })).toBeEnabled();
   });
 
@@ -245,16 +267,16 @@ describe("verified bug test generation", () => {
     expect(await screen.findByText("Loading verified tests…")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     await act(async () => finish({ testCases: [criterion] }));
-    fireEvent.click(await screen.findByRole("button", { name: "View code" }));
-    expect(await screen.findByText(/EX-1 · On current code: 2 · fails as expected/)).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Show full list" }));
+    expect(await screen.findByText(/EX-1 · On current code: 2 · fails as expected/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
     await waitFor(() => expect(request.mock.calls.filter(([query]) => String(query).includes("TaskTestCases"))).toHaveLength(2));
   });
 
   it("labels stable guard evidence as passing", async () => {
     show("DONE", Promise.resolve({ testCases: [{ ...criterion, expectBaseFail: false, baseStatus: "passed" }] }));
-    fireEvent.click(await screen.findByRole("button", { name: "View code" }));
-    expect(await screen.findByText(/EX-1 · On current code: 2 · passes as expected/)).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Show full list" }));
+    expect(await screen.findByText(/EX-1 · On current code: 2 · passes as expected/)).toBeInTheDocument();
   });
 
   it("guides older budget drafts to regeneration after a failed run", async () => {
@@ -282,6 +304,28 @@ describe("verified bug test generation", () => {
     } finally {
       criterion.validation = JSON.stringify({ evidence: "2", rerun: "stable" });
     }
+  });
+
+  it("lets a seven-example brief add tests and scrolls to the manual form once the brief is full", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const guided = (count: number) => ({ version: 2, kind: "BUG", description: "Fee rounds down", examples: Array.from({ length: count }, (_, i) => ({ id: `EX-${i + 1}`, kind: "bug", criterion: 1, call: { file: "src/fee.ts", export: "fee", args: [String(100 + i)] }, probeId: `p${i}`, actualSource: "probe", actual: "2", expected: "2.5" })) });
+    const open = (count: number) => {
+      request.mockImplementation(async (query: string) => {
+        if (query.includes("TaskTestCases")) return { testCases: [{ ...criterion, isApproved: true }] };
+        if (query.includes("IssueBrief")) return { issueBrief: JSON.stringify(guided(count)) };
+        if (query.includes("LatestTestGeneration")) return { testGenRun: null };
+        return {};
+      });
+      return render(<TestCasePanel issueId={`full-${count}`} owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={{ description: "Acceptance criteria:\n- Fee is 2.5\n- VIP pays the minimum", imageCount: 0, skills: [] }} />);
+    };
+    const seven = open(7);
+    expect(await screen.findByRole("button", { name: "Add tests" })).toBeInTheDocument();
+    seven.unmount();
+    open(8);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a test manually" }));
+    expect(await screen.findByLabelText("New criterion title")).toBeVisible();
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
   });
 
   it("allows generation from a confirmed guided brief", async () => {

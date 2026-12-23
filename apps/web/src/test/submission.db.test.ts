@@ -5,8 +5,10 @@ import { Client } from "pg";
 import { PROJECTION_CHANGED_CHANNEL, prisma } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { computeDeliveryHash, type DeliveryManifest } from "@bloody-roar/shared/escrow";
+import { testBundleSha256 } from "@bloody-roar/shared/test-runner";
 import { execute, loadSchema } from "./graphql-execute";
-vi.mock("../lib/escrow/chain-time", () => ({ readChainTime: async () => new Date() }));
+const chain = vi.hoisted(() => ({ down: false }));
+vi.mock("../lib/escrow/chain-time", () => ({ readChainTime: async () => { if (chain.down) throw new Error("rpc down"); return new Date(); } }));
 const randomHex = (n: number) => `0x${randomBytes(n).toString("hex")}`;
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const CREATE = `mutation($issue: ID!, $id: ID, $text: String!) { createSubmissionDraft(issueId: $issue, submissionId: $id, description: $text) { id status deliveryHash } }`;
@@ -78,6 +80,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Submission on the test database
     await listener.connect(); listener.on("notification", (msg) => projectionEvents.push(msg.payload ?? "")); await listener.query(`LISTEN ${PROJECTION_CHANGED_CHANNEL}`);
     expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id })).errors).toBeUndefined();
     expect(await prisma.notification.count({ where: { userId: developer.id, type: "CHANGES_REQUESTED", data: { path: ["issueId"], equals: issueId } } })).toBe(1);
+    expect(await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).toMatchObject({ status: "IN_PROGRESS" });
+    expect(await prisma.submission.findUniqueOrThrow({ where: { id: initial.id } })).toMatchObject({ changesRequested: true, reviewNotes: "please revise" });
     expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id })).errors).toBeUndefined();
     await new Promise((resolve) => setTimeout(resolve, 200)); await listener.end();
     expect(projectionEvents.filter((payload) => payload.includes(issueId))).toEqual([]);
@@ -89,6 +93,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Submission on the test database
     expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id, notes: "also fix the tests" })).errors).toBeUndefined();
     expect((await prisma.message.findMany({ where: { issueId, type: "SYSTEM" }, select: { clientMessageId: true } })).map((m) => m.clientMessageId).sort())
       .toEqual([`changes:${initial.id}:${sha("also fix the tests")}:sys`, `changes:${initial.id}:${sha("please revise")}:sys`].sort());
+    const { reviewDeadline } = await prisma.escrowProjection.findUniqueOrThrow({ where: { escrowIdHash } });
+    await prisma.escrowProjection.update({ where: { escrowIdHash }, data: { reviewDeadline: new Date(Date.now() - 1000) } });
+    expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id, notes: "too late" })).errors?.[0]?.extensions?.code).toBe("REVIEW_WINDOW_CLOSED");
+    chain.down = true;
+    try {
+      await prisma.escrowProjection.update({ where: { escrowIdHash }, data: { reviewDeadline: new Date(Date.now() + 2 * 3_600_000) } });
+      expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id, notes: "rpc down, deadline far" })).errors).toBeUndefined();
+      await prisma.escrowProjection.update({ where: { escrowIdHash }, data: { reviewDeadline: new Date(Date.now() + 10 * 60_000) } });
+      expect((await execute(CHANGES, { user: client, db: prisma }, { id: initial.id, notes: "rpc down, deadline near" })).errors?.[0]?.extensions?.code).toBe("ESCROW_RPC_UNAVAILABLE");
+    } finally { chain.down = false; }
+    await prisma.escrowProjection.update({ where: { escrowIdHash }, data: { reviewDeadline } });
   }, 60_000);
   it("preserves every prepared hash when edit and prepare race", async () => {
     const created = await execute(CREATE, { user: developer, db: prisma }, { issue: issueId, text: "parallel original" });
@@ -120,6 +135,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Submission on the test database
     const manifest = row.manifest as { descriptionSha256: string };
     expect(manifest.descriptionSha256).toBe(createHash("sha256").update(row.description ?? "", "utf8").digest("hex"));
   });
+  it("lists delivered files with name, size and hash to the client only (US-205)", async () => {
+    const sha256 = "ab".repeat(32);
+    const file = await prisma.attachment.create({ data: { issueId, uploaderId: developer.id, purpose: "DELIVERY", status: "ATTACHED", fileName: "report.pdf", fileUrl: `http://localhost/api/uploads?key=${developer.id}%2Freport.pdf`, fileSize: 2048, fileMime: "application/pdf", sha256 } });
+    const draft = await execute(`mutation($issue: ID!, $files: [ID!]) { createSubmissionDraft(issueId: $issue, description: "with files", attachmentIds: $files) { id } }`, { user: developer, db: prisma }, { issue: issueId, files: [file.id] });
+    expect(draft.errors).toBeUndefined();
+    const id = (draft.data?.createSubmissionDraft as { id: string }).id;
+    await prisma.submission.update({ where: { id }, data: { status: "SUBMITTED", onChainEventId: `evt-${id}` } });
+    const files = `query($id: String!) { submissions(issueId: $id) { id files { name size sha256 url } } }`;
+    const seen = await execute(files, { user: client, db: prisma }, { id: issueId });
+    expect(seen.errors).toBeUndefined();
+    expect((seen.data?.submissions as Array<{ id: string; files: unknown[] }>).find((row) => row.id === id)?.files)
+      .toEqual([{ name: "report.pdf", size: 2048, sha256, url: `/api/uploads?key=${developer.id}%2Freport.pdf` }]);
+    expect((await execute(files, { user: outsider, db: prisma }, { id: issueId })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+    const admin = await prisma.user.create({ data: { walletAddress: `0x${randomBytes(20).toString("hex")}`, role: "ADMIN" } });
+    try {
+      const adminFiles = async () => ((await execute(files, { user: admin, db: prisma }, { id: issueId })).data?.submissions as Array<{ id: string; files: unknown[] }>).find((row) => row.id === id)?.files;
+      expect(await adminFiles()).toEqual([]);
+      const { status } = await prisma.issue.findUniqueOrThrow({ where: { id: issueId } });
+      await prisma.issue.update({ where: { id: issueId }, data: { status: "DISPUTED" } });
+      expect(await adminFiles()).toHaveLength(1);
+      await prisma.issue.update({ where: { id: issueId }, data: { status } });
+    } finally { await prisma.user.delete({ where: { id: admin.id } }); }
+  });
+
   it("keeps only the latest draft when submissionId is omitted", async () => {
     const first = await execute(CREATE, { user: developer, db: prisma }, { issue: issueId, text: "draft without id A" });
     const second = await execute(CREATE, { user: developer, db: prisma }, { issue: issueId, text: "draft without id B" });
@@ -177,5 +216,36 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Submission on the test database
     ]);
     expect(results.some((result) => !result.errors)).toBe(true);
     expect(await prisma.submission.count({ where: { issueId, developerId: developer.id, status: "DRAFT" } })).toBe(1);
+  });
+
+  it("prepares a draft once at least half of the approved checks pass on its patch", async () => {
+    const cases = await Promise.all(["a", "b", "c", "d"].map((name) => prisma.testCase.create({ data: {
+      issueId, title: `Check ${name}`, description: "partial", given: "g", when: "w", then: "t",
+      testFilePath: `__bloodyroar__/${name}.test.ts`, testCode: `it("${name}", () => {})`, isApproved: true,
+    } })));
+    const patch = "diff --git a/x.ts b/x.ts\n";
+    const file = await prisma.attachment.create({ data: { issueId, uploaderId: developer.id, purpose: "DELIVERY", status: "ATTACHED", fileName: "partial.patch", fileMime: "text/x-diff", fileSize: patch.length, sha256: sha(patch), fileUrl: `http://localhost/api/uploads?key=${developer.id}/partial.patch` } });
+    try {
+      const created = await execute(`mutation($issue: ID!, $files: [ID!]) { createSubmissionDraft(issueId: $issue, attachmentIds: $files) { id } }`, { user: developer, db: prisma }, { issue: issueId, files: [file.id] });
+      expect(created.errors).toBeUndefined();
+      const id = (created.data?.createSubmissionDraft as { id: string }).id;
+      const prepare = async () => (await execute(PREPARE, { user: developer, db: prisma }, { id })).errors?.[0]?.extensions?.code;
+      const run = (verdicts: string[], status: "PASSED" | "FAILED" | "ERROR" = "FAILED", patchSha256 = file.sha256) => prisma.testRun.create({ data: {
+        issueId, submissionId: id, kind: "SUBMISSION", status, bundleSha256: testBundleSha256(cases), patchSha256,
+        results: cases.map((item, i) => ({ testCaseId: item.id, status: verdicts[i] })),
+      } });
+      expect(await prepare()).toBe("TESTS_NOT_PASSED");
+      await run(["passed", "failed", "failed", "failed"]);
+      expect(await prepare()).toBe("TESTS_NOT_PASSED");
+      await run(["passed", "passed", "passed", "passed"], "ERROR");
+      expect(await prepare()).toBe("TESTS_NOT_PASSED");
+      await run(["passed", "passed", "failed", "failed"], "FAILED", "f".repeat(64));
+      expect(await prepare()).toBe("TESTS_NOT_PASSED");
+      await run(["passed", "passed", "failed", "failed"]);
+      expect(await prepare()).toBeUndefined();
+    } finally {
+      await prisma.testRun.deleteMany({ where: { issueId } });
+      await prisma.testCase.deleteMany({ where: { id: { in: cases.map(({ id }) => id) } } });
+    }
   });
 });

@@ -12,6 +12,7 @@ export async function expireReservations({ db, log, now }: Pick<JobContext, "db"
   let count = 0;
   for (const reservation of expired) {
     const changed = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM issues WHERE id = ${reservation.issueId} FOR UPDATE`;
       const updated = await tx.fundingReservation.updateMany({ where: { id: reservation.id, status: "AWAITING_FUNDING", expiresAt: { lte: at } }, data: { status: "EXPIRED" } });
       if (!updated.count) return false;
       const active = await tx.fundingReservation.count({ where: { issueId: reservation.issueId, status: { in: ["AWAITING_FUNDING", "FUNDED"] } } });

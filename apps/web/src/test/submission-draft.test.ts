@@ -6,6 +6,8 @@ import { execute, loadSchema } from "./graphql-execute";
 
 const chainClock = vi.hoisted(() => ({ readChainTime: vi.fn(async (_chainId: number) => new Date()) }));
 vi.mock("../lib/escrow/chain-time", () => chainClock);
+const storage = vi.hoisted(() => ({ deleteObject: vi.fn(async (_key: string) => undefined) }));
+vi.mock("../lib/storage", async (original) => ({ ...await original<object>(), deleteObject: storage.deleteObject }));
 beforeAll(loadSchema, 60_000);
 const contract = "0x2222222222222222222222222222222222222222";
 const actor = { id: "developer", walletAddress: "0x1111111111111111111111111111111111111111", role: "DEVELOPER", isBanned: false };
@@ -13,7 +15,7 @@ const mutation = `mutation($issue: ID!, $id: ID, $text: String, $files: [ID!]) {
 let issue: { id: string; developerId: string; status: string; githubRepo: string | null };
 let projection: { id: string; chainId: number; contractAddress: string; phase: string; developer: string; deliveryDeadline: Date };
 let existing: null | { id: string; issueId: string; developerId: string; status: string };
-let files: Array<{ id: string; fileUrl: string; sha256: string; fileMime: string; fileSize: number }>;
+let files: Array<{ id: string; fileName: string; fileUrl: string; sha256: string; fileMime: string; fileSize: number }>;
 function db() {
   const tx = { $queryRaw: vi.fn().mockResolvedValue([]), issue: { findUnique: vi.fn(async () => issue) },
     escrowProjection: { findUnique: vi.fn(async () => projection) },
@@ -83,6 +85,18 @@ describe("createSubmissionDraft", () => {
     expect((await run(db(), { id: "old" })).errors?.[0]?.extensions?.code).toBe("SUBMISSION_NOT_DRAFT");
     expect((await run(db(), { files: ["missing"] })).errors?.[0]?.extensions?.code).toBe("INVALID_ATTACHMENT");
   });
+  it("rejects a second patch and the same file uploaded twice", async () => {
+    const file = (id: string, fileName: string, sha: string) => ({ id, fileName, fileUrl: `key-${id}`, sha256: sha.repeat(64), fileMime: "text/x-patch", fileSize: 10 });
+    files = [file("a", "wrong.patch", "a"), file("b", "correct.diff", "b")];
+    const twoPatches = await run(db(), { files: ["a", "b"] });
+    expect(twoPatches.errors?.[0]?.extensions?.code).toBe("INVALID_ATTACHMENT");
+    expect(twoPatches.errors?.[0]?.message).toBe("Attach only one .patch or .diff file");
+    files = [file("a", "notes.txt", "c"), file("b", "notes-copy.txt", "c")];
+    const sameBytes = await run(db(), { files: ["a", "b"] });
+    expect(sameBytes.errors?.[0]?.message).toBe("The same file is attached twice");
+    files = [file("a", "correct.patch", "a"), file("b", "notes.txt", "b")];
+    expect((await run(db(), { files: ["a", "b"] })).errors).toBeUndefined();
+  });
 });
 
 describe("prepareSubmitWork", () => {
@@ -125,17 +139,17 @@ describe("requestChanges", () => {
   const client = { ...actor, id: "client", walletAddress: "0x2222222222222222222222222222222222222222" };
   function reviewDb() {
     const submission = { id: "draft", issueId: "issue", developerId: actor.id, status: "SUBMITTED", deliveryHash: "0xaaa", issue: { id: "issue", clientId: client.id, developerId: actor.id } };
-    const chain = { phase: "FUNDED", client: client.walletAddress, deliveryHash: "0xaaa" };
+    const chain = { phase: "FUNDED", client: client.walletAddress, deliveryHash: "0xaaa", chainId: 31337, reviewDeadline: new Date(Date.now() + 86_400_000) };
     const tx = { $queryRaw: vi.fn().mockResolvedValue([]), $executeRaw: vi.fn().mockResolvedValue(1),
       submission: { findUnique: vi.fn(async () => submission), update: vi.fn(async (_args: { data: Record<string, unknown> }) => submission) },
       escrowProjection: { findUnique: vi.fn(async () => chain) },
       notification: { createMany: vi.fn(async (_args: { data: Array<Record<string, unknown>> }) => ({ count: 1 })), findUniqueOrThrow: vi.fn(async () => ({ id: "notification" })) },
-      conversation: { findFirst: async () => ({ id: "conversation" }), update: async () => ({}) },
+      conversation: { findFirst: async () => ({ id: "conversation", participants: [], _count: { messages: 0 } }), update: async () => ({}) },
       conversationParticipant: { deleteMany: async () => ({ count: 0 }), upsert: async () => ({}) },
       message: { createMany: vi.fn(async (_args: { data: Record<string, unknown> }) => ({ count: 1 })), findFirstOrThrow: vi.fn(async () => ({ id: "message", type: "SYSTEM", content: "Changes requested", createdAt: new Date(), attachments: [], sender: { id: client.id, name: null, avatar: null } })) } };
     const emit = vi.fn();
     (global as Record<string, unknown>).__socketIO = { to: () => ({ emit }) };
-    return { submission, chain, tx, emit, $transaction: vi.fn(async (fn: (value: typeof tx) => unknown) => fn(tx)) };
+    return { chain, tx, emit, submission: tx.submission, escrowProjection: tx.escrowProjection, $transaction: vi.fn(async (fn: (value: typeof tx) => unknown) => fn(tx)) };
   }
   it("records notes and notifies the developer", async () => {
     const database = reviewDb();
@@ -170,5 +184,46 @@ describe("requestChanges", () => {
     (global as Record<string, unknown>).__socketIO = io;
     expect(result.errors).toBeUndefined();
     expect(database.emit).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleteDeliveryAttachment", () => {
+  const remove = `mutation($id: ID!) { deleteDeliveryAttachment(attachmentId: $id) }`;
+  const file = { id: "att", issueId: "issue", uploaderId: actor.id, purpose: "DELIVERY", fileUrl: "/api/uploads?key=issue%2Fa.zip" };
+  let submissions: Array<{ status: string; deliveryHash: string | null; manifest: unknown }>;
+  let intent: null | { id: string };
+  function deleteDb(attachment: Record<string, unknown> | null = file) {
+    const tx = { $queryRaw: vi.fn().mockResolvedValue([]),
+      attachment: { findUnique: vi.fn(async () => attachment), delete: vi.fn(async () => attachment) },
+      submission: { findMany: vi.fn(async () => submissions) },
+      transactionIntent: { findFirst: vi.fn(async () => intent) } };
+    return { ...tx, tx, $transaction: vi.fn(async (fn: (value: typeof tx) => unknown) => fn(tx)) };
+  }
+  beforeEach(() => { submissions = []; intent = null; storage.deleteObject.mockClear(); });
+  const used = (status: string) => ({ status, deliveryHash: "0xhash", manifest: { attachments: [{ key: file.fileUrl }] } });
+
+  it("deletes the row and the stored bytes of an unsent file", async () => {
+    submissions = [used("DRAFT"), { status: "SUBMITTED", deliveryHash: "0xother", manifest: { attachments: [{ key: "other" }] } }];
+    const database = deleteDb();
+    const result = await execute(remove, { user: actor, db: database }, { id: "att" });
+    expect(result.errors).toBeUndefined();
+    expect(database.tx.attachment.delete).toHaveBeenCalledWith({ where: { id: "att" } });
+    expect(storage.deleteObject).toHaveBeenCalledWith("issue/a.zip");
+  });
+
+  it("keeps a file that a sent or signing delivery uses", async () => {
+    submissions = [used("SUBMITTED")];
+    let database = deleteDb();
+    expect((await execute(remove, { user: actor, db: database }, { id: "att" })).errors?.[0]?.extensions?.code).toBe("ATTACHMENT_IN_USE");
+    submissions = [used("DRAFT")]; intent = { id: "intent" };
+    database = deleteDb();
+    expect((await execute(remove, { user: actor, db: database }, { id: "att" })).errors?.[0]?.extensions?.code).toBe("ATTACHMENT_IN_USE");
+    expect(database.tx.attachment.delete).not.toHaveBeenCalled();
+    expect(storage.deleteObject).not.toHaveBeenCalled();
+  });
+
+  it("refuses another user's file and non-delivery files", async () => {
+    expect((await execute(remove, { user: actor, db: deleteDb({ ...file, uploaderId: "someone" }) }, { id: "att" })).errors?.[0]?.extensions?.code).toBe("NOT_FOUND");
+    expect((await execute(remove, { user: actor, db: deleteDb({ ...file, purpose: "SOURCE" }) }, { id: "att" })).errors?.[0]?.extensions?.code).toBe("NOT_FOUND");
   });
 });

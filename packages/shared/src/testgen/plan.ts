@@ -35,10 +35,12 @@ const ExpectedSource = z.discriminatedUnion("type", [
   z.object({ type: z.literal("open"), question: text(300), readings: z.array(z.object({ expected: z.string().trim().min(1).max(500), because: text(300) }).strict()).min(2).max(3) }).strict(),
 ]);
 
+const boundaryLiteral = z.preprocess(value => typeof value === "number" ? String(value) : value, z.string().min(1).max(100));
+
 const BoundaryContract = z.object({
-  quote: text(400), threshold: z.string().min(1).max(100), comparison: z.enum(["lt", "lte", "gt", "gte", "eq"]),
+  quote: text(400), threshold: boundaryLiteral, comparison: z.enum(["lt", "lte", "gt", "gte", "eq"]),
   units: z.string().trim().min(1).max(80).optional(), domain: text(300).optional(),
-  values: z.array(z.string().min(1).max(100)).min(1).max(20).optional(),
+  values: z.array(boundaryLiteral).min(1).max(20).optional(),
   representation: text(120).optional(), expectedBehavior: text(300).optional(),
   oracleBasis: text(300).optional(), wrongBehavior: text(300).optional(),
   clock: z.enum(["not_applicable", "ucyield-internal-v1"]).optional(),
@@ -168,7 +170,7 @@ function quotedPair(quote: string, input: string, expected: string, canonical: (
   for (const clause of quote.split(/[,;]|\.\s/)) {
     const tokens = clause.match(/(?<![\w.])-?\d+(?:\.\d+)?(?!\w|\.\d)/g) ?? [];
     const result = tokens.pop();
-    if (!result || canonical(result) !== expected) continue;
+    if (!result || canonical(result) !== expected || /[<>≤≥]|\b(?:below|under|above|over|less|more|least|most|fewer|up to)\b|dưới|trên|trở lên|trở xuống|ít nhất|tối đa|tối thiểu/i.test(clause)) continue;
     const range = /(-?\d+(?:\.\d+)?)\s*[–—-]\s*(-?\d+(?:\.\d+)?)/.exec(clause);
     if (range) {
       const lower = canonical(range[1]!);
@@ -200,13 +202,6 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
     let target: ProbeTarget;
     try { target = canonicalTarget(item.target, framework, fileTree); } catch (error) { return out("rejected", { reason: error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : "TARGET_INVALID" }); }
     if (scanAndMask(JSON.stringify([target, item.expected, item.expectedSource])).wasModified) return out("rejected", { reason: "SENSITIVE_VALUE" });
-    if (item.boundary) {
-      const boundary = item.boundary;
-      if (!searchable.some(entry => entry.text.includes(norm(boundary.quote)))) return out("needs_info", { reason: "BOUNDARY_SOURCE_UNVERIFIED" });
-      if (!norm(boundary.quote).includes(norm(boundary.threshold)) || (boundary.units && !norm(boundary.quote).includes(norm(boundary.units)))) return out("needs_info", { reason: "BOUNDARY_UNITS_UNBOUND" });
-      if (boundary.clock && boundary.clock !== "not_applicable" && (!("profile" in target) || target.profile !== boundary.clock)) return out("needs_info", { reason: "BOUNDARY_CLOCK_REQUIRED" });
-      if (["lt", "gt"].includes(boundary.comparison) && /inclusive/i.test(boundary.expectedBehavior ?? "") || ["lte", "gte"].includes(boundary.comparison) && /exclusive/i.test(boundary.expectedBehavior ?? "")) return out("needs_info", { reason: "BOUNDARY_CONTRADICTION" });
-    }
     const source = item.expectedSource;
     const canonical = (value: string) => { try { return canonicalLiteral(value, framework); } catch { return null; } };
     const confirmed = confirmations[item.id] === undefined ? undefined : canonical(confirmations[item.id]!);
@@ -214,6 +209,14 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
     const client = (extra: Partial<Decision> = {}) => out("eligible", { basis: "client", provenance: "confirmed_input", expected: confirmed!, ...extra });
     if (source.type === "open") return confirmed ? client() : out("needs_info", { question: source.question, readings: source.readings });
     const proposed = item.expected === undefined ? null : canonical(item.expected);
+    const boundary = item.boundary;
+    const boundaryGap = !boundary ? null
+      : !searchable.some(entry => entry.text.includes(norm(boundary.quote))) ? "BOUNDARY_SOURCE_UNVERIFIED"
+      : !norm(boundary.quote).includes(norm(boundary.threshold)) || (boundary.units && !norm(boundary.quote).includes(norm(boundary.units))) ? "BOUNDARY_UNITS_UNBOUND"
+      : boundary.clock && boundary.clock !== "not_applicable" && (!("profile" in target) || target.profile !== boundary.clock) ? "BOUNDARY_CLOCK_REQUIRED"
+      : ["lt", "gt"].includes(boundary.comparison) && /inclusive/i.test(boundary.expectedBehavior ?? "") || ["lte", "gte"].includes(boundary.comparison) && /exclusive/i.test(boundary.expectedBehavior ?? "") ? "BOUNDARY_CONTRADICTION"
+      : null;
+    if (boundaryGap) return confirmed ? client() : out("needs_info", { reason: boundaryGap, ...(proposed !== null && { proposed }) });
     if (proposed === null) return confirmed ? client() : out("rejected", { reason: item.expected === undefined ? "NO_EXPECTED" : "EXPECTED_INVALID" });
     if (source.type === "example") {
       const seed = brief.examples.find((example) => example.id === source.example);
@@ -230,7 +233,8 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
     if (source.derivation && derivationConstants(source.derivation).some(constant => !allowed.has(constant))) return pending("DERIVATION_UNBOUND");
     const criterion = texts.find(entry => /^criterion \d+$/.test(entry.where) &&
       (!item.criterion || entry.where === `criterion ${item.criterion}`) && entry.text.trim() === source.quote);
-    if (criterion && "args" in target && target.args[0]) {
+    const named = criterion && "args" in target && target.args.slice(1).every(arg => !/^["'].*["']$/.test(arg) || norm(criterion.text).includes(norm(arg.slice(1, -1))));
+    if (criterion && named && "args" in target && target.args[0]) {
       const inputs = quotedPair(source.quote, target.args[0], proposed, canonical);
       if (inputs) {
         if (confirmed) return client({ where: criterion.where });
@@ -325,9 +329,13 @@ export function reviewPlan({ plan, brief, framework, fileTree, texts, confirmati
     const second = lookupRanges.get(b.id)!;
     return first.width - second.width || first.lower - second.lower;
   });
-  for (const item of representatives) if (chosen.size < limit) chosen.add(item.id);
-  for (const item of pool) if (chosen.size < limit) chosen.add(item.id);
+  for (const keep of [(item: PlanCandidate) => confirmations[item.id] !== undefined, () => true]) {
+    for (const item of representatives) if (chosen.size < limit && keep(item)) chosen.add(item.id);
+    for (const item of pool) if (chosen.size < limit && keep(item)) chosen.add(item.id);
+  }
   for (const item of pool) if (!chosen.has(item.id)) Object.assign(decisions.get(item.id)!, { status: "deferred", reason: "OVER_TARGET" });
+  const asking = plan.candidates.filter(item => ["needs_info", "needs_confirmation"].includes(decisions.get(item.id)!.status)).sort(order);
+  for (const item of asking.slice(limit - chosen.size)) Object.assign(decisions.get(item.id)!, { status: "deferred", reason: "OVER_TARGET" });
   const selected = pool.filter((item) => chosen.has(item.id)).map((item) => item.id);
 
   const gaps: PlanGap[] = [
@@ -419,7 +427,7 @@ For a lookup table or ranges, test each changed range once at its lower edge, pl
 Use technique "boundary" only for an explicit threshold AND comparison in the criteria. Include boundary:{quote,threshold,comparison:"lt"|"lte"|"gt"|"gte"|"eq"} and units or clock only if specified. Never infer precision, tolerance or inclusive semantics.
 
 Write all generated prose in English regardless of the issue language, including clientSummary, impact analysis, obligations, technical explanations, questions and gaps. Preserve verbatim quotes, identifiers, paths, code and literal values exactly. Keep validation errors out of gaps. Summarize the bug in one short sentence (aim for 120 characters). Leave test counts and outcomes to the server.
-Each cases entry: {"id":"SC-1","criterion":1,"kind":"bug","call":"fn(4)","expected":"2.5","why":"short purpose"}. Use unique SC-n ids. kind is bug for a wrong current result or guard for correct behavior. why is at most 100 characters. Use the original criterion number when available.
+Each cases entry: {"id":"SC-1","criterion":1,"kind":"bug","call":"fn(4)","expected":"2.5","why":"short purpose"}. Use unique SC-n ids. kind is bug for a wrong current result or guard for correct behavior. why is at most 100 characters and states the correct behavior; for a bug case never say the value "still" or "remains" correct. Use the original criterion number when available.
 For each case include a matching technical candidate with the same id, criterion, kind and expected, plus obligation (O-n), target, expectedSource, technique and optional fault (F-n from faults), seed (EX-n) or boundary. Omit partition, condition, observable, hypothesis and reason from candidates. List each distinct fault once.
 Group uncertain expected results by rule in questions, never ask one question per value. At most 3 questions, 1-6 rows each. questions[].text: at most 300 characters. Each row must match a candidate call and proposed literal exactly. Use fn(arg1, arg2) or the scenario title as call. Return [] if nothing needs clarification.
 target is either {"file":"src/x.ts","export":"fn","args":["[1,2]","2"]} (each arg one source literal in the project language) or a scenario {"title":"...","imports":[{"file":"src/x.ts","names":["fn"]}],"body":"... return value"} when state must be built first. Use only files and exports from <repository_content>.

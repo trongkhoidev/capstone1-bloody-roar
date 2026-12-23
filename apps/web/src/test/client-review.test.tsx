@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IssueDetailView } from "../components/marketplace/issue-detail-view";
 import { GraphQLRequestError } from "../lib/graphql-client";
+import { useToastStore } from "../lib/toast";
 
 const { request, send, session, socketHandlers } = vi.hoisted(() => ({
   request: vi.fn(),
@@ -13,6 +14,7 @@ const { request, send, session, socketHandlers } = vi.hoisted(() => ({
 }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
+vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light" }) }));
 vi.mock("../lib/web3/send-prepared", () => ({ sendPreparedCalls: send }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: (event: string, handler: () => void) => socketHandlers.set(event, handler), disconnect: vi.fn() }) }));
 vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => null }));
@@ -26,17 +28,24 @@ const hashOld = `0x${"a".repeat(64)}`;
 const hashSeen = `0x${"b".repeat(60)}beef`;
 const hashNew = `0x${"c".repeat(60)}cafe`;
 const delivery = (id: string, deliveryHash: string, status = "SUBMITTED") => ({
-  patchUrl: id === "seen" ? "/api/uploads?key=dev%2Fcorrect.patch" : null,
+  files: id === "seen" ? [{ name: "correct.patch", size: 42, sha256: "abc", url: "/api/uploads?key=fix" }] : [],
   id, status, deliveryHash, description: `Delivery ${id}`, pullRequestUrl: null, submittedAt: "2026-11-28T00:00:00Z",
   reviewedAt: null, reviewNotes: null, developer: { name: "developer", walletAddress: "0x2" },
 });
+const approvedCases = [
+  { id: "generated", title: "Normal sum", given: "two positive integers", when: "they are added", bddThen: "the sum is returned", isApproved: true, source: "AI" },
+  { id: "manual", title: "Zero input", given: "a zero input", when: "it is added", bddThen: "the other input is returned", isApproved: true, source: "MANUAL" },
+];
+const draftCase = { id: "draft", title: "Draft criterion", given: "a draft", when: "reviewed", bddThen: "ignored", isApproved: false };
 const prepared = { intentId: "release", method: "releaseFunds", contractAddress: "0xescrow", data: "0x", value: "0" };
 let submissions: ReturnType<typeof delivery>[];
 let releaseError: Error | null;
+let loadCriteria: () => Promise<{ testCases: Array<typeof draftCase> }>;
 
 beforeEach(() => {
   submissions = [delivery("seen", hashSeen), delivery("old", hashOld, "SUPERSEDED")];
   releaseError = null;
+  loadCriteria = async () => ({ testCases: [] });
   socketHandlers.clear();
   send.mockReset();
   send.mockResolvedValue(undefined);
@@ -50,6 +59,11 @@ beforeEach(() => {
       attachments: [], viewerCapabilities: { canRelease: true, canDispute: true },
       escrow: { availableActions: [{ action: "releaseFunds", reasonDisabled: null }, { action: "raiseDispute", reasonDisabled: null }] },
       viewerSubmissions: submissions,
+    } };
+    if (query.includes("query ReleaseCriteria")) return loadCriteria();
+    if (query.includes("query SubmissionReview")) return { submissionReview: {
+      status: "DONE", lint: null, flags: null, aiModel: null, patchUrl: null,
+      ai: JSON.stringify({ criteria: approvedCases.map(({ id }) => ({ id, verdict: "met", evidence: [] })), risks: [], summary: "Both approved criteria met." }),
     } };
     if (query.includes("mutation PrepareRelease")) { if (releaseError) throw releaseError; return { prepareReleaseFunds: prepared }; }
     if (query.includes("createEvidenceManifest")) return { createEvidenceManifest: { id: "evidence" } };
@@ -68,18 +82,126 @@ async function openDeliveries() {
   await act(async () => { fireEvent.click(screen.getByRole("tab", { name: /delivery/i })); });
 }
 const releaseButton = () => screen.getByRole("button", { name: "Release" });
+const dialogForRelease = () => within(screen.getByRole("dialog", { name: "Release payment" }));
 
 describe("client review of deliveries (US-38)", () => {
   it("shows each delivery's full hash next to its own checks, with the disclaimer", async () => {
     await openDeliveries();
     expect(screen.getByText(hashSeen)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Download patch" })).toHaveAttribute("href", "/api/uploads?key=dev%2Fcorrect.patch");
-    expect(screen.getByRole("link", { name: "Download run-patch.sh" })).toHaveAttribute("href", "/run-patch.sh");
-    expect(screen.getByText("bash run-patch.sh correct.patch")).toBeVisible();
+    expect(screen.getByRole("link", { name: "correct.patch" })).toHaveAttribute("href", "/api/uploads?key=fix");
+    expect(screen.queryByText("bash run-patch.sh correct.patch")).toBeNull();
+    const row = screen.getByRole("link", { name: "correct.patch" }).closest("li")!;
+    const instructions = within(row).getByRole("button", { name: "How to apply this patch" });
+    expect(instructions.previousElementSibling).toBe(within(row).getByTitle("sha256 abc"));
+    expect(instructions).toHaveClass("ml-auto");
+    fireEvent.click(instructions);
+    const dialog = screen.getByRole("dialog", { name: "How to apply this patch" });
+    expect(within(dialog).getByRole("link", { name: "Download run-patch.sh" })).toHaveAttribute("href", "/run-patch.sh");
+    expect(within(dialog).getByRole("link", { name: "Download correct.patch" })).toHaveAttribute("href", "/api/uploads?key=fix");
+    expect(within(dialog).getByText("bash run-patch.sh correct.patch")).toBeVisible();
+    expect(within(dialog).getByText("git apply --check -- correct.patch")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText(hashOld)).toBeInTheDocument();
     expect(screen.getByText("Checks for seen")).toBeInTheDocument();
     expect(screen.getByText("Checks for old")).toBeInTheDocument();
     expect(screen.getAllByText("Automated checks are a signal, not a guarantee.")).toHaveLength(2);
+  });
+
+  it("keeps Request changes when the chain RPC is down and only blocks release (US-203)", async () => {
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      const result = await base(query, variables);
+      if (!query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, viewerCapabilities: { canRelease: false, canRequestChanges: true }, escrow: { chainTime: null, availableActions: [] } } };
+    });
+    await openDeliveries();
+    expect(screen.getByText("Bounty actions could not be loaded.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Request changes/ })).toBeEnabled();
+    expect(releaseButton()).toBeDisabled();
+  });
+
+  it.each([[61, true], [59, false]])("with the chain RPC down and %i minutes left, Request changes enabled is %s (US-203)", async (minutes, enabled) => {
+    const reviewDeadline = new Date(Date.now() + minutes * 60_000).toISOString();
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      const result = await base(query, variables);
+      if (query.includes("query IssueDetail")) return { issue: { ...result.issue, escrow: { ...result.issue.escrow, deliveryHash: hashSeen, reviewDeadline } } };
+      if (!query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, viewerCapabilities: { canRelease: false, canRequestChanges: true }, escrow: { chainTime: null, availableActions: [] } } };
+    });
+    await openDeliveries();
+    const button = screen.getByRole("button", { name: /Request changes/ });
+    if (enabled) expect(button).toBeEnabled();
+    else {
+      expect(button).toBeDisabled();
+      expect(screen.getByText(/could not confirm the chain time/i)).toBeInTheDocument();
+    }
+  });
+
+  it("requires the client to check every approved criterion even when AI marks them all met", async () => {
+    loadCriteria = async () => ({ testCases: [...approvedCases, draftCase] });
+    await openDeliveries();
+    const report = within(screen.getAllByRole("region", { name: "Acceptance report" })[0]!);
+    expect(report.getAllByText("Met")).toHaveLength(2);
+    await act(async () => { fireEvent.click(releaseButton()); });
+    const dialog = within(screen.getByRole("dialog", { name: "Release payment" }));
+    const normal = await dialog.findByRole("checkbox", { name: /Given two positive integers When they are added Then the sum is returned/ });
+    const manual = dialog.getByRole("checkbox", { name: /Given a zero input When it is added Then the other input is returned/ });
+    const confirm = dialog.getByRole("button", { name: "Confirm release" });
+    expect(dialog.getAllByRole("checkbox")).toHaveLength(2);
+    expect(normal).not.toBeChecked();
+    expect(manual).not.toBeChecked();
+    expect(confirm).toBeDisabled();
+    fireEvent.click(normal);
+    expect(confirm).toBeDisabled();
+    fireEvent.click(manual);
+    expect(confirm).toBeEnabled();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await act(async () => { fireEvent.click(releaseButton()); });
+    expect(await dialogForRelease().findByRole("checkbox", { name: /zero input/ })).toBeChecked();
+    expect(dialogForRelease().getByRole("button", { name: "Confirm release" })).toBeEnabled();
+  });
+
+  it("carries the criteria ticked while reviewing into the release dialog", async () => {
+    loadCriteria = async () => ({ testCases: approvedCases });
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      const result = await base(query, variables);
+      if (query.includes("query ReviewCriteria")) return loadCriteria();
+      if (!query.includes("query IssueDetail") && !query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, category: "UI_UX", noExecutableTests: true } };
+    });
+    await openDeliveries();
+    const list = within(await screen.findByRole("group", { name: "Acceptance criteria checklist" }));
+    fireEvent.click(list.getByRole("checkbox", { name: /Normal sum/ }));
+    fireEvent.click(list.getByRole("checkbox", { name: /Zero input/ }));
+    await act(async () => { fireEvent.click(releaseButton()); });
+    expect(await dialogForRelease().findByRole("checkbox", { name: /positive integers/ })).toBeChecked();
+    expect(dialogForRelease().getByRole("checkbox", { name: /zero input/ })).toBeChecked();
+    expect(dialogForRelease().getByRole("button", { name: "Confirm release" })).toBeEnabled();
+  });
+
+  it("blocks release while loading or after failure, and allows retry for a legacy issue", async () => {
+    let rejectCriteria: (reason: Error) => void = () => undefined;
+    loadCriteria = () => new Promise((_, reject) => { rejectCriteria = reject; });
+    await openDeliveries();
+    await act(async () => { fireEvent.click(releaseButton()); });
+    const dialog = dialogForRelease();
+    const confirm = dialog.getByRole("button", { name: "Confirm release" });
+    expect(dialog.getByRole("status")).toHaveTextContent("Loading approved criteria");
+    expect(confirm).toBeDisabled();
+    await act(async () => { rejectCriteria(new Error("Network failure")); });
+    expect(dialog.getByRole("alert")).toHaveTextContent("Could not load approved criteria");
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(send).not.toHaveBeenCalled();
+    loadCriteria = async () => ({ testCases: [] });
+    await act(async () => { fireEvent.click(dialog.getByRole("button", { name: "Retry" })); });
+    expect(dialog.getByRole("status")).toHaveTextContent("No approved criteria are on file");
+    expect(confirm).toBeEnabled();
+    await act(async () => { fireEvent.click(confirm); });
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("confirms the exact payout and fee before releasing the version on screen", async () => {
@@ -118,12 +240,14 @@ describe("client review of deliveries (US-38)", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("locks release when the server reports a newer delivery, until the client opens it", async () => {
+  it("locks stale release and requires the client to check the criteria on the new delivery", async () => {
+    loadCriteria = async () => ({ testCases: [approvedCases[0]!] });
     await openDeliveries();
     releaseError = new GraphQLRequestError({ message: "A newer Submission was made. Refresh and review it before releasing", extensions: { code: "DELIVERY_CHANGED" } });
     submissions = [delivery("new", hashNew), delivery("seen", hashSeen, "SUPERSEDED"), delivery("old", hashOld, "SUPERSEDED")];
     await act(async () => { fireEvent.click(releaseButton()); });
-    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm release" })); });
+    fireEvent.click(await dialogForRelease().findByRole("checkbox"));
+    await act(async () => { fireEvent.click(dialogForRelease().getByRole("button", { name: "Confirm release" })); });
     expect(send).not.toHaveBeenCalled();
     expect(screen.getByText("The developer submitted a new version. Review it before releasing.")).toBeInTheDocument();
     expect(releaseButton()).toBeDisabled();
@@ -132,7 +256,12 @@ describe("client review of deliveries (US-38)", () => {
     expect(screen.queryByText("The developer submitted a new version. Review it before releasing.")).toBeNull();
     expect(releaseButton()).toBeEnabled();
     await act(async () => { fireEvent.click(releaseButton()); });
-    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm release" })); });
+    const freshCriterion = await dialogForRelease().findByRole("checkbox");
+    expect(freshCriterion).not.toBeChecked();
+    const confirm = dialogForRelease().getByRole("button", { name: "Confirm release" });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(freshCriterion);
+    await act(async () => { fireEvent.click(confirm); });
     expect(request).toHaveBeenCalledWith(expect.stringContaining("mutation PrepareRelease"), { id: "issue", deliveryHash: hashNew });
     expect(send).toHaveBeenCalledTimes(1);
   });
@@ -175,8 +304,29 @@ describe("client review of deliveries (US-38)", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("says that requested changes stay off-chain", async () => {
+  it("stops Accept settlement when the proposal changed since the page loaded (US-202)", async () => {
+    let proposal = 5000;
+    const base = request.getMockImplementation()!;
+    request.mockImplementation(async (query: string, variables?: unknown) => {
+      if (query.includes("prepareAcceptSettlement")) return { prepareAcceptSettlement: { ...prepared, method: "acceptSettlement" } };
+      const result = await base(query, variables);
+      if (!query.includes("query IssueDetail") && !query.includes("query IssueActions")) return result;
+      return { issue: { ...result.issue, status: "DISPUTED", viewerCapabilities: { canAcceptSettlement: true }, escrow: { amountRaw: "100000000", settlementClientBps: proposal, availableActions: [{ action: "acceptSettlement", reasonDisabled: null }] } } };
+    });
     await openDeliveries();
-    expect(screen.getByText("Change requests are saved on Bloody-Roar only. Nothing is sent on-chain.")).toBeInTheDocument();
+    const accept = await screen.findByRole("button", { name: "Accept settlement" });
+    expect(screen.getByRole("group", { name: "Proposed split" }).textContent).toContain("Client 55 USDC");
+    proposal = 0;
+    await act(async () => { fireEvent.click(accept); });
+    expect(request.mock.calls.some(([query]) => String(query).includes("prepareAcceptSettlement"))).toBe(false);
+    expect(useToastStore.getState().items.some((item) => item.kind === "error" && item.message.startsWith("The proposal changed"))).toBe(true);
+    expect(screen.getByRole("group", { name: "Proposed split" }).textContent).toContain("Client 0 USDC");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Accept settlement" })); });
+    expect(request.mock.calls.some(([query]) => String(query).includes("prepareAcceptSettlement"))).toBe(true);
+  });
+
+  it("warns that requested changes do not stop the review timer", async () => {
+    await openDeliveries();
+    expect(screen.getByText("Requesting changes does not stop the review timer. To hold payment, open a Dispute before the review deadline.")).toBeInTheDocument();
   });
 });

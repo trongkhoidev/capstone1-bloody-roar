@@ -9,7 +9,7 @@ import { execute, loadSchema } from "./graphql-execute";
 const clock = vi.hoisted(() => ({ now: new Date("2030-01-01T00:00:00Z") }));
 vi.mock("../lib/escrow/chain-time", () => ({ readChainTime: async () => clock.now }));
 const hex = (n: number) => `0x${randomBytes(n).toString("hex")}`;
-const mutation = `mutation($issue: ID!, $bps: Int!, $rationale: String!, $kind: RulingDraftKind!) { draftRuling(issueId: $issue, clientBps: $bps, rationale: $rationale, kind: $kind) { draftId decisionHash safeTransactionJson } }`;
+const mutation = `mutation($issue: ID!, $bps: Int!, $rationale: String!, $kind: RulingDraftKind!) { draftRuling(issueId: $issue, clientBps: $bps, rationale: $rationale, kind: $kind) { draftId decisionHash safeTransactionJson to data } }`;
 describe.skipIf(!process.env.TEST_DATABASE_URL)("ruling drafts on test database", () => {
   let admin: Awaited<ReturnType<typeof prisma.user.create>>, client: typeof admin, developer: typeof admin;
   let issueId = "", tokenId = "", escrowHash = "", escrowKey = "", contract = "", arbiter = "";
@@ -45,11 +45,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ruling drafts on test database"
     clock.now = new Date(clock.now.getTime() + 72 * 3600_000);
     const result = await run(admin);
     expect(result.errors).toBeUndefined();
-    const draft = result.data?.draftRuling as { draftId: string; decisionHash: string; safeTransactionJson: string };
+    const draft = result.data?.draftRuling as { draftId: string; decisionHash: string; safeTransactionJson: string; to: string; data: string };
     expect(draft.decisionHash).toBe(computeDecisionHash({ issueId, escrowId: escrowKey, clientBps: 5000, rationale }));
     const safe = JSON.parse(draft.safeTransactionJson);
     expect(safe.chainId).toBe("31337"); expect(safe.meta.createdFromSafeAddress).toBe(arbiter);
     expect(safe.transactions[0].to).toBe(contract);
+    expect(draft).toMatchObject({ to: contract, data: safe.transactions[0].data });
     expect(safe.transactions[0].data).toBe(encodeEscrowCall("postInitialRuling", { escrowId: escrowKey, clientBps: "5000", decisionHash: draft.decisionHash }));
     expect((await run(admin)).data?.draftRuling).toMatchObject({ draftId: draft.draftId, decisionHash: draft.decisionHash });
     expect(await prisma.rulingDraft.count({ where: { issueId } })).toBe(1);
@@ -102,6 +103,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ruling drafts on test database"
       clock.now = new Date(postedAt.getTime() + 30 * 86400_000);
       expect((await prepare("prepareFinalizeArbiterTimeoutSplit", admin)).errors).toBeUndefined();
     }
+  }, 60_000);
+
+  it("refuses an admin who is the client or the developer of the task", async () => {
+    clock.now = new Date("2030-04-01T00:00:00Z");
+    await prisma.escrowProjection.update({ where: { escrowIdHash: escrowHash }, data: { phase: "DISPUTED", disputeRaisedAt: new Date("2030-03-25T00:00:00Z") } });
+    for (const party of ["clientId", "developerId"] as const) {
+      await prisma.issue.update({ where: { id: issueId }, data: { [party]: admin.id } });
+      expect((await run(admin, "INITIAL", 5000, "A different rationale for the party.")).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+      await prisma.issue.update({ where: { id: issueId }, data: { [party]: party === "clientId" ? client.id : developer.id } });
+    }
+    expect((await run(admin, "INITIAL", 5000, "A different rationale for the party.")).errors).toBeUndefined();
   }, 60_000);
 
 });

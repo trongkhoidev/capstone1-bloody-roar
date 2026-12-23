@@ -17,11 +17,11 @@ export async function executableCases(tx: RunnerDatabase, issueId: string, appro
 export async function submissionPatch(tx: RunnerDatabase, submission: { issueId: string; developerId: string; manifest: unknown }) {
   const manifest = submission.manifest as { attachments?: Array<{ key: string; sha256: string }> } | null;
   const keys = manifest?.attachments?.map((f) => f.key) ?? [];
-  const files = await tx.attachment.findMany({ where: { issueId: submission.issueId, uploaderId: submission.developerId, purpose: "DELIVERY", status: "ATTACHED", fileUrl: { in: keys } } });
+  const files = await tx.attachment.findMany({ where: { issueId: submission.issueId, uploaderId: submission.developerId, purpose: "DELIVERY", status: "ATTACHED", fileUrl: { in: keys } }, orderBy: { id: "asc" } });
   return files.find((f) => /\.(patch|diff)$/i.test(f.fileName) && manifest?.attachments?.some((m) => m.key === f.fileUrl && m.sha256 === f.sha256));
 }
 
 type RunnerDatabase = {
   testCase: { findMany(args: { where: { issueId: string; testCode: { not: null }; isApproved?: boolean }; orderBy: { id: "asc" } }): Promise<ExecutableCase[]> };
-  attachment: { findMany(args: { where: { issueId: string; uploaderId: string; purpose: "DELIVERY"; status: "ATTACHED"; fileUrl: { in: string[] } } }): Promise<Array<{ fileName: string; fileUrl: string; sha256: string | null }>> };
+  attachment: { findMany(args: { where: { issueId: string; uploaderId: string; purpose: "DELIVERY"; status: "ATTACHED"; fileUrl: { in: string[] } }; orderBy: { id: "asc" } }): Promise<Array<{ fileName: string; fileUrl: string; sha256: string | null }>> };
 };

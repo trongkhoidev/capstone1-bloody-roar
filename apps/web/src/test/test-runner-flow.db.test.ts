@@ -74,7 +74,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("so
       return prisma.testCase.create({ data: {
         id, issueId, title: `Check ${c.name}`, description: "Verify addition behavior", given: "a sum function", when: "adding two numbers", then: "the result is correct",
         expectBaseFail: c.expectBaseFail, testFilePath: `__bloodyroar__/${c.name}.test.ts`,
-        testCode: `import {test,expect} from "vitest"; import {sum} from "../sum"; test("[TC:${id}] ${c.name}",()=>expect(${c.expression}).toBe(${c.expected}));`,
+        testCode: `import {test} from "vitest"; import { brExpect } from "/br-reporters/br_expect.mjs"; import {sum} from "../sum"; test("[TC:${id}] ${c.name}",async () => { ${c.name === "zero" ? "await new Promise(resolve => setTimeout(resolve, 1800));" : ""} brExpect(${c.expression}, ${c.expected}); });`,
       } });
     }));
     expect(cases.every((c) => c.testCode?.includes(`[TC:${c.id}]`))).toBe(true);
@@ -109,11 +109,46 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)("so
     const prepare = `mutation($id: ID!) { prepareSubmitWork(submissionId: $id) { intentId } }`;
     expect((await call(prepare, developer, { id: draft })).errors?.[0]?.extensions?.code).toBe("TESTS_NOT_PASSED");
     expect((await call(`mutation($id: ID!) { runSubmissionTests(submissionId: $id) { id } }`, developer, { id: draft })).errors).toBeUndefined();
-    await testRunsJob.run(ctx);
+    const latest = await call(`query($issue: ID!, $draft: ID!) {
+      testRuns(issueId: $issue, submissionId: $draft, latestOnly: true) { status progress results }
+    }`, developer, { issue: issueId, draft });
+    expect(latest.data?.testRuns).toMatchObject([{ status: "QUEUED", results: null, progress: expect.stringContaining("pending") }]);
+    const running = testRunsJob.run(ctx);
+    let sawPartial = false;
+    for (let attempt = 0; attempt < 800; attempt++) {
+      const row = await prisma.testRun.findFirstOrThrow({ where: { submissionId: draft } });
+      if (row.status !== "QUEUED" && row.status !== "RUNNING") break;
+      const progress = row.results as { phase: string; cases: { status: string }[] };
+      const completed = progress.cases.filter(c => c.status === "passed").length;
+      if (progress.phase === "Running tests" && completed > 0 && completed < cases.length) {
+        sawPartial = true;
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    await running;
+    expect(sawPartial).toBe(true);
     const passed = await prisma.testRun.findFirstOrThrow({ where: { submissionId: draft } });
     expect(passed.status, passed.log ?? "").toBe("PASSED");
+    const report = 'query($id: ID!) { submissionReview(submissionId: $id) { patchSha256 patchUrl status } }';
+    expect((await call(report, developer, { id: "invalid" })).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+    expect((await call(report, developer, { id: draft })).data?.submissionReview).toMatchObject({ patchSha256: delivery.sha256, patchUrl: `/api/uploads?key=${encodeURIComponent(`${developer.id}/fix.patch`)}`, status: "QUEUED" });
+    await prisma.submission.update({ where: { id: draft }, data: { status: "SUPERSEDED" } });
+    expect((await call(report, client, { id: draft })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+    await prisma.submission.update({ where: { id: draft }, data: { status: "DRAFT" } });
+    const otherPatch = await prisma.attachment.create({ data: { issueId, uploaderId: developer.id, purpose: "DELIVERY", status: "ATTACHED", fileName: "next.patch", fileMime: "text/x-diff", fileSize: Buffer.byteLength(patch), sha256: "a".repeat(64), fileUrl: `http://localhost/api/uploads?key=${encodeURIComponent(`${developer.id}/next.patch`)}` } });
+    const save = 'mutation($issue: ID!, $draft: ID!, $files: [ID!]) { createSubmissionDraft(issueId: $issue, submissionId: $draft, attachmentIds: $files) { id } }';
+    expect((await call(save, developer, { issue: issueId, draft, files: [otherPatch.id] })).errors).toBeUndefined();
+    expect((await call(report, developer, { id: draft })).data?.submissionReview).toBeNull();
+    expect((await call(save, developer, { issue: issueId, draft, files: [delivery.id] })).errors).toBeUndefined();
     expect((await call(prepare, developer, { id: draft })).errors).toBeUndefined();
-    await prisma.testRun.update({ where: { id: passed.id }, data: { status: "FAILED" } });
+    const verdicts = passed.results as Array<{ testCaseId: string; status: string }>;
+    expect(verdicts.length).toBeGreaterThan(1);
+    await prisma.testRun.update({ where: { id: passed.id }, data: { status: "FAILED", results: verdicts.map((r, i) => ({ ...r, status: i % 2 ? "failed" : "passed" })) } });
+    expect((await call(prepare, developer, { id: draft })).errors).toBeUndefined();
+    await prisma.testRun.update({ where: { id: passed.id }, data: { results: verdicts.map((r, i) => ({ ...r, status: i === 0 ? "passed" : "failed" })) } });
+    expect((await call(prepare, developer, { id: draft })).errors?.[0]?.extensions?.code).toBe("TESTS_NOT_PASSED");
+    await prisma.testRun.update({ where: { id: passed.id }, data: { status: "ERROR", results: verdicts } });
     expect((await call(prepare, developer, { id: draft })).errors?.[0]?.extensions?.code).toBe("TESTS_NOT_PASSED");
     await prisma.testRun.update({ where: { id: passed.id }, data: { status: "PASSED", bundleSha256: "stale" } });
     expect((await call(prepare, developer, { id: draft })).errors?.[0]?.extensions?.code).toBe("TESTS_NOT_PASSED");

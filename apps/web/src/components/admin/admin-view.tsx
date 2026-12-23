@@ -1,39 +1,32 @@
 "use client";
 
-import { splitPayout, formatTokenAmount } from "@bloody-roar/shared/money";
-import { PLATFORM_FEE_BPS } from "@bloody-roar/shared/constants";
-import { DisputeReport } from "./dispute-report";
 import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { BarChart3, ExternalLink, Search, ShieldAlert, Users, Activity, RotateCcw, Ban, EyeOff, Eye, Sparkles, Gavel, Copy, Download, RefreshCw, Flag } from "lucide-react";
+import { Ban, Eye, EyeOff, RefreshCw, RotateCcw, Search, ShieldAlert } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
+import { ADMIN_LINKS } from "@/components/layout/nav-items";
 import { useUiPreferences } from "@/lib/ui-preferences";
+import { type AdminDispute, byDeadline, DeadlineCell, DisputeConsole, DisputeQueue, formatDate, pendingAnalysis, phaseBadge, RowsSkeleton } from "./admin-disputes";
 
 const ADMIN_STATS = `query AdminStats { adminStats { users openTasks activeTasks completedTasks openDisputes completedBounties { symbol formatted } } }`;
 const ADMIN_USERS = `query AdminUsers($search: String, $first: Int) { adminUsers(search: $search, first: $first) { id name walletAddress role isGithubVerified githubUsername isBanned bannedReason createdAt } }`;
-const ADMIN_DISPUTES = `query AdminDisputes($id: ID, $detail: Boolean!) { adminDisputes(id: $id) { id issueId status reason principalRaw tokenSymbol tokenDecimals evidenceResponseDeadline aiReport @include(if: $detail) aiConfidenceScore aiStatus suggestedClientBps proposedClientBps finalClientBps challengeDeadline createdAt escrowPhase rulingOpensAt rulingClosesAt } }`;
-const ADMIN_ISSUES = `query AdminIssues { adminIssues(first: 50) { id title status clientId developerId createdAt } }`;
+const ADMIN_DISPUTES = `query AdminDisputes { adminDisputes { id issueId status reason aiReport aiConfidenceScore aiStatus suggestedClientBps proposedClientBps finalClientBps challengeDeadline createdAt escrowPhase evidenceResponseDeadline arbiterTimeoutAt arbiter adminIsParty pullRequestUrl latestDraft { kind clientBps decisionHash } latestRuling { kind clientBps decisionHash } rulingOpensAt rulingClosesAt } }`;
+const ADMIN_ISSUES = `query AdminIssues { adminIssues(first: 50) { id title status clientId developerId hidden createdAt } }`;
 const REPORT_PAGE = 50;
 const ADMIN_REPORTS = `query AdminReports($after: ID) { adminReports(first: 50, after: $after) { id reason status createdAt reporterName reporterAddress fileName fileMime fileSize issueId issueTitle } }`;
 const OPS_QUERY = `query AdminOps { indexerStatus { chainId contractAddress lastScannedBlock lagSeconds updatedAt } contractConfig { chainId contractAddress paused owner arbiter pendingArbiter feeRecipient pendingFeeRecipient updatedAt } reconciliationFindings(status: "OPEN", first: 20) { id kind blockNumber createdAt } stuckIntents(first: 20) { id method status createdAt } }`;
 const BAN_USER = `mutation BanUser($input: BanUserInput!) { banUser(input: $input) { id isBanned } }`;
 const UNBAN_USER = `mutation UnbanUser($userId: ID!) { unbanUser(userId: $userId) { id isBanned } }`;
-const DRAFT_RULING = `mutation DraftRuling($issue: ID!, $kind: RulingDraftKind!, $bps: Int!, $rationale: String!) { draftRuling(issueId: $issue, kind: $kind, clientBps: $bps, rationale: $rationale) { decisionHash safeTransactionJson } }`;
-const ANALYZE_DISPUTE = `mutation AnalyzeDispute($issueId: String!) { analyzeDispute(issueId: $issueId) { id aiStatus } }`;
 const HIDE_ISSUE = `mutation HideIssue($issue: ID!, $reason: String!) { adminHideIssue(issueId: $issue, reason: $reason) }`;
 const UNHIDE_ISSUE = `mutation UnhideIssue($issue: ID!) { adminUnhideIssue(issueId: $issue) }`;
 
 type AdminStats = { users: number; openTasks: number; activeTasks: number; completedTasks: number; openDisputes: number; completedBounties: Array<{ symbol: string; amount: number }> };
 type AdminUser = { id: string; name?: string | null; walletAddress: string; role: string; isGithubVerified: boolean; githubUsername?: string | null; isBanned: boolean; bannedReason?: string | null; createdAt: string };
-type AdminDispute = { principalRaw?: string | null; tokenSymbol: string; tokenDecimals: number; evidenceResponseDeadline?: string | null; escrowPhase?: string | null; rulingOpensAt?: string | null; rulingClosesAt?: string | null; id: string; issueId: string; status: string; reason: string; aiReport?: string | null; aiConfidenceScore?: number | null; aiStatus?: string | null; suggestedClientBps?: number | null; proposedClientBps?: number | null; finalClientBps?: number | null; challengeDeadline?: string | null; createdAt: string };
-type AdminIssue = { id: string; title: string; status: string; clientId: string; developerId?: string | null; createdAt: string };
+type AdminIssue = { id: string; title: string; status: string; clientId: string; developerId?: string | null; hidden: boolean; createdAt: string };
 type AdminReport = { id: string; reason: string; status: string; createdAt: string; reporterName?: string | null; reporterAddress: string; fileName?: string | null; fileMime?: string | null; fileSize?: number | null; issueId?: string | null; issueTitle?: string | null };
 type OpsData = {
   indexerStatus: Array<{ chainId: number; contractAddress: string; lastScannedBlock: string; lagSeconds: number; updatedAt: string }>;
@@ -41,15 +34,18 @@ type OpsData = {
   reconciliationFindings: Array<{ id: string; kind: string; blockNumber: string; createdAt: string }>;
   stuckIntents: Array<{ id: string; method: string; status: string; createdAt: string }>;
 };
-type RulingDraft = { decisionHash: string; safeTransactionJson: string };
-type DraftForm = { clientPercent: string; rationale: string };
-const validShare = (value: string) => /^\d{1,3}(?:\.\d{1,2})?$/.test(value) && Number(value) <= 100;
-const rulingKind = (phase: AdminDispute["escrowPhase"]) => phase === "DISPUTED" ? "INITIAL" : phase === "CHALLENGED" ? "FINAL" : null;
+const TABS = ["overview", "disputes", "users", "bounties", "reports", "ops"] as const;
+type Tab = (typeof TABS)[number];
+const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+const LAG_WARN_SECONDS = 300;
 
-export function AdminView({ disputeId }: { disputeId?: string } = {}) {
+export function AdminView() {
   const user = useAuthStore((state) => state.user);
   const authStatus = useAuthStore((state) => state.status);
-  const { t, theme, locale } = useUiPreferences();
+  const { t, theme } = useUiPreferences();
+  const params = useSearchParams();
+  const tab: Tab = TABS.find((value) => value === params.get("tab")) ?? "overview";
+  const openId = params.get("dispute");
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [disputes, setDisputes] = useState<AdminDispute[]>([]);
@@ -57,50 +53,48 @@ export function AdminView({ disputeId }: { disputeId?: string } = {}) {
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [moreReports, setMoreReports] = useState(false);
   const [ops, setOps] = useState<OpsData | null>(null);
-  const searchParams = useSearchParams();
-  const urlTab = !disputeId && searchParams.get("tab") === "ops" ? "ops" : "disputes";
-  const [tab, setTab] = useState<"disputes" | "ops">(urlTab);
-  useEffect(() => setTab(urlTab), [urlTab]);
   const [search, setSearch] = useState("");
   const [banReasons, setBanReasons] = useState<Record<string, string>>({});
-  const [drafts, setDrafts] = useState<Record<string, DraftForm>>({});
-  const [rulings, setRulings] = useState<Record<string, RulingDraft>>({});
   const [hideReasons, setHideReasons] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const [usersReady, setUsersReady] = useState(false);
   const [working, setWorking] = useState<string | null>(null);
   const [, setError] = useToastState("error");
   const [, setNotice] = useToastState("success");
 
-  const fetchDisputes = useCallback(() => graphqlRequest<{ adminDisputes: AdminDispute[] }>(ADMIN_DISPUTES, { id: disputeId, detail: Boolean(disputeId) }), [disputeId]);
-  useEffect(() => {
-    const pending = disputes.some(d => d.aiStatus === "QUEUED" || d.aiStatus === "ANALYZING");
-    if (user?.role !== "ADMIN" || (!pending && !(disputeId && disputes.some(d => d.status !== "RESOLVED")))) return;
-    let active = true;
-    const timer = setTimeout(() => {
-      void fetchDisputes().then(data => {
-        if (active) setDisputes(data.adminDisputes);
-      }).catch(() => { if (active) setError("Refresh to check AI progress."); });
-    }, pending ? 5000 : 30000);
-    return () => { active = false; clearTimeout(timer); };
-  }, [disputes, disputeId, fetchDisputes, setError, user]);
-
-  const load = useCallback(async (term: string, includeUsers = true) => {
-    setLoading(true); setError(null);
+  const load = useCallback(async () => {
+    setError(null);
     try {
-      if (disputeId) { setDisputes((await fetchDisputes()).adminDisputes); return; }
-      const [statsData, usersData, disputesData, issuesData] = await Promise.all([
+      const [statsData, disputesData, issuesData] = await Promise.all([
         graphqlRequest<{ adminStats: Omit<AdminStats, "completedBounties"> & { completedBounties: Array<{ symbol: string; formatted: string }> } }>(ADMIN_STATS),
-        includeUsers ? graphqlRequest<{ adminUsers: AdminUser[] }>(ADMIN_USERS, { search: term || undefined, first: 40 }) : Promise.resolve(null),
-        fetchDisputes(),
+        graphqlRequest<{ adminDisputes: AdminDispute[] }>(ADMIN_DISPUTES),
         graphqlRequest<{ adminIssues: AdminIssue[] }>(ADMIN_ISSUES),
       ]);
       const raw = statsData.adminStats;
       setStats({ ...raw, completedBounties: raw.completedBounties.map((row) => ({ symbol: row.symbol, amount: Number(row.formatted) })) });
-      if (usersData) setUsers(usersData.adminUsers);
       setDisputes(disputesData.adminDisputes); setIssues(issuesData.adminIssues);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not load administrator data."); }
     finally { setLoading(false); }
-  }, [setError, disputeId, fetchDisputes]);
+  }, [setError]);
+
+  useEffect(() => {
+    if (user?.role !== "ADMIN" || !disputes.some(pendingAnalysis)) return;
+    const controller = new AbortController();
+    let fetching = false;
+    const timer = window.setInterval(async () => {
+      if (fetching) return;
+      fetching = true;
+      try {
+        const result = await graphqlRequest<{ adminDisputes: AdminDispute[] }>(ADMIN_DISPUTES, {}, controller.signal);
+        if (!controller.signal.aborted) setDisputes(result.adminDisputes);
+      } catch {
+        if (!controller.signal.aborted) setError("Could not refresh dispute analysis.");
+      } finally {
+        fetching = false;
+      }
+    }, 5000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [disputes, user, setError]);
 
   const loadReports = useCallback(async (after?: string) => {
     try {
@@ -115,221 +109,212 @@ export function AdminView({ disputeId }: { disputeId?: string } = {}) {
     catch (reason) { setError(reason instanceof Error ? reason.message : "Could not load operations data."); }
   }, [setError]);
 
-  const loadUsers = useCallback(async (term: string, signal: AbortSignal) => {
+  const loadUsers = useCallback(async (term: string, signal?: AbortSignal) => {
     try {
       const result = await graphqlRequest<{ adminUsers: AdminUser[] }>(ADMIN_USERS, { search: term || undefined, first: 40 }, signal);
-      if (!signal.aborted) setUsers(result.adminUsers);
+      if (!signal?.aborted) { setUsers(result.adminUsers); setUsersReady(true); }
     } catch (reason) {
-      if (!signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load users.");
+      if (!signal?.aborted) setError(reason instanceof Error ? reason.message : "Could not load users.");
     }
   }, [setError]);
 
   useEffect(() => {
-    if (!user || user.role !== "ADMIN") { setLoading(false); return; }
-    void load("", false);
-    if (!disputeId) void loadReports();
-  }, [load, loadReports, user, disputeId]);
+    if (user?.role !== "ADMIN") { setLoading(false); return; }
+    void load();
+    void loadReports();
+  }, [load, loadReports, user]);
 
   useEffect(() => {
-    if (disputeId || !user || user.role !== "ADMIN") return;
+    if (user?.role !== "ADMIN" || tab !== "users") return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => void loadUsers(search.trim(), controller.signal), search ? 250 : 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [loadUsers, search, user, disputeId]);
+  }, [loadUsers, search, tab, user]);
 
   useEffect(() => {
-    if (tab === "ops" && user?.role === "ADMIN") void loadOps();
+    if ((tab === "ops" || tab === "overview") && user?.role === "ADMIN") void loadOps();
   }, [loadOps, tab, user]);
 
-  const banUser = async (target: AdminUser) => {
+  const act = async (id: string, action: () => Promise<void>, failure: string) => {
+    setWorking(id); setError(null); setNotice(null);
+    try { await action(); } catch (cause) { setError(cause instanceof Error ? cause.message : failure); } finally { setWorking(null); }
+  };
+
+  const banUser = (target: AdminUser) => {
     const reason = banReasons[target.id]?.trim();
     if (!reason) { setError("Enter a reason before suspending an account."); return; }
-    setWorking(target.id); setError(null); setNotice(null);
-    try {
+    void act(target.id, async () => {
       await graphqlRequest(BAN_USER, { input: { userId: target.id, reason } });
-      setNotice(`Account ${target.walletAddress.slice(0, 8)}… suspended.`); await load(search.trim());
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not suspend user."); }
-    finally { setWorking(null); }
+      setNotice(`Account ${short(target.walletAddress)} suspended.`); await loadUsers(search.trim());
+    }, "Could not suspend user.");
   };
 
-  const unbanUser = async (target: AdminUser) => {
-    setWorking(target.id); setError(null); setNotice(null);
-    try { await graphqlRequest(UNBAN_USER, { userId: target.id }); setNotice("Account restored."); await load(search.trim()); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not restore user."); }
-    finally { setWorking(null); }
-  };
+  const unbanUser = (target: AdminUser) => void act(target.id, async () => {
+    await graphqlRequest(UNBAN_USER, { userId: target.id }); setNotice("Account restored."); await loadUsers(search.trim());
+  }, "Could not restore user.");
 
-  // Drafts a ruling for the arbiter Safe. The admin's percentage is never filled from the AI suggestion.
-  const draftRuling = async (dispute: AdminDispute) => {
-    const kind = rulingKind(dispute.escrowPhase);
-    if (!kind) return;
-    const form = drafts[dispute.id] ?? { clientPercent: "", rationale: "" };
-    if (!validShare(form.clientPercent)) return;
-    setWorking(dispute.id); setError(null); setNotice(null);
-    try {
-      const data = await graphqlRequest<{ draftRuling: RulingDraft }>(DRAFT_RULING, { issue: dispute.issueId, kind, bps: Math.round(Number(form.clientPercent) * 100), rationale: form.rationale.trim() });
-      setRulings((current) => ({ ...current, [dispute.issueId]: data.draftRuling }));
-      setNotice("Ruling draft saved. Copy or download the Safe transaction and send it from the arbiter Safe.");
-      await load(search.trim());
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not draft the ruling."); }
-    finally { setWorking(null); }
-  };
-
-  const copyRuling = (issueId: string) => {
-    const draft = rulings[issueId];
-    if (draft) void navigator.clipboard.writeText(draft.safeTransactionJson);
-  };
-
-  const downloadRuling = (issueId: string) => {
-    const draft = rulings[issueId];
-    if (!draft) return;
-    const url = URL.createObjectURL(new Blob([draft.safeTransactionJson], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url; link.download = `ruling-${issueId}.json`; link.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const analyzeDispute = async (dispute: AdminDispute) => {
-    setWorking(dispute.id); setError(null); setNotice(null);
-    try {
-      await graphqlRequest(ANALYZE_DISPUTE, { issueId: dispute.issueId });
-      setNotice("Review queued. This screen will refresh when the report is ready.");
-      await load(search.trim());
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not analyze dispute evidence."); }
-    finally { setWorking(null); }
-  };
-
-  const setHidden = async (issue: AdminIssue, hidden: boolean) => {
+  const setHidden = (issue: AdminIssue, hidden: boolean) => {
     const reason = hideReasons[issue.id]?.trim() ?? "";
     if (hidden && reason.length < 3) { setError("Enter at least 3 characters for the hide reason."); return; }
-    setWorking(issue.id); setError(null); setNotice(null);
-    try {
+    void act(issue.id, async () => {
       if (hidden) await graphqlRequest(HIDE_ISSUE, { issue: issue.id, reason });
       else await graphqlRequest(UNHIDE_ISSUE, { issue: issue.id });
-      setNotice(hidden ? "Bounty hidden from the list." : "Bounty visible again."); await load(search.trim());
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not change visibility."); }
-    finally { setWorking(null); }
+      setNotice(hidden ? "Task hidden from the marketplace." : "Task visible again."); await load();
+    }, "Could not change visibility.");
   };
 
   if (authStatus === "restoring") return <main className="mx-auto max-w-3xl px-4 py-16"><div className="h-48 animate-pulse rounded-xl bg-[hsl(var(--card))]" /></main>;
-  if (!user) return <main className="mx-auto max-w-3xl px-4 py-16"><AuthRequiredPanel title={t("Admin access requires wallet sign-in")} description={t("Connect the wallet that has the administrator role to open the operations console.")} actionLabel={t("Connect administrator wallet")} /></main>;
+  if (!user) return <main className="mx-auto max-w-3xl px-4 py-16"><AuthRequiredPanel title={t("Admin access requires wallet sign-in")} description={t("Connect the wallet that has the administrator role to open the operations console.")} actionLabel="Connect administrator wallet" /></main>;
   if (user.role !== "ADMIN") return <main className="mx-auto max-w-3xl px-4 py-16 text-center"><ShieldAlert className="mx-auto h-8 w-8 text-[hsl(var(--warning))]" /><h1 className="mt-3 font-outfit text-3xl font-bold">{t("Admin access required")}</h1><p className="mt-2 text-sm text-[hsl(var(--foreground-muted))]">{t("This page is available to platform administrators only.")}</p></main>;
+
+  const opened = openId ? disputes.find((dispute) => dispute.id === openId) : null;
+  const active = disputes.filter((dispute) => dispute.status !== "RESOLVED").sort(byDeadline);
+  const contract = ops?.contractConfig[0];
+  const indexer = ops?.indexerStatus[0];
+
+  const sections: Record<Tab, React.ReactNode> = {
+    overview: <>
+      <div className="ph"><div><h1 className="h1">{t("operations")}</h1><p className="sub">{t("This console cannot move funds or change an escrow phase. Rulings are posted by the arbiter wallet.")}</p></div></div>
+      <div className="tiles">
+        <Tile label={t("activeUsers")} value={stats?.users} />
+        <Tile label={t("openTasks")} value={stats?.openTasks} note="accepting applications" />
+        <Tile label={t("inProgress")} value={stats?.activeTasks} note="funded, in progress" />
+        <Tile label={t("completedTasks")} value={stats?.completedTasks} />
+        <Tile label={t("openDisputes")} value={stats?.openDisputes} tone={stats?.openDisputes ? "var(--bad)" : undefined} />
+        <div className="tile"><div className="lab">{t("paidBounties")}</div>{stats?.completedBounties.length
+          ? stats.completedBounties.map((row) => <span key={row.symbol} className="v mono text-[var(--gold)]">{row.amount.toLocaleString()} <span className="text-xs">{row.symbol}</span></span>)
+          : <span className="v mono">—</span>}</div>
+      </div>
+      <div className="g2">
+        <section className="panel">
+          <div className="panel-h"><h2>{t("Disputes by next deadline")}</h2><Link href="/admin?tab=disputes" className="text-xs font-medium text-[var(--link)]">{t("Open queue")}</Link></div>
+          {loading ? <RowsSkeleton /> : active.length === 0 ? <p className="p-6 text-center text-sm text-[var(--ink-3)]">{t("noDisputes")}</p> : <table className="t">
+            <tbody>{active.slice(0, 5).map((dispute) => {
+              const phase = phaseBadge(dispute);
+              return <tr key={dispute.id}>
+                <td className="max-w-[260px]"><Link href={`/admin?tab=disputes&dispute=${dispute.id}`} className="line-clamp-2 font-medium text-[var(--ink)] hover:underline">{dispute.reason}</Link><span className={`badge ${phase.cls} mt-1`}>{phase.label}</span></td>
+                <td><DeadlineCell dispute={dispute} /></td>
+              </tr>;
+            })}</tbody>
+          </table>}
+        </section>
+        <section className="panel">
+          <div className="panel-h"><h2>{t("System health")}</h2><button type="button" className="btn btn-o btn-sm" onClick={() => void loadOps()}><RefreshCw />{t("Refresh")}</button></div>
+          <div className="panel-b">{!ops ? <p className="hint">{t("Loading…")}</p> : <>
+            <Health ok={!!indexer && indexer.lagSeconds < LAG_WARN_SECONDS} label={t("Indexer")} value={indexer ? `block ${indexer.lastScannedBlock} · lag ${indexer.lagSeconds}s` : "no checkpoint"} />
+            <Health ok={!!contract && !contract.paused} label={t("Escrow contract")} value={contract ? `${contract.paused ? "paused" : "active"} · chain ${contract.chainId}` : "not indexed"} />
+            <Health ok={ops.reconciliationFindings.length === 0} label={t("Reconciliation findings")} value={`${ops.reconciliationFindings.length} open`} />
+            <Health ok={ops.stuckIntents.length === 0} label={t("Stuck transactions")} value={`${ops.stuckIntents.length} older than 30 min`} />
+            {contract && <Health ok label={t("Arbiter wallet")} value={`${short(contract.arbiter)}${contract.arbiter.toLowerCase() === user.walletAddress.toLowerCase() ? " · you" : ""}`} />}
+          </>}</div>
+        </section>
+      </div>
+    </>,
+    disputes: openId
+      ? opened ? <DisputeConsole key={opened.id} dispute={opened} wallet={user.walletAddress} onChanged={load} />
+        : loading ? <RowsSkeleton /> : <p className="text-sm text-[var(--ink-3)]">{t("This dispute was not found.")}{" "}<Link href="/admin?tab=disputes" className="text-[var(--link)]">{t("Back to all disputes")}</Link></p>
+      : <DisputeQueue disputes={disputes} loading={loading} />,
+    users: <>
+      <div className="ph"><div><h1 className="h1">{t("accounts")}</h1><p className="sub">{usersReady ? `${users.length} ${t("matchingAccounts")}` : t("Loading accounts…")}</p></div>
+        <div className="relative w-full sm:max-w-xs"><Search className="absolute left-3 top-3 h-4 w-4 text-[var(--ink-3)]" /><input className="inp pl-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Wallet or GitHub handle")} aria-label={t("Search accounts")} /></div></div>
+      <div className="panel tscroll">{!usersReady ? <RowsSkeleton /> : <table className="t">
+        <thead><tr><th>{t("Account")}</th><th>{t("Role")}</th><th>{t("GitHub")}</th><th className="r">{t("Action")}</th></tr></thead>
+        <tbody>{users.map((account) => <tr key={account.id}>
+          <td><p className="font-medium text-[var(--ink)]">{account.name || short(account.walletAddress)}</p><p className="mono hint break-all">{account.walletAddress}</p>{account.bannedReason && <p className="text-xs text-[var(--bad)]">{account.bannedReason}</p>}</td>
+          <td><span className={`badge ${account.isBanned ? "b-bad" : account.role === "ADMIN" ? "b-attn" : "b-mut"}`}>{account.isBanned ? t("Suspended") : account.role}</span></td>
+          <td className="text-xs">{account.isGithubVerified ? `@${account.githubUsername}` : <span className="hint">—</span>}</td>
+          <td className="r">{account.isBanned
+            ? <button type="button" className="btn btn-o btn-sm" disabled={working === account.id} onClick={() => unbanUser(account)}><RotateCcw />{t("restore")}</button>
+            : <div className="flex justify-end gap-2"><input className="inp h-[30px] w-44 text-xs" value={banReasons[account.id] ?? ""} maxLength={500} onChange={(event) => setBanReasons((current) => ({ ...current, [account.id]: event.target.value }))} placeholder={t("Reason to suspend")} aria-label={t("Reason to suspend {walletAddress}", { walletAddress: account.walletAddress })} />
+              <button type="button" className="btn btn-bad btn-sm" disabled={working === account.id || account.id === user.id} onClick={() => banUser(account)}><Ban />{t("suspend")}</button></div>}</td>
+        </tr>)}</tbody>
+      </table>}
+        {usersReady && users.length === 0 && <p className="p-8 text-center text-sm text-[var(--ink-3)]">{t("noAccounts")}</p>}</div>
+    </>,
+    bounties: <>
+      <div className="ph"><div><h1 className="h1">{t("Bounties")}</h1><p className="sub">{t("Hide a bounty from the marketplace. The escrow is not touched.")}</p></div></div>
+      <div className="panel tscroll">{loading ? <RowsSkeleton /> : <table className="t">
+        <thead><tr><th>{t("Bounty")}</th><th>{t("Status")}</th><th>{t("Visibility")}</th><th className="r">{t("Action")}</th></tr></thead>
+        <tbody>{issues.map((issue) => <tr key={issue.id}>
+          <td><Link href={`/issues/${issue.id}`} className="font-medium text-[var(--ink)] hover:underline">{issue.title}</Link><p className="hint">{formatDate(issue.createdAt)}</p></td>
+          <td><span className="badge b-mut">{issue.status.replaceAll("_", " ").toLowerCase()}</span></td>
+          <td>{issue.hidden ? <span className="badge b-prog">{t("Hidden")}</span> : <span className="hint">{t("Visible")}</span>}</td>
+          <td className="r"><div className="flex justify-end gap-2">{issue.hidden
+            ? <button type="button" className="btn btn-o btn-sm" disabled={working === issue.id} onClick={() => setHidden(issue, false)}><Eye />{t("Unhide")}</button>
+            : <><input className="inp h-[30px] w-44 text-xs" value={hideReasons[issue.id] ?? ""} maxLength={500} onChange={(event) => setHideReasons((current) => ({ ...current, [issue.id]: event.target.value }))} placeholder={t("Reason to hide")} aria-label={t("Reason to hide {title}", { title: issue.title })} />
+              <button type="button" className="btn btn-o btn-sm" disabled={working === issue.id} onClick={() => setHidden(issue, true)}><EyeOff />{t("Hide")}</button></>}</div></td>
+        </tr>)}</tbody>
+      </table>}
+        {!loading && issues.length === 0 && <p className="p-8 text-center text-sm text-[var(--ink-3)]">{t("No tasks yet.")}</p>}</div>
+    </>,
+    reports: <>
+      <div className="ph"><div><h1 className="h1">{t("fileReports")}</h1><p className="sub">{t("fileReportsDescription")}</p></div></div>
+      <div className="panel tscroll">{reports.length === 0 ? <p className="p-8 text-center text-sm text-[var(--ink-3)]">{t("noFileReports")}</p> : <table className="t">
+        <thead><tr><th>{t("File")}</th><th>{t("Reason")}</th><th>{t("Bounty")}</th><th>{t("Reporter")}</th><th>{t("Reported")}</th></tr></thead>
+        <tbody>{reports.map((report) => <tr key={report.id}>
+          <td><p className="break-all font-medium text-[var(--ink)]">{report.fileName ?? t("reportFile")}</p><p className="mono hint">{report.fileMime ?? "—"} · {report.fileSize != null ? `${report.fileSize.toLocaleString()} ${t("bytes")}` : "—"}</p></td>
+          <td><span className="badge b-bad">{report.reason}</span> <span className="hint">{report.status}</span></td>
+          <td>{report.issueId ? <Link href={`/issues/${report.issueId}`} className="text-[var(--link)]">{report.issueTitle || t("reportTask")}</Link> : <span className="hint">—</span>}</td>
+          <td className="text-xs">{report.reporterName || t("reportMember")}<p className="mono hint">{short(report.reporterAddress)}</p></td>
+          <td className="mono text-xs">{formatDate(report.createdAt)}</td>
+        </tr>)}</tbody>
+      </table>}
+        {moreReports && <div className="border-t border-[var(--line)] p-4 text-center"><button type="button" className="btn btn-o btn-sm" onClick={() => void loadReports(reports.at(-1)?.id)}>{t("loadMore")}</button></div>}</div>
+    </>,
+    ops: <OpsPanel ops={ops} onRefresh={() => void loadOps()} />,
+  };
 
   return (
     <div className={`br min-h-screen ${theme === "dark" ? "dark" : ""}`}>
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 animate-fade-in">
-        {disputeId ? <Link href="/admin" className="text-[var(--link)]">{t("← Disputes")}</Link> : <>
-        <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand)]">{t("operations")}</p><h1 className="mt-1 font-outfit text-3xl font-bold text-[var(--ink)]">{t("admin")}</h1><p className="mt-1 text-sm text-[var(--ink-3)]">{t("manageAccounts")}</p></div>
-
-      {stats && <section className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6 animate-fade-in">
-        <Metric label={t("activeUsers")} value={stats.users} icon={<Users className="h-4 w-4" />} />
-        <Metric label={t("openTasks")} value={stats.openTasks} icon={<BarChart3 className="h-4 w-4" />} />
-        <Metric label={t("inProgress")} value={stats.activeTasks} icon={<BarChart3 className="h-4 w-4" />} />
-        <Metric label={t("completedTasks")} value={stats.completedTasks} icon={<BarChart3 className="h-4 w-4" />} />
-        <Metric label={t("openDisputes")} value={stats.openDisputes} icon={<ShieldAlert className="h-4 w-4" />} />
-        <div className="glass rounded-xl p-4"><p className="text-xs text-[hsl(var(--foreground-muted))]">{t("paidBounties")}</p>{stats.completedBounties.length ? stats.completedBounties.map((row) => <p key={row.symbol} className="mt-1 font-semibold">{row.amount.toLocaleString()} {row.symbol}</p>) : <p className="mt-2 text-sm">—</p>}</div>
-      </section>}
-
-      <nav className="mt-6 flex gap-2" aria-label={t("Admin sections")}>
-        <Button size="sm" variant={tab === "disputes" ? "default" : "outline"} onClick={() => setTab("disputes")}><Flag />{t("disputes")}</Button>
-        <Button size="sm" variant={!disputeId && tab === "ops" ? "default" : "outline"} onClick={() => setTab("ops")}><Activity />{t("Operations")}</Button>
-      </nav></>}
-
-      {!disputeId && tab === "ops" ? <OpsPanel ops={ops} onRefresh={() => void loadOps()} /> : <div className={disputeId ? "mx-auto mt-6 max-w-4xl" : "mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]"}>
-        {!disputeId && <section className="overflow-hidden glass rounded-xl animate-fade-in">
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[hsl(var(--border))] p-4 sm:p-5"><div><h2 className="font-semibold">{t("accounts")}</h2><p className="text-xs text-[hsl(var(--foreground-muted))]">{users.length} {t("matchingAccounts")}</p></div><div className="relative w-full sm:max-w-xs"><Search className="absolute left-3 top-3 h-4 w-4 text-[hsl(var(--foreground-subtle))]" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Wallet or GitHub handle")} className="pl-9" /></div></header>
-          {loading ? <RowsSkeleton /> : <div className="divide-y divide-[hsl(var(--border))]">{users.map((account) => <article key={account.id} className="p-4 sm:p-5 hover:bg-[hsl(var(--background-secondary)/0.5)] transition-colors">
-            <div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><p className="font-medium">{account.name || account.walletAddress.slice(0, 12)}</p><Badge variant={account.isBanned ? "danger" : "secondary"}>{account.isBanned ? t("Suspended") : t(account.role)}</Badge>{account.isGithubVerified && <span className="text-xs text-[hsl(var(--success))]">{t("GitHub @{githubUsername}", { githubUsername: account.githubUsername })}</span>}</div><p className="mt-1 break-all font-mono text-xs text-[hsl(var(--foreground-subtle))]">{account.walletAddress}</p>{account.bannedReason && <p className="mt-1 text-xs text-[hsl(var(--destructive))]">{account.bannedReason}</p>}</div>
-              {account.isBanned ? <Button size="sm" variant="outline" disabled={working === account.id} onClick={() => void unbanUser(account)}><RotateCcw />{t("restore")}</Button> : <div className="flex w-full gap-2 sm:w-auto"><Input value={banReasons[account.id] ?? ""} maxLength={500} onChange={(event) => setBanReasons((current) => ({ ...current, [account.id]: event.target.value }))} placeholder={t("Reason to suspend")} className="h-8 text-xs" /><Button size="sm" variant="destructive" disabled={working === account.id || account.id === user.id} onClick={() => void banUser(account)}><Ban />{t("suspend")}</Button></div>}
-            </div>
-          </article>)}{users.length === 0 && <p className="p-8 text-center text-sm text-[hsl(var(--foreground-muted))]">{t("noAccounts")}</p>}</div>}
-          <header className="border-t border-b border-[hsl(var(--border))] p-4 sm:p-5"><h2 className="font-semibold">{t("Bounties")}</h2><p className="text-xs text-[hsl(var(--foreground-muted))]">{t("Hide a bounty from the list; the escrow is not touched.")}</p></header>
-          <div className="divide-y divide-[hsl(var(--border))]">{issues.map((issue) => <article key={issue.id} className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5"><div className="min-w-0"><p className="font-medium">{issue.title}</p><p className="text-xs text-[hsl(var(--foreground-muted))]">{t(issue.status)}</p></div><div className="flex w-full gap-2 sm:w-auto"><Input value={hideReasons[issue.id] ?? ""} maxLength={500} onChange={(event) => setHideReasons((current) => ({ ...current, [issue.id]: event.target.value }))} placeholder={t("Reason to hide")} className="h-8 text-xs" /><Button size="sm" variant="outline" disabled={working === issue.id} onClick={() => void setHidden(issue, true)}><EyeOff />{t("Hide")}</Button><Button size="sm" variant="ghost" disabled={working === issue.id} onClick={() => void setHidden(issue, false)}><Eye />{t("Unhide")}</Button></div></article>)}{issues.length === 0 && <p className="p-8 text-center text-sm text-[hsl(var(--foreground-muted))]">{t("No bounties yet.")}</p>}</div>
-        </section>}
-
-        <section className="overflow-hidden glass rounded-xl animate-fade-in">
-          <header className="border-b border-[hsl(var(--border))] p-4 sm:p-5"><h2 className="font-semibold">{t("disputes")}</h2><p className="text-xs text-[hsl(var(--foreground-muted))]">{t("reviewDisputes")}</p></header>
-          {loading ? <RowsSkeleton /> : <div className="divide-y divide-[hsl(var(--border))]">{disputes.map((dispute) => {
-            const busy = dispute.aiStatus === "QUEUED" || dispute.aiStatus === "ANALYZING";
-            if (!disputeId) return <Link key={dispute.id} href={`/admin/disputes/${dispute.id}`} className="block space-y-2 p-5 hover:bg-[var(--surface-2)]">
-              <p className="text-xs">{t(dispute.status.replaceAll("_", " "))} · {t(dispute.aiStatus ?? "No review")}</p>
-              <p className="line-clamp-2 text-sm">{dispute.reason}</p>
-              <span className="text-sm text-[var(--link)]">{t("Review dispute →")}</span>
-            </Link>;
-            const form = drafts[dispute.id] ?? { clientPercent: "", rationale: "" };
-            const payout = dispute.principalRaw && validShare(form.clientPercent)
-              ? splitPayout(BigInt(dispute.principalRaw), PLATFORM_FEE_BPS, Math.round(Number(form.clientPercent) * 100)) : null;
-            const amount = (raw: bigint) => formatTokenAmount(raw, dispute.tokenDecimals) + " " + dispute.tokenSymbol;
-            const draft = rulings[dispute.issueId];
-            const kind = rulingKind(dispute.escrowPhase);
-            const opensAt = dispute.rulingOpensAt ? new Date(dispute.rulingOpensAt) : null;
-            const closesAt = dispute.rulingClosesAt ? new Date(dispute.rulingClosesAt) : null;
-            const tooEarly = opensAt && opensAt.getTime() > Date.now();
-            const closed = closesAt && closesAt.getTime() <= Date.now();
-            return <article key={dispute.id} className="space-y-3 p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div><p className="font-medium">{t("Dispute · {status}", { status: t(dispute.status.replaceAll("_", " ")) })}</p><p className="mt-1 text-xs text-[hsl(var(--foreground-muted))]">{dispute.reason}</p></div><Link href={`/issues/${dispute.issueId}`} className="inline-flex shrink-0 items-center gap-1 text-xs text-[hsl(var(--ring))]">{t("Task")}{" "}<ExternalLink className="h-3 w-3" /></Link></div>
-              {dispute.evidenceResponseDeadline && <p className="text-sm">{t("Evidence deadline · {evidenceResponseDeadline}", { evidenceResponseDeadline: new Date(dispute.evidenceResponseDeadline).toLocaleString(locale) })}</p>}
-              {closesAt && <p className="text-sm">{t("Ruling deadline · {closesAt}", { closesAt: closesAt.toLocaleString(locale) })}</p>}
-              <DisputeReport key={dispute.aiStatus} issueId={dispute.issueId} status={dispute.aiStatus} raw={dispute.aiReport} />
-              {dispute.status !== "RESOLVED" && <Button size="sm" variant="outline" disabled={busy || working === dispute.id} onClick={() => void analyzeDispute(dispute)}><Sparkles />{busy ? t("Review in progress") : dispute.aiReport ? t("Reanalyze evidence") : t("Analyze evidence with AI")}</Button>}
-              {dispute.challengeDeadline && <p className="text-xs text-[hsl(var(--foreground-subtle))]">{t("Challenge deadline: {challengeDeadline}", { challengeDeadline: new Date(dispute.challengeDeadline).toLocaleString(locale) })}</p>}
-              {kind && <div className="space-y-2">
-                <p className="text-xs font-medium">{kind === "INITIAL" ? t("Initial ruling") : t("Final ruling")}</p>
-                {tooEarly && <p className="text-xs">{t("Ruling window opens at {opensAt}", { opensAt: opensAt.toLocaleString(locale) })}</p>}
-                {closed && <p className="text-xs">{t("Ruling window closed at {closesAt}", { closesAt: closesAt.toLocaleString(locale) })}</p>}
-                <label htmlFor={`client-percent-${dispute.id}`} className="block text-xs">{t("Client share (%)")}</label>
-                <Input id={`client-percent-${dispute.id}`} type="number" min={0} max={100} step="0.01" value={form.clientPercent} onChange={(event) => setDrafts((current) => ({ ...current, [dispute.id]: { ...form, clientPercent: event.target.value } }))} />
-                {validShare(form.clientPercent) && <p className="mono text-sm">{t("Developer share · {value}%", { value: (100 - Number(form.clientPercent)).toFixed(2) })}</p>}
-                {payout && <div className="text-sm"><p className="mono">{t("Client {client} · Developer {developer} · Fee {fee}", { client: amount(payout.client), developer: amount(payout.developer), fee: amount(payout.fee) })}</p><p>{t("Client amount includes the unused fee deposit.")}</p></div>}
-                <textarea value={form.rationale} onChange={(event) => setDrafts((current) => ({ ...current, [dispute.id]: { ...form, rationale: event.target.value } }))} minLength={20} maxLength={10000} rows={3} placeholder={t("Rationale for the ruling (at least 20 characters)")} className="w-full rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] p-3 text-xs outline-none" />
-                <Button size="sm" disabled={!validShare(form.clientPercent) || !opensAt || !closesAt || Boolean(tooEarly || closed) || working === dispute.id || form.rationale.trim().length < 20} onClick={() => void draftRuling(dispute)}><Gavel />{t("Draft ruling")}</Button>
-              </div>}
-              {draft && <div className="space-y-2"><p className="text-xs">{t("Decision hash:")}{" "}<span className="font-mono text-xs break-all">{draft.decisionHash}</span></p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-[hsl(var(--background-secondary))] p-2 text-xs">{draft.safeTransactionJson}</pre><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => copyRuling(dispute.issueId)}><Copy />{t("Copy")}</Button><Button size="sm" variant="outline" onClick={() => downloadRuling(dispute.issueId)}><Download />{t("Download ruling-{issueId}.json", { issueId: dispute.issueId })}</Button></div></div>}
-            </article>;
-          })}{disputes.length === 0 && <p className="p-8 text-center text-sm text-[hsl(var(--foreground-muted))]">{t("noDisputes")}</p>}</div>}
-          <p className="border-t border-[hsl(var(--border))] p-4 text-xs leading-4 text-[hsl(var(--warning))]">{t("Rulings are sent from the escrow's arbiter Safe. Initial rulings have a 7-day challenge period; final rulings have a 24-hour notice period. Allocated funds must be claimed separately.")}</p>
-          {!disputeId && <><header className="border-t border-b border-[hsl(var(--border))] p-4 sm:p-5"><h2 className="font-semibold">{t("fileReports")}</h2><p className="text-xs text-[hsl(var(--foreground-muted))]">{t("fileReportsDescription")}</p></header>
-          <div className="divide-y divide-[hsl(var(--border))]">{reports.map((report) => <article key={report.id} className="space-y-1 p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div className="flex flex-wrap items-center gap-2"><Badge variant="secondary">{t(report.reason)}</Badge><span className="text-xs text-[hsl(var(--foreground-muted))]">{t(report.status)}</span></div>{report.issueId && <Link href={`/issues/${report.issueId}`} className="inline-flex shrink-0 items-center gap-1 text-xs text-[hsl(var(--ring))]">{report.issueTitle || t("reportTask")} <ExternalLink className="h-3 w-3" /></Link>}</div><p className="text-sm font-medium break-all">{report.fileName ?? t("reportFile")}</p><p className="mono text-xs text-[hsl(var(--foreground-subtle))]">{report.fileMime ?? "—"} · {report.fileSize != null ? `${report.fileSize.toLocaleString()} ${t("bytes")}` : "—"}</p><p className="text-xs text-[hsl(var(--foreground-muted))]">{report.reporterName || t("reportMember")} <span className="mono break-all text-xs">{report.reporterAddress}</span></p><p className="mono text-xs text-[hsl(var(--foreground-subtle))]">{new Date(report.createdAt).toLocaleString(locale)}</p></article>)}{reports.length === 0 && <p className="p-8 text-center text-sm text-[hsl(var(--foreground-muted))]">{t("noFileReports")}</p>}</div>
-          {moreReports && <div className="border-t border-[hsl(var(--border))] p-4 text-center"><Button variant="outline" size="sm" onClick={() => void loadReports(reports.at(-1)?.id)}>{t("loadMore")}</Button></div>}
-          </>}
-        </section>
-      </div>}
-      </main>
+      <div className="wrap">
+        <main className="content flex flex-col gap-5">
+          <nav className="flex gap-2 overflow-x-auto md:hidden" aria-label={t("Admin sections")}>{ADMIN_LINKS.map(([key, label]) =>
+            <Link key={key} href={key === "overview" ? "/admin" : `/admin?tab=${key}`} className={`btn btn-sm ${tab === key ? "btn-p" : "btn-o"}`}>{t(label)}</Link>)}</nav>
+          {sections[tab]}
+        </main>
+      </div>
     </div>
   );
 }
 
+function Tile({ label, value, note, tone }: { label: string; value?: number | undefined; note?: string; tone?: string | undefined }) {
+  const { t } = useUiPreferences();
+  return <div className="tile"><div className="lab">{t(label)}</div><span className="v mono" style={tone ? { color: tone } : undefined}>{value?.toLocaleString() ?? "—"}</span>{note && <div className="d">{note}</div>}</div>;
+}
+
+function Health({ ok, label, value }: { ok: boolean; label: string; value: string }) {
+  const { t } = useUiPreferences();
+  return <div className="hrow"><span className="flex items-center gap-2"><span className={`hdot ${ok ? "" : "warn"}`} />{t(label)}</span><span className="mono text-right text-[var(--ink-3)]">{value}</span></div>;
+}
+
 function OpsPanel({ ops, onRefresh }: { ops: OpsData | null; onRefresh: () => void }) {
-  const { t } = useUiPreferences();
-  return (
-    <section className="mt-6 grid gap-5 xl:grid-cols-3 animate-fade-in">
-      <div className="glass rounded-xl p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">{t("Indexer")}</h2><Button size="sm" variant="outline" onClick={onRefresh}><RefreshCw />{t("Refresh")}</Button></div>
-        {(ops?.indexerStatus ?? []).map((row) => <p key={row.contractAddress} className="mt-2 text-xs">{t("Block {lastScannedBlock} · lag {lagSeconds}s", { lastScannedBlock: row.lastScannedBlock, lagSeconds: row.lagSeconds })}</p>)}
-        {ops && ops.indexerStatus.length === 0 && <p className="mt-2 text-xs">{t("No checkpoints yet.")}</p>}
-        {(ops?.contractConfig ?? []).map((cfg) => (
-          <div key={cfg.contractAddress} className="mt-3 border-t border-[hsl(var(--border))] pt-2">
-            <p className="mt-2 text-xs">{t(cfg.paused ? "Contract Paused" : "Contract Active")}</p>
-            <p className="mt-2 text-xs">{t("Arbiter: {address}", { address: cfg.arbiter })}{cfg.pendingArbiter && t(" (pending: {address})", { address: cfg.pendingArbiter })}</p>
-            <p className="mt-2 text-xs">{t("Fee recipient: {address}", { address: cfg.feeRecipient })}{cfg.pendingFeeRecipient && t(" (pending: {address})", { address: cfg.pendingFeeRecipient })}</p>
-          </div>
-        ))}
-      </div>
-      <div className="glass rounded-xl p-4"><h2 className="font-semibold">{t("Open findings")}</h2>
-        {(ops?.reconciliationFindings ?? []).map((finding) => <p key={finding.id} className="mt-2 text-xs break-all">{t("{kind} · block {blockNumber}", { kind: finding.kind, blockNumber: finding.blockNumber })}</p>)}
-        {ops && ops.reconciliationFindings.length === 0 && <p className="mt-2 text-xs">{t("No open findings.")}</p>}
-      </div>
-      <div className="glass rounded-xl p-4"><h2 className="font-semibold">{t("Stuck transactions")}</h2>
-        {(ops?.stuckIntents ?? []).map((intent) => <p key={intent.id} className="mt-2 text-xs">{intent.method} · {intent.status}</p>)}
-        {ops && ops.stuckIntents.length === 0 && <p className="mt-2 text-xs">{t("None older than 30 minutes.")}</p>}
-      </div>
-    </section>
-  );
-}
-
-function Metric({ label, value, icon }: { label: string; value: number; icon: React.ReactNode }) {
-  const { t } = useUiPreferences();
-  return <div className="glass rounded-xl p-4 transition-all hover:border-[hsl(var(--primary)/0.3)]"><div className="flex items-center gap-2 text-xs text-[hsl(var(--foreground-muted))]">{icon}{t(label)}</div><p className="mt-2 font-outfit text-2xl font-bold">{value.toLocaleString()}</p></div>;
-}
-
-function RowsSkeleton() {
-  return <div className="space-y-3 p-5">{[0, 1, 2].map((row) => <div key={row} className="h-16 animate-pulse rounded-lg bg-[hsl(var(--muted))]" />)}</div>;
+  const { t, rich } = useUiPreferences();
+  return <>
+    <div className="ph"><div><h1 className="h1">{t("Operations")}</h1><p className="sub">{t("Indexer, contract roles and on-chain mismatches for the configured escrow contract.")}</p></div>
+      <button type="button" className="btn btn-o btn-sm" onClick={onRefresh}><RefreshCw />{t("Refresh")}</button></div>
+    <div className="g2">
+      <section className="panel"><div className="panel-h"><h2>{t("Indexer")}</h2></div><div className="panel-b">
+        {(ops?.indexerStatus ?? []).map((row) => <dl key={row.contractAddress} className="kv">
+          <dt>{t("Chain")}</dt><dd className="mono">{row.chainId}</dd><dt>{t("Contract")}</dt><dd className="mono">{row.contractAddress}</dd>
+          <dt>{t("Last block")}</dt><dd className="mono">{row.lastScannedBlock}</dd><dt>{t("Lag")}</dt><dd className={`mono ${row.lagSeconds >= LAG_WARN_SECONDS ? "!text-[var(--warn)]" : ""}`}>{row.lagSeconds}s</dd></dl>)}
+        {ops && ops.indexerStatus.length === 0 && <p className="hint">{t("No checkpoints yet.")}</p>}
+      </div></section>
+      <section className="panel"><div className="panel-h"><h2>{t("Contract roles")}</h2></div><div className="panel-b">
+        {(ops?.contractConfig ?? []).map((cfg) => <dl key={cfg.contractAddress} className="kv">
+          <dt>{t("Status")}</dt><dd>{cfg.paused ? <span className="badge b-bad">{t("Paused")}</span> : <span className="badge b-open">{t("Active")}</span>}</dd>
+          <dt>{t("Owner")}</dt><dd className="mono">{cfg.owner}</dd>
+          <dt>{t("Arbiter")}</dt><dd className="mono">{cfg.arbiter}{cfg.pendingArbiter ? ` (pending: ${cfg.pendingArbiter})` : ""}</dd>
+          <dt>{t("Fee recipient")}</dt><dd className="mono">{cfg.feeRecipient}{cfg.pendingFeeRecipient ? ` (pending: ${cfg.pendingFeeRecipient})` : ""}</dd></dl>)}
+        {ops && ops.contractConfig.length === 0 && <p className="hint">{t("No contract config indexed.")}</p>}
+      </div></section>
+      <section className="panel"><div className="panel-h"><h2>{t("Open findings")}</h2><span className="mono hint">{ops?.reconciliationFindings.length ?? 0}</span></div><div className="panel-b">
+        {(ops?.reconciliationFindings ?? []).map((finding) => <div key={finding.id} className="hrow"><span className="break-all">{finding.kind}</span><span className="mono hint">{rich("block {blockNumber}", { blockNumber: finding.blockNumber })}</span></div>)}
+        {ops && ops.reconciliationFindings.length === 0 && <p className="hint">{t("No open findings.")}</p>}
+      </div></section>
+      <section className="panel"><div className="panel-h"><h2>{t("Stuck transactions")}</h2><span className="mono hint">{ops?.stuckIntents.length ?? 0}</span></div><div className="panel-b">
+        {(ops?.stuckIntents ?? []).map((intent) => <div key={intent.id} className="hrow"><span>{intent.method}</span><span className="mono hint">{intent.status} · {formatDate(intent.createdAt)}</span></div>)}
+        {ops && ops.stuckIntents.length === 0 && <p className="hint">{t("None older than 30 minutes.")}</p>}
+      </div></section>
+    </div>
+  </>;
 }

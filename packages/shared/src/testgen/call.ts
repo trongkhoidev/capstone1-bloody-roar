@@ -42,9 +42,9 @@ export function canonicalCall(input: CallTarget, framework: TestgenFramework, fi
 }
 
 const blockedJs = /\b(?:import|require|process|globalThis|global|eval|Function|module|exports|__dirname|__filename|Deno|Bun|fetch|setInterval|constructor|prototype)\b|child_process|node:|\bfs\b|\.br-|BR_RUN_NONCE|\bbr[A-Z]\w*/;
-const blockedPy = /\b(?:import|exec|eval|globals|locals|getattr|setattr|delattr|os|sys|subprocess|builtins|breakpoint|asyncio)\b|__(?!name__)\w+__|\.br-|BR_RUN_NONCE|\bbr_\w*/;
+const blockedPy = /\b(?:import|exec|eval|globals|locals|getattr|setattr|delattr|os|sys|subprocess|builtins|breakpoint|asyncio)\b|__(?!(?:name|init)__)\w+__|\.br-|BR_RUN_NONCE|\bbr_\w*/;
 
-export const PYTHON_STDLIB = ["datetime", "decimal", "fractions", "collections", "dataclasses", "enum", "math", "json", "re", "itertools", "functools", "operator", "string", "typing", "zoneinfo", "sqlite3", "copy", "heapq", "bisect", "statistics", "struct"];
+export const PYTHON_STDLIB = ["datetime", "decimal", "fractions", "collections", "dataclasses", "enum", "math", "json", "re", "itertools", "functools", "operator", "string", "typing", "zoneinfo", "sqlite3", "copy", "heapq", "bisect", "statistics", "io", "wave", "struct"];
 const allowedPythonImport = (file: string, module: string, names: string[]) =>
   PYTHON_STDLIB.includes(module) || (file === "python:types" && names.length === 1 && names[0] === "SimpleNamespace");
 const stdlibModule = (file: string) => /^python(?:-module)?:/.test(file) ? file.slice(file.indexOf(":") + 1) : null;
@@ -68,7 +68,14 @@ export function canonicalScenario(input: ScenarioTarget, framework: TestgenFrame
   }
   const lifted: ScenarioTarget["imports"] = [];
   let body = parsed.body.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").replace(/\s+$/, "");
-  if (framework === "PYTEST") body = body.replace(/^(?:import (\w+)|from ([\w.]+) import ([\w, ]+?))[ ]*$\n?/gm, (line, bare: string | undefined, from: string | undefined, names: string | undefined) => {
+  if (framework === "PYTEST") body = body.replace(/^[ ]*import asyncio[ ]*(?:\n|$)/gm, "").replace(/\basyncio\.run\(/g, "await (");
+  if (framework === "PYTEST") body = body.replace(/^(?:import (\w+(?:, *\w+)+)|import (\w+)|from ([\w.]+) import ([\w, ]+?))[ ]*$\n?/gm, (line, list: string | undefined, bare: string | undefined, from: string | undefined, names: string | undefined) => {
+    if (list) {
+      const modules = list.split(",").map(name => name.trim());
+      if (!modules.every(module => PYTHON_STDLIB.includes(module))) return line;
+      for (const module of modules) if (!parsed.imports.some(item => item.file === `python-module:${module}`)) lifted.push({ file: `python-module:${module}`, names: [module] });
+      return "";
+    }
     const module = bare ?? from!;
     let file = bare ? `python-module:${module}` : `python:${module}`;
     const imported = bare ? [bare] : names!.split(",").map(name => name.trim()).filter(Boolean);
@@ -187,30 +194,20 @@ export function generateCallTest(example: CallExample, framework: TestgenFramewo
     expectedLiteral: argument(canonicalLiteral(example.expected, framework), framework),
     testFilePath: py ? `__bloodyroar__/test_${slug}.py` : `__bloodyroar__/${slug}.test.ts`,
     testCode: py ? `import pytest
+from br_expect import br_expect
 ${imports}
 async def br_measure():
     return ${expression}
 
-def br_same(a, b):
-    if type(a) is not type(b):
-        return False
-    if isinstance(a, (list, tuple)):
-        return len(a) == len(b) and all(br_same(x, y) for x, y in zip(a, b))
-    if isinstance(a, dict):
-        return len(a) == len(b) and all(any(br_same(k, j) and br_same(v, b[j]) for j in b) for k, v in a.items())
-    if isinstance(a, (set, frozenset)):
-        return len(a) == len(b) and all(any(br_same(x, y) for y in b) for x in a)
-    return a == b
-
 @pytest.mark.parametrize("case", [0], ids=["[TC:{{ID}}]"])
 def test_value(case):
     result = asyncio.run(br_measure())
-    expected = __BR_EXPECT__
-    assert br_same(result, expected), f"{result!r} != {expected!r}"
-` : `import { it, expect } from "vitest";
+    br_expect(result, __BR_EXPECT__)
+` : `import { it } from "vitest";
+import { brExpect } from "/br-reporters/br_expect.mjs";
 ${imports}
 it("[TC:{{ID}}] return value", async () => {
-  expect(${expression}).toEqual(__BR_EXPECT__);
+  brExpect(${expression}, __BR_EXPECT__);
 }, 20_000);
 `,
   };

@@ -60,6 +60,18 @@ describe("chat file download", () => {
     expect((await get()).status).toBe(403);
   });
 
+  it("hides a recalled message's file from the room but keeps it for admins", async () => {
+    state.attachment = chatFile("application/pdf", { message: { isDeleted: true, issue: room.issue, conversation: room } });
+    for (const user of [member, { ...member, id: "client-1", role: "CLIENT" }]) {
+      state.user = user;
+      expect((await get()).status).toBe(404);
+    }
+    const disputed = { ...room, issue: { ...room.issue, status: "DISPUTED" } };
+    state.attachment = chatFile("application/pdf", { message: { isDeleted: true, issue: disputed.issue, conversation: disputed } });
+    state.user = { id: "admin-1", role: "ADMIN", isBanned: false };
+    expect((await get()).status).toBe(200);
+  });
+
   it("sends a chat PDF as an attachment", async () => {
     state.attachment = chatFile("application/pdf");
     const response = await get();

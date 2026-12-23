@@ -6,7 +6,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { collectDisputeEvidence } from "@bloody-roar/shared/dispute/evidence";
-import { demoTokenBoost } from "@bloody-roar/shared/ai/model-router";
 import { testBundleSha256 } from "@bloody-roar/shared/test-runner";
 import { computeDeliveryHash, computeEvidenceManifestHash, type Hex } from "@bloody-roar/shared/escrow";
 import { applyDispute } from "../src/effects/dispute";
@@ -18,6 +17,7 @@ const hex = (n: number) => `0x${randomBytes(n).toString("hex")}` as Hex;
 const config = {
   DEEPSEEK_API_KEY: "fake-secret",
   DISPUTE_JUDGE: "deepseek",
+  DISPUTE_AI_TIMEOUT_MS: "5000",
 };
 const reply = () =>
   Response.json({
@@ -55,8 +55,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("dispute analysis worker", () =>
     await writeFile(
       script,
       `#!/bin/sh
+[ -z "$DATABASE_URL" ] && [ -z "$DEEPSEEK_API_KEY" ] || exit 1
 case "$*" in
-  *'model_reasoning_effort="high" --model gpt-6.2-sol'*) ;;
+  *'read-only'*'model_reasoning_effort="high" --model gpt-6.2-sol'*) ;;
   *) exit 1 ;;
 esac
 /bin/cat >/dev/null
@@ -403,6 +404,114 @@ END
     expect(await prisma.aILog.count({ where: { disputeId, status: "SUCCESS" } })).toBe(4);
   });
 
+  test("a challenged dispute carries the first ruling and the challenge into the evidence", async () => {
+    const decisionHash = hex(32),
+      proposedAt = new Date("2030-01-02T00:00:00Z"),
+      challengedAt = new Date("2030-01-04T00:00:00Z");
+    await prisma.rulingDraft.create({
+      data: {
+        issueId,
+        kind: "INITIAL",
+        clientBps: 3000,
+        rationale: "The first ruling weighed the missing tests.",
+        decisionHash,
+        draftedById: admins[0]!.id,
+      },
+    });
+    await prisma.dispute.update({
+      where: { issueId },
+      data: {
+        status: "CHALLENGED",
+        phase: "CHALLENGED",
+        proposedClientBps: 3000,
+        initialDecisionHash: decisionHash,
+        proposedAt,
+        challengedAt,
+        challengedById: developer.id,
+      },
+    });
+    const evidence = await collectDisputeEvidence(prisma, disputeId, async () => new Uint8Array());
+    expect(evidence.round).toBe("FINAL");
+    expect(evidence.rulingHistory).toEqual({
+      proposedClientBps: 3000,
+      decisionHash,
+      rationale: "The first ruling weighed the missing tests.",
+      proposedAt,
+      challengedAt,
+      challenger: "DEVELOPER",
+    });
+    await prisma.rulingDraft.delete({ where: { decisionHash } });
+  });
+
+  describe("evidence file contents", () => {
+    const stored = new Map<string, Uint8Array>();
+    const add = (name: string, body: Uint8Array | string, extra: { mime?: string; sha256?: string; size?: number } = {}) => {
+      const bytes = typeof body === "string" ? Buffer.from(body) : body;
+      const key = `evidence/${crypto.randomUUID()}`;
+      stored.set(key, bytes);
+      return {
+        key,
+        name,
+        mime: extra.mime ?? "text/plain",
+        size: extra.size ?? bytes.length,
+        sha256: extra.sha256 ?? createHash("sha256").update(bytes).digest("hex"),
+      };
+    };
+    const attach = async (files: ReturnType<typeof add>[]) => {
+      const row = await prisma.evidenceManifest.findFirstOrThrow({ where: { disputeId, side: "CLIENT" } });
+      const manifest = { ...(row.manifest as object), files } as Parameters<typeof computeEvidenceManifestHash>[0];
+      const manifestHash = computeEvidenceManifestHash(manifest);
+      await prisma.evidenceManifest.update({ where: { id: row.id }, data: { manifest, manifestHash } });
+      await prisma.dispute.update({ where: { id: disputeId }, data: { evidenceManifestHash: manifestHash } });
+    };
+    const read = async () => {
+      const evidence = await collectDisputeEvidence(
+        prisma,
+        disputeId,
+        async (url) =>
+          stored.get(new URL(url, "http://localhost").searchParams.get("key")!) ?? Promise.reject(new Error("missing")),
+      );
+      return {
+        content: evidence.sources
+          .filter((s) => s.type === "FILE")
+          .map((s) => s.text)
+          .join("\n"),
+        evidence,
+      };
+    };
+
+    test("includes verified, masked text files and lists what it could not read", async () => {
+      await attach([
+        add("run.log", "build failed at step 3\ncontact example@example.com"),
+        add("notes.md", "# Notes\nthe client changed scope", { mime: "application/octet-stream" }),
+        add("forged.txt", "forged body", { sha256: "0".repeat(64) }),
+        add("huge.txt", "x".repeat(60_000)),
+        add("shot.png", Buffer.from([137, 80, 78, 71]), { mime: "image/png" }),
+        add("spec.pdf", Buffer.from("%PDF"), { mime: "application/pdf" }),
+      ]);
+      const { content, evidence } = await read();
+      expect(content).toContain("build failed at step 3");
+      expect(content).toContain("the client changed scope");
+      expect(content).not.toMatch(/example@example.com|forged body/);
+      expect(evidence.files.slice(0, 6).map((f) => [f.name, f.integrity, f.status])).toEqual([
+        ["run.log", "Verified", "Analyzed"],
+        ["notes.md", "Verified", "Analyzed"],
+        ["forged.txt", "Mismatch", "Manual review"],
+        ["huge.txt", "Verified", "Size limit"],
+        ["shot.png", "Verified", "Manual review"],
+        ["spec.pdf", "Verified", "Manual review"],
+      ]);
+    });
+
+    test("bounds total extracted file content to 200 KB", async () => {
+      await attach(Array.from({ length: 5 }, (_, i) => add("part-" + i + ".txt", ("part-" + i + " ").padEnd(51200, "y"))));
+      const { content, evidence } = await read();
+      for (const i of [0, 1, 2, 3]) expect(content).toContain("part-" + i + " ");
+      expect(content).not.toContain("part-4 ");
+      expect(evidence.files[4]?.status).toBe("Size limit");
+    });
+  });
+
   test("expires stalled claims without retry", async () => {
     await set("ANALYZING", new Date(now.getTime() - 601000));
     await run();
@@ -463,7 +572,6 @@ END
         script,
         `#!/bin/sh
 [ -n "$USER" ] && [ -z "$DEEPSEEK_API_KEY" ] || exit 1
-[ "$CLAUDE_CODE_MAX_OUTPUT_TOKENS" = "${demoTokenBoost() ? "128000" : ""}" ] || exit 1
 case "$*" in
   *'--safe-mode --strict-mcp-config --tools  --no-session-persistence --model claude-opus-5-5 --effort high'*) ;;
   *) exit 1 ;;
@@ -505,6 +613,35 @@ exit 1
       errorMessage: "Claude authentication required",
     });
   });
+
+  test.each(["timeout", "invalid", "unauthenticated"])(
+    "Codex %s keeps the judge budget and redacts CLI diagnostics",
+    async (scenario) => {
+      if (scenario === "timeout") process.env.DISPUTE_AI_TIMEOUT_MS = "1600";
+      const script = join(directory, "codex");
+      const command =
+        scenario === "timeout"
+          ? "exec /bin/sleep 10"
+          : scenario === "invalid"
+            ? "echo '{}'"
+            : "echo 'Not logged in: private data' >&2\nexit 1";
+      await writeFile(
+        script,
+        `#!/bin/sh
+/bin/cat >/dev/null
+${command}
+`,
+      );
+      await run();
+      expect(await row()).toMatchObject({ aiStatus: "COMPLETED", aiReport: { degraded: true } });
+      expect(request).toHaveBeenCalledTimes(2);
+      const audit = await prisma.aILog.findFirstOrThrow({ where: { disputeId, provider: "codex" } });
+      expect(audit.status).toBe("ERROR");
+      expect(audit.errorMessage).not.toContain("private data");
+      if (scenario === "unauthenticated") expect(audit.errorMessage).toBe("Codex login required");
+      if (scenario === "timeout") expect(audit.errorMessage).toContain("timed out");
+    },
+  );
 
   test("missing Codex CLI degrades the report", async () => {
     await rm(join(directory, "codex"));

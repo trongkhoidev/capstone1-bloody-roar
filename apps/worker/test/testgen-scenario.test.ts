@@ -61,9 +61,6 @@ return model.calls[0]['max_new_tokens']`,
   expect(probe.body).toContain("return model.calls[0].get('max_new_tokens')");
   expect(preparePythonProbe(probe)).toEqual(probe);
   expect(callHarness(probe, "PYTEST", [{ path: file }]).imports).toContain(".SimpleNamespace");
-  const explicit = { ...input, body: "from types import SimpleNamespace\n" + input.body };
-  expect(canonicalScenario(explicit, "PYTEST", [{ path: file }]).imports).toEqual(probe.imports);
-  expect(() => canonicalScenario({ ...input, body: "from types import CodeType\nreturn CodeType()" }, "PYTEST", [{ path: file }])).toThrow("SCENARIO_BODY");
   const other = { ...input, body: "return model.calls[0]['required']" };
   expect(preparePythonProbe(other)).toEqual(other);
 });
@@ -74,11 +71,11 @@ test("builds an in-memory PCM probe for an injected transcription model", () => 
     title: "One second PCM decode budget",
     imports: [{ file, names: ["LocalWhisperService"] }],
     body: `import struct
+from types import SimpleNamespace
 class Recorder:
-    duration = 1
     def transcribe(self, stream, **kwargs):
         self.options = kwargs
-        return [], self
+        return [], SimpleNamespace(duration=1)
 model = Recorder()
 pcm = bytes(16000)
 header = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(pcm), b"WAVE", b"fmt ", 16, 1, 1, 8000, 16000, 2, 16, b"data", len(pcm))
@@ -96,12 +93,18 @@ test("moves the standard-library imports of a Python scenario body into imports 
   expect(lifted.imports).toEqual([...base.imports, { file: "python:datetime", names: ["datetime", "date"] }, { file: "python-module:sqlite3", names: ["sqlite3"] }]);
   expect(lifted.body).toBe("db = sqlite3.connect(':memory:')\nreturn rebuild(datetime(2026, 1, 1))");
   expect(canonicalScenario(lifted, "PYTEST", py)).toEqual(lifted);
+  expect(canonicalScenario({ ...base, body: "import io, wave\nimport struct\nreturn rebuild(io.BytesIO())" }, "PYTEST", py).imports.slice(1)).toEqual([{ file: "python-module:io", names: ["io"] }, { file: "python-module:wave", names: ["wave"] }, { file: "python-module:struct", names: ["struct"] }]);
   for (const module of ["copy", "heapq", "bisect", "statistics"]) expect(canonicalScenario({ ...base, body: `import ${module}\nreturn 1` }, "PYTEST", py).imports.at(-1)).toEqual({ file: `python-module:${module}`, names: [module] });
   const refused = (body: string) => () => canonicalScenario({ ...base, body }, "PYTEST", py);
+  expect(refused("import types\nreturn 1")).toThrow("SCENARIO_BODY");
+  expect(refused("from types import CodeType\nreturn 1")).toThrow("SCENARIO_BODY");
   expect(refused("import os\nreturn 1")).toThrow("SCENARIO_BODY");
+  expect(refused("import io, os\nreturn 1")).toThrow("SCENARIO_BODY");
   expect(refused("from os import path\nreturn 1")).toThrow("SCENARIO_BODY");
   expect(refused("def f():\n    import math\n    return math.pi\nreturn f()")).toThrow("SCENARIO_BODY");
   expect(refused("from datetime import datetime\nreturn rebuild(datetime(1, 1, 1))")).not.toThrow();
+  expect(refused("class Fake:\n    def __init__(self):\n        self.calls = []\nreturn rebuild(Fake())")).not.toThrow();
+  for (const dunder of ["return rebuild.__class__", "return ().__class__.__subclasses__()", "return __import__('os')", "return __builtins__"]) expect(refused(dunder)).toThrow("SCENARIO_BODY");
   expect(canonicalScenario({ ...base, body: "input = 3\nvars = [input]\ncompile = 1\nreturn rebuild(vars)" }, "PYTEST", py).body).toContain("input = 3");
   expect(() => canonicalScenario({ ...replay, body: "import sqlite3\nreturn 1" }, "VITEST", tree)).toThrow("SCENARIO_BODY");
   const python = callHarness({ ...base, body: "import sqlite3\nfrom datetime import datetime\nreturn rebuild(datetime(1, 1, 1))" }, "PYTEST", py);
@@ -111,6 +114,17 @@ test("moves the standard-library imports of a Python scenario body into imports 
   expect(both.imports).toContain("copy = br_module_1");
   expect(both.imports).toContain("datetime = br_module_2");
   expect(both.imports).toContain("date = br_module_3.date");
+});
+
+test("runs async Python calls with await and still refuses other asyncio use", () => {
+  const py = [{ path: "src/account.py" }];
+  const base = { title: "Python scenario", imports: [{ file: "src/account.py", names: ["rebuild"] }] };
+  const body = "import io\nimport wave\nimport struct\nclass FakeModel:\n    def __init__(self):\n        self.calls = []\nservice = rebuild(FakeModel())\ndata = io.BytesIO()\nimport asyncio\nreturn asyncio.run(service.transcribe(data))";
+  const scenario = canonicalScenario({ ...base, body }, "PYTEST", py);
+  expect(scenario.body).toContain("return await (service.transcribe(data))");
+  expect(scenario.body).not.toContain("asyncio");
+  expect(canonicalScenario({ ...base, body: "def f():\n        import asyncio\n        return 1\nreturn rebuild(f())" }, "PYTEST", py).body).not.toContain("asyncio");
+  expect(() => canonicalScenario({ ...base, body: "import asyncio\nreturn asyncio.create_subprocess_exec('ls')" }, "PYTEST", py)).toThrow("SCENARIO_BODY");
 });
 
 test("refuses a Python scenario written in JavaScript syntax and says why", () => {
@@ -132,8 +146,8 @@ test("builds a harness and a test from a scenario, with the confirmed value only
   const example = { id: "EX-1", kind: "bug" as const, call: replay, probeId: "p", actualSource: "probe" as const, actual: "2251n", expected: "1251n", criterion: 2 };
   const generated = generateCallTest(BugBriefV2.parse({ version: 2, kind: "BUG", description: "Balance is wrong", examples: [example] }).examples[0]!, "VITEST", tree);
   expect(generated).toMatchObject({ title: "EX-1 Rebuild from a version 2 snapshot with duplicate events", given: "Scenario: Rebuild from a version 2 snapshot with duplicate events", then: "Returns 1251n" });
-  expect(instantiate(generated, "obs").code).toContain("toEqual(2251n)");
-  expect(instantiate(generated, "fin").code).toContain("toEqual(1251n)");
+  expect(instantiate(generated, "obs").code).toContain("brExpect(await brScenario(), 2251n)");
+  expect(instantiate(generated, "fin").code).toContain("brExpect(await brScenario(), 1251n)");
   expect(checkCallBrief(BugBriefV2.parse({ version: 2, kind: "BUG", description: "x", examples: [example] }), { fileTree: tree, framework: "VITEST" }).errors).toEqual([]);
 
   const python = callHarness({ title: "Python scenario", imports: [{ file: "src/sla/core.py", names: ["add", "Clock"] }], body: "clock = Clock()\nif clock:\n    return add(1, 2)\nreturn None" }, "PYTEST", [{ path: "src/sla/core.py" }]);

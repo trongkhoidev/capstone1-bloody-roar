@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { benchmarkVariantPasses } from "../scripts/bench-call-verdict";
 
 test("scores only complete, consistent reports and confirmed assertion failures", () => {
@@ -16,13 +14,13 @@ test("scores only complete, consistent reports and confirmed assertion failures"
   expect(benchmarkVariantPasses("base", ["a", "b"], { status: "failed", results: [failed, other] })).toBe(false);
 });
 
-test("rejects unknown fixture IDs before running any sandbox", async () => {
-  const fixture = await mkdtemp(path.join(tmpdir(), "br-bench-cases-"));
-  try {
-    await Bun.write(path.join(fixture, "cases.json"), "[]");
-    const script = new URL("../scripts/bench-call-v2.ts", import.meta.url);
-    const result = Bun.spawnSync([process.execPath, script.pathname, "missing-fixture-id"], { env: { ...process.env, SAMPLE_DIR: fixture } });
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr.toString()).toContain("Unknown fixture: missing-fixture-id");
-  } finally { await rm(fixture, { recursive: true, force: true }); }
+test("rejects unknown fixture IDs before running any sandbox", () => {
+  const script = new URL("../scripts/bench-call-v2.ts", import.meta.url);
+  const sampleDir = fileURLToPath(new URL("./fixtures/benchmark", import.meta.url));
+  const result = Bun.spawnSync([process.execPath, "--no-env-file", fileURLToPath(script), "roulette", "missing-fixture-id"], {
+    env: { ...process.env, SAMPLE_DIR: sampleDir },
+  });
+  expect(result.exitCode).toBe(1);
+  expect(result.stdout.toString()).toBe("");
+  expect(result.stderr.toString()).toContain("Unknown fixture: missing-fixture-id");
 });

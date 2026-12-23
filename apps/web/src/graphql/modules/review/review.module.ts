@@ -4,6 +4,8 @@ import { builder } from "../../builder";
 import { requireAuth } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
 import { guardMessage } from "../../../ai/guard/service";
+import { UserRef } from "../user/user.module";
+import { ISSUE_INCLUDE, IssueRef } from "../issue/issue.module";
 
 const ReviewRef = builder.objectRef<Review>("Review").implement({
   fields: (t) => ({
@@ -14,6 +16,8 @@ const ReviewRef = builder.objectRef<Review>("Review").implement({
     rating: t.int({ resolve: (review) => review.rating }),
     comment: t.string({ nullable: true, resolve: (review) => review.comment }),
     createdAt: t.string({ resolve: (review) => review.createdAt.toISOString() }),
+    client: t.field({ type: UserRef, nullable: true, resolve: (review, _args, ctx) => ctx.db.user.findUnique({ where: { id: review.clientId } }) }),
+    issue: t.field({ type: IssueRef, nullable: true, resolve: (review, _args, ctx) => ctx.db.issue.findFirst({ where: { id: review.issueId, hiddenAt: null }, include: ISSUE_INCLUDE }) }),
   }),
 });
 

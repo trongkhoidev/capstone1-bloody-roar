@@ -1,7 +1,7 @@
 import { disputeModels } from "./dispute-cli";
 import { extractDisputeMedia } from "./dispute-media";
 import { createNotificationIdempotent } from "@bloody-roar/database";
-import { demoTokenBoost, maskAIError } from "@bloody-roar/shared/ai/model-router";
+import { maskAIError } from "@bloody-roar/shared/ai/model-router";
 import { collectDisputeEvidence } from "@bloody-roar/shared/dispute/evidence";
 import { runDisputeAnalysis } from "@bloody-roar/shared/dispute/analyze";
 import { notifyNotificationCreated } from "../indexer/notify";
@@ -19,7 +19,7 @@ export const disputeAnalysisJob: Job = {
     }
     const timeout = Number(process.env.DISPUTE_AI_TIMEOUT_MS);
     const configuredTimeout = Number.isSafeInteger(timeout) && timeout > 0 ? timeout : 180_000;
-    const timeoutMs = demoTokenBoost(now().getTime()) ? Math.min(configuredTimeout * 2, 360_000) : Math.min(configuredTimeout, 240_000);
+    const timeoutMs = Math.min(configuredTimeout, 240_000);
 
     await db.dispute.updateMany({
       where: { aiStatus: "ANALYZING", aiStartedAt: { lt: new Date(now().getTime() - 10 * 60_000) } },
@@ -77,7 +77,7 @@ export const disputeAnalysisJob: Job = {
             type: "DISPUTE_RAISED",
             title,
             body: title,
-            link: `/admin/disputes/${claim.id}`,
+            link: `/admin?tab=disputes&dispute=${claim.id}`,
             data: { disputeId: claim.id },
             dedupeKey: `${key}:${userId}`,
           });

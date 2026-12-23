@@ -50,9 +50,9 @@ const PROBE_ERRORS: Record<string, string> = {
   IMPORT_PATH: "could not be imported", EXCEPTION: "threw an error", VALUE_UNSUPPORTED: "returned a value we cannot compare", SENSITIVE_VALUE: "returned sensitive data",
   SOURCE_CHANGED: "stopped because the source changed", WORKER_LOST: "stopped because the test runner restarted", PROBE_FAILED: "stopped because the test runner failed", SCENARIO_FAILED: "failed to run",
 };
-const probeError = (code: string | null, t: (text: string) => string) => {
+const probeError = (code: string | null) => {
   const [key = "", detail] = (code ?? "").split(/:\s(.+)/);
-  return `${t(PROBE_ERRORS[key] ?? "could not run")}${detail ? ` (${detail})` : ""}`;
+  return `${PROBE_ERRORS[key] ?? "could not run"}${detail ? ` (${detail})` : ""}`;
 };
 const REASONS: Record<string, { title: string; body: string }> = {
   NEEDS_SETUP: { title: "AI could not run your code directly", body: "The bug needs objects or several steps set up first, and AI could not write a scenario that runs." },
@@ -147,7 +147,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     return () => clearInterval(timer);
   }, [phase]);
   useEffect(() => {
-    onStatus?.(phase === "retrying" ? "Retrying failed checks…" : phase === "analyzing" || phase === "measuring" || phase === "drafting" ? "AI is reading your bounty and code. You can leave this page."
+    onStatus?.(phase === "retrying" ? "Retrying failed checks…" : phase === "analyzing" || phase === "measuring" || phase === "drafting" ? "AI is reading your bounty and code. Keep this page open."
       : phase === "clarifying" ? "Answer AI's questions so it can write tests."
       : phase === "asking" || phase === "saving" ? "Confirm the expected results so AI can write tests."
       : phase === "legacy" ? "Check the brief AI drafted, then write tests."
@@ -228,7 +228,7 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       return;
     }
     if (!options.repaired && probes.some((probe) => isScenario(JSON.parse(probe.call) as ProbeTarget) || probe.error === "NEEDS_SETUP")) {
-      return pass(signal, text, given, next, { ignoreImages: options.ignoreImages ?? false, attempts: failures.map((f) => ({ label: f.label.slice(0, 200), error: probeError(f.error, t).slice(0, 300) })), repaired: true });
+      return pass(signal, text, given, next, { ignoreImages: options.ignoreImages ?? false, attempts: failures.map((f) => ({ label: f.label.slice(0, 200), error: probeError(f.error).slice(0, 300) })), repaired: true });
     }
     stuck("PROBES_FAILED", failures);
   };
@@ -343,14 +343,14 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     return <div className="space-y-4" role="status" aria-live="polite">
       <div>
         <h3 className="text-[15px] font-semibold">{phase === "drafting" ? t("AI is drafting a brief") : t("AI is reading your bounty and code")}</h3>
-        <p className="text-sm text-[var(--ink-2)]">{round && `${t(round)}. `}{rich("Running for {time}. You can leave this page and come back.", { time: <span className="mono">{elapsed}s</span> })}</p>
+        <p className="text-sm text-[var(--ink-2)]">{rich("{value}Running for", { value: round ? `${round}. ` : "" })}{" "}<span className="mono">{elapsed}s</span>{t(". Keep this page open until it finishes.")}</p>
       </div>
       <ul className="space-y-2.5">{rows.map(([label, detail], i) => {
         const done = at >= 0 && i < at;
         const active = i === at;
         return <li key={label} className={`flex items-center gap-2.5 text-sm ${done || active ? "text-[var(--ink)]" : "text-[var(--ink-3)]"}`}>
           {done ? <Check aria-label={t("Done")} className="h-[18px] w-[18px] text-[var(--ok)]" /> : active ? <Loader2 aria-label={t("Working")} className="h-[18px] w-[18px] text-[var(--link)] motion-safe:animate-spin" /> : <span className="h-[18px] w-[18px] shrink-0 rounded-full border border-[var(--line-2)]" />}
-          <span>{label}</span>{detail && <span className="mono truncate text-xs text-[var(--ink-3)]">{detail}</span>}
+          <span>{t(label)}</span>{detail && <span className="mono truncate text-xs text-[var(--ink-3)]">{detail}</span>}
         </li>;
       })}</ul>
       <Button type="button" variant="outline" className="h-11" onClick={cancel}>{t("Cancel")}</Button>
@@ -364,16 +364,16 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
   const info = outcome ? outcome.reason === "FULL" ? { title: "No room for more examples", body: `This bounty already has ${MAX_EXAMPLES} examples, the most one bounty can hold.` } : REASONS[outcome.reason] ?? REASONS.NEEDS_SETUP! : null;
   return <div className="space-y-[18px]">
     {focus && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface-2)] px-4 py-3 text-sm">
-      <p>{t("Adding tests for requirement {index}:", { index: focus.index })}{" "}<span className="text-[var(--ink-2)]">{focus.text}</span></p>
+      <p>{rich("Adding tests for requirement {index}:", { index: focus.index })}{" "}<span className="text-[var(--ink-2)]">{focus.text}</span></p>
       {onCancelFocus && <Button type="button" variant="link" className="h-11 px-0" onClick={onCancelFocus}>{t("Back to tests")}</Button>}
     </div>}
     {recoveryId && stored ? <div className="space-y-2 rounded-lg bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]">
-      <p>{t("{recoveryId} returned a different value on your current code. Confirm what it should return.", { recoveryId })}</p>
+      <p>{rich("{recoveryId} returned a different value on your current code. Confirm what it should return.", { recoveryId })}</p>
       {phase === "idle" && <Button type="button" className="h-11" onClick={() => void recover()}>{t("Answer 1 question")}</Button>}
     </div> : null}
     {legacyNeedsInfo && phase === "idle" ? <div className="space-y-2 rounded-lg bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]">
       <p className="font-medium">{t("The test runner got different current results from the ones in your brief.")}</p>
-      <ul className="mono list-disc pl-5 text-xs">{legacyNeedsInfo.map((item) => <li key={item.exampleId}>{t("{exampleId}: your code returns {received}", { exampleId: item.exampleId, received: item.received || t("something else") })}{item.clientActual ? t(", the brief says {clientActual}", { clientActual: item.clientActual }) : ""}</li>)}</ul>
+      <ul className="mono list-disc pl-5 text-xs">{legacyNeedsInfo.map((item) => <li key={item.exampleId}>{rich("{exampleId}: your code returns {else}{clientActual}", { exampleId: item.exampleId, else: item.received || "something else", clientActual: item.clientActual ? `, the brief says ${item.clientActual}` : "" })}</li>)}</ul>
       <Button type="button" className="h-11" onClick={fixLegacy}>{t("Fix current results")}</Button>
     </div> : null}
     <details open={detailsOpen} onToggle={(e) => setDetailsOpen(e.currentTarget.open)} className="rounded-lg border border-[var(--line)] px-4 py-2">
@@ -390,9 +390,9 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       <p className="mb-2 text-sm font-semibold">{t("AI will read")}</p>
       <ul className="grid gap-x-4 gap-y-1.5 text-sm text-[var(--ink-2)] sm:grid-cols-2">
         <li>{t("Title and description")}</li>
-        {issue.imageCount > 0 && <li>{t("{imageCount} in the description", { imageCount: t(plural(issue.imageCount, "screenshot")) })}</li>}
-        {issue.skills.length > 0 && <li>{t("Skills: {skills}", { skills: issue.skills.join(", ") })}</li>}
-        <li>{t("Your source code ({fileCount})", { fileCount: t(plural(fileCount, "file")) })}</li>
+        {issue.imageCount > 0 && <li>{rich("{screenshot} in the description", { screenshot: plural(issue.imageCount, "screenshot") })}</li>}
+        {issue.skills.length > 0 && <li>{rich("Skills: {skills}", { skills: issue.skills.join(", ") })}</li>}
+        <li>{rich("Your source code ({file})", { file: plural(fileCount, "file") })}</li>
         <li>{t("Acceptance criteria and your details")}</li>
       </ul>
     </div>
@@ -400,11 +400,11 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       <div className="flex items-start gap-2.5">
         <AlertTriangle aria-hidden className="mt-0.5 h-[18px] w-[18px] shrink-0 text-[var(--warn)]" />
         <div className="space-y-1">
-          <h3 id="testgen-outcome" className="font-semibold text-[var(--ink)]">{t(info.title)}</h3>
-          <p className="text-[var(--ink-2)]">{t(info.body)}</p>
+          <h3 id="testgen-outcome" className="font-semibold text-[var(--ink)]">{info.title}</h3>
+          <p className="text-[var(--ink-2)]">{info.body}</p>
           {outcome.images === "UNAVAILABLE" && <p className="text-[var(--ink-3)]">{t("Could not read the screenshot")}</p>}
           {outcome.files.length > 0 && <p className="text-[var(--ink-2)]">{t("AI read")}{" "}<span className="mono text-xs">{outcome.files.join(", ")}</span></p>}
-          {outcome.failures.length > 0 && <ul className="list-disc space-y-0.5 pl-5 text-[var(--ink-2)]">{outcome.failures.map((f, i) => <li key={i}><span className="mono text-xs">{f.label}</span> {outcome.reason === "PROBES_REJECTED" || f.label.startsWith("Missing capability:") ? f.error : probeError(f.error, t)}</li>)}</ul>}
+          {outcome.failures.length > 0 && <ul className="list-disc space-y-0.5 pl-5 text-[var(--ink-2)]">{outcome.failures.map((f, i) => <li key={i}><span className="mono text-xs">{f.label}</span> {outcome.reason === "PROBES_REJECTED" || f.label.startsWith("Missing capability:") ? f.error : probeError(f.error)}</li>)}</ul>}
         </div>
       </div>
       {outcome.reason !== "FULL" && <div className="flex flex-wrap items-center gap-4">
@@ -416,11 +416,11 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
     {message && phase === "idle" && <p role="alert" className="text-sm text-[var(--bad)]">{t(message)}</p>}
     {!recoveryId && !legacyNeedsInfo && phase === "idle" && <div className="flex flex-wrap items-center gap-4">
       <Button type="button" variant={outcome ? "outline" : "default"} className="h-11 px-5" disabled={!!blocked} aria-describedby="generate-hint" onClick={generateFresh}><Sparkles className="mr-2 h-4 w-4" />{t("Generate tests")}</Button>
-      <span id="generate-hint" className="text-sm text-[var(--ink-3)]">{t(blocked) || t("About 1 minute. AI reads your bounty and runs your code; you only confirm the list.")}</span>
+      <span id="generate-hint" className="text-sm text-[var(--ink-3)]">{blocked || t("About 1 minute. AI reads your bounty and runs your code; you only confirm the list.")}</span>
       {onUseSaved && !focus && <Button type="button" variant="link" className="h-11 px-0" onClick={onUseSaved}>{t("Use the saved brief")}</Button>}
     </div>}
     {phase === "clarifying" && <ClarifyDialog questions={clarify} round={answers.length ? 2 : 1} onClose={() => { clearDraft(); setPhase("idle"); setClarify([]); }} onSubmit={answerClarify} />}
-    {(phase === "asking" || (phase === "saving" && !legacyDraft)) && <ExamplesTable questions={questions} imageQuestion={recovering ? undefined : analysis?.imageQuestion} busy={phase === "saving"} error={t(message)}
+    {(phase === "asking" || (phase === "saving" && !legacyDraft)) && <ExamplesTable questions={questions} imageQuestion={recovering ? undefined : analysis?.imageQuestion} busy={phase === "saving"} error={message}
       onRetry={analysis && failedCalls.length && !focus && !recovering ? () => {
         setPending(pendingChecks(issueId, scope));
         const retry = { ...analysis, calls: failedCalls, failures: [] };
@@ -445,13 +445,13 @@ export function ExpectedResultStep({ issueId, issue, fileCount, stored, legacy, 
       hasBug={(recovering && stored ? stored.examples.filter((e) => e.id !== recoveryId) : kept).some((e) => e.kind === "bug")}
       criteria={analysis?.criteria} onMissing={recovering ? undefined : (text) => answerClarify([{ question: "What did AI miss?", answer: text }])}
       normalize={(call, text) => graphqlRequest<{ normalizeExpected: string }>(NORMALIZE, { issueId, call: JSON.stringify(call), text }).then((r) => r.normalizeExpected)} />}
-    {legacyDraft && (phase === "legacy" || phase === "saving") && <LegacyBriefDialog draft={legacyDraft} busy={phase === "saving"} error={t(message)}
+    {legacyDraft && (phase === "legacy" || phase === "saving") && <LegacyBriefDialog draft={legacyDraft} busy={phase === "saving"} error={message}
       onClose={() => { setPhase("idle"); setLegacyDraft(null); setMessage(""); }} onSubmit={saveLegacy} />}
   </div>;
 }
 
 export function ClarifyDialog({ questions, round, onClose, onSubmit }: { questions: AiQuestion[]; round: number; onClose: () => void; onSubmit: (answers: ClientAnswer[]) => void }) {
-  const { t } = useUiPreferences();
+  const { t, rich } = useUiPreferences();
   const [picks, setPicks] = useState<Array<{ option: string | null; text: string }>>(() => questions.map(() => ({ option: null, text: "" })));
   const first = useRef<HTMLElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -466,14 +466,14 @@ export function ClarifyDialog({ questions, round, onClose, onSubmit }: { questio
     <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80" />
     <Dialog.Content aria-describedby={undefined} onOpenAutoFocus={(event) => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; if (first.current) { event.preventDefault(); first.current.focus(); } }} onCloseAutoFocus={(event) => { if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus(); } }} onPointerDownOutside={(event) => event.preventDefault()} className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-3rem)] max-w-[620px] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] shadow-xl">
       <div className="border-b border-[var(--line)] px-6 py-5">
-        <Dialog.Title className="text-[17px] font-semibold">{questions.length === 1 ? t("AI needs one more detail") : t("AI needs {count} more details", { count: questions.length })}</Dialog.Title>
+        <Dialog.Title className="text-[17px] font-semibold">{rich("AI needs {details}", { details: questions.length === 1 ? t("one more detail") : `${questions.length} more details` })}</Dialog.Title>
         <p className="mt-1 text-sm text-[var(--ink-2)]">{round > 1 ? t("Thanks. A little more and AI can write the checks.") : t("Your bounty does not say this yet. Your answers are used only to write tests.")}</p>
       </div>
       <div className="px-6 py-2">{questions.map((q, i) => {
         const pick = picks[i]!;
         const typed = !q.options?.length || pick.option === "__other";
         return <fieldset key={q.id} className={`py-4 ${i ? "border-t border-[var(--line)]" : ""}`}>
-          <legend className="text-sm font-semibold"><span className="mono mr-1.5 text-[var(--ink-3)]">{i + 1}</span>{t(q.text)}</legend>
+          <legend className="text-sm font-semibold"><span className="mono mr-1.5 text-[var(--ink-3)]">{i + 1}</span>{q.text}</legend>
           {q.options?.length ? <div className="mt-2.5 flex flex-col gap-1.5">{[...q.options, "__other"].map((choice, oi) => <label key={choice} className={option(pick.option === choice)}>
             <input ref={i === 0 && oi === 0 ? (el) => { first.current = el; } : undefined} type="radio" name={`clarify-${i}`} checked={pick.option === choice} onChange={() => set(i, { option: choice })} className="h-4 w-4 accent-[var(--ink)]" />
             {choice === "__other" ? t("Other, type your own answer") : choice}
@@ -482,7 +482,7 @@ export function ClarifyDialog({ questions, round, onClose, onSubmit }: { questio
         </fieldset>;
       })}</div>
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--line)] px-6 py-4">
-        {reason && <p id="clarify-reason" className="mr-auto text-sm text-[var(--ink-3)]">{t(reason)}</p>}
+        {reason && <p id="clarify-reason" className="mr-auto text-sm text-[var(--ink-3)]">{reason}</p>}
         <Button type="button" variant="outline" className="h-11" onClick={onClose}>{t("Edit expected result")}</Button>
         <Button type="button" className="h-11 px-5" disabled={!!reason} aria-describedby={reason ? "clarify-reason" : undefined} onClick={() => onSubmit(questions.map((q, i) => ({ question: q.text.slice(0, 300), answer: value(i).slice(0, 500) })))}>{t("Continue")}</Button>
       </div>
@@ -491,7 +491,7 @@ export function ClarifyDialog({ questions, round, onClose, onSubmit }: { questio
 }
 
 export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { draft: LegacyDraft; busy: boolean; error: string; onClose: () => void; onSubmit: (brief: BugBrief) => void }) {
-  const { t } = useUiPreferences();
+  const { t, rich } = useUiPreferences();
   const [actual, setActual] = useState(draft.actual);
   const [expectedText, setExpectedText] = useState(draft.expected);
   const [steps, setSteps] = useState(draft.steps.join("\n"));
@@ -499,6 +499,9 @@ export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { d
   const [files, setFiles] = useState(draft.focusFiles.slice(0, 3));
   const first = useRef<HTMLElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const form = JSON.stringify([actual, expectedText, steps, examples, files]);
+  const [shown, setShown] = useState({ error, form });
+  if (shown.error !== error) setShown({ error, form });
   const dirty = actual !== draft.actual || expectedText !== draft.expected || steps !== draft.steps.join("\n") || JSON.stringify(examples) !== JSON.stringify(draft.examples) || JSON.stringify(files) !== JSON.stringify(draft.focusFiles.slice(0, 3));
   const stepList = steps.split("\n").map((s) => s.trim()).filter(Boolean);
   const choices = [...new Set([...draft.files, ...draft.focusFiles])];
@@ -526,11 +529,11 @@ export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { d
         <div className="space-y-3">
           <p className="text-sm font-semibold">{t("Examples")}</p>
           {examples.map((e, i) => <fieldset key={i} className="space-y-2 rounded-lg border border-[var(--line)] p-3.5">
-            <legend className="px-1 text-xs font-semibold text-[var(--ink-3)]">EX-{i + 1}</legend>
+            <legend className="px-1 text-xs font-semibold text-[var(--ink-3)]">{rich("EX-{value}", { value: i + 1 })}</legend>
             <label className="block text-xs font-medium">{t("Input or scenario")}<input maxLength={500} value={e.input} onChange={(ev) => setExample(i, { input: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
             <div className="grid gap-2 sm:grid-cols-2">
-              <label className="block text-xs font-medium">{t("Correct result")}<input maxLength={500} value={e.expected} onChange={(ev) => setExample(i, { expected: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
-              <label className="block text-xs font-medium">{t("Your code returns now")}<input maxLength={500} value={e.actual} placeholder={t("Required")} onChange={(ev) => setExample(i, { actual: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
+              <label className="block text-xs font-medium">{t("Correct result")}<input maxLength={500} value={e.expected} placeholder={t("A code value, e.g. 32 or 'text'")} onChange={(ev) => setExample(i, { expected: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
+              <label className="block text-xs font-medium">{t("Your code returns now")}<input maxLength={500} value={e.actual} placeholder={t("Required, e.g. None, null or 0")} onChange={(ev) => setExample(i, { actual: ev.target.value })} className={`${field} mt-1 h-11`} /></label>
             </div>
             {examples.length > 1 && <Button type="button" variant="link" className="h-11 px-0 text-[var(--bad)]" onClick={() => setExamples((old) => old.filter((_, j) => j !== i))}>{t("Remove example")}</Button>}
           </fieldset>)}
@@ -544,9 +547,9 @@ export function LegacyBriefDialog({ draft, busy, error, onClose, onSubmit }: { d
           </label>)}</div>
         </fieldset>
       </div>
-      {error && <p role="alert" className="px-6 pb-2 text-sm text-[var(--bad)]">{t(error)}</p>}
+      {error && shown.form === form && <p role="alert" className="px-6 pb-2 text-sm text-[var(--bad)]">{t(error)}</p>}
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--line)] px-6 py-4">
-        {reason && <p id="legacy-reason" className="mr-auto text-sm text-[var(--ink-3)]">{t(reason)}</p>}
+        {reason && <p id="legacy-reason" className="mr-auto text-sm text-[var(--ink-3)]">{reason}</p>}
         <Button type="button" variant="outline" className="h-11" onClick={onClose}>{t("Cancel")}</Button>
         <Button type="button" className="h-11 px-5" disabled={busy || !!reason} aria-describedby={reason ? "legacy-reason" : undefined} onClick={submit}>{busy ? t("Saving…") : t("Write tests")}</Button>
       </div>
@@ -685,20 +688,20 @@ export function ExamplesTable({ initial, onRetry, onDraft, questions, imageQuest
       <div className="min-w-0 flex-1 space-y-1">
         <p className="text-sm font-semibold">{name(q)}</p>
         <p className="mono break-all text-xs text-[var(--ink-2)]">{value !== null
-          ? <>{rich("now {actual} → should be {expected}", { actual: <span className="text-[var(--bad)]">{returned(q)}</span>, expected: <span className="text-[var(--ok)]">{returned(q, value)}</span> })}</>
+          ? <>{t("now")}{" "}<span className="text-[var(--bad)]">{returned(q)}</span>{" "}{t("→ should be")}{" "}<span className="text-[var(--ok)]">{returned(q, value)}</span></>
           : <>{t("returns")}{" "}<span>{returned(q)}</span>{on ? t(" · keep it this way") : ""}</>}</p>
-        {!isScenario(q.call) && q.call.args.length > 0 && <p className="mono break-all text-xs text-[var(--ink-3)]">{t("Input: {args}", { args: q.call.args.join(", ") })}</p>}
-        <p className="text-xs text-[var(--ink-3)]">{q.suspect || (q.suggested ? t("From your words: {source}", { source: t(q.source) }) : t("AI could not tell from your bounty what this should return."))}</p>
+        {!isScenario(q.call) && q.call.args.length > 0 && <p className="mono break-all text-xs text-[var(--ink-3)]">{rich("Input: {args}", { args: q.call.args.join(", ") })}</p>}
+        <p className="text-xs text-[var(--ink-3)]">{q.suspect || (q.suggested ? `From your words: ${q.source}` : "AI could not tell from your bounty what this should return.")}</p>
         {editing[i] && <div className="space-y-1 pt-1">
           <input type="text" aria-label={t("Right result for {q}", { q: name(q) })} aria-describedby={checkError[i] ? `check-error-${i}` : undefined} maxLength={500} disabled={busy} placeholder={q.probe.actual ?? ""} value={a.text}
             onChange={(e) => edit(i, e.target.value)}
             onBlur={(event) => { if (a.pick === "other" && a.text.trim() && !a.literal && !checking[i] && event.relatedTarget?.id !== `check-${i}`) void check(i); }} className={`${field} h-11`} />
           {a.pick === "other" && !a.confirmed && <Button id={`check-${i}`} type="button" size="sm" variant="outline" disabled={busy || checking[i] || !a.text.trim()} onClick={() => void check(i)}>{t("Check value")}</Button>}
-          {checkError[i] ? <p id={`check-error-${i}`} role="alert" className="text-xs text-[var(--bad)]">{t(checkError[i])}</p>
+          {checkError[i] ? <p id={`check-error-${i}`} role="alert" className="text-xs text-[var(--bad)]">{checkError[i]}</p>
             : <p className="text-xs text-[var(--ink-3)]">{framework(q) === "PYTEST" ? t("Enter the expected Python value, e.g. 32, True or None.") : t("Enter the expected value or describe it, then check the value.")}</p>}
         </div>}
-        {contract && a.contract === undefined ? <p className="text-xs text-[var(--ink-2)]">{t("From your requirements “{contract}”", { contract })}{" "}<button type="button" disabled={busy} className="text-[var(--link)]" onClick={() => set(i, { contract })}>{t("Edit reason")}</button>
-        </p> : contract != null && <label className="block pt-1 text-xs">{t("Your code returns {article} {type}; you expect {article2} {type2}. Why should it change type?", { article: article(typeOf(q.probe.actual!, q)), type: typeOf(q.probe.actual!, q), article2: article(typeOf(selected(a, q)!, q)), type2: typeOf(selected(a, q)!, q) })}<textarea aria-label={t("Return contract for {q}", { q: name(q) })} maxLength={500} value={a.contract ?? ""} onChange={(e) => set(i, { contract: e.target.value })} className={`${field} mt-1 py-2`} /></label>}
+        {contract && a.contract === undefined ? <p className="text-xs text-[var(--ink-2)]">{rich("From your requirements “{contract}”", { contract })}{" "}<button type="button" disabled={busy} className="text-[var(--link)]" onClick={() => set(i, { contract })}>{t("Edit reason")}</button>
+        </p> : contract != null && <label className="block pt-1 text-xs">{rich("Your code returns {probe} {probe2}; you expect {selected} {selected2}. Why should it change type?", { probe: article(typeOf(q.probe.actual!, q)), probe2: typeOf(q.probe.actual!, q), selected: article(typeOf(selected(a, q)!, q)), selected2: typeOf(selected(a, q)!, q) })}<textarea aria-label={t("Return contract for {q}", { q: name(q) })} maxLength={500} value={a.contract ?? ""} onChange={(e) => set(i, { contract: e.target.value })} className={`${field} mt-1 py-2`} /></label>}
       </div>
       {!editing[i] && <Button type="button" variant="link" className="h-11 shrink-0 px-0" disabled={busy} aria-label={t("Edit {q}", { q: name(q) })} onClick={() => { setEditing((old) => ({ ...old, [i]: true })); if (!on) edit(i, a.text); }}>{t("Edit")}</Button>}
     </li>;
@@ -706,33 +709,33 @@ export function ExamplesTable({ initial, onRetry, onDraft, questions, imageQuest
 
   return <section aria-labelledby="examples-title" className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-5 py-4">
     <h3 id="examples-title" ref={heading} tabIndex={-1} className="text-[15px] font-semibold outline-none">{t("AI will write a test for each of these")}</h3>
-    <p className="text-sm text-[var(--ink-2)]">{hasBug ? t("Use Edit to correct a wrong result.") : t("Use Edit to correct at least one wrong result.")} {t("Tick correct results to keep them as regression tests. Untick a case to skip it.")}</p>
-    {failures.length > 0 && <div role="status" className="rounded-md bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]"><p>{t("We could not run some checks on your code. The requirements they cover still need a test.")}</p><ul>{failures.map((f, i) => <li key={i}><span className="mono text-xs">{f.label}</span>: {probeError(f.error, t)}</li>)}</ul>
+    <p className="text-sm text-[var(--ink-2)]">{rich("{result} Tick correct results to keep them as regression tests. Untick a case to skip it.", { result: hasBug ? t("Use Edit to correct a wrong result.") : t("Use Edit to correct at least one wrong result.") })}</p>
+    {failures.length > 0 && <div role="status" className="rounded-md bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn)]"><p>{t("We could not run some checks on your code. The requirements they cover still need a test.")}</p><ul>{failures.map((f, i) => <li key={i}><span className="mono text-xs">{f.label}</span>: {probeError(f.error)}</li>)}</ul>
       {onRetry && <Button type="button" variant="outline" disabled={busy} className="mt-2" onClick={onRetry}>{t("Retry failed checks")}</Button>}
     </div>}
     {imageQuestion && image && <fieldset className="py-2">
       <legend className="text-sm font-semibold">{imageQuestion}</legend>
       <div className="mt-2 flex flex-wrap gap-2">{([["same", "Yes, same bug"], ["ignore", "No, ignore the screenshot"], ["other", "Something else"]] as const).map(([pick, label]) => <label key={pick} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm ${image.pick === pick ? "border-[var(--ink)] bg-[var(--surface-2)]" : "border-[var(--line)]"}`}>
-        <input type="radio" name="image-question" checked={image.pick === pick} onChange={() => setImage({ ...image, pick })} className="h-4 w-4 accent-[var(--ink)]" />{label}
+        <input type="radio" name="image-question" checked={image.pick === pick} onChange={() => setImage({ ...image, pick })} className="h-4 w-4 accent-[var(--ink)]" />{t(label)}
       </label>)}</div>
       {image.pick === "other" && <input type="text" aria-label={t("Your answer about the screenshot")} maxLength={500} placeholder={t("Tell us what the screenshot shows")} value={image.text} onChange={(e) => setImage({ ...image, text: e.target.value })} className={`${field} mt-2 h-11`} />}
     </fieldset>}
     {sure.length > 0 && <ul aria-label={t("Tests AI will write")}>{sure.map(row)}</ul>}
     {unsure.length > 0 && <details open={!sure.length || unsure.some(i => answers[i]!.pick === "other")} className="border-t border-[var(--line)] pt-2">
-      <summary className="flex min-h-11 cursor-pointer items-center text-sm text-[var(--ink-2)]">{t("AI isn't sure about {count}. Tick one if its current result is right, or Edit it.", { count: t(plural(unsure.length, "case")) })}</summary>
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm text-[var(--ink-2)]">{rich("AI isn't sure about {case}. Tick one if its current result is right, or Edit it.", { case: plural(unsure.length, "case") })}</summary>
       <ul aria-label={t("Cases AI is not sure about")}>{unsure.map(row)}</ul>
     </details>}
-    {criteria.length > 0 && <p className="border-t border-[var(--line)] pt-3 text-sm text-[var(--ink-2)]">{covered.length ? t("Covers acceptance criteria {covered} of {count}.", { covered: covered.join(", "), count: criteria.length }) : t("No acceptance criterion is covered yet.")}{uncovered.length > 0 && t(" Not covered: {uncovered}. Use \"Something is missing\" to ask AI for more.", { uncovered: uncovered.join(", ") })}</p>}
+    {criteria.length > 0 && <p className="border-t border-[var(--line)] pt-3 text-sm text-[var(--ink-2)]">{covered.length ? `Covers acceptance criteria ${covered.join(", ")} of ${criteria.length}.` : t("No acceptance criterion is covered yet.")}{uncovered.length > 0 && ` Not covered: ${uncovered.join(", ")}. Use "Something is missing" to ask AI for more.`}</p>}
     {missing !== null && onMissing && <div className="space-y-2 border-t border-[var(--line)] pt-3">
       <label className="block text-sm font-medium">{t("What did AI miss?")}<textarea rows={2} maxLength={500} value={missing} onChange={(e) => setMissing(e.target.value)} className={`${field} mt-1 py-2`} placeholder={t("e.g. an empty transcript should also be rejected")} /></label>
       <Button type="button" variant="outline" className="h-11" disabled={busy || !missing.trim()} onClick={() => onMissing(missing.trim())}>{t("Ask AI again")}</Button>
     </div>}
     {error && <p role="alert" className="text-sm text-[var(--bad)]">{t(error)}</p>}
     <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--line)] pt-4">
-      {reason && <p id="write-tests-reason" className="mr-auto text-sm text-[var(--ink-3)]">{t(reason)}</p>}
+      {reason && <p id="write-tests-reason" className="mr-auto text-sm text-[var(--ink-3)]">{reason}</p>}
       <Button type="button" variant="link" className="h-11 px-0" disabled={busy} onClick={onClose}>{t("Start over")}</Button>
       {onMissing && missing === null && <Button type="button" variant="outline" className="h-11" disabled={busy} onClick={() => setMissing("")}>{t("Something is missing")}</Button>}
-      <Button type="button" className="h-11 px-5" disabled={busy || !!reason} aria-describedby={reason ? "write-tests-reason" : undefined} onClick={() => onSubmit(answers.map(({ contract: _, ...answer }, i) => contracts[i] ? { ...answer, contract: contracts[i] } : answer), image)}>{busy ? t("Saving…") : reanalyze ? t("Read the bounty again") : t("Looks right, write {count}", { count: t(plural(count, "test")) })}</Button>
+      <Button type="button" className="h-11 px-5" disabled={busy || !!reason} aria-describedby={reason ? "write-tests-reason" : undefined} onClick={() => onSubmit(answers.map(({ contract: _, ...answer }, i) => contracts[i] ? { ...answer, contract: contracts[i] } : answer), image)}>{busy ? t("Saving…") : reanalyze ? t("Read the bounty again") : `Looks right, write ${plural(count, "test")}`}</Button>
     </div>
   </section>;
 }

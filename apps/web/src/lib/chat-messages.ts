@@ -7,24 +7,28 @@ import { scanAndMask } from "../ai/guard/scanner";
 import { auditHash } from "../ai/hash";
 import { rateLimit } from "./rate-limit";
 import { chatQuotaAllows } from "./chat-quota";
+import { sealSecret } from "./chat-secret";
 
 export const MessageInputSchema = z.object({
-  conversationId: z.string().min(1), issueId: z.string().min(1), content: z.string().trim().min(1).max(4000),
-  type: z.enum(["TEXT", "FILE"]).default("TEXT"), clientMessageId: z.string().min(1).max(200).refine((id) => !id.endsWith(":sys"), "This message id is reserved").optional(),
+  conversationId: z.string().min(1), issueId: z.string().min(1), content: z.string().refine((value) => value.trim().length > 0, "Message cannot be empty"),
+  type: z.enum(["TEXT", "FILE", "SECRET"]).default("TEXT"), clientMessageId: z.string().min(1).max(200).refine((id) => !id.endsWith(":sys"), "This message id is reserved").optional(),
   replyToId: z.string().optional(), fileUrl: z.string().max(2000).optional(),
-});
+}).transform((input) => input.type === "SECRET" ? input : { ...input, content: input.content.trim() })
+  .refine((input) => input.content.length <= 4000, { message: "Message is too long", path: ["content"] });
 export function enforceMessageRate(userId: string) {
   if (!rateLimit(`chat:${userId}`, { limit: 10, windowMs: 10_000 }).ok) throw gqlError("Too many messages, slow down", "RATE_LIMITED");
 }
 export async function saveConversationMessage(db: PrismaClient, user: User, raw: unknown) {
   const input = parseOrThrow(MessageInputSchema, raw);
   await accessibleConversation(db, input.conversationId, user, true);
-  const guard = await guardMessage(input.content, { issueId: input.issueId });
+  const secret = input.type === "SECRET";
+  const guard = secret ? { content: sealSecret(input.content), wasModified: false } : await guardMessage(input.content, { issueId: input.issueId });
   for (let attempt = 0; ; attempt++) {
     try {
       return await db.$transaction(async (tx) => {
         const room = await accessibleConversation(tx, input.conversationId, user, true);
         if (room.issueId !== input.issueId) throw gqlError("Conversation does not belong to this task", "FORBIDDEN");
+        if (secret && room.kind !== "ISSUE_WORK") throw gqlError("Secrets can only be shared in the task work room", "FORBIDDEN");
         const recipients = room.participants.filter((p) => p.userId !== user.id && p.role !== "ADMIN").sort((a,b) => a.userId.localeCompare(b.userId));
         // Wait for recipient notification locks before locking the room, so the other party can still send.
         for (const member of recipients) await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${member.userId}), hashtext(${room.issueId}))::text`;
@@ -56,7 +60,7 @@ export async function saveConversationMessage(db: PrismaClient, user: User, raw:
         const link = room.kind === "ISSUE_WORK" ? `/issues/${room.issueId}` : `/messages?c=${room.id}`;
         for (const member of recipients) {
           await tx.notification.updateMany({ where: { userId: member.userId, type: "MESSAGE_RECEIVED", isRead: false, link }, data: { isRead: true } });
-          await tx.notification.create({ data: { userId: member.userId, actorId: user.id, type: "MESSAGE_RECEIVED", title: `New message in “${room.issue.title}”`, body: attachment ? `${user.name || "A member"} sent a file.` : guard.content.slice(0, 180), link, data: { issueId: room.issueId, conversationId: room.id, messageId: message.id } } });
+          await tx.notification.create({ data: { userId: member.userId, actorId: user.id, type: "MESSAGE_RECEIVED", title: `New message in “${room.issue.title}”`, body: attachment ? `${user.name || "A member"} sent a file.` : secret ? `${user.name || "A member"} sent a secret.` : guard.content.slice(0, 180), link, data: { issueId: room.issueId, conversationId: room.id, messageId: message.id } } });
         }
         return { message: await tx.message.findUniqueOrThrow({ where: { id: message.id }, include }), room, duplicate: false };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

@@ -115,7 +115,7 @@ it("reviews generated tests with one approve action, then shows the done state",
   mock({ run: { id: "r", status: "DONE", stage: null, repairAttempt: null, error: null, examples: "[]", needsInfo: "[]" }, cases: [testCase], stored: brief });
   const approve = await screen.findByRole("button", { name: "Approve 1 test" });
   expect(primaries()).toEqual([approve]);
-  expect(screen.queryByText("fee(100)")).toBeNull();
+  expect(screen.getByText("fee(100)")).toBeVisible();
   expect(screen.getByText("Now: 2")).toBeVisible();
   expect(screen.getByText("Expected: 2.5")).toBeVisible();
   expect(screen.getByText("Reproduces the bug")).toBeVisible();
@@ -370,6 +370,14 @@ it("stops after one automatic fix and lists why each scenario failed", async () 
   expect(analyses()).toHaveLength(2);
 });
 
+it("resumes measuring after a reload mid-run without asking AI to read the bounty again", async () => {
+  window.localStorage.setItem("br:testgen:i", JSON.stringify({ expected: "fee(100) should return 2.5", answers: [], session: "s1", analysis: { session: "s1", calls: [{ ...call, expected: "2.5", quote: "should return 2.5" }, zero], images: { count: 1, status: "READ" } } }));
+  mock();
+  await examples();
+  expect(request.mock.calls.some(([query]) => String(query).includes("EnqueueBugProbes"))).toBe(true);
+  expect(request.mock.calls.some(([query]) => String(query).includes("AnalyzeBugForTests"))).toBe(false);
+});
+
 it("keeps the result after a reload and tells the side panel what to do next", async () => {
   const hints: Array<string | null> = [];
   mock({ analysis: { session: "s1", calls: [], reason: "NEEDS_INFO", files: ["src/fee.ts"], images: { count: 0, status: "NONE" } } });
@@ -378,7 +386,7 @@ it("keeps the result after a reload and tells the side panel what to do next", a
   fireEvent.change(await screen.findByLabelText("What should happen instead?"), { target: { value: "fee should be right" } });
   fireEvent.click(screen.getByRole("button", { name: "Generate tests" }));
   expect(await screen.findByRole("heading", { name: "More reproduction details are needed" })).toBeVisible();
-  expect(hints).toContain("AI is reading your bounty and code. You can leave this page.");
+  expect(hints).toContain("AI is reading your bounty and code. Keep this page open.");
   expect(hints.at(-1)).toBe("AI could not run your code directly. Let AI write the tests, or add one manually.");
   view.unmount();
   render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={issue} />);
@@ -449,6 +457,18 @@ it("offers to fix the current results when a run cannot reproduce the ones in a 
   expect(within(dialog).getByLabelText("Your code returns now")).toHaveValue("2");
 });
 
+it("folds the acceptance criteria table once every requirement has a test", async () => {
+  const described = { ...issue, description: "Fee bug.\n\n### Acceptance criteria\n\n- fee(100) returns 2.5" };
+  const covered = { ...brief, examples: [{ ...brief.examples[0]!, criterion: 1 }] };
+  mock({ run: { id: "r", status: "DONE", stage: null, repairAttempt: null, error: null, examples: "[]", needsInfo: "[]" }, cases: [{ ...testCase, isApproved: true }], stored: covered });
+  cleanupPanel();
+  render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={described} />);
+  const table = await screen.findByRole("region", { name: "Acceptance criteria" });
+  expect(within(table).getByText("1/1 covered")).toBeVisible();
+  expect(within(table).getByText("Every requirement has a test")).toBeVisible();
+  expect(within(table).getByText("fee(100) returns 2.5")).not.toBeVisible();
+});
+
 it("shows which acceptance criteria have a test and adds tests for one that has none", async () => {
   const described = { ...issue, description: "Fee bug.\n\n### Acceptance criteria\n\n- fee(100) returns 2.5\n- fee(0) returns 0" };
   const covered = { ...brief, examples: [{ ...brief.examples[0]!, criterion: 1 }] };
@@ -459,8 +479,9 @@ it("shows which acceptance criteria have a test and adds tests for one that has 
   render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={source} issue={described} />);
   const table = await screen.findByRole("region", { name: "Acceptance criteria" });
   const rows = within(table).getAllByRole("listitem");
-  expect(within(rows[0]!).getByLabelText("Mapped test, behavior review pending")).toBeInTheDocument();
-  expect(within(rows[0]!).getByText("1 test")).toBeVisible();
+  expect(within(table).getByText("1/2 covered")).toBeVisible();
+  expect(within(rows[0]!).getByLabelText("Has a test")).toBeInTheDocument();
+  expect(within(rows[0]!).getByText("EX-1")).toBeVisible();
   expect(within(rows[1]!).getByLabelText("No test yet")).toBeInTheDocument();
   fireEvent.click(within(rows[1]!).getByRole("button", { name: "Add tests" }));
   expect(await screen.findByText(/Adding tests for requirement 2/)).toBeVisible();
@@ -514,6 +535,16 @@ it("keeps edits in the legacy brief when Escape is pressed", () => {
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(close).not.toHaveBeenCalled();
   expect(screen.getByRole("dialog")).toBeVisible();
+});
+
+it("hides a server error in the legacy brief once the user edits it", () => {
+  const draft = { actual: "Current result", expected: "Expected result", steps: [], examples: [{ id: "EX-1", input: "a 30 second clip", expected: "thirty two", actual: "None" }], focusFiles: [], files: [] };
+  const { rerender } = render(<LegacyBriefDialog draft={draft} busy={false} error="EX-1: Correct result must be a code value" onClose={() => undefined} onSubmit={() => undefined} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("EX-1: Correct result must be a code value");
+  fireEvent.change(screen.getByLabelText("Correct result"), { target: { value: "32" } });
+  expect(screen.queryByRole("alert")).toBeNull();
+  rerender(<LegacyBriefDialog draft={draft} busy={false} error="EX-1: Your code returns now must be a code value" onClose={() => undefined} onSubmit={() => undefined} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("Your code returns now");
 });
 
 it("closes an untouched legacy brief with Escape", () => {
@@ -797,14 +828,6 @@ it("reads the bounty and runs the code by itself once per source snapshot", asyn
   render(<TestCasePanel issueId="i" owner issueStatus="OPEN" category="BUG_FIX" source={ready} issue={issue} />);
   await screen.findByRole("button", { name: "Generate tests" });
   expect(analyses()).toHaveLength(1);
-});
-
-it("resumes measuring after a reload mid-run without asking AI to read the bounty again", async () => {
-  window.localStorage.setItem("br:testgen:i", JSON.stringify({ expected: "fee(100) should return 2.5", answers: [], session: "s1", analysis: { session: "s1", calls: [{ ...call, expected: "2.5", quote: "should return 2.5" }, zero], images: { count: 1, status: "READ" } } }));
-  mock();
-  await examples();
-  expect(request.mock.calls.some(([query]) => String(query).includes("EnqueueBugProbes"))).toBe(true);
-  expect(request.mock.calls.some(([query]) => String(query).includes("AnalyzeBugForTests"))).toBe(false);
 });
 
 it("never starts AI while the owner types into an empty expected result", async () => {

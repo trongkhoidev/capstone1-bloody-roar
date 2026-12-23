@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@bloody-roar/database";
 import { computeTermsHash, keccakUtf8, REUSE_LICENCE_TERMS } from "@bloody-roar/shared/escrow";
+import { usesStrictHelper } from "@bloody-roar/shared/testgen";
 import { execute, loadSchema } from "./graphql-execute";
 import { CONTRACT } from "./helpers/contract";
 
@@ -61,6 +62,7 @@ function fakeDb(
   options: { issue?: Record<string, unknown>; criteria?: typeof criteria } = {},
 ) {
   const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([{ isBanned: false }, { isBanned: false }]),
     conversation: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: "room-1" }) },
     conversationParticipant: { deleteMany: vi.fn(), upsert: vi.fn() },
     issue: {
@@ -300,6 +302,7 @@ function cancelDb(status = "AWAITING_FUNDING", count = 1) {
       }),
     },
     issue: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
   };
   return {
     tx,
@@ -413,12 +416,14 @@ describe("the direct-assignment mutation is removed (BE-23)", () => {
 });
 
 it("binds executable code into the reservation hash without changing the terms format", async () => {
+  const strict = (expected: number) => `import { brExpect } from "/br-reporters/br_expect.mjs";\nbrExpect(sum(2, 3), ${expected});`;
   const selectWithCode = async (code: string) => {
+    expect(usesStrictHelper(code, "__bloodyroar__/fix.test.ts")).toBe(true);
     const criterion = { ...criteria[0]!, testFilePath: "__bloodyroar__/fix.test.ts", testCode: code, expectBaseFail: true, baseStatus: "failed", baseFailureKind: "ASSERTION" };
     const database = fakeDb({ criteria: [criterion] });
     const result = await execute(SELECT, { user: client, db: database }, selectVariables());
     expect(result.errors).toBeUndefined();
     return (result.data?.selectDeveloper as { termsHash: string }).termsHash;
   };
-  expect(await selectWithCode("expect(sum(2,3)).toBe(5)")).not.toBe(await selectWithCode("expect(sum(2,3)).toBe(6)"));
+  expect(await selectWithCode(strict(5))).not.toBe(await selectWithCode(strict(6)));
 });

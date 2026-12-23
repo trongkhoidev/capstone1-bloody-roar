@@ -6,9 +6,9 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { ALLOWED_FILE_TYPES, CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_BYTES } from "@bloody-roar/shared";
+import { ALLOWED_FILE_TYPES, CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES, maxUploadBytes } from "@bloody-roar/shared";
 import { tokenFromRequest, verifyJWT } from "@/lib/auth";
-import { prisma, type AttachmentPurpose } from "@bloody-roar/database";
+import { prisma, type AttachmentPurpose, type CredentialStatus } from "@bloody-roar/database";
 import { accessibleConversation } from "@/lib/conversations";
 import { canReadConversation } from "@/lib/chat-access";
 import { canReadIssueChat } from "@/lib/chat-access";
@@ -23,13 +23,10 @@ const FILE_NAME_LIMIT = 160;
 const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
 // The browser shrinks avatars to 256px WebP (~20 KB); anything bigger or in another format is refused.
 const PROFILE_AVATAR_MAX_BYTES = 256 * 1024;
-function allowedUpload(purpose: unknown, type: string) {
-  return ALLOWED_FILE_TYPES.includes(type as never) || (purpose === "EVIDENCE" && ["text/csv", "video/mp4"].includes(type));
-}
-
-const UPLOAD_PURPOSES = ["ISSUE_IMAGE", "DELIVERY", "EVIDENCE", "AVATAR", "COMMENT_IMAGE", "SOURCE", "CHAT"] as const;
+const UPLOAD_PURPOSES = ["ISSUE_IMAGE", "DELIVERY", "EVIDENCE", "AVATAR", "COMMENT_IMAGE", "SOURCE", "CHAT", "CREDENTIAL"] as const;
 type UploadPurpose = (typeof UPLOAD_PURPOSES)[number];
 
+const CREDENTIAL_EXTENSIONS: Record<string, RegExp> = { "application/pdf": /\.pdf$/i, "image/png": /\.png$/i, "image/jpeg": /\.jpe?g$/i };
 const INLINE_CHAT_IMAGES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 const ISSUE_SELECT = { id: true, clientId: true, developerId: true, status: true, hiddenAt: true } as const;
@@ -71,12 +68,13 @@ export async function POST(request: Request) {
   if (
     !fileName ||
     typeof fileType !== "string" ||
-    (body?.purpose !== "SOURCE" && !allowedUpload(body?.purpose, fileType))
+    (body?.purpose !== "SOURCE" && !ALLOWED_FILE_TYPES.includes(fileType as never))
   ) {
     return NextResponse.json({ error: "File type is not supported" }, { status: 400 });
   }
-  if (!Number.isInteger(fileSize) || !fileSize || fileSize <= 0 || fileSize > MAX_FILE_SIZE_BYTES) {
-    return NextResponse.json({ error: body?.purpose === "SOURCE" ? "Source upload exceeds 50 MiB. Compress it and remove node_modules, .venv and build output." : "File must be smaller than 50 MB" }, { status: 400 });
+  const sizeLimit = maxUploadBytes(String(body?.purpose), fileName);
+  if (!Number.isInteger(fileSize) || !fileSize || fileSize <= 0 || fileSize > sizeLimit) {
+    return NextResponse.json({ error: body?.purpose === "SOURCE" ? "Source upload exceeds 50 MiB. Compress it and remove node_modules, .venv and build output." : `File must be ${sizeLimit / 1024 / 1024} MB or smaller` }, { status: 400 });
   }
   const purpose = body?.purpose;
   if (typeof purpose !== "string" || !UPLOAD_PURPOSES.includes(purpose as UploadPurpose)) {
@@ -88,6 +86,9 @@ export async function POST(request: Request) {
 
   if (purpose === "AVATAR" && (!["image/webp", "image/jpeg", "image/png"].includes(fileType) || fileSize > PROFILE_AVATAR_MAX_BYTES)) {
     return NextResponse.json({ error: "Avatars must be a JPG, PNG or WebP image up to 256 KB" }, { status: 400 });
+  }
+  if (purpose === "CREDENTIAL" && (!CREDENTIAL_EXTENSIONS[fileType]?.test(fileName) || fileSize > AVATAR_MAX_BYTES)) {
+    return NextResponse.json({ error: "Credential files must be a PDF, PNG or JPG up to 5 MB" }, { status: 400 });
   }
 
   // Delivery and evidence belong to one task; only its client or developer may attach them.
@@ -177,7 +178,7 @@ export async function PUT(request: Request) {
   const contentLength = Number(request.headers.get("content-length") || 0);
   const pending = await prisma.attachment.findFirst({ where: { uploaderId: user.id, fileUrl: { endsWith: `/api/uploads?key=${encodeURIComponent(key)}` }, status: "PENDING" } });
   if (!pending) return NextResponse.json({ error: "Pending upload not found" }, { status: 403 });
-  if ((pending.purpose === "SOURCE" ? !sourceUploadType(pending.fileName) : !allowedUpload(pending.purpose, fileType)) || contentLength > MAX_FILE_SIZE_BYTES) {
+  if ((pending.purpose === "SOURCE" ? !sourceUploadType(pending.fileName) : !ALLOWED_FILE_TYPES.includes(fileType as never)) || contentLength > maxUploadBytes(pending.purpose ?? "", pending.fileName)) {
     return NextResponse.json({ error: "File type or size is not supported" }, { status: 400 });
   }
   const reader = request.body?.getReader();
@@ -188,15 +189,15 @@ export async function PUT(request: Request) {
     const next = await reader.read();
     if (next.done) break;
     received += next.value.byteLength;
-    if (received > Math.min(MAX_FILE_SIZE_BYTES, pending.fileSize)) {
+    if (received > pending.fileSize) {
       await reader.cancel();
       return NextResponse.json({ error: "Upload exceeds the declared size" }, { status: 413 });
     }
     chunks.push(next.value);
   }
   const bytes = Buffer.concat(chunks, received);
-  if (bytes.byteLength === 0 || bytes.byteLength !== pending.fileSize || bytes.byteLength > MAX_FILE_SIZE_BYTES) {
-    return NextResponse.json({ error: "File must be smaller than 50 MB" }, { status: 400 });
+  if (bytes.byteLength === 0 || bytes.byteLength !== pending.fileSize) {
+    return NextResponse.json({ error: "Upload does not match the declared size" }, { status: 400 });
   }
   const localPath = localUploadPath(key);
   if (!localPath) return NextResponse.json({ error: "Invalid upload path" }, { status: 400 });
@@ -208,7 +209,7 @@ export async function PUT(request: Request) {
 
 // Who may download an attachment, by purpose (P1-30b). Guests can only see avatars and public issue images.
 async function canDownload(
-  attachment: { fileUrl: string; sha256: string | null; purpose: AttachmentPurpose | null; issueId: string | null; uploaderId: string },
+  attachment: { fileUrl: string; sha256: string | null; purpose: AttachmentPurpose | null; issueId: string | null; uploaderId: string; credential?: { evidencePublic: boolean; status: CredentialStatus } | null },
   issue: { id: string; clientId: string; developerId: string | null; status: string; hiddenAt: Date | null } | null,
   user: { id: string; role: string } | null,
 ): Promise<boolean> {
@@ -216,6 +217,8 @@ async function canDownload(
     case "AVATAR":
     case "COMMENT_IMAGE":
       return true;
+    case "CREDENTIAL":
+      return Boolean((attachment.credential?.evidencePublic && ["SELF_REPORTED", "VERIFIED"].includes(attachment.credential.status)) || (user && (user.id === attachment.uploaderId || user.role === "ADMIN")));
     case "ISSUE_IMAGE":
       if (!attachment.issueId) return Boolean(user && user.id === attachment.uploaderId);
       if (!issue) return false;
@@ -225,15 +228,15 @@ async function canDownload(
     case "SOURCE":
       return false;
     case "DELIVERY":
-      return Boolean(user && issue && (issue.clientId === user.id || issue.developerId === user.id));
     case "EVIDENCE": {
       if (!user || !issue) return false;
+      const party = issue.clientId === user.id || issue.developerId === user.id;
+      if (attachment.purpose === "DELIVERY") return party || (user.role === "ADMIN" && issue.status === "DISPUTED");
       if (user.id === attachment.uploaderId) return true;
-      if (user.role !== "ADMIN" && issue.clientId !== user.id && issue.developerId !== user.id) return false;
+      if (!party && user.role !== "ADMIN") return false;
       const dispute = await prisma.dispute.findUnique({ where: { issueId: issue.id } });
-      if (!dispute) return false;
-      const rows = await officialEvidence(prisma, dispute);
-      return rows.some(row => row.manifest.files.some(file => file.key === attachment.fileUrl && file.sha256 === attachment.sha256));
+      const rows = dispute ? await officialEvidence(prisma, dispute) : [];
+      return rows.some((row) => row.manifest.files.some((file) => file.key === attachment.fileUrl && file.sha256 === attachment.sha256));
     }
     default:
       return Boolean(user && issue && canReadIssueChat(issue, user as never));
@@ -252,9 +255,10 @@ export async function GET(request: Request) {
     where: { fileUrl: { endsWith: storedPath } },
     orderBy: { messageId: { sort: "asc", nulls: "last" } },
     include: {
+      credential: { select: { evidencePublic: true, status: true } },
       issue: { select: ISSUE_SELECT },
       conversation: { include: { issue: true, application: true, participants: true } },
-      message: { select: { issue: { select: ISSUE_SELECT }, conversation: { include: { issue: true, application: true, participants: true } } } },
+      message: { select: { isDeleted: true, issue: { select: ISSUE_SELECT }, conversation: { include: { issue: true, application: true, participants: true } } } },
     },
   });
   if (!attachment || !key.startsWith(`${attachment.uploaderId}/`)) {
@@ -264,6 +268,8 @@ export async function GET(request: Request) {
   if (attachment.status === "PENDING" && user?.id !== attachment.uploaderId) {
     return NextResponse.json({ error: "File not found" }, { status: 404 });
   }
+
+  if (attachment.message?.isDeleted && user?.role !== "ADMIN") return NextResponse.json({ error: "File not found" }, { status: 404 });
 
   if (attachment.purpose === "SOURCE") return NextResponse.json({ error: "Use the reviewed source snapshot download" }, { status: 403 });
 
@@ -276,8 +282,8 @@ export async function GET(request: Request) {
   }
 
   const auditEvidenceView = async () => {
-    if (attachment.purpose === "EVIDENCE" && user?.role === "ADMIN" && issue)
-      await prisma.adminLog.create({ data: { adminId: user.id, action: "view_evidence", target: "issue", targetId: issue.id, details: { attachmentId: attachment.id } } });
+    if ((attachment.purpose === "EVIDENCE" || attachment.purpose === "DELIVERY") && user?.role === "ADMIN" && issue)
+      await prisma.adminLog.create({ data: { adminId: user.id, action: attachment.purpose === "EVIDENCE" ? "view_evidence" : "view_delivery", target: "issue", targetId: issue.id, details: { attachmentId: attachment.id } } });
   };
   const s3 = getS3Storage();
   const safeName = safeFileName(attachment.fileName).replace(/["\\]/g, "_");

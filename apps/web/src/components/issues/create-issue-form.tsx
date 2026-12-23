@@ -4,50 +4,70 @@ import { useToastState } from "@/lib/toast";
 import { uploadFile } from "@/lib/upload";
 import { SkillPicker } from "@/components/ui/skill-picker";
 import { DescriptionMarkdown } from "@/components/ui/description-markdown";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Settings, Rocket, Pencil, Eye, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Settings, Rocket, Pencil, Eye, X, ScanSearch, Sparkles } from "lucide-react";
 import { ISSUE_CATEGORIES, ISSUE_DIFFICULTY, BOUNTY_MIN_AMOUNT, BOUNTY_MAX_AMOUNT } from "@bloody-roar/shared/constants";
-import { bpsOf, depositTotal, formatTokenAmount, parseTokenAmount } from "@bloody-roar/shared/money";
-import { PLATFORM_FEE_BPS } from "@bloody-roar/shared/constants";
 import { acceptanceCriteria } from "@bloody-roar/shared/testgen/focus";
-import { graphqlRequest } from "@/lib/graphql-client";
+import { graphqlRequest, GraphQLRequestError } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { useUiPreferences } from "@/lib/ui-preferences";
-import { CATEGORY_LABELS } from "@/lib/issue-status";
+import { SourcePanel, SOURCE_QUERY, type Source } from "@/components/issues/source-panel";
+import { TestCasePanel } from "@/components/issues/test-case-panel";
 
 const TOKENS_QUERY = `query ActiveTokens { tokens { id symbol name decimals chainId } }`;
 const CREATE_ISSUE = `mutation CreateIssue($input: CreateIssueInput!) {
   createIssue(input: $input) { id title status }
 }`;
 
-const SIMILAR_ISSUES = `query SimilarIssues($title: String!, $description: String!, $githubRepo: String) {
-  similarIssues(title: $title, description: $description, githubRepo: $githubRepo) { id title status verdict mine }
-}`;
-type SimilarIssue = { id: string; title: string; status: string; verdict: "DUPLICATE" | "RELATED" | "SIMILAR_WORDING"; mine: boolean };
-const VERDICT_LABELS = { DUPLICATE: "Possible duplicate", RELATED: "Related problem", SIMILAR_WORDING: "Similar wording" };
-const STATUS_LABELS: Record<string, string> = { OPEN: "Open", AWAITING_FUNDING: "Developer selected", IN_PROGRESS: "In progress", COMPLETED: "Solved" };
-
 type Token = { id: string; symbol: string; name: string; decimals: number; chainId: number };
 type TokenResponse = { tokens: Token[] };
 const MAX_IMAGES = 4;
 const ATTACH_ISSUE_FILE = `mutation AttachIssueFile($issue: ID!, $attachment: ID!) { attachIssueFile(issueId: $issue, attachmentId: $attachment) { id } }`;
 
-const STEPS = ["Basics", "Scope & criteria", "Budget & deadlines"];
-
 type CreateResponse = { createIssue: { id: string; title: string; status: string } };
+const UPDATE_ISSUE = `mutation UpdateIssue($input: UpdateIssueInput!) { updateIssue(input: $input) { id } }`;
+const CHECK_SCOPE = `mutation CheckIssueScope($issueId: String!) { checkIssueScope(issueId: $issueId) { status ambiguities openQuestions difficulty } }`;
+const DRAFT_CRITERIA = `mutation DraftCriteria($issueId: String!, $hint: String) { generateTestCases(issueId: $issueId, hint: $hint) { id } }`;
+const DRAFT_IMAGES = `query DraftImages($id: ID!) { issue(id: $id) { attachments { id fileName fileUrl } } }`;
+const DETACH_IMAGE = `mutation DetachIssueImage($issue: ID!, $attachment: ID!) { detachIssueImage(issueId: $issue, attachmentId: $attachment) }`;
+const PUBLISH_ISSUE = `mutation PublishIssue($id: ID!) { publishIssue(id: $id) { id } }`;
+type ScopeCheck = { status: "OK" | "AI_UNAVAILABLE"; ambiguities: string[]; openQuestions: string[]; difficulty: string | null };
+export const draftStorageKey = (userId: string) => `bloody-roar:new-bounty:${userId}`;
+const MAX_HINT = 500;
+const STEPS = ["Describe", "Source and criteria", "Review and publish"] as const;
+
+const CATEGORY_NAMES: Record<(typeof ISSUE_CATEGORIES)[number], string> = {
+  BUG_FIX: "Bug fix",
+  FEATURE: "Feature",
+  SMART_CONTRACT: "Smart contract",
+  AUDIT: "Security audit",
+  UI_UX: "UI / UX",
+  DATA_SCIENCE: "Data science",
+  DEVOPS: "DevOps",
+  DOCUMENTATION: "Documentation",
+  OTHER: "Other",
+};
 
 export function CreateIssueForm() {
+  const userId = useAuthStore((state) => state.user?.id);
+  const [fresh, setFresh] = useState(0);
+  return <IssueWizard key={`${userId ?? "guest"}:${fresh}`} onDiscard={() => setFresh((n) => n + 1)} />;
+}
+
+function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const authStatus = useAuthStore((state) => state.status);
-  const { t, theme } = useUiPreferences();
+  const { rich, t, theme } = useUiPreferences();
+
+  const categoryNames = CATEGORY_NAMES;
 
   const [tokens, setTokens] = useState<Token[]>([]);
   const [title, setTitle] = useState("");
@@ -65,13 +85,27 @@ export function CreateIssueForm() {
   const [loadingTokens, setLoadingTokens] = useState(true);
   const [saving, setSaving] = useState(false);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
+  const [savedImages, setSavedImages] = useState<Array<{ id: string; fileName: string; fileUrl: string }>>([]);
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const [step, setStep] = useState(1);
+  const [savedInput, setSavedInput] = useState<string | null>(null);
+  const [restored, setRestored] = useState(false);
+  const [scope, setScope] = useState<ScopeCheck | null>(null);
+  const [checkingScope, setCheckingScope] = useState(false);
+  const [source, setSource] = useState<Source | null>(null);
+  const [hint, setHint] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  const [draftState, setDraftState] = useState<"idle" | "done" | "unavailable">("idle");
+  const [criteriaKey, setCriteriaKey] = useState(0);
+  const [approvedCount, setApprovedCount] = useState<number | null>(null);
+  const [executable, setExecutable] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
   const previews = useMemo(() => imageFiles.map((file) => URL.createObjectURL(file)), [imageFiles]);
   useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
-  const [error, setError] = useToastState("error");
-  const [similar, setSimilar] = useState<SimilarIssue[]>([]);
-  const checkedDraft = useRef("");
-  const [flagged, setFlagged] = useState<Record<string, boolean>>({});
+  const [, setError] = useToastState("error");
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const criteriaLines = criteria.split("\n").map((line) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "")).filter(Boolean);
   const descriptionHasCriteria = acceptanceCriteria(description).length > 0;
   const submittedDescription = description.trim() + (criteriaLines.length && !descriptionHasCriteria
@@ -83,43 +117,16 @@ export function CreateIssueForm() {
     && Number(amount) >= BOUNTY_MIN_AMOUNT && Number(amount) <= BOUNTY_MAX_AMOUNT
     && (amount.split(".")[1]?.length ?? 0) <= (selectedToken?.decimals ?? 0);
   const amountError = `Reward must be between ${BOUNTY_MIN_AMOUNT} and ${BOUNTY_MAX_AMOUNT} with at most ${selectedToken?.decimals ?? 0} decimal places.`;
-  const [step, setStep] = useState(0);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const focusField = useRef("");
-  const [moves, setMoves] = useState(0);
-  const checks: Array<{ step: number; field: string; ok: boolean; message: string }> = [
-    { step: 0, field: "issue-title", ok: title.trim().length >= 10 && title.trim().length <= 120, message: "Title must contain 10–120 characters." },
-    { step: 1, field: "issue-description", ok: description.trim().length >= 30, message: "Scope must contain 30–5000 characters." },
-    { step: 1, field: "issue-criteria", ok: descriptionHasCriteria || criteriaLines.length <= 20, message: "Enter at most 20 acceptance criteria." },
-    { step: 1, field: "issue-criteria", ok: submittedDescription.length <= 5000, message: "Description and acceptance criteria must fit within 5000 characters." },
-    { step: 1, field: "github-repo", ok: !githubRepo.trim() || (githubRepo.trim().startsWith("https://github.com/") && githubRepo.trim().length <= 200), message: "Enter a full repository URL, such as https://github.com/owner/repo." },
-    { step: 2, field: "bounty-amount", ok: amountValid, message: amountError },
-    { step: 2, field: "deadline", ok: !deadline || deadline >= minDeadline, message: "Deadline must be tomorrow or later." },
-  ];
-  const fieldErrors: Record<string, string | undefined> = Object.fromEntries(checks.filter((check) => !check.ok && flagged[check.field]).reverse().map((check) => [check.field, check.message]));
-  const passes = (index: number) => checks.every((check) => check.step !== index || check.ok);
-  const goTo = (next: number, field = "") => {
-    focusField.current = field;
-    setStep(next);
-    setMoves((count) => count + 1);
-  };
-  const tryGoTo = (next: number) => {
-    const problem = checks.find((check) => check.step < next && !check.ok);
-    if (!problem) { goTo(next); return true; }
-    if (problem.field === "issue-description") setEditorTab("write");
-    setFlagged((current) => ({ ...current, [problem.field]: true }));
-    goTo(problem.step, problem.field);
-    return false;
-  };
-  useEffect(() => {
-    if (moves) (document.getElementById(focusField.current) ?? heading.current)?.focus();
-  }, [moves]);
-  const amountRaw = amountValid && selectedToken ? parseTokenAmount(amount, selectedToken.decimals) : null;
-  const inTokens = (raw: bigint) => `${formatTokenAmount(raw, selectedToken!.decimals)} ${selectedToken!.symbol}`;
 
   const validateField = (event: React.SyntheticEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    const { id } = event.currentTarget;
-    setFlagged((current) => ({ ...current, [id]: checks.some((check) => check.field === id && !check.ok) }));
+    const field = event.currentTarget;
+    const messages: Record<string, string> = {
+      "issue-title": "Title must contain 10–120 characters.",
+      "issue-description": "Scope must contain 30–5000 characters.",
+      "bounty-amount": amountError,
+      deadline: "Deadline must be tomorrow or later.",
+    };
+    setFieldErrors((current) => ({ ...current, [field.id]: (field.id === "bounty-amount" ? amountValid : field.validity.valid) ? "" : messages[field.id] ?? field.validationMessage }));
   };
 
   useEffect(() => {
@@ -141,66 +148,208 @@ export function CreateIssueForm() {
     };
   }, [setError]);
 
-  const checkSimilar = async () => {
-    const draft = { title: title.trim(), description: description.trim(), githubRepo: githubRepo.trim() || null };
-    const key = JSON.stringify(draft);
-    if (draft.title.length < 10 || draft.description.length < 30 || key === checkedDraft.current) return;
-    checkedDraft.current = key;
-    const found = await graphqlRequest<{ similarIssues?: SimilarIssue[] }>(SIMILAR_ISSUES, draft).catch(() => null);
-    if (checkedDraft.current !== key) return;
-    if (found) setSimilar(found.similarIssues ?? []);
-    else checkedDraft.current = "";
-  };
+  const storageKey = user?.id ? draftStorageKey(user.id) : null;
+
+  useEffect(() => {
+    if (!storageKey) return;
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? "null");
+      if (saved && typeof saved === "object") {
+        if (typeof saved.title === "string") setTitle(saved.title);
+        if (typeof saved.description === "string") setDescription(saved.description);
+        if (typeof saved.criteria === "string") setCriteria(saved.criteria);
+        if (ISSUE_CATEGORIES.includes(saved.category)) setCategory(saved.category);
+        if (typeof saved.amount === "string" || typeof saved.amount === "number") setAmount(String(saved.amount));
+        if (Array.isArray(saved.skills)) setSkills(saved.skills.filter((skill: unknown) => typeof skill === "string"));
+        if (saved.difficulty === "" || ISSUE_DIFFICULTY.includes(saved.difficulty)) setDifficulty(saved.difficulty);
+        if (typeof saved.timeEstimate === "string") setTimeEstimate(saved.timeEstimate);
+        if (typeof saved.deadline === "string") setDeadline(saved.deadline);
+        if (typeof saved.githubRepo === "string") setGithubRepo(saved.githubRepo);
+        if (typeof saved.draftId === "string") setCreatedId(saved.draftId);
+        if (typeof saved.savedInput === "string") setSavedInput(saved.savedInput);
+        if (typeof saved.hint === "string") setHint(saved.hint.slice(0, MAX_HINT));
+        if (typeof saved.draftId === "string" && (saved.step === 2 || saved.step === 3)) setStep(saved.step);
+      }
+    } catch {
+      window.localStorage.removeItem(storageKey);
+    }
+    setRestored(true);
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!restored || !storageKey) return;
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify({ title, description, criteria, category, amount, skills, difficulty, timeEstimate, deadline, githubRepo, draftId: createdId, savedInput, hint, step }));
+    } catch {
+      return;
+    }
+  }, [restored, storageKey, title, description, criteria, category, amount, skills, difficulty, timeEstimate, deadline, githubRepo, createdId, savedInput, hint, step]);
+
+  useEffect(() => {
+    if (!createdId) return;
+    let active = true;
+    void graphqlRequest<{ issueSource: Source | null }>(SOURCE_QUERY, { id: createdId })
+      .then((result) => { if (active) setSource((current) => current ?? result.issueSource); })
+      .catch(() => undefined);
+    void graphqlRequest<{ issue: { attachments: typeof savedImages } | null }>(DRAFT_IMAGES, { id: createdId })
+      .then((result) => { if (active) setSavedImages(result.issue?.attachments ?? []); })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [createdId]);
 
   const addImages = (files: File[]) => {
     const picked = files.filter((file) => file.type.startsWith("image/") && file.size <= 5 * 1024 * 1024);
     if (picked.length < files.length) setError("Only images up to 5 MB can be attached.");
-    setImageFiles((current) => [...current, ...picked].slice(0, MAX_IMAGES));
+    setImageFiles((current) => [...current, ...picked].slice(0, MAX_IMAGES - savedImages.length));
   };
 
-  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (step < STEPS.length - 1) { tryGoTo(step + 1); return; }
-    if (saving || createdId || !tokenId || loadingTokens || !tryGoTo(STEPS.length)) return;
+  const removeSavedImage = async (attachment: string) => {
+    if (!createdId) return;
+    try {
+      await graphqlRequest(DETACH_IMAGE, { issue: createdId, attachment });
+      setSavedImages((current) => current.filter((image) => image.id !== attachment));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not remove the image.");
+    }
+  };
+
+  const saveDraft = async () => {
+    if (title.trim().length < 10 || title.trim().length > 120) {
+      setFieldErrors((current) => ({ ...current, "issue-title": "Title must contain 10–120 characters." }));
+      document.getElementById("issue-title")?.focus();
+      return null;
+    }
+    if (description.trim().length < 30) {
+      setEditorTab("write");
+      setFieldErrors((current) => ({ ...current, "issue-description": "Scope must contain 30–5000 characters." }));
+      return null;
+    }
+    if (!descriptionHasCriteria && criteriaLines.length > 20) {
+      setFieldErrors((current) => ({ ...current, "issue-criteria": "Enter at most 20 acceptance criteria." }));
+      document.getElementById("issue-criteria")?.focus();
+      return null;
+    }
+    if (submittedDescription.length > 5000) {
+      setFieldErrors((current) => ({ ...current, "issue-criteria": "Description and acceptance criteria must fit within 5000 characters." }));
+      document.getElementById("issue-criteria")?.focus();
+      return null;
+    }
+    if (!amountValid) {
+      setFieldErrors((current) => ({ ...current, "bounty-amount": amountError }));
+      document.getElementById("bounty-amount")?.focus();
+      return null;
+    }
+    const input = {
+      title: title.trim(),
+      description: submittedDescription,
+      category,
+      bountyAmount: amount,
+      tokenId,
+      requiredSkills: skills,
+      ...(difficulty ? { difficulty } : {}),
+      timeEstimate: timeEstimate.trim() || null,
+      expiresAt: deadline ? new Date(`${deadline}T23:59:59`).toISOString() : null,
+      githubRepo: githubRepo.trim() || null,
+    };
+    const serialized = JSON.stringify(input);
+    if (createdId && serialized === savedInput && imageFiles.length === 0) return createdId;
     setError(null);
     setSaving(true);
     try {
-      const input = {
-        title: title.trim(),
-        description: submittedDescription,
-        category,
-        bountyAmount: amount,
-        tokenId,
-        requiredSkills: skills,
-        ...(difficulty ? { difficulty } : {}),
-        ...(timeEstimate.trim() ? { timeEstimate: timeEstimate.trim() } : {}),
-        ...(deadline ? { expiresAt: new Date(`${deadline}T23:59:59`).toISOString() } : {}),
-        ...(githubRepo.trim() ? { githubRepo: githubRepo.trim() } : {}),
-      };
-      const result = await graphqlRequest<CreateResponse>(CREATE_ISSUE, { input });
-      void queryClient.invalidateQueries({ queryKey: ["marketplace-issues"] });
-      // Images attach after the task exists: each upload is announced without an issue, then linked to it.
-      setCreatedId(result.createIssue.id);
-      const failed: string[] = [];
+      const id = createdId
+        ? (await graphqlRequest<{ updateIssue: { id: string } | null }>(UPDATE_ISSUE, { input: { id: createdId, ...input } })).updateIssue?.id
+        : (await graphqlRequest<CreateResponse>(CREATE_ISSUE, { input: { ...input, isDraft: true } })).createIssue.id;
+      if (!id) {
+        setCreatedId(null);
+        setSavedInput(null);
+        setError("This draft no longer exists. Continue again to start a new one.");
+        return null;
+      }
+      setCreatedId(id);
+      setSavedInput(serialized);
+      const failed: File[] = [];
       for (const file of imageFiles) {
         try {
           const { attachmentId } = await uploadFile(file, "ISSUE_IMAGE");
-          await graphqlRequest(ATTACH_ISSUE_FILE, { issue: result.createIssue.id, attachment: attachmentId });
+          await graphqlRequest(ATTACH_ISSUE_FILE, { issue: id, attachment: attachmentId });
         } catch {
-          failed.push(file.name);
+          failed.push(file);
         }
       }
-      if (failed.length) {
-        setError(`Bounty posted, but these images failed to upload: ${failed.join(", ")}. Open the bounty to continue.`);
-        return;
-      }
-      router.push(`/issues/${result.createIssue.id}?setup=1`);
+      setImageFiles(failed);
+      if (imageFiles.length) setSavedImages((await graphqlRequest<{ issue: { attachments: typeof savedImages } | null }>(DRAFT_IMAGES, { id })).issue?.attachments ?? []);
+      setImageError(failed.length ? `Draft saved, but ${failed.map((file) => file.name).join(", ")} could not be uploaded. Continue to try again, or remove the image.` : null);
+      return failed.length ? null : id;
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not create the bounty.");
+      if (reason instanceof GraphQLRequestError && ["FORBIDDEN", "NOT_FOUND", "ISSUE_NOT_EDITABLE"].includes(reason.code ?? "")) {
+        setCreatedId(null);
+        setSavedInput(null);
+        setError("This draft can no longer be edited. Continue again to start a new one.");
+        return null;
+      }
+      setError(reason instanceof Error ? reason.message : "Could not save the draft.");
+      return null;
     } finally {
       setSaving(false);
     }
   };
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (await saveDraft()) setStep(2);
+  };
+
+  const checkScope = async () => {
+    const id = await saveDraft();
+    if (!id) return;
+    setCheckingScope(true);
+    setScope(null);
+    try {
+      setScope((await graphqlRequest<{ checkIssueScope: ScopeCheck }>(CHECK_SCOPE, { issueId: id })).checkIssueScope);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not check the scope.");
+    } finally {
+      setCheckingScope(false);
+    }
+  };
+
+  const draftCriteria = async () => {
+    if (!createdId) return;
+    setDrafting(true);
+    setDraftState("idle");
+    setError(null);
+    try {
+      await graphqlRequest(DRAFT_CRITERIA, { issueId: createdId, hint: hint.trim() || null });
+      setDraftState("done");
+      setCriteriaKey((key) => key + 1);
+    } catch (reason) {
+      if (reason instanceof GraphQLRequestError && reason.code === "AI_UNAVAILABLE") setDraftState("unavailable");
+      else if (reason instanceof GraphQLRequestError && reason.code === "BUG_BRIEF_REQUIRED") setError("This bug fix has runnable source. Continue to the next step and fill in the bug brief, and AI will write runnable tests from it.");
+      else setError(reason instanceof Error ? reason.message : "Could not draft criteria.");
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  const publish = async () => {
+    if (!createdId) return;
+    setPublishing(true);
+    setPublishError(null);
+    try {
+      await graphqlRequest(PUBLISH_ISSUE, { id: createdId });
+      if (storageKey) window.localStorage.removeItem(storageKey);
+      void queryClient.invalidateQueries({ queryKey: ["marketplace-issues"] });
+      router.push(`/issues/${createdId}`);
+    } catch (reason) {
+      setPublishError(reason instanceof Error ? reason.message : "Could not publish the bounty.");
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const publishBlocked = !createdId ? "Save the draft in step 1 first." : approvedCount === null ? "Loading acceptance criteria…" : null;
 
   if (authStatus === "restoring") {
     return (
@@ -273,17 +422,33 @@ export function CreateIssueForm() {
         </div>
       </div>
 
+      {createdId && <div className="banner bn-info" role="note">
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+          <span>{t("You are editing a saved draft. It stays private until you publish.")}</span>
+          <Button type="button" variant="outline" onClick={() => { if (storageKey) window.localStorage.removeItem(storageKey); onDiscard(); }}>{t("Start a new bounty")}</Button>
+        </div>
+      </div>}
+
       <ol className="stepper" aria-label={t("Steps")}>
-        {STEPS.map((label, index) => <li key={label} className={index === step ? "on" : index < step && passes(index) ? "done" : ""} aria-current={index === step ? "step" : undefined}>
-          <button type="button" className="flex items-center gap-2" onClick={() => tryGoTo(index)}><span className="n">{index + 1}</span>{t(label)}</button>
-        </li>)}
+        {STEPS.map((label, index) => {
+          const number = index + 1;
+          const reachable = number === 1 || Boolean(createdId);
+          return (
+            <li key={label} className={step === number ? "on" : step > number ? "done" : ""} aria-current={step === number ? "step" : undefined}>
+              <button type="button" disabled={!reachable || step === number || saving} onClick={() => void (step === 1 ? saveDraft().then((id) => { if (id) setStep(number); }) : setStep(number))} style={{ display: "flex", alignItems: "center", gap: 8, background: "none", border: 0, padding: 0, color: "inherit", font: "inherit", cursor: reachable ? "pointer" : "default" }}>
+                <span className="n">{number}</span>{t(label)}
+              </button>
+            </li>
+          );
+        })}
       </ol>
 
-      {error && createdId && <div className="err" role="alert">{t(error)}{createdId && <> <Link href={`/issues/${createdId}`} style={{ textDecoration: "underline" }}>{t("Open bounty")}</Link></>}</div>}
-
-      <form noValidate onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-        <h2 ref={heading} tabIndex={-1} style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{t("Step {current} of {total}: {name}", { current: step + 1, total: STEPS.length, name: t(STEPS[step]!) })}</h2>
-        <section className="form" hidden={step !== 0}>
+      {step === 1 && <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+        {/* Section 1: Basics */}
+        <section className="form">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{t("Basics")}</h2>
+          </div>
 
           <div className="field">
             <label htmlFor="issue-title">{t("titleLabel")}</label>
@@ -295,14 +460,15 @@ export function CreateIssueForm() {
               maxLength={120}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              onBlur={(e) => { validateField(e); void checkSimilar(); }}
+              onBlur={validateField}
+              onInvalid={validateField}
               placeholder={t("e.g. Fix reentrancy in StakingVault.withdraw()")}
             />
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span className="hint">{t("titleHint")}</span>
               <span className="hint mono">{title.length} / 120</span>
             </div>
-            {fieldErrors["issue-title"] && <span role="alert" className="err">{t(fieldErrors["issue-title"])}</span>}
+            {fieldErrors["issue-title"] && <span role="alert" className="err">{fieldErrors["issue-title"]}</span>}
           </div>
 
           <div className="two">
@@ -316,7 +482,7 @@ export function CreateIssueForm() {
               >
                 {ISSUE_CATEGORIES.map((val) => (
                   <option key={val} value={val}>
-                    {t(CATEGORY_LABELS[val] ?? val)}
+                    {categoryNames[val]}
                   </option>
                 ))}
               </select>
@@ -334,7 +500,7 @@ export function CreateIssueForm() {
                     className={difficulty === diff ? "on" : ""}
                     onClick={() => setDifficulty((current) => current === diff ? "" : diff)}
                   >
-                    {t(diff)}
+                    {diff}
                   </button>
                 ))}
               </div>
@@ -348,7 +514,11 @@ export function CreateIssueForm() {
           </div>
         </section>
 
-        <section className="form" hidden={step !== 1}>
+        {/* Section 2: Scope & Acceptance Criteria */}
+        <section className="form">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{t("Scope")}</h2>
+          </div>
 
           <div className="field">
             <label htmlFor="issue-description">{t("descriptionLabel")}</label>
@@ -374,9 +544,7 @@ export function CreateIssueForm() {
                   aria-label={t("Inline code")}
                   className="mono"
                   onClick={() => setDescription((prev) => `${prev}\`code\``)}
-                >
-                  &lt;/&gt;
-                </button>
+                >{t("&lt;/&gt;")}</button>
                 <button
                   type="button"
                   aria-label={t("Code block")}
@@ -410,13 +578,14 @@ export function CreateIssueForm() {
                   maxLength={5000}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  onBlur={(e) => { validateField(e); void checkSimilar(); }}
+                  onBlur={validateField}
+                  onInvalid={validateField}
                   onPaste={(e) => {
                     // Pasted screenshots join the bounty's images; plain-text paste is untouched.
                     const images = Array.from(e.clipboardData.files).filter((file) => file.type.startsWith("image/"));
                     if (images.length) { e.preventDefault(); addImages(images); }
                   }}
-                  placeholder={t("## Problem\nDescribe the vulnerability or feature...\n\nFor a bug, include at least one example: calling X with Y should return Z.")}
+                  placeholder={t("## Problem&#10;Describe the vulnerability or feature...&#10;&#10;For a bug, include at least one example: calling X with Y should return Z.")}
                 />
               ) : (
                 <div className="ed-area prose-d" data-testid="description-preview" style={{ color: "var(--ink-2)" }}>
@@ -429,40 +598,9 @@ export function CreateIssueForm() {
                 <span className="mono">{description.length} / 5000</span>
               </div>
             </div>
-            {fieldErrors["issue-description"] && <span role="alert" className="err">{t(fieldErrors["issue-description"])}</span>}
-          </div>
-          <div aria-live="polite">
-            {similar.length > 0 && <section aria-label={t("Similar bounties")} className="rounded-lg border border-[var(--line)] bg-[var(--sunk)] p-3.5 text-sm">
-              <h3 className="font-semibold">{similar.some((item) => item.verdict === "DUPLICATE") ? t("This may already be posted") : t("Similar bounties")}</h3>
-              <p className="mt-0.5 text-xs text-[var(--ink-2)]">{t("Check these before you publish. You can still post yours.")}</p>
-              <ul className="mt-2 divide-y divide-[var(--line)]">{similar.map((item) => <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-                <Link href={`/issues/${item.id}`} target="_blank" className="min-w-0 flex-1 break-words text-[var(--link)] hover:underline">{item.title}<span className="sr-only">{" "}{t("(opens in a new tab)")}</span></Link>
-                <span className={`text-xs font-medium ${item.verdict === "DUPLICATE" ? "text-[var(--warn)]" : "text-[var(--ink-2)]"}`}>{t(VERDICT_LABELS[item.verdict])}</span>
-                <span className="text-xs text-[var(--ink-3)]">{item.mine ? t("Your bounty · ") : ""}{t(STATUS_LABELS[item.status] ?? item.status)}</span>
-              </li>)}</ul>
-            </section>}
-          </div>
-          <div className="field">
-            <label htmlFor="issue-criteria">{t("Acceptance criteria")}</label>
-            <textarea id="issue-criteria" className="inp" rows={4} value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder={t("One criterion per line, up to 20")} disabled={descriptionHasCriteria} aria-describedby={fieldErrors["issue-criteria"] && !descriptionHasCriteria ? "issue-criteria-error" : "issue-criteria-hint"} />
-            <span id="issue-criteria-hint" className={descriptionHasCriteria && criteria.trim() ? "text-xs text-[var(--warn)]" : "hint"}>{descriptionHasCriteria ? criteria.trim() ? t("Your description already has an Acceptance criteria section, so the lines below will not be saved. Remove that section to use this box.") : t("The description's acceptance criteria are used.") : t("One per line. Each becomes a checklist item developers must meet.")}</span>
-            {!descriptionHasCriteria && fieldErrors["issue-criteria"] && <span id="issue-criteria-error" role="alert" className="err">{t(fieldErrors["issue-criteria"])}</span>}
-          </div>
-          <div className="field">
-            <label htmlFor="github-repo">{t("githubRepository")}</label>
-            <Input
-              id="github-repo"
-              className="inp"
-              type="url"
-              value={githubRepo}
-              onChange={(e) => setGithubRepo(e.target.value)}
-              onBlur={(e) => { validateField(e); void checkSimilar(); }}
-              placeholder="https://github.com/org/repository"
-            />
-            {fieldErrors["github-repo"] && <span role="alert" className="err">{t(fieldErrors["github-repo"])}</span>}
-          </div>
+            {fieldErrors["issue-description"] && <span role="alert" className="err">{fieldErrors["issue-description"]}</span>}
         <div style={{ marginTop: 12 }}>
-          <label style={{ fontSize: 13 }}>{t("Images (optional, up to {max})", { max: MAX_IMAGES })}<input
+          <label style={{ fontSize: 13 }}>{rich("Images (optional, up to {MAX_IMAGES})", { MAX_IMAGES })}<input
               type="file"
               accept="image/*"
               multiple
@@ -473,23 +611,42 @@ export function CreateIssueForm() {
               }}
             />
           </label>
-          <p style={{ fontSize: 12, color: "var(--ink-3)", marginTop: 4 }}>{t("Images only, 5 MB each. Paste a screenshot into the box above, or choose files. The first image is the cover in the bounty list.")}</p>
-          {previews.length > 0 && (
+          {imageError && <span role="alert" className="err">{imageError}</span>}
+          <p style={{ fontSize: 12, color: "var(--ink-3)", marginTop: 4 }}>{t("Images only, 5 MB each. Paste a screenshot into the box above, or choose files. The first image is the cover in the marketplace.")}</p>
+          {savedImages.length + previews.length > 0 && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+              {savedImages.map((image) => (
+                <div key={image.id} style={{ position: "relative" }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={image.fileUrl} alt={image.fileName} style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }} />
+                  <button type="button" aria-label={t("Remove {fileName}", { fileName: image.fileName })} onClick={() => void removeSavedImage(image.id)} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
+                </div>
+              ))}
               {previews.map((url, index) => (
                 <div key={url} style={{ position: "relative" }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={url} alt={imageFiles[index]?.name ?? ""} style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }} />
-                  <button type="button" aria-label={t("Remove image")} onClick={() => setImageFiles((current) => current.filter((_, i) => i !== index))} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 12, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
+                  <button type="button" aria-label={t("Remove image")} onClick={() => { setImageError(null); setImageFiles((current) => current.filter((_, i) => i !== index)); }} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
                 </div>
               ))}
             </div>
           )}
         </div>
 
+          </div>
+          <div className="field">
+            <label htmlFor="issue-criteria">{t("Acceptance criteria")}</label>
+            <textarea id="issue-criteria" className="inp" rows={4} value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder={t("One criterion per line, up to 20")} disabled={descriptionHasCriteria} aria-describedby={fieldErrors["issue-criteria"] && !descriptionHasCriteria ? "issue-criteria-error" : "issue-criteria-hint"} />
+            <span id="issue-criteria-hint" className={descriptionHasCriteria && criteria.trim() ? "text-xs text-[var(--warn)]" : "hint"}>{descriptionHasCriteria ? criteria.trim() ? t("Your description already has an Acceptance criteria section, so the lines below will not be saved. Remove that section to use this box.") : t("The description's acceptance criteria are used.") : t("One per line. Each becomes a checklist item developers must meet.")}</span>
+            {!descriptionHasCriteria && fieldErrors["issue-criteria"] && <span id="issue-criteria-error" role="alert" className="err">{fieldErrors["issue-criteria"]}</span>}
+          </div>
         </section>
 
-        <section className="form" hidden={step !== 2}>
+        {/* Section 3: Budget & Deadlines */}
+        <section className="form">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{t("Budget & deadlines")}</h2>
+          </div>
 
           <div className="two">
             <div className="field">
@@ -505,10 +662,11 @@ export function CreateIssueForm() {
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 onBlur={validateField}
+                onInvalid={validateField}
               />
               <span className="hint">
-                {t("allowedRange")}: {BOUNTY_MIN_AMOUNT.toLocaleString()}–{BOUNTY_MAX_AMOUNT.toLocaleString()} {t("tokens")}.</span>
-              {fieldErrors["bounty-amount"] && <span role="alert" className="err">{t(fieldErrors["bounty-amount"])}</span>}
+                {rich("{allowedRange}: {BOUNTY_MIN_AMOUNT}–{BOUNTY_MAX_AMOUNT} tokens.", { allowedRange: t("allowedRange"), BOUNTY_MIN_AMOUNT: BOUNTY_MIN_AMOUNT.toLocaleString(), BOUNTY_MAX_AMOUNT: BOUNTY_MAX_AMOUNT.toLocaleString() })}</span>
+              {fieldErrors["bounty-amount"] && <span role="alert" className="err">{fieldErrors["bounty-amount"]}</span>}
             </div>
 
             <div className="field">
@@ -555,32 +713,92 @@ export function CreateIssueForm() {
                 value={deadline}
                 onChange={(e) => setDeadline(e.target.value)}
                 onBlur={validateField}
+                onInvalid={validateField}
               />
-              {fieldErrors.deadline && <span role="alert" className="err">{t(fieldErrors.deadline)}</span>}
+              {fieldErrors.deadline && <span role="alert" className="err">{fieldErrors.deadline}</span>}
             </div>
           </div>
 
-          {amountRaw !== null && <div className="field">
-            <span className="flab">{t("What you will pay")}</span>
-            <dl className="kv">
-              <dt>{t("Developer receives")}</dt><dd className="mono" data-testid="post-reward">{inTokens(amountRaw)}</dd>
-              <dt>{t("Platform fee ({feePercent})", { feePercent: `${PLATFORM_FEE_BPS / 100}%` })}</dt><dd className="mono" data-testid="post-fee">{inTokens(bpsOf(amountRaw, PLATFORM_FEE_BPS))}</dd>
-              <dt>{t("You deposit")}</dt><dd className="mono" style={{ color: "var(--gold)", fontWeight: 600 }} data-testid="post-total">{inTokens(depositTotal(amountRaw, PLATFORM_FEE_BPS))}</dd>
-            </dl>
-            <span className="hint">{t("You pay nothing now. The deposit is due only after you choose a developer.")}</span>
-          </div>}
+          <div className="field">
+            <label htmlFor="github-repo">{t("githubRepository")}</label>
+            <Input
+              id="github-repo"
+              className="inp"
+              type="url"
+              value={githubRepo}
+              onChange={(e) => setGithubRepo(e.target.value)}
+              placeholder={t("https://github.com/org/repository")}
+            />
+          </div>
         </section>
 
-        {/* Action Buttons */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8 }}>
-          {step > 0
-            ? <Button type="button" variant="outline" onClick={() => goTo(step - 1)}><ArrowLeft />{t("Back")}</Button>
-            : <Button asChild variant="outline"><Link href="/marketplace"><ArrowLeft />{t("cancel")}</Link></Button>}
-          {step < STEPS.length - 1
-            ? <Button type="submit">{t("Continue")}<ArrowRight /></Button>
-            : <Button type="submit" isLoading={saving} disabled={!tokenId || loadingTokens || Boolean(createdId)}><Rocket />{t("publishBounty")}</Button>}
+        {scope && <section className="form" aria-live="polite">
+          <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{t("Scope check")}</h2>
+          {scope.status === "AI_UNAVAILABLE" ? <p className="hint">{t("AI is unavailable right now. You can still continue.")}</p> : <>
+            {scope.difficulty && <p style={{ fontSize: 13 }}>{rich("Suggested difficulty: {difficulty}", { difficulty: scope.difficulty })}</p>}
+            {scope.ambiguities.length > 0 && <><p style={{ fontSize: 13, fontWeight: 600 }}>{t("Unclear parts")}</p><ul style={{ paddingLeft: 18, fontSize: 13 }}>{scope.ambiguities.map((item, index) => <li key={index}>{item}</li>)}</ul></>}
+            {scope.openQuestions.length > 0 && <><p style={{ fontSize: 13, fontWeight: 600 }}>{t("Questions a developer may ask")}</p><ul style={{ paddingLeft: 18, fontSize: 13 }}>{scope.openQuestions.map((item, index) => <li key={index}>{item}</li>)}</ul></>}
+            {scope.ambiguities.length === 0 && scope.openQuestions.length === 0 && <p style={{ fontSize: 13 }}>{t("The scope looks clear.")}</p>}
+          </>}
+        </section>}
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between", alignItems: "center", paddingTop: 8 }}>
+          <Button asChild variant="outline">
+            <Link href="/marketplace"><ArrowLeft />{t("cancel")}</Link>
+          </Button>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            <Button type="button" variant="outline" isLoading={checkingScope} disabled={saving || checkingScope || !tokenId} onClick={() => void checkScope()}>
+              <ScanSearch />{t("Check my scope")}</Button>
+            <Button type="submit" isLoading={saving && !checkingScope} disabled={!tokenId || loadingTokens || saving}>{t("Continue")}<ArrowRight />
+            </Button>
+          </div>
         </div>
-      </form>
+      </form>}
+
+      {step === 2 && createdId && <>
+        <SourcePanel issueId={createdId} repository={githubRepo.trim() || null} editable onSourceChange={setSource} />
+
+        {category === "BUG_FIX" && source?.status === "READY" && source.framework ? <p role="status" className="hint">{t("This bug fix has runnable source. In the next step, fill in the bug brief and AI writes runnable tests from it.")}</p> : <section className="form" aria-labelledby="criteria-ai-heading">
+          <h2 id="criteria-ai-heading" style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{t("Draft criteria with AI")}</h2>
+          <p className="hint">{t("Add a short note if you like. AI drafts acceptance criteria in words, which you review in the next step.")}</p>
+
+          <div className="field">
+            <label htmlFor="criteria-hint">{t("Note for AI (optional)")}</label>
+            <textarea id="criteria-hint" className="inp" rows={3} maxLength={MAX_HINT} value={hint} onChange={(e) => setHint(e.target.value)} placeholder={t("e.g. The fee must round half up to two decimals.")} style={{ height: "auto", paddingTop: 8 }} />
+            <span className="hint mono">{hint.length} / {MAX_HINT}</span>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+            <Button type="button" variant="outline" isLoading={drafting} disabled={drafting} onClick={() => void draftCriteria()}>
+              <Sparkles />{drafting ? t("Drafting…") : t("Draft criteria with AI")}
+            </Button>
+            {draftState === "done" && <span role="status" className="badge b-open">{t("Drafts ready to review in the next step")}</span>}
+            {draftState === "unavailable" && <span role="status" className="badge b-prog">{t("AI unavailable. Add criteria by hand in the next step.")}</span>}
+          </div>
+        </section>}
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between" }}>
+          <Button type="button" variant="outline" onClick={() => setStep(1)}><ArrowLeft />{t("Back")}</Button>
+          <Button type="button" onClick={() => setStep(3)}>{t("Continue")}<ArrowRight /></Button>
+        </div>
+      </>}
+
+      {step === 3 && createdId && <>
+        <TestCasePanel key={criteriaKey} issueId={createdId} owner issueStatus="OPEN" category={category} source={source} issue={{ description: submittedDescription, imageCount: savedImages.length, skills }} onExecutableChange={setExecutable} onApprovedCountChange={setApprovedCount} />
+
+        {approvedCount !== null && !executable && <div className="banner bn-info" role="note"><span>{t("This bounty has no automated checks. Submissions will be reviewed by hand.")}</span></div>}
+
+        {savedImages.length > 0 && <div className="banner bn-info" role="note"><span>{rich("{images} will be public with this bounty: {fileName}. You can remove images in step 1.", { images: savedImages.length === 1 ? t("1 image") : `${savedImages.length} images`, fileName: savedImages.map((image) => image.fileName).join(", ") })}</span></div>}
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between", alignItems: "center" }}>
+          <Button type="button" variant="outline" onClick={() => setStep(2)}><ArrowLeft />{t("Back")}</Button>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "flex-end" }}>
+            {(publishBlocked || publishError) && <span id="publish-reason" role={publishError ? "alert" : "status"} style={{ fontSize: 12.5, color: publishError ? "var(--bad)" : "var(--ink-3)" }}>{publishError ?? publishBlocked}</span>}
+            <Button type="button" isLoading={publishing} disabled={Boolean(publishBlocked) || publishing} aria-describedby={publishBlocked || publishError ? "publish-reason" : undefined} onClick={() => void publish()}>
+              <Rocket />{t("Publish bounty")}</Button>
+          </div>
+        </div>
+      </>}
     </main>
   </div>
   );

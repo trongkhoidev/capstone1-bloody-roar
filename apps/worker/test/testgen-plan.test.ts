@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { BugBriefV2, CoveragePlan, PLAN_TARGETS, buildPlanMessages, coverageReport, evaluateDerivation, parseCoveragePlan, reviewPlan, type PlanReview } from "@bloody-roar/shared/testgen";
-import { feeDescription, feeFile, feePlan, feeSeed, searchCandidate, searchDescription, searchFile, searchPlan, searchSeed } from "./testgen-plan-fixtures";
+import { bandCall, bandDescription, capacityPlan, feeDescription, feeFile, feePlan, feeSeed, searchCandidate, searchDescription, searchFile, searchPlan, searchSeed } from "./testgen-plan-fixtures";
 
 const searchTree = [{ path: searchFile }];
 const feeTree = [{ path: feeFile }];
@@ -31,6 +31,21 @@ test("trusts only literal input and result pairs quoted from the same client cri
   for (const [score, result] of [["2", "2.5"], ["-4", "2.5"], ["4", "2"], ["4", "3"], ["4", "0"]] as const) {
     expect(check(score, result).status).toBe("needs_confirmation");
   }
+});
+
+test("never trusts a criterion that names another mode or only states a bound", () => {
+  const plan = feePlan();
+  const check = (score: string, mode: string, expected: string, quote: string) => {
+    plan.candidates = [searchCandidate({
+      id: "SC-1", criterion: 1, target: { file: feeFile, export: "calculateBand", args: [score, "40", `"${mode}"`] },
+      expected, expectedSource: { type: "rule", quote },
+    })];
+    return reviewPlan({ plan, brief: feeBrief(), framework: "VITEST", fileTree: feeTree, texts: [{ where: "criterion 1", text: quote }] }).decisions[0]!.status;
+  };
+  expect(check("10", "listening", "4", "Reading 40 câu: 8–9 ra 3.5, 10–12 ra 4.0.")).toBe("needs_confirmation");
+  expect(check("4", "reading", "0", "Các mốc từ 13 câu trở lên giữ nguyên. Dưới 4 câu vẫn ra 0.")).toBe("needs_confirmation");
+  expect(check("4", "reading", "0", "Scores below 4 → 0.")).toBe("needs_confirmation");
+  expect(check("30", "listening", "7", "Các mốc giữ nguyên, ví dụ Reading 30 và Listening 30 vẫn ra 7.0.")).toBe("eligible");
 });
 
 test("uses the lower edge once per quoted range including ranges already covered by seeds", () => {
@@ -297,6 +312,7 @@ test("reserves a guard when all examples and the first proposals are bug cases",
 
 test("reports obligations with no verified case and keeps candidates, runs and verified cases apart", () => {
   const plan = searchPlan();
+  plan.impact.level = "high";
   const result = reviewConfirmed(plan, searchBrief(), searchTree);
   const report = coverageReport(plan, result, { "EX-1": "verified", "EX-2": "verified", "SC-1": "verified", "SC-2": "unconfirmed", "SC-3": "dropped", "SC-4": "not_run" });
   expect(report).toMatchObject({ verified: 3, unconfirmed: 1, notRun: expect.any(Number), planned: result.selected.length + 2 });
@@ -396,9 +412,9 @@ test("measured blockers count as needs-info even when the planner called the cas
 
 test("keeps band, Unicode, three-player landing and recovery criteria when the planner only lists one branch", async () => {
   const { planTexts } = await import("@bloody-roar/shared/testgen");
-  const samples = await Bun.file(new URL("./fixtures/plan-descriptions.json", import.meta.url)).json() as { id: string; client: { form: { description: string } } }[];
-  for (const [prefix, count] of [["25-", 4], ["26-", 3], ["27-", 3]] as const) {
-    const sample = samples.find((item) => item.id.startsWith(prefix))!;
+  const samples = await Bun.file(new URL("./fixtures/benchmark/cases.json", import.meta.url)).json() as { id: string; client: { form: { description: string } } }[];
+  for (const [id, count] of [["grading", 4], ["roulette", 3], ["gateway-recovery", 3]] as const) {
+    const sample = samples.find((item) => item.id === id)!;
     const brief = searchBrief();
     brief.description = sample.client.form.description.slice(0, 4000);
     brief.examples[0]!.criterion = 1;
@@ -438,6 +454,25 @@ test("boundary audit rejects ungrounded units, conflicting comparison and missin
   expect(CoveragePlan.safeParse({ ...plan, candidates: [{ ...item, boundary: { ...item.boundary, units: "" } }] }).success).toBe(false);
 });
 
+test("a boundary audit gap shows the proposed value and a client confirmation clears it", () => {
+  const plan = searchPlan();
+  const item = plan.candidates[0]!;
+  item.technique = "boundary";
+  item.boundary = { quote: "threshold 60 seconds inclusive", threshold: "60", units: "seconds", domain: "pending records", comparison: "gte", values: ["59", "60", "61"], representation: "integer seconds", expectedBehavior: "inclusive at 60 seconds", oracleBasis: "client contract", wrongBehavior: "stop polling at threshold", clock: "not_applicable" };
+  const input = { plan, brief: searchBrief(), framework: "VITEST" as const, fileTree: searchTree, texts: [{ where: "brief.description", text: "no boundary words here" }] };
+  expect(status(reviewPlan(input), item.id)).toMatchObject({ status: "needs_info", reason: "BOUNDARY_SOURCE_UNVERIFIED", proposed: item.expected });
+  expect(status(reviewPlan({ ...input, confirmations: { [item.id]: "7" } }), item.id)).toMatchObject({ status: "eligible", basis: "client", expected: "7" });
+});
+
+test("numeric boundary threshold and values are kept as strings", () => {
+  const valid = searchPlan();
+  const candidate = { ...valid.candidates[0], technique: "boundary", boundary: { quote: "threshold 60 seconds inclusive", threshold: 60, units: "seconds", domain: "pending records", comparison: "gte", values: [59, 60, 61], representation: "integer seconds", expectedBehavior: "inclusive at 60 seconds", oracleBasis: "client contract", wrongBehavior: "stop polling at threshold", clock: "not_applicable" } };
+  const parsed = parseCoveragePlan(JSON.stringify({ ...valid, candidates: [candidate] }));
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.plan?.candidates[0]?.boundary).toMatchObject({ threshold: "60", values: ["59", "60", "61"] });
+  expect(parseCoveragePlan(JSON.stringify({ ...valid, candidates: [{ ...candidate, boundary: { ...candidate.boundary, threshold: null } }] })).plan?.candidates).toEqual([]);
+});
+
 test("all sixty rejections remain visible when the prose gap budget is full", () => {
   const valid = searchPlan();
   const parsed = parseCoveragePlan(JSON.stringify({ ...valid, gaps: Array.from({ length: 20 }, () => ({ text: "Existing planner gap" })), candidates: Array.from({ length: 60 }, (_, i) => ({ ...valid.candidates[0], id: `SC-${i + 1}`, expected: 30 })) }));
@@ -454,4 +489,22 @@ test("only an explicit client executable contract bound to the target validates 
   expect(status(review(plan, brief, searchTree), "SC-1")).toMatchObject({ status: "eligible", provenance: "reviewed_rule", basis: "derived" });
   brief.description = brief.description.replace("#firstIndex:", "#anotherFunction:");
   expect(status(review(plan, brief, searchTree), "SC-1").reason).toBe("DERIVATION_REQUIRES_REVIEW");
+});
+
+test("questions are asked only while the size cap has room, and a confirmed answer takes that room", () => {
+  const description = `${bandDescription}\nReviewed oracle src/band.ts#band: floor($1 / 7) * 7`;
+  const brief = (seeds: number) => BugBriefV2.parse({ version: 2, kind: "BUG", description, examples: Array.from({ length: seeds }, (_, i) => i ? { id: `EX-${i + 1}`, kind: "guard", call: bandCall(27 + i), probeId: `p${i}`, actualSource: "probe", actual: "28", expected: "28" } : { id: "EX-1", kind: "bug", call: bandCall(25), probeId: "p0", actualSource: "probe", actual: "28", expected: "21" }) });
+  const plan = capacityPlan(3);
+  plan.impact.level = "medium";
+  for (const item of plan.candidates.slice(1)) Object.assign(item, { expected: undefined, expectedSource: { type: "open", question: `What is ${item.observable}?`, readings: [{ expected: "7", because: "down" }, { expected: "14", because: "nearest" }] } });
+  const run = (seeds: number, confirmations: Record<string, string> = {}) => reviewPlan({ plan, brief: brief(seeds), framework: "VITEST", fileTree: [{ path: "src/band.ts" }], texts: [{ where: "brief.description", text: description }], confirmations });
+  const full = run(7);
+  expect(full.selected).toEqual(["SC-1"]);
+  expect([status(full, "SC-2"), status(full, "SC-3")]).toEqual([expect.objectContaining({ status: "deferred", reason: "OVER_TARGET" }), expect.objectContaining({ status: "deferred", reason: "OVER_TARGET" })]);
+  const roomy = run(5);
+  expect([status(roomy, "SC-2").status, status(roomy, "SC-3").status]).toEqual(["needs_info", "needs_info"]);
+  expect(run(5, { "SC-2": "7", "SC-3": "7" }).selected).toEqual(["SC-1", "SC-2", "SC-3"]);
+  const confirmed = run(7, { "SC-2": "7" });
+  expect(confirmed.selected).toEqual(["SC-2"]);
+  expect(status(confirmed, "SC-1")).toMatchObject({ status: "deferred", reason: "OVER_TARGET" });
 });

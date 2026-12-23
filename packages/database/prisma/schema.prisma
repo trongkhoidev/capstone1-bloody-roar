@@ -124,6 +124,7 @@ enum MessageType {
   TEXT
   FILE
   SYSTEM // System messages (e.g., "Task assigned")
+  SECRET
 }
 
 enum SubmissionStatus {
@@ -164,6 +165,7 @@ enum AttachmentPurpose {
   AVATAR
   COMMENT_IMAGE
   SOURCE
+  CREDENTIAL
 }
 
 enum AttachmentStatus {
@@ -251,7 +253,8 @@ model User {
   postedIssues     Issue[]        @relation("ClientIssues")
   applications     Application[]
   assignedIssues   Issue[]        @relation("DeveloperIssues")
-  sentMessages     Message[]
+  sentMessages     Message[] @relation("MessageSender")
+  pinnedMessages   Message[] @relation("MessagePinner")
   notifications    Notification[]
   raisedDisputes   Dispute[]      @relation("DisputeRaiser")
   resolvedDisputes Dispute[]      @relation("DisputeResolver")
@@ -403,8 +406,8 @@ model Issue {
 
   @@index([status])
   @@index([category])
-  @@index([clientId])
-  @@index([developerId])
+  @@index([clientId, createdAt])
+  @@index([developerId, completedAt])
   @@index([tokenId])
   @@map("issues")
 }
@@ -450,7 +453,7 @@ model Application {
 
   @@unique([issueId, developerId]) // One application per dev per issue
   @@index([issueId])
-  @@index([developerId])
+  @@index([developerId, createdAt])
   @@map("applications")
 }
 
@@ -467,7 +470,7 @@ model Message {
   issueId  String
   issue    Issue  @relation(fields: [issueId], references: [id], onDelete: Cascade)
   senderId String
-  sender   User   @relation(fields: [senderId], references: [id])
+  sender   User   @relation("MessageSender", fields: [senderId], references: [id])
 
   // Real-world chat concerns
   clientMessageId String? // Idempotency key (dedupe retries)
@@ -476,6 +479,9 @@ model Message {
   isDeleted       Boolean   @default(false) // Soft delete
   deletedAt       DateTime?
   afterDispute    Boolean   @default(false) // Sent after a dispute was raised (QĐ-24)
+  pinnedById      String?
+  pinnedBy        User?     @relation("MessagePinner", fields: [pinnedById], references: [id], onDelete: SetNull)
+  pinnedAt        DateTime?
 
   createdAt   DateTime     @default(now())
   attachments Attachment[]
@@ -509,6 +515,7 @@ model Attachment {
   status     AttachmentStatus @default(PENDING)
   createdAt  DateTime @default(now())
   reports    Report[]
+  credential Credential?
   sourceInputs SourceSnapshot[] @relation("SourceInputs")
 
   @@index([issueId])
@@ -654,6 +661,7 @@ model CriteriaFeedback {
 // Submission — a developer's work delivery / PR (Sprint 3 GitHub integration)
 model Submission {
   testRuns TestRun[]
+  reviews SubmissionReview[]
   id             String           @id @default(cuid())
   issueId        String
   issue          Issue            @relation(fields: [issueId], references: [id], onDelete: Cascade)
@@ -695,7 +703,7 @@ model Review {
   comment     String?
   createdAt   DateTime @default(now())
 
-  @@index([developerId])
+  @@index([developerId, createdAt])
   @@map("reviews")
 }
 
@@ -721,6 +729,9 @@ model Credential {
   title        String
   issuer       String
   evidenceUrl  String?
+  attachmentId String?          @unique
+  attachment   Attachment?      @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
+  evidencePublic Boolean        @default(false)
   status       CredentialStatus @default(SELF_REPORTED)
   reviewedById String?
   reviewedAt   DateTime?
@@ -1280,6 +1291,7 @@ model TestRun {
   bundleSha256 String
   patchSha256 String?
   results Json?
+  flags String[] @default([])
   log String?
   startedAt DateTime?
   finishedAt DateTime?
@@ -1287,6 +1299,32 @@ model TestRun {
   @@index([issueId, createdAt])
   @@index([status, createdAt])
   @@map("test_runs")
+}
+enum ReviewStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+model SubmissionReview {
+  id String @id @default(cuid())
+  submissionId String
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  patchSha256 String
+  status ReviewStatus @default(QUEUED)
+  attempts Int @default(0)
+  lint Json?
+  flags Json?
+  ai Json?
+  aiModel String?
+  aiProvider String?
+  error String?
+  startedAt DateTime?
+  finishedAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([submissionId, patchSha256])
+  @@index([status, createdAt])
+  @@map("submission_reviews")
 }
 enum ConversationKind {
   ISSUE_WORK
@@ -1320,6 +1358,7 @@ model ConversationParticipant {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   role ParticipantRole
   lastReadAt DateTime?
+  clearedAt DateTime?
   joinedAt DateTime @default(now())
   @@id([conversationId, userId])
   @@index([userId])

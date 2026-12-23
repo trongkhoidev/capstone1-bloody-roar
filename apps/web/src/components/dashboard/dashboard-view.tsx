@@ -8,7 +8,8 @@ import { useSearchParams } from "next/navigation";
 import { ChevronRight, Wallet, Layers, ClipboardList, UserCheck, Inbox, RotateCw, Compass } from "lucide-react";
 import { formatTokenAmount } from "@bloody-roar/shared/money";
 import { useAuthStore } from "@/lib/store/use-auth-store";
-import { CATEGORY_LABELS, issueStatus } from "@/lib/issue-status";
+import { Button } from "@/components/ui/button";
+import { APPLICATION_STATUS, CATEGORY_LABELS, issueStatus } from "@/lib/issue-status";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { FirstSteps } from "@/components/guide/first-steps";
 import { useUiPreferences } from "@/lib/ui-preferences";
@@ -18,12 +19,6 @@ type Tab = "all" | "posted" | "working" | "applications";
 type Group = "you" | "waiting" | "done";
 type Translate = ReturnType<typeof useUiPreferences>["t"];
 
-const APPLICATION_STATUS: Record<string, { label: string; badge: string }> = {
-  PENDING: { label: "Pending", badge: "b-prog" },
-  ACCEPTED: { label: "Accepted", badge: "b-open" },
-  REJECTED: { label: "Not selected", badge: "b-mut" },
-  WITHDRAWN: { label: "Withdrawn", badge: "b-mut" },
-};
 const TABS = [["all", "All work", Layers], ["posted", "Posted", ClipboardList], ["working", "Assigned to me", UserCheck], ["applications", "Applications", Inbox]] as const;
 const GROUPS = [["you", "Needs you"], ["waiting", "Waiting for others"], ["done", "Finished"]] as const;
 

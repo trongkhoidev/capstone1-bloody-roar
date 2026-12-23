@@ -73,3 +73,26 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("polls probes without loading the file
     await prisma.token.delete({ where: { id: token.id } });
   }
 });
+
+it.skipIf(!process.env.TEST_DATABASE_URL)("polls every probe that one analysis may enqueue", async () => {
+  assertTestDatabase(process.env.TEST_DATABASE_URL);
+  const owner = await prisma.user.create({ data: { walletAddress: randomUUID() } });
+  const token = await prisma.token.create({ data: { name: "many", symbol: "M", address: randomUUID(), decimals: 6, chainId: 31337 } });
+  const issue = await prisma.issue.create({ data: { title: "Fee", description: "wrong fee", category: "BUG_FIX", clientId: owner.id, bountyAmount: 1, tokenId: token.id } });
+  const ctx = { user: owner, db: prisma };
+  try {
+    await prisma.sourceSnapshot.create({ data: { ...releasedSourceSecurity, issueId: issue.id, framework: "VITEST", status: "READY", sha256: "a".repeat(64), storagePath: "fixture.zip", fileTree: [{ path: "fee.ts", size: 20 }], skeleton: { "fee.ts": "export function fee(x)" } } });
+    const calls = Array.from({ length: 8 }, (_, i) => ({ file: "fee.ts", export: "fee", args: [String(i)] }));
+    const queued = await execute("mutation($i:String!,$c:String!){enqueueBugProbes(issueId:$i,calls:$c){id}}", ctx, { i: issue.id, c: JSON.stringify(calls) });
+    expect(queued.errors).toBeUndefined();
+    const ids = (queued.data!.enqueueBugProbes as { id: string }[]).map((probe) => probe.id);
+    expect(ids).toHaveLength(8);
+    const polled = await execute("query($i:String!,$ids:[String!]!){bugProbes(issueId:$i,ids:$ids){id}}", ctx, { i: issue.id, ids });
+    expect(polled.errors).toBeUndefined();
+    expect((polled.data!.bugProbes as { id: string }[]).map((probe) => probe.id)).toEqual(ids);
+  } finally {
+    await prisma.issue.delete({ where: { id: issue.id } });
+    await prisma.user.delete({ where: { id: owner.id } });
+    await prisma.token.delete({ where: { id: token.id } });
+  }
+});

@@ -3,7 +3,7 @@ import { sourceReleased } from "@bloody-roar/shared/source-security";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createNotificationIdempotent, probeCallHash, probeScope, validBugProbes, Prisma, type TestGenStatus } from "@bloody-roar/database";
-import { AIRequestTimeout, completeAI, demoTokenBoost, type AIMessage } from "@bloody-roar/shared/ai/model-router";
+import { AIRequestTimeout, completeAI, type AIMessage } from "@bloody-roar/shared/ai/model-router";
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
 import { readArchiveFile } from "@bloody-roar/shared/source-archive";
 import { classifyFailure } from "@bloody-roar/shared/test-verdict";
@@ -27,15 +27,10 @@ type Progress = { id: string; status: "checking" | "verified" | "needs_info" | "
 
 const mask = (text: string) => scanAndMask(text).content;
 
-export function testGenerationLimits(startedAt: Date, planned: boolean) {
-  const boosted = demoTokenBoost(startedAt.getTime());
-  const input = boosted ? 160_000 : 60_000;
-  if (planned) {
-    const output = boosted ? 48_000 : 20_000;
-    return { input, output, repair: output, total: 2 * output };
-  }
-  const multiplier = boosted ? 3 : 1;
-  return { input, output: 6000 * multiplier, repair: 4000 * multiplier, total: 20_000 * multiplier };
+export function testGenerationLimits(planned: boolean) {
+  return planned
+    ? { input: 60_000, output: 20_000, repair: 20_000, total: 40_000 }
+    : { input: 60_000, output: 6000, repair: 4000, total: 20_000 };
 }
 
 type Output = { cases: GeneratedTest[]; skipped: { exampleId: string; reason: string }[]; failures?: { exampleId?: string; kind: string; log: string }[] };
@@ -166,12 +161,13 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
     if (briefHash(brief) !== run.briefHash) throw new Cancelled();
     const rebuilt = target && rebuildBudgetTest(target, issue);
     const planned = confirmed !== undefined && !target && run.coverage;
-    const limits = testGenerationLimits(run.startedAt ?? now(), planned);
+    const limits = testGenerationLimits(planned);
     const outputLimit = limits.total;
     const exhausted = () => expired() || budget.promptTokens - budget.cacheHitTokens > limits.input || budget.completionTokens > outputLimit;
     if (run.reverifyCaseId && !rebuilt) throw new NotReverifiable();
+    const approved = planned ? new Set((await db.testCase.findMany({ where: { issueId: run.issueId, source: "AI", isApproved: true }, select: { criterionRef: true } })).map(({ criterionRef }) => criterionRef)) : new Set();
     for (const { id } of brief.examples) {
-      if (target && id !== target.criterionRef) continue;
+      if ((target && id !== target.criterionRef) || approved.has(id)) continue;
       examples.set(id, { id, status: "checking" });
       caseIds.set(id, target?.id ?? randomUUID());
     }
@@ -292,7 +288,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
         if (!confirmed && test && (!literalMatches(test.actualLiteral, example.actual, framework) || !literalMatches(test.expectedLiteral, example.expected, framework))) issues.push("Test literals do not match the example");
         if (test && [instantiate(test, "obs").path, test.testFilePath].some((file) => paths.has(file))) issues.push("Test path is already in use");
         if (!test || issues.length) {
-          log.warn({ runId: run.id, exampleId: id, issues, testCode: mask(test?.testCode ?? "").slice(0, 2000) }, "Generated test failed the static check");
+          log.warn({ runId: run.id, exampleId: id, issues, testCode: mask(test?.testCode ?? "").slice(0, 2000), actualLiteral: mask(test?.actualLiteral ?? ""), expectedLiteral: mask(test?.expectedLiteral ?? ""), exampleActual: mask(example.actual), exampleExpected: mask(example.expected) }, "Generated test failed the static check");
           failures.push({ exampleId: id, kind: issues.length === 1 && issues[0] === LITERAL_ERROR ? "STATIC_LITERAL" : "STATIC", log: mask(issues.join("\n")).slice(0, 4000) });
           continue;
         }
@@ -463,7 +459,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
         return null;
       }
       const same = sameValue(canonicalLiteral(probe.actual, framework), decision.expected!, framework);
-      const kind = same && decision.provenance === "client_criteria" ? "guard" : candidate.kind;
+      const kind = decision.basis === "client" ? (same ? "guard" : "bug") : candidate.kind;
       if (kind === "bug" && same) return drop("NOT_REPRODUCED", "The current code already returns the expected value");
       if (kind === "guard" && !same) {
         examples.set(candidate.id, { id: candidate.id, status: "needs_info", reason: "GUARD_DIFFERS" });

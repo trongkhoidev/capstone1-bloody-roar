@@ -1,0 +1,7 @@
+#!/usr/bin/env bun
+import { askMock } from "../dispute-cli";
+
+const [system, evidence] = (await Bun.stdin.text()).split("\nEvidence JSON:\n");
+const text = await askMock(system!, evidence!);
+console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } }));
+console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } }));

@@ -8,11 +8,23 @@ import { aiRateLimit } from "../../../lib/rate-limit";
 
 import { rulingWindow } from "../../../lib/escrow/availability";
 
-type RulingProjection = Pick<EscrowProjection, "phase" | "disputeRaisedAt" | "challengedAt" | "amountRaw">;
+type RulingProjection = Pick<EscrowProjection, "phase" | "disputeRaisedAt" | "challengedAt" | "arbiter" | "amountRaw">;
 const projectionOf = (dispute: { id: string }) => (dispute as { projection?: RulingProjection }).projection;
+const pullRequestOf = (dispute: { id: string }) => (dispute as { pullRequestUrl?: string | null }).pullRequestUrl ?? null;
+const partiesOf = (dispute: { id: string }) => (dispute as { parties?: (string | null)[] }).parties ?? [];
 
 const DisputeStatusEnum = builder.enumType(DisputeStatus, { name: "DisputeStatus" });
 const DISPUTE_INCLUDE = { raisedBy: true, resolvedBy: true, issue: { select: { token: { select: { symbol: true, decimals: true } } } } } satisfies Prisma.DisputeInclude;
+
+type RulingView = { kind: string; clientBps: number; decisionHash: string };
+const DraftView = builder.objectRef<RulingView & { rationale: string }>("RulingDraftView").implement({ fields: (t) => ({
+  kind: t.exposeString("kind"), clientBps: t.exposeInt("clientBps"), rationale: t.exposeString("rationale"), decisionHash: t.exposeString("decisionHash"),
+}) });
+const RecordView = builder.objectRef<RulingView & { postedAt: Date }>("RulingRecordView").implement({ fields: (t) => ({
+  kind: t.exposeString("kind"), clientBps: t.exposeInt("clientBps"), decisionHash: t.exposeString("decisionHash"),
+  postedAt: t.string({ resolve: (record) => record.postedAt.toISOString() }),
+}) });
+const rulingsOf = (dispute: { id: string }) => dispute as { latestDraft?: (RulingView & { rationale: string }) | null; latestRuling?: (RulingView & { postedAt: Date }) | null };
 
 export const DisputeRef = builder.prismaObject("Dispute", {
   include: DISPUTE_INCLUDE,
@@ -25,6 +37,11 @@ export const DisputeRef = builder.prismaObject("Dispute", {
     tokenSymbol: t.string({ resolve: d => d.issue.token.symbol }),
     tokenDecimals: t.int({ resolve: d => d.issue.token.decimals }),
     escrowPhase: t.string({ nullable: true, resolve: (dispute) => projectionOf(dispute)?.phase ?? null }),
+    pullRequestUrl: t.string({ nullable: true, resolve: (dispute) => pullRequestOf(dispute) }),
+    latestDraft: t.field({ type: DraftView, nullable: true, resolve: (dispute, _args, ctx) => ctx.user?.role === "ADMIN" ? rulingsOf(dispute).latestDraft ?? null : null }),
+    latestRuling: t.field({ type: RecordView, nullable: true, resolve: (dispute) => rulingsOf(dispute).latestRuling ?? null }),
+    adminIsParty: t.boolean({ resolve: (dispute, _args, ctx) => !!ctx.user && partiesOf(dispute).includes(ctx.user.id) }),
+    arbiter: t.string({ nullable: true, resolve: (dispute) => projectionOf(dispute)?.arbiter ?? null }),
     rulingOpensAt: t.string({
       nullable: true,
       resolve: (dispute) => {
@@ -126,10 +143,24 @@ builder.queryFields((t) => ({
       if (!disputes.length) return disputes;
       const projections = await ctx.db.escrowProjection.findMany({
         where: { issueId: { in: disputes.map((dispute) => dispute.issueId) } },
-        select: { issueId: true, phase: true, amountRaw: true, disputeRaisedAt: true, challengedAt: true },
+        select: { issueId: true, phase: true, disputeRaisedAt: true, challengedAt: true, arbiter: true, escrowIdHash: true, amountRaw: true },
       });
       const byIssue = new Map(projections.map((projection) => [projection.issueId, projection]));
-      return disputes.map((dispute) => ({ ...dispute, projection: byIssue.get(dispute.issueId) }));
+      const issues = await ctx.db.issue.findMany({ where: { id: { in: disputes.map((dispute) => dispute.issueId) } }, select: { id: true, clientId: true, developerId: true } });
+      const parties = new Map(issues.map((issue) => [issue.id, [issue.clientId, issue.developerId]]));
+      const submissions = await ctx.db.submission.findMany({
+        where: { issueId: { in: disputes.map((dispute) => dispute.issueId) }, pullRequestUrl: { not: null }, status: { notIn: ["SUPERSEDED", "DRAFT", "PENDING_CHAIN"] } },
+        orderBy: [{ submittedAt: "desc" }, { id: "desc" }], select: { issueId: true, pullRequestUrl: true },
+      });
+      const pullRequests = new Map<string, string | null>();
+      for (const { issueId, pullRequestUrl } of submissions) if (!pullRequests.has(issueId)) pullRequests.set(issueId, pullRequestUrl);
+      const drafts = await ctx.db.rulingDraft.findMany({ where: { issueId: { in: disputes.map((dispute) => dispute.issueId) } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+      const records = await ctx.db.rulingRecord.findMany({ where: { escrowIdHash: { in: projections.map((projection) => projection.escrowIdHash) } }, orderBy: [{ postedAt: "desc" }, { id: "desc" }] });
+      return disputes.map((dispute) => {
+        const projection = byIssue.get(dispute.issueId);
+        return { ...dispute, projection, parties: parties.get(dispute.issueId), pullRequestUrl: pullRequests.get(dispute.issueId),
+          latestDraft: drafts.find((draft) => draft.issueId === dispute.issueId), latestRuling: records.find((record) => record.escrowIdHash === projection?.escrowIdHash) };
+      });
     },
   }),
 }));

@@ -2,14 +2,14 @@ import { AILogStatus, prisma } from "@bloody-roar/database";
 import { auditHash } from "./hash";
 import { scanAndMask } from "./scanner";
 
-export type AIWorkload = "GUARD" | "TESTGEN" | "DEBATE" | "SIMILARITY" | "SUMMARY" | "VISION";
+export type AIWorkload = "GUARD" | "TESTGEN" | "DEBATE" | "SIMILARITY" | "SUMMARY" | "VISION" | "REVIEW";
 export type AIMessage = { role: "system" | "user" | "assistant"; content: string };
 export type AIContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 
 export interface AICompletionInput {
   task: AIWorkload;
   planRepair?: boolean;
-  provider?: "deepseek";
+  provider?: "deepseek" | "gemini";
   model?: string;
   messages: Array<AIMessage | { role: "user"; content: AIContentPart[] }>;
   issueId?: string;
@@ -76,6 +76,7 @@ const GROQ_MODELS: Partial<Record<AIWorkload, string>> = {
   TESTGEN: "openai/gpt-oss-120b",
   DEBATE: "openai/gpt-oss-120b",
   SUMMARY: "openai/gpt-oss-20b",
+  REVIEW: "openai/gpt-oss-20b",
 };
 
 const OPENAI_MODELS: Record<AIWorkload, string> = {
@@ -85,6 +86,7 @@ const OPENAI_MODELS: Record<AIWorkload, string> = {
   DEBATE: "gpt-4.1-mini",
   SUMMARY: "gpt-4.1-mini",
   VISION: "gpt-4.1-mini",
+  REVIEW: "gpt-4.1",
 };
 
 
@@ -92,9 +94,12 @@ function modelOverride(provider: "AI" | "DEEPSEEK" | "GROQ" | "OPENAI", task: AI
   return process.env[`${provider}_MODEL_${task}`];
 }
 
+let geminiStart = 0;
+const geminiKeys = () => (process.env.GEMINI_API_KEYS ?? "").split(",").map(key => key.trim()).filter(Boolean);
+
 export function maskAIError(message: string) {
-  const key = process.env.DEEPSEEK_API_KEY?.trim();
-  if (key) message = message.replaceAll(key, "[REDACTED]");
+  const keys = [...geminiKeys(), process.env.DEEPSEEK_API_KEY?.trim() ?? ""].sort((a, b) => b.length - a.length);
+  for (const key of keys) if (key) message = message.replaceAll(key, "[REDACTED]");
   return scanAndMask(message).content;
 }
 
@@ -102,15 +107,20 @@ const deepseekEndpoint = "https://api.deepseek.com/chat/completions";
 
 export class AIRequestTimeout extends Error {}
 
-export function demoTokenBoost(time = Date.now()) {
-  return time >= Date.parse("2026-12-18T00:00:00+07:00") && time < Date.parse("2026-12-19T00:00:00+07:00");
-}
-
 function buildProviders(task: AIWorkload, pinned?: AICompletionInput["provider"], model?: string, planRepair = false): AIProvider[] {
   if (pinned) {
     if (!model?.trim()) return [];
-    const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
-    return apiKey ? [{ name: pinned, endpoint: deepseekEndpoint, apiKey, model }] : [];
+    if (pinned === "deepseek") {
+      const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
+      return apiKey ? [{ name: pinned, endpoint: deepseekEndpoint, apiKey, model }] : [];
+    }
+    const keys = geminiKeys();
+    if (!keys.length) return [];
+    const start = geminiStart++ % keys.length;
+    return [...keys.slice(start), ...keys.slice(0, start)].map(apiKey => ({
+      name: pinned, apiKey, model,
+      endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    }));
   }
 
   const providers: AIProvider[] = [];
@@ -120,7 +130,7 @@ function buildProviders(task: AIWorkload, pinned?: AICompletionInput["provider"]
       name: "custom",
       endpoint: customBaseUrl.endsWith("/chat/completions") ? customBaseUrl : `${customBaseUrl}/chat/completions`,
       ...(process.env.AI_API_KEY ? { apiKey: process.env.AI_API_KEY } : {}),
-      model: modelOverride("AI", task) || (task === "VISION" ? "" : "openai/gpt-oss-20b"),
+      model: modelOverride("AI", task) || (task === "VISION" || task === "REVIEW" ? "" : "openai/gpt-oss-20b"),
     });
   }
 
@@ -129,7 +139,7 @@ function buildProviders(task: AIWorkload, pinned?: AICompletionInput["provider"]
       name: "deepseek",
       endpoint: deepseekEndpoint,
       apiKey: process.env.DEEPSEEK_API_KEY,
-      model: (task === "TESTGEN" && planRepair && process.env.DEEPSEEK_MODEL_PLAN_REPAIR?.trim()) || modelOverride("DEEPSEEK", task) || "deepseek-flash",
+      model: (task === "TESTGEN" && planRepair && process.env.DEEPSEEK_MODEL_PLAN_REPAIR?.trim()) || modelOverride("DEEPSEEK", task) || (task === "REVIEW" ? "deepseek-v4-pro" : "deepseek-flash"),
     });
   }
 
@@ -196,8 +206,6 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
   const audit = dependencies.audit ?? persistAudit;
   const inputHash = auditHash(input.messages.map((message) => `${message.role}:${typeof message.content === "string" ? message.content : message.content.map((part) => part.type === "text" ? part.text : part.image_url.url).join("\n")}`).join("\n"));
   const errors: string[] = [];
-  const baseTokens = input.maxTokens ?? (input.task === "GUARD" ? 300 : 1800);
-  const outputTokens = !dependencies.beforeRequest && demoTokenBoost() ? baseTokens * 3 : baseTokens;
   let timedOut = false;
   const deadline = Date.now() + (input.timeoutMs ?? timeoutFor(input.task));
 
@@ -215,7 +223,7 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
       const request = {
         model: provider.model,
         messages: input.messages,
-        max_tokens: provider.model.startsWith("gpt-4.1") ? Math.min(32_768, outputTokens) : outputTokens,
+        max_tokens: input.maxTokens ?? (input.task === "GUARD" ? 300 : 1800),
         ...(input.jsonMode ? { response_format: { type: "json_object" } } : {}),
         ...(provider.name === "deepseek" ? {
           thinking: { type: thinking === "off" ? "disabled" : "enabled" },
@@ -238,7 +246,7 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
 
         if (!response.ok) {
           let detail = "";
-          if (provider.name === "deepseek") {
+          if (provider.name === "deepseek" || provider.name === "gemini") {
             const body = await response.text().catch(() => "");
             detail = maskAIError(body).slice(0, 300);
           }
@@ -259,7 +267,7 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
       };
       let body = await send().catch((error: unknown) => {
         const closed = error instanceof Error && ((error as NodeJS.ErrnoException).code === "ECONNRESET" || /socket connection was closed/i.test(error.message));
-        if (!closed || controller.signal.aborted) throw error;
+        if (provider.name === "gemini" || !closed || controller.signal.aborted) throw error;
         return send();
       });
       if (!body.choices?.[0]?.message?.content?.trim() && !controller.signal.aborted) body = await send();
@@ -317,6 +325,7 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
         status: "ERROR",
         errorMessage: message,
       }).catch(() => undefined);
+      if (provider.name === "gemini" && message.startsWith("HTTP 503")) break;
     } finally {
       clearTimeout(timer);
     }

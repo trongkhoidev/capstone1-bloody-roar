@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { randomBytes } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma, ensureWorkConversation } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
+import { canReadConversation } from "../lib/chat-access";
+import { saveConversationMessage } from "../lib/chat-messages";
 import { execute, loadSchema } from "./graphql-execute";
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("private application conversations", () => {
@@ -61,5 +63,64 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("private application conversatio
     await prisma.issue.update({ where: { id: issueId }, data: { status: "DISPUTED" } });
     expect((await call(messages, admin, { id: work.id })).errors).toBeUndefined();
     expect((await call(send, admin, { id: work.id, text: "admin writes" })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+  }, 60_000);
+
+  it("gives a newly selected developer a fresh work room without the previous developer's history (US-201)", async () => {
+    const [client, a, b] = users;
+    const call = (query: string, user = client, variables: Record<string, unknown> = {}) => execute(query, { user, db: prisma }, variables);
+    const issue = await prisma.issue.create({ data: { clientId: client!.id, tokenId, title: "Reassigned", description: "Developer changes mid-task", category: "BUG_FIX", bountyAmount: "100", requiredSkills: [], status: "IN_PROGRESS", developerId: a!.id } });
+    vi.stubEnv("CHAT_SECRET_KEY", "cd".repeat(32));
+    try {
+      const ensure = (developerId: string) => prisma.$transaction((tx) => ensureWorkConversation(tx, { id: issue.id, clientId: client!.id, developerId }));
+      const roomA = await ensure(a!.id);
+      expect((await ensure(a!.id)).id).toBe(roomA.id);
+      const secretId = (await saveConversationMessage(prisma, client!, { conversationId: roomA.id, issueId: issue.id, type: "SECRET", content: "staging key" })).message.id;
+      await prisma.attachment.create({ data: { conversationId: roomA.id, issueId: issue.id, uploaderId: client!.id, purpose: "CHAT", status: "ATTACHED", fileName: "repo.txt", fileUrl: `http://localhost/api/uploads?key=${client!.id}%2Frepo.txt`, fileSize: 5, fileMime: "text/plain" } });
+
+      await prisma.issue.update({ where: { id: issue.id }, data: { developerId: b!.id } });
+      const roomB = await ensure(b!.id);
+      expect(roomB.id).not.toBe(roomA.id);
+      expect((await call(`mutation($id: ID!) { workConversation(issueId: $id) }`, b, { id: issue.id })).data?.workConversation).toBe(roomB.id);
+      expect((await call(`mutation($id: ID!) { workConversation(issueId: $id) }`, client, { id: issue.id })).data?.workConversation).toBe(roomB.id);
+      expect((await call(`mutation($id: ID!) { workConversation(issueId: $id) }`, a, { id: issue.id })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+
+      const messages = `query($id: ID!) { messages(conversationId: $id) { edges { node { id } } } }`;
+      for (const outsider of [a, b]) expect((await call(messages, outsider, { id: roomA.id })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+      expect((await call(`mutation($id: ID!) { revealSecretMessage(id: $id) }`, b, { id: secretId })).errors?.[0]?.extensions?.code).toBe("NOT_FOUND");
+      const old = await prisma.conversation.findUniqueOrThrow({ where: { id: roomA.id }, include: { issue: true, application: true, participants: true } });
+      expect(canReadConversation(old, old.issue, old.application, b!, old.participants.some((p) => p.userId === b!.id))).toBe(false);
+
+      const clientView = await call(messages, client, { id: roomA.id });
+      expect(clientView.errors).toBeUndefined();
+      expect((await call(`mutation($id: ID!) { sendMessage(conversationId: $id, content: "old room") { id } }`, client, { id: roomA.id })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+      expect((clientView.data?.messages as { edges: Array<{ node: { id: string } }> }).edges.map((e) => e.node.id)).toContain(secretId);
+      expect((await call(messages, b, { id: roomB.id })).data?.messages).toEqual({ edges: [] });
+      const legacy = await prisma.conversation.create({ data: { issueId: issue.id, kind: "ISSUE_WORK", participants: { create: [{ userId: client!.id, role: "CLIENT" }] } } });
+      await prisma.message.create({ data: { conversationId: legacy.id, issueId: issue.id, senderId: client!.id, content: "backfilled history" } });
+      const fresh = await ensure(b!.id);
+      expect(fresh.id).not.toBe(legacy.id);
+      expect((await call(messages, b, { id: legacy.id })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+      const empty = await prisma.conversation.create({ data: { issueId: issue.id, kind: "ISSUE_WORK", participants: { create: [{ userId: client!.id, role: "CLIENT" }] } } });
+      expect((await ensure(b!.id)).id).toBe(empty.id);
+      await prisma.issue.update({ where: { id: issue.id }, data: { status: "AWAITING_FUNDING", developerId: null } });
+      expect((await call(messages, client, { id: roomA.id })).errors).toBeUndefined();
+      for (const outsider of [a, b]) expect((await call(messages, outsider, { id: roomA.id })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+    } finally { vi.unstubAllEnvs(); await prisma.issue.delete({ where: { id: issue.id } }); }
+  }, 60_000);
+
+  it("gives room members the bounty context through the conversation even when the bounty is hidden (US-172)", async () => {
+    const [client, a, b] = users;
+    const call = (query: string, user = client, variables: Record<string, unknown> = {}) => execute(query, { user, db: prisma }, variables);
+    const hidden = await prisma.issue.create({ data: { clientId: client!.id, tokenId, title: "Hidden bounty", description: "Hidden while applicants talk", category: "BUG_FIX", bountyAmount: "100", requiredSkills: [], hiddenAt: new Date(), deliveryDeadline: new Date("2027-01-01T00:00:00Z") } });
+    try {
+      const application = await prisma.application.create({ data: { issueId: hidden.id, developerId: a!.id } });
+      const room = (await call(`mutation($id: ID!) { openApplicationChat(applicationId: $id) }`, client, { id: application.id })).data?.openApplicationChat as string;
+      const context = `query($id: ID!, $issue: ID!) { issue(id: $issue) { id } conversation(id: $id) { kind issue { clientId status deliveryDeadline } } }`;
+      const seen = await call(context, a, { id: room, issue: hidden.id });
+      expect(seen.errors).toBeUndefined();
+      expect(seen.data?.issue).toBeNull();
+      expect(seen.data?.conversation).toEqual({ kind: "APPLICATION", issue: { clientId: client!.id, status: "OPEN", deliveryDeadline: "2027-01-01T00:00:00.000Z" } });
+      expect((await call(`query($id: ID!) { conversation(id: $id) { kind } }`, b, { id: room })).errors?.[0]?.extensions?.code).toBe("FORBIDDEN");
+    } finally { await prisma.issue.delete({ where: { id: hidden.id } }); }
   }, 60_000);
 });

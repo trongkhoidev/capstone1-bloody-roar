@@ -12,12 +12,17 @@
     "./chain-guard": "./src/chain-guard.ts",
     "./source-privacy": "./src/source-privacy.ts",
     "./test-runner": "./src/test-runner.ts",
+    "./patch-scan": "./src/patch-scan.ts",
+    "./lint-patch": "./src/lint-patch.ts",
     "./test-verdict": "./src/test-verdict.ts",
     "./ai/model-router": "./src/ai/model-router.ts",
     "./dispute/analyze": "./src/dispute/analyze.ts",
     "./dispute/evidence": "./src/dispute/evidence.ts",
     "./ai/hash": "./src/ai/hash.ts",
     "./ai/scanner": "./src/ai/scanner.ts",
+    "./dispute/evidence": "./src/dispute/evidence.ts",
+    "./dispute/analyze": "./src/dispute/analyze.ts",
+    "./ai/review": "./src/ai/review.ts",
     "./testgen": "./src/testgen/index.ts",
     "./testgen/gaps": "./src/testgen/gaps.ts",
     "./testgen/literal": "./src/testgen/literal.ts",
@@ -26,7 +31,8 @@
     "./source-request": "./src/source-request.ts",
     "./source-archive": "./src/source-archive.ts",
     "./source-upload": "./src/source-upload.ts",
-    "./source-security": "./src/source-security.ts"
+    "./source-security": "./src/source-security.ts",
+    "./chat-prompts": "./src/chat-prompts.ts"
   },
   "devDependencies": {
     "typescript": "^5.5.2"

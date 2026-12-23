@@ -22,14 +22,17 @@ export function startAiMock() {
       } else if (system.includes("same problem as newIssue")) {
         result = { matches: [] };
       } else if (system.includes("suggestedClientBps")) {
-        let evidence: { task?: { id?: string } };
-        try { evidence = JSON.parse(user); } catch { return new Response("Invalid evidence", { status: 400 }); }
-        if (!evidence.task?.id) return new Response("Missing task id", { status: 400 });
+        const { sources, criteria } = JSON.parse(user.split("\n\nReviewer A\n")[0]!) as { sources: Array<{ id: string; type: string; text: string }>; criteria: Array<{ id: string }> };
+        const task = sources.find((source) => source.type === "TASK");
+        if (!task) return new Response("Missing task source", { status: 400 });
         result = {
           summary: "The available task evidence was reviewed for this dispute.",
           suggestedClientBps: 5000, confidenceScore: 0.5,
-          findings: [{ evidenceType: "TASK", evidenceId: evidence.task.id, side: "NEUTRAL", finding: "The task description states the requested work." }],
-          missingEvidence: [], reasoning: "The available evidence supports an advisory assessment and requires a human decision.",
+          findings: [{ evidenceType: "TASK", evidenceId: task.id, side: "NEUTRAL", kind: "FACT", quote: task.text.slice(0, 40), finding: "The task description states the requested work." }],
+          criteria: criteria.map(({ id }) => ({ id, verdict: "unclear", evidenceIds: [task.id], note: "Requires manual verification." })),
+          integrityConcerns: [], missingEvidence: [],
+          reasoning: "The available evidence supports an advisory assessment and requires a human decision.",
+          ...(system.includes("questionsForAdmin") && { agreement: [], disagreements: [], questionsForAdmin: [] }),
         };
       } else {
         return new Response("Unknown AI request", { status: 400 });
@@ -42,3 +45,9 @@ export function startAiMock() {
 }
 
 if (import.meta.main) startAiMock();
+
+if (process.env.E2E_MOCK_DISPUTE_AI === "true") {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+    originalFetch(String(input) === "https://api.deepseek.com/chat/completions" ? "http://127.0.0.1:4019/chat/completions" : input, init), originalFetch);
+}

@@ -1,5 +1,5 @@
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IssueDetailView } from "../components/marketplace/issue-detail-view";
@@ -7,6 +7,7 @@ import { IssueDetailView } from "../components/marketplace/issue-detail-view";
 const { request, session } = vi.hoisted(() => ({ request: vi.fn(), session: { user: { id: "dev", role: "DEVELOPER", walletAddress: "0x1111111111111111111111111111111111111111" } } }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
+vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light", t: (key: string) => key }) }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), disconnect: vi.fn() }) }));
 vi.mock("../components/issues/source-panel", () => ({ SourcePanel: () => null }));
 vi.mock("../components/issues/test-run-panel", () => ({ TestRunPanel: () => null }));
@@ -24,7 +25,7 @@ function mockIssue(similarFixIssueId: string | null, extra: Record<string, unkno
       attachments: [], viewerCapabilities: { canApply: true, similarFixIssueId }, escrow: null, ...extra,
     } };
     if (query.includes("mutation Apply")) return { applyToIssue: { id: "app", status: "PENDING" } };
-    if (query.includes("TaskTestCases")) return { testCases: [] };
+    if (query.includes("TaskTestCases")) return { testCases: [{ id: "case", title: "Login works", description: "Verify login", given: "a user", when: "logging in", bddThen: "succeeds", isEdgeCase: false, priority: "NORMAL", isApproved: true, testCode: "test()", testFilePath: "__bloodyroar__/login.test.ts", baseStatus: "failed", expectBaseFail: true }] };
     if (query.includes("UnreadMessages")) return { unreadMessageCount: 0 };
     return {};
   });
@@ -51,7 +52,7 @@ describe("similar fix label (US-107)", () => {
     mockIssue("old-issue");
     await show();
     fireEvent.click(screen.getByRole("checkbox", { name: /Reuse my fix of issue BR-old-issu for 50 USDC/ }));
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Apply to this bounty/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Apply to this task/ })); });
     const call = request.mock.calls.find(([query]) => String(query).includes("mutation Apply"));
     expect(call?.[1]).toEqual({ input: { issueId: "issue", reuseOfIssueId: "old-issue" } });
   });
@@ -73,12 +74,10 @@ describe("similar fix label (US-107)", () => {
       } };
     });
     await show();
-    fireEvent.click(screen.getByRole("button", { name: /Apply to this bounty/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Apply to this task/ }));
     expect(await screen.findByText("Saved cover note")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Withdraw application" }));
-    expect(request.mock.calls.some(([query]) => String(query).includes("mutation WithdrawApp"))).toBe(false);
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Withdraw application" }));
-    expect(await screen.findByRole("button", { name: /Apply to this bounty/ })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: /Apply to this task/ })).toBeEnabled();
     expect(request.mock.calls.some(([query]) => String(query).includes("query MyApplications"))).toBe(false);
   });
 
@@ -137,12 +136,10 @@ it("updates the escrow total when selecting a reuse application and cancelling i
   await show();
   expect(screen.getByRole("img", { name: /client pays 110$/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Select developer" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Continue to wallet" }));
   await screen.findByRole("button", { name: "Cancel reservation" });
   await waitFor(() => expect(request.mock.calls.some(([query]) => String(query).includes("query Reservation"))).toBe(true));
   expect(screen.getByRole("img", { name: /client pays 55$/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Cancel reservation" }));
-  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel reservation" }));
   await screen.findByRole("button", { name: "Select developer" });
   expect(screen.getByRole("img", { name: /client pays 110$/ })).toBeInTheDocument();
   expect(request.mock.calls.some(([query]) => String(query).includes("query IssueApplications"))).toBe(false);

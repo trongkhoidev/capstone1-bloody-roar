@@ -5,13 +5,9 @@ import { testGenerationLimits, runTestGeneration } from "../src/jobs/testgen";
 import { coverageFixture, fixtureCompletion, plannerAI, testgenFixture } from "./testgen-fixture";
 import { bandDescription, bandFile, bandSeed, bandSources, capacityPlan } from "./testgen-plan-fixtures";
 
-test("coverage budget returns to normal at midnight in Vietnam", () => {
-  const today = new Date("2026-12-18T23:59:59+07:00");
-  const tomorrow = new Date("2026-12-19T00:00:00+07:00");
-  expect(testGenerationLimits(today, true)).toEqual({ input: 160_000, output: 48_000, repair: 48_000, total: 96_000 });
-  expect(testGenerationLimits(tomorrow, true)).toEqual({ input: 60_000, output: 20_000, repair: 20_000, total: 40_000 });
-  expect(testGenerationLimits(today, false)).toEqual({ input: 160_000, output: 18_000, repair: 12_000, total: 60_000 });
-  expect(testGenerationLimits(tomorrow, false)).toEqual({ input: 60_000, output: 6000, repair: 4000, total: 20_000 });
+test("coverage plans get a larger token budget than single generations", () => {
+  expect(testGenerationLimits(true)).toEqual({ input: 60_000, output: 20_000, repair: 20_000, total: 40_000 });
+  expect(testGenerationLimits(false)).toEqual({ input: 60_000, output: 6000, repair: 4000, total: 20_000 });
 });
 
 for (const failure of ["length", "timeout"]) {
@@ -23,7 +19,7 @@ for (const failure of ["length", "timeout"]) {
     Object.assign(process.env, env);
     try {
       const run = await fixture.queue();
-      const limits = testGenerationLimits(fixture.ctx.now(), true);
+      const limits = testGenerationLimits(true);
       await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async (_, init) => {
         const body = JSON.parse(String(init?.body));
         requests.push({ model: body.model, max_tokens: body.max_tokens, timeout: input.timeoutMs });

@@ -15,7 +15,7 @@ type Evidence = {
 };
 const query = `query AdminEvidence($issueId: ID!) { evidenceFiles(issueId: $issueId) { id side statement manifestHash files { name downloadUrl sha256 size } } }`;
 const percent = (bps: number) => (bps / 100).toFixed(2) + "%";
-const date = (value: string | Date, locale?: string) => new Date(value).toLocaleString(locale);
+const date = (value: string | Date) => new Date(value).toLocaleString();
 const box = "rounded-lg border border-[var(--line)] bg-[var(--surface)] p-4 space-y-2";
 const link = "text-[var(--link)] underline underline-offset-2";
 const split = (bps: number | null) =>
@@ -38,7 +38,7 @@ export function DisputeReport({
   status?: string | null | undefined;
   issueId: string;
 }) {
-  const { t, locale } = useUiPreferences();
+  const { t, rich } = useUiPreferences();
   const [selected, setSelected] = useState<{ id: string; quote: string }>();
   const [evidence, setEvidence] = useState<Evidence[]>();
   const [error, setError] = useState("");
@@ -93,13 +93,13 @@ export function DisputeReport({
             const party = evidence.find((row) => row.side === side);
             return (
               <section key={side} className={box}>
-                <h3 className="font-semibold">{t(side)}</h3>
+                <h3 className="font-semibold">{side}</h3>
                 <p className="whitespace-pre-wrap">{party?.statement ?? t("No verified statement available")}</p>
                 {party?.files.map((f, i) => (
                   <div key={i}>
                     <button className={link} disabled={loading} onClick={() => void load(party.id + "-" + i)}>
                       {f.name}
-                    </button>{" "}· {Math.ceil(f.size / 1024)} KB{" "}
+                    </button>{" "}{rich("· {size} KB", { size: Math.ceil(f.size / 1024) })}{" "}
                     <span title={f.sha256} className="mono">
                       {f.sha256.slice(0, 12)}…
                     </span>
@@ -111,7 +111,7 @@ export function DisputeReport({
         </div>
       )}
       {status && (
-        <p role="status">{t("AI review · {value}", { value: status === "UNAVAILABLE" ? t("AI is not configured") : t(status.replaceAll("_", " ")) })}</p>
+        <p role="status">{rich("AI review · {_}", { _: status === "UNAVAILABLE" ? t("AI is not configured") : status.replaceAll("_", " ") })}</p>
       )}
       {raw && !report && (
         <p className="text-[var(--warn)]">
@@ -135,26 +135,26 @@ export function DisputeReport({
               .filter((s) => s.type === "SUBMISSION" && s.url && /^https:\/\/github\.com\//i.test(s.url))
               .map((s) => (
                 <a key={s.id} className={link + " block"} href={s.url} target="_blank" rel="noreferrer">
-                  {t("{label} · Open pull request", { label: s.label })}</a>
+                  {rich("{label} · Open pull request", { label: s.label })}</a>
               ))}
-            <p className="text-[var(--ink-2)]">{t("Reviewed {generatedAt} · {scanned}/{total} messages scanned · {count}/{count2} files analyzed", { generatedAt: date(report.generatedAt, locale), scanned: report.chat.scanned, total: report.chat.total, count: report.files.filter((f) => f.status === "Analyzed").length, count2: report.files.length })}</p>
+            <p className="text-[var(--ink-2)]">{rich("Reviewed {generatedAt} · {scanned}/{total} messages scanned · {count}/{count2} files analyzed", { generatedAt: date(report.generatedAt), scanned: report.chat.scanned, total: report.chat.total, count: report.files.filter((f) => f.status === "Analyzed").length, count2: report.files.length })}</p>
             {report.files.map((file) => (
               <div key={file.id}>
-                {t(file.side)} ·{" "}
+                {file.side} ·{" "}
                 <button className={link} onClick={() => void load(file.id)}>
                   {file.name}
                 </button>{" "}
-                · {t(file.integrity)} · {t(file.status)}
+                · {file.integrity} · {file.status}
               </div>
             ))}
             {report.degraded && (
               <p className="text-[var(--warn)]">
-                {t("{count} of {count2} reviewers available", { count: report.reviews.filter((r) => r.report).length, count2: report.reviews.length })}</p>
+                {rich("{count} of {count2} reviewers available", { count: report.reviews.filter((r) => r.report).length, count2: report.reviews.length })}</p>
             )}
             {report.splitDecision && !report.degraded && <p className="text-[var(--warn)]">{t("Reviewers disagree")}</p>}
             {[...new Set([...report.gaps, ...report.integrityConcerns, ...report.missingEvidence])].map((note) => (
               <p className="text-[var(--warn)]" key={note}>
-                {t(note)}
+                {note}
               </p>
             ))}
           </section>
@@ -163,7 +163,7 @@ export function DisputeReport({
             {report.findings.map((f, i) => (
               <div key={i} className="border-t border-[var(--line)] py-2">
                 <p className="text-xs font-medium text-[var(--ink-2)]">
-                  {f.kind} · {t(f.side)}
+                  {f.kind} · {f.side}
                 </p>
                 <p>{f.finding}</p>
                 <blockquote className="pl-3 border-l-2 border-[var(--line-2)]">“{f.quote}”</blockquote>
@@ -185,7 +185,7 @@ export function DisputeReport({
                         : "text-[var(--warn)]"
                   }
                 >
-                  {t(c.verdict.replaceAll("_", " ").toUpperCase())}
+                  {c.verdict.replaceAll("_", " ").toUpperCase()}
                 </strong>{" "}
                 · {c.text}
                 <p>{c.note}</p>
@@ -195,14 +195,14 @@ export function DisputeReport({
           </section>
           <details className={box}>
             <summary className="cursor-pointer font-semibold">{t("Conversation and timeline")}</summary>
-            {report.deliveryDeadline && <p>{t("Delivery deadline · {deliveryDeadline}", { deliveryDeadline: date(report.deliveryDeadline, locale) })}</p>}
+            {report.deliveryDeadline && <p>{rich("Delivery deadline · {deliveryDeadline}", { deliveryDeadline: date(report.deliveryDeadline) })}</p>}
             {report.rulingHistory && (
-              <p>{t("Challenged {challengedAt} by {challenger} · {rationale}", { challengedAt: date(report.rulingHistory.challengedAt, locale), challenger: report.rulingHistory.challenger, rationale: report.rulingHistory.rationale })}
+              <p>{rich("Challenged {challengedAt} by {challenger} · {rationale}", { challengedAt: date(report.rulingHistory.challengedAt), challenger: report.rulingHistory.challenger, rationale: report.rulingHistory.rationale })}
               </p>
             )}
             {report.chat.events.map((event, i) => (
               <div key={i}>
-                <strong>{t(event.type.replaceAll("_", " "))}</strong> {event.note}
+                <strong>{event.type.replaceAll("_", " ")}</strong> {event.note}
                 <div className="flex flex-wrap gap-3">{event.messageIds.map((id) => cite(id))}</div>
               </div>
             ))}
@@ -211,7 +211,7 @@ export function DisputeReport({
               .sort((a, b) => a.at!.localeCompare(b.at!))
               .map((s) => (
                 <div key={s.id}>
-                  {date(s.at!, locale)} · {s.side && t(s.side)} {cite(s.id)}
+                  {date(s.at!)} · {s.side} {cite(s.id)}
                 </div>
               ))}
           </details>
@@ -238,7 +238,7 @@ export function DisputeReport({
                     {r.label} · {r.provider} · {r.model}
                     {"effort" in r && r.effort ? " · " + r.effort : ""}
                   </strong>
-                  <p>{r.report ? t(split(r.report.suggestedClientBps)) : t("Unavailable")}</p>
+                  <p>{r.report ? split(r.report.suggestedClientBps) : t("Unavailable")}</p>
                   <p>{r.report?.reasoning}</p>
                 </div>
               ))}
@@ -246,9 +246,9 @@ export function DisputeReport({
                 <p key={i}>{a}</p>
               ))}
             </details>
-            <p className="font-semibold">{t("Advisory only · {suggestedClientBps}", { suggestedClientBps: t(split(report.suggestedClientBps)) })}</p>
+            <p className="font-semibold">{rich("Advisory only · {suggestedClientBps}", { suggestedClientBps: split(report.suggestedClientBps) })}</p>
             <p className="text-xs text-[var(--ink-2)]">
-              {t("{model} · Model confidence {percent}% (uncalibrated)", { model: report.final.model + (report.final.thinking ? " · Thinking " + report.final.thinking : ""), percent: Math.round(report.confidenceScore * 100) })}</p>
+              {rich("{model}{thinking} · Model confidence {confidenceScore}% (uncalibrated)", { model: report.final.model, thinking: report.final.thinking ? " · Thinking " + report.final.thinking : "", confidenceScore: Math.round(report.confidenceScore * 100) })}</p>
           </section>
         </>
       )}
@@ -269,9 +269,9 @@ export function DisputeReport({
           ).map((s) => (
             <div key={s.id} className={s === source ? "bg-[var(--tag-bg)] p-3 my-3" : "p-3"}>
               <p>
-                {s.side && t(s.side)} {s.at && date(s.at, locale)}
+                {s.side} {s.at && date(s.at)}
               </p>
-              {s.patchSha256 && <p className="mono break-all text-xs">{t("Patch SHA-256 · {patchSha256}", { patchSha256: s.patchSha256 })}</p>}
+              {s.patchSha256 && <p className="mono break-all text-xs">{rich("Patch SHA-256 · {patchSha256}", { patchSha256: s.patchSha256 })}</p>}
               <p className="whitespace-pre-wrap break-all">
                 {s === source && selected?.quote && s.text.includes(selected.quote) ? (
                   <>

@@ -130,7 +130,22 @@ export async function collectDisputeEvidence(
             OR: [{ status: { not: "SUPERSEDED" } }, { onChainEventId: { not: null } }],
           },
           orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
-          include: { testRuns: { where: { kind: "SUBMISSION" }, orderBy: { createdAt: "desc" }, take: 1 } },
+          include: {
+            testRuns: {
+              select: {
+                id: true,
+                status: true,
+                patchSha256: true,
+                bundleSha256: true,
+                results: true,
+                log: true,
+                createdAt: true,
+              },
+              where: { kind: "SUBMISSION" },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+            },
+          },
         })
       : [],
     dispute.challengedAt && dispute.initialDecisionHash
@@ -331,6 +346,7 @@ export async function collectDisputeEvidence(
   }
   const rulingHistory = dispute.challengedAt
     ? {
+        decisionHash: dispute.initialDecisionHash,
         proposedClientBps: dispute.proposedClientBps,
         proposedAt: dispute.proposedAt,
         rationale: mask(draft?.rationale ?? ""),

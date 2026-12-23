@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ACTIVE_CHAIN_ID } from "@bloody-roar/shared";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { prisma } from "@bloody-roar/database";
+import { usesStrictHelper } from "@bloody-roar/shared/testgen";
 import { execute, loadSchema } from "./graphql-execute";
 
 const contractToken = vi.hoisted(() => ({ address: "" }));
@@ -119,8 +120,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("selectDeveloper under concurren
   }, 60_000);
 });
 
+const STRICT_CODE = 'import { brExpect } from "/br-reporters/br_expect.mjs";\nbrExpect(fee(100), 2.5)';
+
 describe.skipIf(!process.env.TEST_DATABASE_URL)("selection rejects an approved AI case whose baseline no longer reproduces", () => {
   it("fails before consulting the escrow token when approval has stale failure evidence", async () => {
+    expect(usesStrictHelper(STRICT_CODE, "__bloodyroar__/stale.test.ts")).toBe(true);
     assertTestDatabase(process.env.TEST_DATABASE_URL);
     await loadSchema();
     const client = await prisma.user.create({ data: { walletAddress: randomHex(20), role: "CLIENT" } });
@@ -129,7 +133,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("selection rejects an approved A
     const issue = await prisma.issue.create({ data: { title: "Stale approval", description: "The baseline rerun failed to reproduce", category: "BUG_FIX", clientId: client.id, tokenId: token.id, bountyAmount: "100", requiredSkills: [] } });
     try {
       const app = await prisma.application.create({ data: { issueId: issue.id, developerId: dev.id, status: "PENDING" } });
-      await prisma.testCase.create({ data: { issueId: issue.id, title: "Stale case", description: "An approved AI case", given: "fixture", when: "rerun", then: "assertion", source: "AI", testCode: "test()", testFilePath: "__bloodyroar__/stale.test.ts", isApproved: true, expectBaseFail: true, baseStatus: "passed" } });
+      await prisma.testCase.create({ data: { issueId: issue.id, title: "Stale case", description: "An approved AI case", given: "fixture", when: "rerun", then: "assertion", source: "AI", testCode: STRICT_CODE, testFilePath: "__bloodyroar__/stale.test.ts", isApproved: true, expectBaseFail: true, baseStatus: "passed" } });
       const result = await execute(SELECT, { user: client, db: prisma }, { issueId: issue.id, applicationId: app.id, deliveryDeadline: new Date(Date.now() + 30 * 86400000).toISOString() });
       expect(result.errors?.[0]?.extensions?.code).toBe("STALE_TEST_EVIDENCE");
       expect(await prisma.fundingReservation.count({ where: { issueId: issue.id } })).toBe(0);

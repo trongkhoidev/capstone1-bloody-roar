@@ -1,6 +1,11 @@
 import { usePathname, useSearchParams } from "next/navigation";
-import { Activity, ClipboardList, Compass, Flag, LayoutDashboard, PlusCircle, User, Wallet } from "lucide-react";
+import { Activity, ClipboardList, Compass, FileWarning, Flag, Gauge, LayoutDashboard, ListChecks, PlusCircle, User, Users, Wallet } from "lucide-react";
 import { useAuthStore } from "@/lib/store/use-auth-store";
+
+export const ADMIN_LINKS = [
+  ["overview", "Admin overview", Gauge], ["disputes", "Disputes", Flag], ["users", "Users", Users],
+  ["bounties", "Bounty moderation", ListChecks], ["reports", "File reports", FileWarning], ["ops", "Operations", Activity],
+] as const;
 
 export function useNavItems() {
   const pathname = usePathname();
@@ -11,10 +16,9 @@ export function useNavItems() {
     heading: isAdmin ? "Admin console" : "Your workspace",
     bounties: { id: "bounties", href: "/marketplace", label: "Bounties", icon: Compass, on: pathname === "/" || pathname === "/marketplace" },
     workspace: [
-      ...(isAdmin ? [
-        { id: "admin-disputes", href: "/admin?tab=disputes", label: "Disputes", icon: Flag, on: onAdmin && tab !== "ops" },
-        { id: "admin-ops", href: "/admin?tab=ops", label: "Operations", icon: Activity, on: onAdmin && tab === "ops" },
-      ] : [
+      ...(isAdmin ? ADMIN_LINKS.map(([key, label, icon]) => ({
+        id: `admin-${key}`, href: key === "overview" ? "/admin" : `/admin?tab=${key}`, label, icon, on: onAdmin && (tab ?? "overview") === key,
+      })) : [
         { id: "overview", href: "/dashboard", label: "My work", icon: LayoutDashboard, on: pathname === "/dashboard" && !tab },
         { id: "my-bounties", href: "/dashboard?tab=bounties", label: "My bounties", icon: ClipboardList, on: pathname === "/dashboard" && tab === "bounties" },
         { id: "post-bounty", href: "/issues/create", label: "Post a bounty", icon: PlusCircle, on: pathname === "/issues/create" },

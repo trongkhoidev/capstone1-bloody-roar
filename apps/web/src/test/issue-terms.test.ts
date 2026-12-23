@@ -176,6 +176,22 @@ function updatedData(db: ReturnType<typeof fakeDb>) {
 }
 
 describe("updateIssue termsVersion (BE-16)", () => {
+  it("clears the repository, duration and deadline when they are sent as null", async () => {
+    const db = fakeDb(issueRow({ githubRepo: "https://github.com/org/repo" }));
+
+    const result = await execute(
+      UPDATE_ISSUE,
+      { user: client, db },
+      { input: { id: "issue-1", title: null, githubRepo: null, timeEstimate: null, expiresAt: null } },
+    );
+
+    expect(result.errors).toBeUndefined();
+    expect(updatedData(db)).toEqual(
+      expect.objectContaining({ githubRepo: null, timeEstimate: null, expiresAt: null, termsVersion: { increment: 1 } }),
+    );
+    expect(updatedData(db)).not.toHaveProperty("title");
+  });
+
   it("bumps termsVersion when the bounty changes", async () => {
     const db = fakeDb();
 

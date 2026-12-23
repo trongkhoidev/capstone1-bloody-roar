@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { z } from "zod";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { PATCH_FLAG_LABELS } from "@bloody-roar/shared/patch-scan";
@@ -7,7 +8,7 @@ import { ReviewOutput } from "@bloody-roar/shared/ai/review";
 import type { LintFinding } from "@bloody-roar/shared/lint-patch";
 import { PatchEvidence } from "./patch-evidence";
 
-type Review = { patchUrl: string | null; patchSha256: string; status: string; lint: string | null; flags: string | null; ai: string | null; aiModel: string | null };
+type Review = { patchUrl: string | null; patchSha256: string; status: string; lint: string | null; flags: string | null; ai: string | null; aiModel: string | null; criteria: string | null };
 const ACTIVE = ["QUEUED", "RUNNING"];
 const POLL_MS = 5000;
 const MISSING_REPORT_RETRIES = 6;
@@ -29,20 +30,49 @@ function lintSummary(findings: LintFinding[]) {
   return parts.join(", ");
 }
 
-const VERDICTS = { met: ["Met", "b-open"], not_met: ["Not met", "b-bad"], unclear: ["Unclear", "b-attn"] } as const;
+const VERDICTS = { not_met: ["Not met", "b-bad"], unclear: ["Unclear", "b-attn"], met: ["Met", "b-open"] } as const;
+const VERDICT_ORDER = ["not_met", "unclear", "met"];
+const RISKS = { high: ["High", "b-bad"], medium: ["Medium", "b-attn"], low: ["Low", ""] } as const;
+const ReviewCriteria = z.array(z.object({ id: z.string(), label: z.string(), text: z.string() }));
 
-function AiSection({ ai, aiModel, patchUrl }: { ai: string | null; aiModel: string | null; patchUrl: string | null }) {
+function verdictHeadline(verdicts: Array<keyof typeof VERDICTS>) {
+  const total = verdicts.length, notMet = verdicts.filter((v) => v === "not_met").length, unclear = verdicts.filter((v) => v === "unclear").length;
+  if (notMet) return { text: `${notMet} of ${total} acceptance criteria not met${unclear ? `, ${unclear} unclear` : ""}`, tone: "text-[var(--bad)]" };
+  if (unclear) return { text: `${unclear} of ${total} acceptance criteria unclear`, tone: "text-[var(--attn)]" };
+  return { text: total === 1 ? "The acceptance criterion is met" : `All ${total} acceptance criteria met`, tone: "text-[var(--ok)]" };
+}
+
+function AiSection({ ai, aiModel, criteria, patchUrl }: { ai: string | null; aiModel: string | null; criteria: string | null; patchUrl: string | null }) {
   const result = ReviewOutput.safeParse(readReviewJson(ai)).data;
+  const criteriaById = new Map((ReviewCriteria.safeParse(readReviewJson(criteria)).data ?? []).map((item) => [item.id, item]));
+  const rows = [...(result?.criteria ?? [])].sort((a, b) => VERDICT_ORDER.indexOf(a.verdict) - VERDICT_ORDER.indexOf(b.verdict));
+  const headline = verdictHeadline(rows.map((row) => row.verdict));
   return <div>
-    <h4 className="text-xs font-medium text-[var(--ink-2)]">AI review</h4>
-    {!result ? <p className="text-xs text-[var(--ink-3)]">AI review unavailable</p> : <div className="flex flex-col gap-2 text-xs">
-      <ul className="flex flex-col gap-1">{result.criteria.map((criterion) => <li key={criterion.id}>
-        <span className="mono">{criterion.id}</span> <span className={`badge ${VERDICTS[criterion.verdict][1]}`}>{VERDICTS[criterion.verdict][0]}</span>
-        {criterion.evidence.length > 0 && <ul className="mt-1 pl-4">{criterion.evidence.map((item, index) => <PatchEvidence key={JSON.stringify([item.file, item.line, index])} item={item} patchUrl={patchUrl} />)}</ul>}
-      </li>)}</ul>
-      {result.risks.length > 0 && <ul className="list-disc pl-4">{result.risks.map((risk, index) => <li key={index}><span className="mono text-[var(--ink-3)]">{risk.severity}</span> <span>{risk.note}</span></li>)}</ul>}
-      <p>{result.summary}</p>
-      {aiModel && <p className="text-[var(--ink-3)]">Model {aiModel}</p>}
+    <div className="flex items-center justify-between gap-2">
+      <h4 className="text-xs font-medium text-[var(--ink-2)]">AI review</h4>
+      {result && aiModel && <span className="mono text-xs text-[var(--ink-3)]">{aiModel}</span>}
+    </div>
+    {!result ? <p className="text-xs text-[var(--ink-3)]">AI review unavailable</p> : <div className="mt-1 flex flex-col gap-2 text-xs">
+      {rows.length > 0 && <p className={`font-medium ${headline.tone}`}>{headline.text}</p>}
+      <p className="text-[var(--ink-2)]">{result.summary}</p>
+      <ul className="flex flex-col gap-2">{rows.map((criterion) => {
+        const name = criteriaById.get(criterion.id);
+        return <li key={criterion.id} data-verdict={criterion.verdict} className="flex flex-col gap-1">
+          <div className="flex items-start gap-2">
+            <span className={`badge shrink-0 ${VERDICTS[criterion.verdict][1]}`}>{VERDICTS[criterion.verdict][0]}</span>
+            <span className={`flex-1 ${name ? "" : "mono"}`}>{name?.text ?? criterion.id}</span>
+            {name && <span className="shrink-0 text-[var(--ink-3)]">{name.label}</span>}
+          </div>
+          {criterion.evidence.length > 0 && <ul className="pl-4">{criterion.evidence.map((item, index) => <PatchEvidence key={JSON.stringify([item.file, item.line, index])} item={item} patchUrl={patchUrl} />)}</ul>}
+        </li>;
+      })}</ul>
+      {result.risks.length > 0 && <div>
+        <h5 className="font-medium text-[var(--ink-2)]">Risks</h5>
+        <ul className="mt-1 flex flex-col gap-1">{result.risks.map((risk, index) => <li key={index} className="flex items-start gap-2">
+          <span className={`badge shrink-0 ${RISKS[risk.severity][1]}`}>{RISKS[risk.severity][0]}</span>
+          <span>{risk.note}</span>
+        </li>)}</ul>
+      </div>}
     </div>}
   </div>;
 }
@@ -58,7 +88,7 @@ function SubmissionReport({ submissionId, followDraft }: { submissionId: string;
     let active = true, timer: ReturnType<typeof setTimeout> | undefined;
     let retries = 0;
     const tick = async () => {
-      const data = await graphqlRequest<{ submissionReview: Review | null }>(`query SubmissionReview($id: ID!) { submissionReview(submissionId: $id) { patchUrl patchSha256 status lint flags ai aiModel } }`, { id: submissionId }).catch(() => null);
+      const data = await graphqlRequest<{ submissionReview: Review | null }>(`query SubmissionReview($id: ID!) { submissionReview(submissionId: $id) { patchUrl patchSha256 status lint flags ai aiModel criteria } }`, { id: submissionId }).catch(() => null);
       if (!active) return;
       const next = data?.submissionReview ?? null;
       setReview(next);
@@ -78,7 +108,10 @@ function SubmissionReport({ submissionId, followDraft }: { submissionId: string;
   return <section className="my-3 rounded-lg border border-[var(--line)] p-3 text-sm" aria-label="Acceptance report">
     <div className="flex flex-wrap items-center gap-2">
       <h3 className="font-medium">Acceptance report</h3>
-      {ACTIVE.includes(review.status) && <span className="badge b-prog">Report is being prepared</span>}
+      {ACTIVE.includes(review.status) && <span role="status" className="inline-flex items-center gap-2 text-[var(--ink-2)]">
+        <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" />
+        Report is being prepared{followDraft && ". You can submit while you wait."}
+      </span>}
       {review.status === "FAILED" && <span className="badge b-bad">The report could not be made</span>}
     </div>
     {review.patchUrl && <a className="text-xs text-[var(--link)] underline" href={review.patchUrl}>Download submitted patch</a>}
@@ -95,7 +128,7 @@ function SubmissionReport({ submissionId, followDraft }: { submissionId: string;
         <h4 className="text-xs font-medium text-[var(--ink-2)]">Flags</h4>
         <ul className="list-disc pl-4 text-xs">{flags.map((flag) => <li key={flag}>{PATCH_FLAG_LABELS[flag as keyof typeof PATCH_FLAG_LABELS] ?? flag}</li>)}</ul>
       </div>}
-      <AiSection key={JSON.stringify([review.patchSha256, review.patchUrl])} ai={review.ai} aiModel={review.aiModel} patchUrl={review.patchUrl} />
+      <AiSection key={JSON.stringify([review.patchSha256, review.patchUrl])} ai={review.ai} aiModel={review.aiModel} criteria={review.criteria} patchUrl={review.patchUrl} />
       <p className="text-xs text-[var(--ink-3)]">Advisory only. This report never blocks a release.</p>
     </div>}
   </section>;

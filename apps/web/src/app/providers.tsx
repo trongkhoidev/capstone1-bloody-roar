@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { AuthStoreContext, createAuthStore, useAuthStore, type AuthUser } from "@/lib/store/use-auth-store";
 import { Toaster } from "@/components/ui/toaster";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { getWalletKind } from "@/lib/web3/wallet-kind";
 import { UiPreferencesProvider } from "@/lib/ui-preferences";
 
@@ -54,7 +55,7 @@ export function Providers({ children, initialUser }: { children: ReactNode; init
   return (
     <AuthStoreContext.Provider value={authStore}>
       <UiPreferencesProvider>
-        <QueryClientProvider client={queryClient}>{children}<Toaster /></QueryClientProvider>
+        <QueryClientProvider client={queryClient}>{children}<Toaster /><ConfirmDialog /></QueryClientProvider>
       </UiPreferencesProvider>
     </AuthStoreContext.Provider>
   );

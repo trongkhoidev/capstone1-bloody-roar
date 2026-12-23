@@ -405,8 +405,8 @@ model Issue {
 
   @@index([status])
   @@index([category])
-  @@index([clientId])
-  @@index([developerId])
+  @@index([clientId, createdAt])
+  @@index([developerId, completedAt])
   @@index([tokenId])
   @@map("issues")
 }
@@ -452,7 +452,7 @@ model Application {
 
   @@unique([issueId, developerId]) // One application per dev per issue
   @@index([issueId])
-  @@index([developerId])
+  @@index([developerId, createdAt])
   @@map("applications")
 }
 
@@ -687,7 +687,7 @@ model Review {
   comment     String?
   createdAt   DateTime @default(now())
 
-  @@index([developerId])
+  @@index([developerId, createdAt])
   @@map("reviews")
 }
 
@@ -1342,6 +1342,7 @@ model ConversationParticipant {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   role ParticipantRole
   lastReadAt DateTime?
+  clearedAt DateTime?
   joinedAt DateTime @default(now())
   @@id([conversationId, userId])
   @@index([userId])

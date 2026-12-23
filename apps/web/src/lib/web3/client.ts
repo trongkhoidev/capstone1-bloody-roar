@@ -68,26 +68,12 @@ function getInjectedEthereum(walletId?: string): InjectedEthereum | undefined {
   return injected;
 }
 
-export const WALLET_OPTIONS: WalletOption[] = [
-  {
-    id: "metamask",
-    name: "MetaMask",
-    icon: "🦊",
-    type: "injected",
-  },
-  {
-    id: "coinbase",
-    name: "Coinbase Wallet Extension",
-    icon: "🔵",
-    type: "coinbase",
-  },
-  {
-    id: "injected",
-    name: "Browser Wallet (Rabby/Brave)",
-    icon: "🌐",
-    type: "injected",
-  },
-];
+export const METAMASK: WalletOption = {
+  id: "metamask",
+  name: "MetaMask",
+  icon: "🦊",
+  type: "injected",
+};
 
 /**
  * Check if an injected Ethereum provider (MetaMask, etc.) is available

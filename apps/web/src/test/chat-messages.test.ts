@@ -31,7 +31,7 @@ function fakeDb({ issue = openIssue, text = "hello" }: { issue?: Record<string, 
   };
   const db = {
     $queryRaw: vi.fn().mockResolvedValue([]),
-    conversation: { findFirst: vi.fn().mockResolvedValue({ id: "conv-1" }), findUnique: vi.fn().mockResolvedValue({ id: "conv-1", issueId: "issue-1", kind: "ISSUE_WORK", issue, application: null, participants: [{ userId: "client-1" }, { userId: "dev-1" }] }) },
+    conversation: { findFirst: vi.fn().mockResolvedValue({ id: "conv-1" }), findUnique: vi.fn().mockResolvedValue({ id: "conv-1", issueId: "issue-1", kind: "ISSUE_WORK", issue, application: null, participants: [{ userId: "client-1", role: "CLIENT" }, { userId: "dev-1", role: "DEVELOPER" }] }) },
     message: {
       findUnique: vi.fn((_args: unknown) => Promise.resolve(message)),
       update: vi.fn((args: { where: { id: string }; data: Record<string, unknown> }) =>
@@ -40,6 +40,7 @@ function fakeDb({ issue = openIssue, text = "hello" }: { issue?: Record<string, 
       count: vi.fn((_args: unknown) => Promise.resolve(3)),
     },
     issue: { findUnique: vi.fn((_args: unknown) => Promise.resolve(issue)) },
+    notification: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
   };
   return { ...db, $transaction: vi.fn(async (fn) => fn(db)) };
 }
@@ -55,7 +56,7 @@ afterEach(() => {
 describe("editMessage (BE-59c)", () => {
   it("rechecks write access after the guard before saving an edit", async () => {
     const db = fakeDb();
-    const room = { id: "conv-1", issueId: "issue-1", kind: "ISSUE_WORK", issue: openIssue, application: null, participants: [{ userId: "client-1" }, { userId: "dev-1" }] };
+    const room = { id: "conv-1", issueId: "issue-1", kind: "ISSUE_WORK", issue: openIssue, application: null, participants: [{ userId: "client-1", role: "CLIENT" }, { userId: "dev-1", role: "DEVELOPER" }] };
     db.conversation.findUnique.mockResolvedValue({ ...room, issue: { ...openIssue, status: "COMPLETED" } }).mockResolvedValueOnce(room);
     await expect(callField("Mutation", "editMessage", { id: "m-1", content: "too late" }, sender, db)).rejects.toThrow("You cannot access this conversation");
     expect(db.message.update).not.toHaveBeenCalled();
@@ -100,12 +101,13 @@ describe("editMessage (BE-59c)", () => {
 });
 
 describe("deleteMessage (BE-59c)", () => {
-  it("soft-deletes the sender's message and clears its text", async () => {
+  it("soft-deletes the sender's message and keeps its text for dispute review", async () => {
     const db = fakeDb();
 
     await expect(callField("Mutation", "deleteMessage", { id: "m-1" }, sender, db)).resolves.toBe(true);
 
-    expect(db.message.update.mock.calls[0]?.[0].data).toMatchObject({ isDeleted: true, content: "" });
+    expect(db.message.update.mock.calls[0]?.[0].data).toMatchObject({ isDeleted: true });
+    expect(db.message.update.mock.calls[0]?.[0].data).not.toHaveProperty("content");
     expect(db.message.update.mock.calls[0]?.[0].data.deletedAt).toBeInstanceOf(Date);
   });
 });

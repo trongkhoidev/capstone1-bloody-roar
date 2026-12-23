@@ -18,6 +18,8 @@
     "./ai/model-router": "./src/ai/model-router.ts",
     "./ai/hash": "./src/ai/hash.ts",
     "./ai/scanner": "./src/ai/scanner.ts",
+    "./dispute/evidence": "./src/dispute/evidence.ts",
+    "./dispute/analyze": "./src/dispute/analyze.ts",
     "./ai/review": "./src/ai/review.ts",
     "./testgen": "./src/testgen/index.ts",
     "./testgen/gaps": "./src/testgen/gaps.ts",

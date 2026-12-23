@@ -1,7 +1,8 @@
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatRoom } from "../components/chat/chat-room";
+import { ChatRoom, IssueChatRoom } from "../components/chat/chat-room";
+import { callRooms } from "../components/chat/voice-call";
 
 type Handler = (...args: unknown[]) => void;
 const { request, session, handlers, emit } = vi.hoisted(() => ({
@@ -64,6 +65,28 @@ describe("chat room context and prompts (US-172)", () => {
     cases = [];
     await open();
     expect(await screen.findByRole("link", { name: /0 criteria/ })).toHaveAttribute("href", "/issues/issue?tab=overview&checks=open");
+  });
+
+  it("keeps the call panel mounted while the room socket reconnects (US-200)", async () => {
+    const released = vi.fn();
+    window.addEventListener("voice-call:released", released);
+    try {
+      await open();
+      expect(callRooms.mounted.has("conv")).toBe(true);
+      await act(async () => { handlers.get("disconnect")?.(); });
+      await act(async () => { handlers.get("connect")?.(); });
+      expect(callRooms.mounted.has("conv")).toBe(true);
+      expect(released).not.toHaveBeenCalled();
+    } finally { window.removeEventListener("voice-call:released", released); }
+  });
+
+  it("moves an open task chat to the new work room when the developer changes (US-201)", async () => {
+    let room = "conv";
+    request.mockImplementation(async (query: string) => query.includes("WorkRoom") ? { workConversation: room } : query.includes("TaskMessages") ? page() : query.includes("ChatContext") ? { conversation: { canWrite, issue }, issue: { id: "issue" }, testCases: cases } : {});
+    await act(async () => { render(<IssueChatRoom issueId="issue" />); });
+    room = "conv-2";
+    await act(async () => { handlers.get("conversation:changed")?.(); });
+    expect(request.mock.calls.some(([query, variables]) => String(query).includes("TaskMessages") && (variables as { conversationId?: string }).conversationId === "conv-2")).toBe(true);
   });
 
   it("refreshes status and prompts when the server reports a change", async () => {

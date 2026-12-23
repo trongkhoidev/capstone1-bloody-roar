@@ -1,6 +1,8 @@
 import path from "node:path";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 export interface S3Storage {
@@ -71,4 +73,32 @@ export async function readObject(key: string): Promise<Uint8Array> {
   const local = process.env.NODE_ENV === "production" ? null : localUploadPath(key);
   if (!local) throw new Error("Invalid storage key");
   return readFile(local.destination);
+}
+
+export async function deleteObject(key: string) {
+  const storage = getS3Storage();
+  if (storage) {
+    await storage.client.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: key }));
+    return;
+  }
+  const local = process.env.NODE_ENV === "production" ? null : localUploadPath(key);
+  if (local) await unlink(local.destination).catch(() => undefined);
+}
+
+export async function objectDigest(key: string) {
+  const storage = getS3Storage();
+  let chunks: AsyncIterable<Uint8Array>;
+  if (storage) {
+    const { Body } = await storage.client.send(new GetObjectCommand({ Bucket: storage.bucket, Key: key }));
+    if (!Body) throw new Error("Stored object is empty");
+    chunks = Body as AsyncIterable<Uint8Array>;
+  } else {
+    const local = process.env.NODE_ENV === "production" ? null : localUploadPath(key);
+    if (!local) throw new Error("Invalid storage key");
+    chunks = createReadStream(local.destination);
+  }
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of chunks) { hash.update(chunk); size += chunk.byteLength; }
+  return { size, sha256: hash.digest("hex") };
 }

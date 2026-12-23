@@ -5,7 +5,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { ALLOWED_FILE_TYPES, CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_BYTES } from "@bloody-roar/shared";
+import { ALLOWED_FILE_TYPES, CHAT_FILE_TYPES, CHAT_MAX_FILE_SIZE_BYTES, maxUploadBytes } from "@bloody-roar/shared";
 import { tokenFromRequest, verifyJWT } from "@/lib/auth";
 import { prisma, type AttachmentPurpose, type CredentialStatus } from "@bloody-roar/database";
 import { accessibleConversation } from "@/lib/conversations";
@@ -25,6 +25,7 @@ const PROFILE_AVATAR_MAX_BYTES = 256 * 1024;
 const UPLOAD_PURPOSES = ["ISSUE_IMAGE", "DELIVERY", "EVIDENCE", "AVATAR", "COMMENT_IMAGE", "SOURCE", "CHAT", "CREDENTIAL"] as const;
 type UploadPurpose = (typeof UPLOAD_PURPOSES)[number];
 
+const CREDENTIAL_EXTENSIONS: Record<string, RegExp> = { "application/pdf": /\.pdf$/i, "image/png": /\.png$/i, "image/jpeg": /\.jpe?g$/i };
 const INLINE_CHAT_IMAGES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 const ISSUE_SELECT = { id: true, clientId: true, developerId: true, status: true, hiddenAt: true } as const;
@@ -70,8 +71,9 @@ export async function POST(request: Request) {
   ) {
     return NextResponse.json({ error: "File type is not supported" }, { status: 400 });
   }
-  if (!Number.isInteger(fileSize) || !fileSize || fileSize <= 0 || fileSize > MAX_FILE_SIZE_BYTES) {
-    return NextResponse.json({ error: body?.purpose === "SOURCE" ? "Source upload exceeds 50 MiB. Compress it and remove node_modules, .venv and build output." : "File must be smaller than 50 MB" }, { status: 400 });
+  const sizeLimit = maxUploadBytes(String(body?.purpose), fileName);
+  if (!Number.isInteger(fileSize) || !fileSize || fileSize <= 0 || fileSize > sizeLimit) {
+    return NextResponse.json({ error: body?.purpose === "SOURCE" ? "Source upload exceeds 50 MiB. Compress it and remove node_modules, .venv and build output." : `File must be ${sizeLimit / 1024 / 1024} MB or smaller` }, { status: 400 });
   }
   const purpose = body?.purpose;
   if (typeof purpose !== "string" || !UPLOAD_PURPOSES.includes(purpose as UploadPurpose)) {
@@ -84,7 +86,7 @@ export async function POST(request: Request) {
   if (purpose === "AVATAR" && (!["image/webp", "image/jpeg", "image/png"].includes(fileType) || fileSize > PROFILE_AVATAR_MAX_BYTES)) {
     return NextResponse.json({ error: "Avatars must be a JPG, PNG or WebP image up to 256 KB" }, { status: 400 });
   }
-  if (purpose === "CREDENTIAL" && (!["application/pdf", "image/png", "image/jpeg"].includes(fileType) || fileSize > AVATAR_MAX_BYTES)) {
+  if (purpose === "CREDENTIAL" && (!CREDENTIAL_EXTENSIONS[fileType]?.test(fileName) || fileSize > AVATAR_MAX_BYTES)) {
     return NextResponse.json({ error: "Credential files must be a PDF, PNG or JPG up to 5 MB" }, { status: 400 });
   }
 
@@ -117,7 +119,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "S3 storage is not configured" }, { status: 503 });
   }
 
-  const origin = new URL(request.url).origin;
+  const origin = process.env.NEXT_PUBLIC_APP_URL ?? new URL(request.url).origin;
   const fileUrl = `${origin}/api/uploads?key=${encodeURIComponent(key)}`;
   const attachment = await prisma.$transaction(async (tx) => purpose === "CHAT" && !(await chatQuotaAllows(tx, user.id, fileSize)) ? null : tx.attachment.create({
     data: {
@@ -175,7 +177,7 @@ export async function PUT(request: Request) {
   const contentLength = Number(request.headers.get("content-length") || 0);
   const pending = await prisma.attachment.findFirst({ where: { uploaderId: user.id, fileUrl: { endsWith: `/api/uploads?key=${encodeURIComponent(key)}` }, status: "PENDING" } });
   if (!pending) return NextResponse.json({ error: "Pending upload not found" }, { status: 403 });
-  if ((pending.purpose === "SOURCE" ? !sourceUploadType(pending.fileName) : !ALLOWED_FILE_TYPES.includes(fileType as never)) || contentLength > MAX_FILE_SIZE_BYTES) {
+  if ((pending.purpose === "SOURCE" ? !sourceUploadType(pending.fileName) : !ALLOWED_FILE_TYPES.includes(fileType as never)) || contentLength > maxUploadBytes(pending.purpose ?? "", pending.fileName)) {
     return NextResponse.json({ error: "File type or size is not supported" }, { status: 400 });
   }
   const reader = request.body?.getReader();
@@ -186,15 +188,15 @@ export async function PUT(request: Request) {
     const next = await reader.read();
     if (next.done) break;
     received += next.value.byteLength;
-    if (received > Math.min(MAX_FILE_SIZE_BYTES, pending.fileSize)) {
+    if (received > pending.fileSize) {
       await reader.cancel();
       return NextResponse.json({ error: "Upload exceeds the declared size" }, { status: 413 });
     }
     chunks.push(next.value);
   }
   const bytes = Buffer.concat(chunks, received);
-  if (bytes.byteLength === 0 || bytes.byteLength !== pending.fileSize || bytes.byteLength > MAX_FILE_SIZE_BYTES) {
-    return NextResponse.json({ error: "File must be smaller than 50 MB" }, { status: 400 });
+  if (bytes.byteLength === 0 || bytes.byteLength !== pending.fileSize) {
+    return NextResponse.json({ error: "Upload does not match the declared size" }, { status: 400 });
   }
   const localPath = localUploadPath(key);
   if (!localPath) return NextResponse.json({ error: "Invalid upload path" }, { status: 400 });
@@ -225,10 +227,10 @@ async function canDownload(
     case "SOURCE":
       return false;
     case "DELIVERY":
-      return Boolean(user && issue && (issue.clientId === user.id || issue.developerId === user.id));
     case "EVIDENCE": {
       if (!user || !issue) return false;
       if (issue.clientId === user.id || issue.developerId === user.id) return true;
+      if (attachment.purpose === "DELIVERY") return user.role === "ADMIN" && issue.status === "DISPUTED";
       if (user.role !== "ADMIN") return false;
       return Boolean(await prisma.dispute.findUnique({ where: { issueId: issue.id }, select: { id: true } }));
     }
@@ -252,7 +254,7 @@ export async function GET(request: Request) {
       credential: { select: { evidencePublic: true, status: true } },
       issue: { select: ISSUE_SELECT },
       conversation: { include: { issue: true, application: true, participants: true } },
-      message: { select: { issue: { select: ISSUE_SELECT }, conversation: { include: { issue: true, application: true, participants: true } } } },
+      message: { select: { isDeleted: true, issue: { select: ISSUE_SELECT }, conversation: { include: { issue: true, application: true, participants: true } } } },
     },
   });
   if (!attachment || !key.startsWith(`${attachment.uploaderId}/`)) {
@@ -262,6 +264,8 @@ export async function GET(request: Request) {
   if (attachment.status === "PENDING" && user?.id !== attachment.uploaderId) {
     return NextResponse.json({ error: "File not found" }, { status: 404 });
   }
+
+  if (attachment.message?.isDeleted && user?.role !== "ADMIN") return NextResponse.json({ error: "File not found" }, { status: 404 });
 
   if (attachment.purpose === "SOURCE") return NextResponse.json({ error: "Use the reviewed source snapshot download" }, { status: 403 });
 
@@ -274,8 +278,8 @@ export async function GET(request: Request) {
   }
 
   const auditEvidenceView = async () => {
-    if (attachment.purpose === "EVIDENCE" && user?.role === "ADMIN" && issue)
-      await prisma.adminLog.create({ data: { adminId: user.id, action: "view_evidence", target: "issue", targetId: issue.id, details: { attachmentId: attachment.id } } });
+    if ((attachment.purpose === "EVIDENCE" || attachment.purpose === "DELIVERY") && user?.role === "ADMIN" && issue)
+      await prisma.adminLog.create({ data: { adminId: user.id, action: attachment.purpose === "EVIDENCE" ? "view_evidence" : "view_delivery", target: "issue", targetId: issue.id, details: { attachmentId: attachment.id } } });
   };
   const s3 = getS3Storage();
   const safeName = safeFileName(attachment.fileName).replace(/["\\]/g, "_");

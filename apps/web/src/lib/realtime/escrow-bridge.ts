@@ -1,7 +1,7 @@
 // Relays worker LISTEN/NOTIFY events to Socket.IO clients (BE-59b).
 import { Client } from "pg";
 import type { Server } from "socket.io";
-import { NOTIFICATION_CREATED_CHANNEL, PROJECTION_CHANGED_CHANNEL } from "@bloody-roar/database";
+import { TEST_PROGRESS_CHANNEL, NOTIFICATION_CREATED_CHANNEL, PROJECTION_CHANGED_CHANNEL } from "@bloody-roar/database";
 import { createLogger } from "../logger";
 import { evictIssueChat } from "../../socket/handlers";
 
@@ -15,6 +15,8 @@ export function routeNotification(io: Server, channel: string, rawPayload: strin
       escrowId: payload.escrowId,
       projectionVersion: payload.projectionVersion,
     });
+  } else if (channel === TEST_PROGRESS_CHANNEL && typeof payload.issueId === "string" && typeof payload.runId === "string") {
+    io.to(`task:${payload.issueId}`).emit("test-run:progress", { runId: payload.runId });
   } else if (channel === NOTIFICATION_CREATED_CHANNEL && typeof payload.userId === "string") {
     io.to(`user:${payload.userId}`).emit("notification:new", { id: payload.id });
     notify?.(payload.userId);
@@ -58,6 +60,7 @@ export function startEscrowBridge(io: Server, notify?: (userId: string) => void)
       .connect()
       .then(() => client.query(`LISTEN ${PROJECTION_CHANGED_CHANNEL}`))
       .then(() => client.query(`LISTEN ${NOTIFICATION_CREATED_CHANNEL}`))
+      .then(() => client.query(`LISTEN ${TEST_PROGRESS_CHANNEL}`))
       .then(() => notify?.("*"))
       .catch(retry);
   };

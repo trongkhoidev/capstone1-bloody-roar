@@ -19,7 +19,8 @@ vi.mock("@/lib/rate-limit", () => ({ rateLimit: () => ({ ok: true, retryAfterMs:
 vi.mock("@/lib/storage", () => ({
   getS3Storage: () => null,
   localUploadPath: (key: string) => ({ root: "/test", destination: `/test/${key}` }),
-  readObject: async () => Buffer.from(state.stored ?? new Uint8Array()),
+  readObject: vi.fn(async () => Buffer.from(state.stored ?? new Uint8Array())),
+  objectDigest: async () => { const bytes = state.stored ?? new Uint8Array(); return { size: bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex") }; },
 }));
 vi.mock("node:fs/promises", () => ({
   unlink: vi.fn().mockResolvedValue(undefined),
@@ -85,6 +86,14 @@ describe("two-step upload", () => {
     expect(state.db.attachmentCreate?.mock.calls[0]?.[0].data).toMatchObject({ purpose: "ISSUE_IMAGE", status: "PENDING", issueId: null, uploaderId: "client-1" });
   });
 
+  it("builds the file URL from NEXT_PUBLIC_APP_URL, not the address the server is bound to", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://demo.example.test");
+    const request = new Request("https://0.0.0.0:4000/api/uploads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fileName: "avatar.webp", fileType: "image/webp", fileSize: 5350, purpose: "AVATAR" }) });
+    const body = await (await startUpload(request)).json();
+    expect(body.fileUrl).toMatch(/^https:\/\/demo\.example\.test\/api\/uploads\?key=/);
+    expect(state.db.attachmentCreate?.mock.calls[0]?.[0].data.fileUrl).toBe(body.fileUrl);
+  });
+
   it("stores delivery attachments against the task and refuses outsiders with 403", async () => {
     const ok = await startUpload(json({ fileName: "out.zip", fileType: "application/zip", fileSize: 10, purpose: "DELIVERY", issueId: "issue-1" }));
     expect(ok.status).toBe(200);
@@ -95,18 +104,72 @@ describe("two-step upload", () => {
     expect(refused.status).toBe(403);
   });
 
+  it("allows 100 MB delivery and evidence files but keeps patches and other uploads at 50 MB", async () => {
+    const MB = 1024 * 1024;
+    const start = (fileName: string, fileType: string, fileSize: number, purpose: string) => startUpload(json({ fileName, fileType, fileSize, purpose, issueId: "issue-1" }));
+    expect((await start("demo.zip", "application/zip", 100 * MB, "DELIVERY")).status).toBe(200);
+    expect((await start("logs.zip", "application/zip", 100 * MB, "EVIDENCE")).status).toBe(200);
+    const tooBig = await start("demo.zip", "application/zip", 100 * MB + 1, "DELIVERY");
+    expect(tooBig.status).toBe(400);
+    expect((await tooBig.json()).error).toBe("File must be 100 MB or smaller");
+    const bigPatch = await start("fix.patch", "text/x-patch", 50 * MB + 1, "DELIVERY");
+    expect(bigPatch.status).toBe(400);
+    expect((await bigPatch.json()).error).toBe("File must be 50 MB or smaller");
+    expect((await startUpload(json({ fileName: "a.png", fileType: "image/png", fileSize: 50 * MB + 1, purpose: "ISSUE_IMAGE" }))).status).toBe(400);
+  });
+
+  it("hashes a delivery upload without loading the whole file into memory", async () => {
+    state.attachment = { ...state.attachment!, purpose: "DELIVERY" };
+    const { readObject } = await import("@/lib/storage");
+    vi.mocked(readObject).mockClear();
+    const response = await completeUpload(json({ attachmentId: "att-1" }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ attachmentId: "att-1", sha256 });
+    expect(readObject).not.toHaveBeenCalled();
+  });
+
   it("refuses chat purposes, which travel through the socket, and oversized avatars", async () => {
     expect((await startUpload(json({ fileName: "a.png", fileType: "image/png", fileSize: 10, purpose: "CHAT" }))).status).toBe(400);
     expect((await startUpload(json({ fileName: "a.png", fileType: "image/png", fileSize: 6 * 1024 * 1024, purpose: "AVATAR" }))).status).toBe(400);
   });
 
   it("accepts PDF, PNG and JPG credential evidence up to 5 MB without a task", async () => {
-    for (const fileType of ["application/pdf", "image/png", "image/jpeg"]) {
-      expect((await startUpload(json({ fileName: "proof", fileType, fileSize: 5 * 1024 * 1024, purpose: "CREDENTIAL" }))).status).toBe(200);
+    for (const [fileName, fileType] of [["proof.pdf", "application/pdf"], ["proof.PNG", "image/png"], ["proof.jpg", "image/jpeg"], ["proof.jpeg", "image/jpeg"]]) {
+      expect((await startUpload(json({ fileName, fileType, fileSize: 5 * 1024 * 1024, purpose: "CREDENTIAL" }))).status).toBe(200);
     }
     expect(state.db.attachmentCreate?.mock.calls[0]?.[0].data).toMatchObject({ purpose: "CREDENTIAL", issueId: null, uploaderId: "client-1" });
     expect((await startUpload(json({ fileName: "proof.zip", fileType: "application/zip", fileSize: 10, purpose: "CREDENTIAL" }))).status).toBe(400);
     expect((await startUpload(json({ fileName: "proof.pdf", fileType: "application/pdf", fileSize: 5 * 1024 * 1024 + 1, purpose: "CREDENTIAL" }))).status).toBe(400);
+  });
+
+  it.each([["virus.exe", "application/pdf"], ["proof.pdf.exe", "application/pdf"], ["proof.png", "application/pdf"], ["proof", "image/png"]])("refuses credential file name %s declared as %s", async (fileName, fileType) => {
+    expect((await startUpload(json({ fileName, fileType, fileSize: 10, purpose: "CREDENTIAL" }))).status).toBe(400);
+    expect(state.db.attachmentCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["application/pdf", "MZ\x90\x00 program"],
+    ["application/pdf", "<html><script>alert(1)</script></html>"],
+    ["application/pdf", "\x89PNG\r\n\x1a\n"],
+    ["image/png", "not an image"],
+    ["image/jpeg", "%PDF-1.7"],
+  ])("rejects credential evidence declared as %s with other content", async (fileMime, content) => {
+    state.stored = Buffer.from(content, "latin1");
+    state.attachment = pending({ purpose: "CREDENTIAL", fileMime, fileSize: state.stored.byteLength });
+    const response = await completeUpload(json({ attachmentId: "att-1" }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ code: "FILE_CONTENT_MISMATCH" });
+    expect(state.db.attachmentUpdate?.mock.calls.at(-1)?.[0].data).toEqual({ status: "REJECTED" });
+  });
+
+  it.each([
+    ["application/pdf", "%PDF-1.7\n%%EOF"],
+    ["image/png", "\x89PNG\r\n\x1a\n data"],
+    ["image/jpeg", "\xff\xd8\xff\xe0 data"],
+  ])("completes credential evidence whose content is really %s", async (fileMime, content) => {
+    state.stored = Buffer.from(content, "latin1");
+    state.attachment = pending({ purpose: "CREDENTIAL", fileMime, fileSize: state.stored.byteLength });
+    expect((await completeUpload(json({ attachmentId: "att-1" }))).status).toBe(200);
   });
 
   it("completes an upload whose bytes match, records the SHA-256 and marks it ATTACHED", async () => {

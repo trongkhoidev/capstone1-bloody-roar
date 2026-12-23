@@ -6,6 +6,22 @@ export default class RunReporter {
     this.nonce = nonce;
   }
 
+  onInit(ctx) {
+    this.ctx = ctx;
+  }
+
+  onTaskUpdate(packs) {
+    for (const [id, result] of packs) {
+      const task = this.ctx?.state.idMap.get(id);
+      const status = { run: "running", pass: "passed", fail: "failed", skip: "skipped", todo: "skipped" }[result?.state];
+      if (task?.type !== "test" || !status || !task.file) continue;
+      const testCaseId = /\[TC:([^\]]+)\]/.exec(task.name)?.[1];
+      const message = result.errors?.map(error => error.stack || error.message).join("\n").slice(0, 2000);
+      const path = relative("/work", task.file.filepath);
+      writeSync(4, "case " + JSON.stringify({ nonce: this.nonce, path, testCaseId, status, message, durationMs: result.duration }) + "\n");
+    }
+  }
+
   onFinished(files, errors) {
     if (!files || errors?.length) return;
     const results = [];

@@ -100,8 +100,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("self-reported credentials", () 
     expect((await as(owner, update, { id, title: "Owner edit" })).data?.updateCredential).toMatchObject({
       title: "Owner edit", evidenceUrl: null, status: "SELF_REPORTED",
     });
-    for (const invalid of ["http://example.com", "not-a-url", "https://", "https://user:pass@example.com"]) {
+    for (const invalid of ["http://example.com", "not-a-url", "https://", "https://user:pass@example.com",
+      "https://abc", "https://localhost/cert", "https://app.localhost/cert", "https://printer.local/cert", "https://db.internal/cert",
+      "https://127.0.0.1/cert", "https://0x7f.1/cert", "https://169.254.169.254/latest", "https://[::1]/cert", "https://example.123"]) {
       expect((await as(owner, submit, { url: invalid })).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+    }
+    for (const valid of ["https://www.coursera.org/verify/ABC", "https://chứngchỉ.vn/abc", "https://example.com:8443/cert"]) {
+      expect((await as(owner, submit, { url: valid })).errors).toBeUndefined();
     }
     expect((await as(owner, submit.replace('issuer: "Example Academy"', 'issuer: " "'))).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
     expect((await as(owner, submit.replace('title: "Cloud Developer"', 'title: " "'))).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");

@@ -1,0 +1,313 @@
+"use client";
+
+import type { runDisputeAnalysis } from "@bloody-roar/shared/dispute/analyze";
+import { useState } from "react";
+import { graphqlRequest } from "@/lib/graphql-client";
+
+type Report = Awaited<ReturnType<typeof runDisputeAnalysis>>;
+type Evidence = {
+  id: string;
+  side: string;
+  statement: string;
+  manifestHash: string;
+  files: { name: string; downloadUrl: string; sha256: string; size: number }[];
+};
+const query = `query AdminEvidence($issueId: ID!) { evidenceFiles(issueId: $issueId) { id side statement manifestHash files { name downloadUrl sha256 size } } }`;
+const percent = (bps: number) => (bps / 100).toFixed(2) + "%";
+const date = (value: string | Date) => new Date(value).toLocaleString();
+const box = "rounded-lg border border-[var(--line)] bg-[var(--surface)] p-4 space-y-2";
+const link = "text-[var(--link)] underline underline-offset-2";
+const split = (bps: number | null) =>
+  bps == null ? "Insufficient evidence" : "Client " + percent(bps) + " · Developer " + percent(10000 - bps);
+
+function parse(raw: string) {
+  try {
+    return JSON.parse(raw) as Report;
+  } catch {
+    return null;
+  }
+}
+
+export function DisputeReport({
+  raw,
+  status,
+  issueId,
+}: {
+  raw?: string | null | undefined;
+  status?: string | null | undefined;
+  issueId: string;
+}) {
+  const [selected, setSelected] = useState<{ id: string; quote: string }>();
+  const [evidence, setEvidence] = useState<Evidence[]>();
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const data = raw ? parse(raw) : null;
+  const report = data?.version === 3 && status === "COMPLETED" ? data : null;
+  const sources = report?.sources ?? [];
+  const index = sources.findIndex((s) => s.id === selected?.id);
+  const source = sources[index];
+  const load = async (fileId?: string) => {
+    setLoading(true);
+    setError("");
+    try {
+      const result = await graphqlRequest<{ evidenceFiles: Evidence[] }>(query, { issueId });
+      setEvidence(result.evidenceFiles);
+      if (fileId) {
+        for (const entry of result.evidenceFiles) {
+          const file = entry.files.find((_, i) => entry.id + "-" + i === fileId);
+          if (file) {
+            const anchor = document.createElement("a");
+            anchor.href = file.downloadUrl;
+            anchor.download = file.name;
+            anchor.click();
+            return;
+          }
+        }
+        setError("This file is no longer linked to the dispute.");
+      }
+    } catch {
+      setError("Could not retrieve evidence. Try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+  const cite = (id: string, quote = "") => {
+    const item = sources.find((s) => s.id === id);
+    return item ? (
+      <button className={link} type="button" key={id} onClick={() => setSelected({ id, quote })}>
+        {item.label} · {item.id.slice(-6)}
+      </button>
+    ) : null;
+  };
+  return (
+    <div className="space-y-4 break-words text-sm leading-6 text-[var(--ink)]">
+      <button className={link} disabled={loading} onClick={() => void load()}>
+        {loading ? "Loading evidence…" : "Statements & evidence files"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+      {evidence && (
+        <div className="grid gap-3 md:grid-cols-2">
+          {["CLIENT", "DEVELOPER"].map((side) => {
+            const party = evidence.find((row) => row.side === side);
+            return (
+              <section key={side} className={box}>
+                <h3 className="font-semibold">{side}</h3>
+                <p className="whitespace-pre-wrap">{party?.statement ?? "No verified statement available"}</p>
+                {party?.files.map((f, i) => (
+                  <div key={i}>
+                    <button className={link} disabled={loading} onClick={() => void load(party.id + "-" + i)}>
+                      {f.name}
+                    </button>{" "}
+                    · {Math.ceil(f.size / 1024)} KB{" "}
+                    <span title={f.sha256} className="mono">
+                      {f.sha256.slice(0, 12)}…
+                    </span>
+                  </div>
+                ))}
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {status && (
+        <p role="status">AI review · {status === "UNAVAILABLE" ? "AI is not configured" : status.replaceAll("_", " ")}</p>
+      )}
+      {raw && !report && (
+        <p className="text-[var(--warn)]">
+          {status === "COMPLETED"
+            ? "Legacy analysis. Run a new review to verify sources."
+            : "Previous analysis is out of date."}
+        </p>
+      )}
+      {data && data.version !== 3 && typeof data.summary === "string" && (
+        <details>
+          <summary>Previous summary</summary>
+          {data.summary}
+        </details>
+      )}
+      {report && (
+        <>
+          <section className={box}>
+            <h3 className="font-semibold">Case summary</h3>
+            <p>{report.summary}</p>
+            {sources
+              .filter((s) => s.type === "SUBMISSION" && s.url && /^https:\/\/github\.com\//i.test(s.url))
+              .map((s) => (
+                <a key={s.id} className={link + " block"} href={s.url} target="_blank" rel="noreferrer">
+                  {s.label} · Open pull request
+                </a>
+              ))}
+            <p className="text-[var(--ink-2)]">
+              Reviewed {date(report.generatedAt)} · {report.chat.scanned}/{report.chat.total} messages scanned ·{" "}
+              {report.files.filter((f) => f.status === "Analyzed").length}/{report.files.length} files analyzed
+            </p>
+            {report.files.map((file) => (
+              <div key={file.id}>
+                {file.side} ·{" "}
+                <button className={link} onClick={() => void load(file.id)}>
+                  {file.name}
+                </button>{" "}
+                · {file.integrity} · {file.status}
+              </div>
+            ))}
+            {report.degraded && (
+              <p className="text-[var(--warn)]">
+                {report.reviews.filter((r) => r.report).length} of {report.reviews.length} reviewers available
+              </p>
+            )}
+            {report.splitDecision && !report.degraded && <p className="text-[var(--warn)]">Reviewers disagree</p>}
+            {[...new Set([...report.gaps, ...report.integrityConcerns, ...report.missingEvidence])].map((note) => (
+              <p className="text-[var(--warn)]" key={note}>
+                {note}
+              </p>
+            ))}
+          </section>
+          <section className={box}>
+            <h3 className="font-semibold">Findings and sources</h3>
+            {report.findings.map((f, i) => (
+              <div key={i} className="border-t border-[var(--line)] py-2">
+                <p className="text-xs font-medium text-[var(--ink-2)]">
+                  {f.kind} · {f.side}
+                </p>
+                <p>{f.finding}</p>
+                <blockquote className="pl-3 border-l-2 border-[var(--line-2)]">“{f.quote}”</blockquote>
+                {cite(f.evidenceId, f.quote)}
+              </div>
+            ))}
+          </section>
+          <section className={box}>
+            <h3 className="font-semibold">Acceptance criteria</h3>
+            {report.criteria.length === 0 && <p>No approved criteria available</p>}
+            {report.criteria.map((c) => (
+              <div className="border-t border-[var(--line)] py-2" key={c.id}>
+                <strong
+                  className={
+                    c.verdict === "met"
+                      ? "text-[var(--ok)]"
+                      : c.verdict === "not_met"
+                        ? "text-[var(--bad)]"
+                        : "text-[var(--warn)]"
+                  }
+                >
+                  {c.verdict.replaceAll("_", " ").toUpperCase()}
+                </strong>{" "}
+                · {c.text}
+                <p>{c.note}</p>
+                <div className="flex flex-wrap gap-3">{c.evidenceIds.map((id) => cite(id))}</div>
+              </div>
+            ))}
+          </section>
+          <details className={box}>
+            <summary className="cursor-pointer font-semibold">Conversation and timeline</summary>
+            {report.deliveryDeadline && <p>Delivery deadline · {date(report.deliveryDeadline)}</p>}
+            {report.rulingHistory && (
+              <p>
+                Challenged {date(report.rulingHistory.challengedAt)} by {report.rulingHistory.challenger} ·{" "}
+                {report.rulingHistory.rationale}
+              </p>
+            )}
+            {report.chat.events.map((event, i) => (
+              <div key={i}>
+                <strong>{event.type.replaceAll("_", " ")}</strong> {event.note}
+                <div className="flex flex-wrap gap-3">{event.messageIds.map((id) => cite(id))}</div>
+              </div>
+            ))}
+            {sources
+              .filter((s) => s.at)
+              .sort((a, b) => a.at!.localeCompare(b.at!))
+              .map((s) => (
+                <div key={s.id}>
+                  {date(s.at!)} · {s.side} {cite(s.id)}
+                </div>
+              ))}
+          </details>
+          <section className={box}>
+            <h3 className="font-semibold">Check before ruling</h3>
+            {report.questionsForAdmin.map((q, i) => (
+              <p key={i}>{q}</p>
+            ))}
+            {report.disagreements.map((d, i) => (
+              <div key={i}>
+                <strong>{d.topic}</strong>
+                <p>A · {d.reviewerA}</p>
+                <p>B · {d.reviewerB}</p>
+                {d.reviewerC && <p>C · {d.reviewerC}</p>}
+                <p>{d.resolution}</p>
+              </div>
+            ))}
+            <p>{report.reasoning}</p>
+            <details>
+              <summary className="cursor-pointer">Independent reviews</summary>
+              {report.reviews.map((r) => (
+                <div key={r.label} className="py-2">
+                  <strong>
+                    {r.label} · {r.provider} · {r.model}
+                    {"effort" in r && r.effort ? " · " + r.effort : ""}
+                  </strong>
+                  <p>{r.report ? split(r.report.suggestedClientBps) : "Unavailable"}</p>
+                  <p>{r.report?.reasoning}</p>
+                </div>
+              ))}
+              {report.agreement.map((a, i) => (
+                <p key={i}>{a}</p>
+              ))}
+            </details>
+            <p className="font-semibold">Advisory only · {split(report.suggestedClientBps)}</p>
+            <p className="text-xs text-[var(--ink-2)]">
+              {report.final.model}
+              {report.final.thinking ? " · Thinking " + report.final.thinking : ""} · Model confidence{" "}
+              {Math.round(report.confidenceScore * 100)}% (uncalibrated)
+            </p>
+          </section>
+        </>
+      )}
+      {source && (
+        <dialog
+          aria-label="Evidence source"
+          className="fixed inset-0 z-50 m-auto max-h-[85vh] w-[min(94vw,48rem)] overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] p-5 backdrop:bg-black/40"
+          ref={(node) => {
+            if (node && !node.open) node.showModal?.();
+          }}
+          onClose={() => setSelected(undefined)}
+        >
+          <button className={link + " sticky top-0 float-right bg-[var(--surface)]"} onClick={() => setSelected(undefined)}>
+            Close
+          </button>
+          <h3 className="font-semibold">{source.label}</h3>
+          {(source.type === "MESSAGE"
+            ? sources.slice(Math.max(index - 2, 0), index + 3).filter((s) => s.type === "MESSAGE")
+            : [source]
+          ).map((s) => (
+            <div key={s.id} className={s === source ? "bg-[var(--tag-bg)] p-3 my-3" : "p-3"}>
+              <p>
+                {s.side} {s.at && date(s.at)}
+              </p>
+              {s.patchSha256 && <p className="mono break-all text-xs">Patch SHA-256 · {s.patchSha256}</p>}
+              <p className="whitespace-pre-wrap break-all">
+                {s === source && selected?.quote && s.text.includes(selected.quote) ? (
+                  <>
+                    {s.text.slice(0, s.text.indexOf(selected.quote))}
+                    <mark ref={(node) => node?.scrollIntoView?.({ block: "center" })}>{selected.quote}</mark>
+                    {s.text.slice(s.text.indexOf(selected.quote) + selected.quote.length)}
+                  </>
+                ) : (
+                  s.text
+                )}
+              </p>
+              {s.url && /^https:\/\/github\.com\//i.test(s.url) && (
+                <a href={s.url} target="_blank" rel="noreferrer" className={link}>
+                  Open pull request
+                </a>
+              )}
+            </div>
+          ))}
+          {source.type === "FILE" && (
+            <button className={link} onClick={() => void load(source.id)}>
+              Download original
+            </button>
+          )}
+        </dialog>
+      )}
+    </div>
+  );
+}

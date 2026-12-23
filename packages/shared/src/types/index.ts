@@ -54,6 +54,7 @@ export type ServerToClientEvents = {
   "message:new": (data: ChatMessagePayload) => void;
   "message:modified": (data: ChatMessagePayload) => void; // AI Guard modified
   "conversation:changed": () => void;
+  "conversation:cleared": (data: { conversationId: string; clearedAt: string }) => void;
 
   // Notifications
   "notification:new": (data: NotificationPayload) => void;
@@ -65,7 +66,7 @@ export type ServerToClientEvents = {
   "call:incoming": (data: { conversationId: string; callerName: string; callId: string }) => void;
   "call:accepted": (data: { conversationId: string }) => void;
   "call:signal": (data: { conversationId: string; signal: CallSignal }) => void;
-  "call:ended": (data: { conversationId: string; reason?: "declined" | "no-answer" }) => void;
+  "call:ended": (data: { conversationId: string; callId: string; reason?: "declined" | "no-answer" }) => void;
 };
 
 export type ClientToServerEvents = {
@@ -109,7 +110,9 @@ export interface ChatMessagePayload {
   fileMime?: string;
   pinnedById?: string;
   isDeleted?: boolean;
+  editedAt?: string;
   replyToId?: string;
+  replyQuote?: { senderId: string; senderName: string | null; content: string; type: string; isDeleted: boolean };
   createdAt: string;
 }
 

@@ -53,7 +53,7 @@ const CallSignalSchema = z.object({
 }).strict();
 const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
-const roomNames = (room: ChatRoom) => room.kind === "ISSUE_WORK" ? [`conv:${room.id}`, `task:${room.issueId}`] : [`conv:${room.id}`];
+const roomNames = (room: ChatRoom) => room.kind === "ISSUE_WORK" && room.participants.some((p) => p.role === "DEVELOPER") ? [`conv:${room.id}`, `task:${room.issueId}`] : [`conv:${room.id}`];
 
 async function socketUser(token: string | undefined) {
   const verified = token ? await verifyJWT(token) : null;
@@ -78,11 +78,11 @@ async function evictUnauthorized(io: RoomServer, room: ChatRoom, rooms: string[]
 }
 
 export async function evictIssueChat(io: RoomServer, issueId: string): Promise<void> {
-  const room = await prisma.conversation.findFirst({
+  const rooms = await prisma.conversation.findMany({
     where: { issueId, kind: "ISSUE_WORK" },
     include: { issue: true, application: true, participants: true },
   });
-  if (room) {
+  for (const room of rooms) {
     await evictUnauthorized(io, room, roomNames(room));
     const call = calls.get(room.id);
     const canCall = (id: string) => canWriteConversation(room, room.issue, room.application, { id, role: room.participants.find((p) => p.userId === id)?.role ?? "" }, room.participants.some((p) => p.userId === id));
@@ -103,7 +103,7 @@ export function toMessagePayload(
   message: StoredMessage,
   sender: { id: string; name: string | null; avatar: string | null },
 ): ChatMessagePayload {
-  const attachment = message.attachments[0];
+  const attachment = message.isDeleted ? undefined : message.attachments[0];
   return {
     id: message.id,
     content: visibleContent(message),
@@ -120,6 +120,7 @@ export function toMessagePayload(
     ...(attachment ? { fileSize: attachment.fileSize, fileMime: attachment.fileMime } : {}),
     ...(message.pinnedById ? { pinnedById: message.pinnedById } : {}),
     ...(message.isDeleted ? { isDeleted: true } : {}),
+    ...(message.editedAt ? { editedAt: message.editedAt.toISOString() } : {}),
     ...(message.replyToId ? { replyToId: message.replyToId } : {}),
     createdAt: message.createdAt.toISOString(),
   };
@@ -163,7 +164,7 @@ export function registerSocketHandlers(
     if (!call) return;
     calls.delete(conversationId);
     clearTimeout(call.timer);
-    io.to(call.callerSocket).to(`user:${call.calleeId}`).emit("call:ended", { conversationId, ...(reason ? { reason } : {}) });
+    io.to(call.callerSocket).to(`user:${call.calleeId}`).emit("call:ended", { conversationId, callId: call.id, ...(reason ? { reason } : {}) });
     const content = call.connectedAt ? `Voice call by ${call.callerName}, ${clock(Math.floor((Date.now() - call.connectedAt) / 1000))}`
       : call.startedAt ? `Voice call from ${call.callerName} could not connect` : `Missed voice call from ${call.callerName}`;
     const message = await prisma.$transaction(async (tx) => {
@@ -171,7 +172,7 @@ export function registerSocketHandlers(
       await tx.$queryRaw`SELECT id FROM issues WHERE id = ${issueId} FOR UPDATE`;
       const room = await tx.conversation.findUniqueOrThrow({ where: { id: conversationId }, include: { issue: true, participants: true } });
       const developerId = room.issue.developerId ?? room.participants.find((p) => p.role === "DEVELOPER")?.userId;
-      return developerId ? postSystemMessage(tx, { id: issueId, clientId: room.issue.clientId, developerId }, call.callerId, content, `call:${call.id}:sys`) : null;
+      return developerId ? postSystemMessage(tx, { id: issueId, clientId: room.issue.clientId, developerId }, call.callerId, content, `call:${call.id}:sys`, conversationId) : null;
     });
     if (!message) return;
     io.to(`conv:${conversationId}`).emit("message:new", toMessagePayload(message, message.sender));
@@ -206,8 +207,7 @@ export function registerSocketHandlers(
       } catch { callback?.("You cannot access this task room"); }
     });
     socket.on("task:leave", async (issueId, callback) => {
-      const room = await prisma.conversation.findFirst({ where: { issueId, kind: "ISSUE_WORK" } });
-      if (room) await socket.leave(`conv:${room.id}`);
+      for (const room of await prisma.conversation.findMany({ where: { issueId, kind: "ISSUE_WORK" }, select: { id: true } })) await socket.leave(`conv:${room.id}`);
       await socket.leave(`task:${issueId}`); callback?.();
     });
 
@@ -262,7 +262,7 @@ export function registerSocketHandlers(
         if (!call || call.id !== callId || call.calleeId !== user.id || call.startedAt) return callback?.("This call is no longer ringing");
         clearTimeout(call.timer);
         Object.assign(call, { calleeSocket: socket.id, startedAt: Date.now() });
-        socket.to(`user:${user.id}`).emit("call:ended", { conversationId: room.id });
+        socket.to(`user:${user.id}`).emit("call:ended", { conversationId: room.id, callId: call.id });
         io.to(call.callerSocket).emit("call:accepted", { conversationId: room.id });
         callback?.();
       } catch { callback?.("You cannot join this call"); }
@@ -330,7 +330,18 @@ export function disconnectUserSockets(userId: string): void {
 export async function broadcastConversationMessage(io: Server<ClientToServerEvents, ServerToClientEvents>, result: Awaited<ReturnType<typeof saveConversationMessage>>) {
   const { room } = result;
   await evictUnauthorized(io, room, roomNames(room));
-  io.to(`conv:${room.id}`).emit("message:new", toMessagePayload(result.message, result.message.sender));
+  const payload = toMessagePayload(result.message, result.message.sender);
+  const clearedBefore = (at: Date) => new Set(room.participants.filter((p) => p.clearedAt && at <= p.clearedAt).map((p) => p.userId));
+  const hidden = clearedBefore(result.message.createdAt);
+  const parent = result.message.replyToId ? await prisma.message.findFirst({ where: { id: result.message.replyToId, conversationId: room.id }, include: { sender: true } }) : null;
+  if (!parent) io.to(`conv:${room.id}`).except([...hidden].map((id) => `user:${id}`)).emit("message:new", payload);
+  else {
+    const replyQuote = { senderId: parent.senderId, senderName: parent.sender.name, content: visibleContent(parent), type: parent.type, isDeleted: parent.isDeleted };
+    const cleared = clearedBefore(parent.createdAt);
+    for (const socket of await io.in(`conv:${room.id}`).fetchSockets()) {
+      if (!hidden.has(socket.data.user?.id)) socket.emit("message:new", cleared.has(socket.data.user?.id) ? payload : { ...payload, replyQuote });
+    }
+  }
   if (!result.duplicate) for (const member of result.room.participants.filter((p) => p.userId !== result.message.senderId)) {
     io.to(`user:${member.userId}`).emit("inbox:update", { conversationId: result.room.id, lastMessageAt: result.message.createdAt.toISOString(), unreadDelta: 1 });
   }
@@ -344,5 +355,12 @@ export async function broadcastMessageModified(io: Server<ClientToServerEvents, 
   });
   if (!room) return;
   await evictUnauthorized(io, room, roomNames(room));
-  io.to(`conv:${room.id}`).emit("message:modified", toMessagePayload(message, message.sender));
+  const cleared = room.participants.filter((p) => p.clearedAt && message.createdAt <= p.clearedAt).map((p) => `user:${p.userId}`);
+  io.to(`conv:${room.id}`).except(cleared).emit("message:modified", toMessagePayload(message, message.sender));
+  if (!message.isDeleted) {
+    const latest = await prisma.message.findFirst({ where: { conversationId: room.id, isDeleted: false }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } });
+    if (latest && latest.id !== message.id) return;
+  }
+  const inbox = room.participants.map((p) => `user:${p.userId}`).filter((name) => !cleared.includes(name));
+  if (inbox.length) io.to(inbox).emit("inbox:update", { conversationId: room.id, lastMessageAt: (room.lastMessageAt ?? message.createdAt).toISOString(), unreadDelta: 0 });
 }

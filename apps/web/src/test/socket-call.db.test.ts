@@ -245,7 +245,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("voice call signaling", () => {
     expect(await emit(clientSocket, "call:invite", conversationId)).toBeUndefined();
     expect(await emit(developerSocket, "call:decline", conversationId)).toBeUndefined();
     await sleep(100);
-    expect(events).toContainEqual(["call:ended", { conversationId, reason: "declined" }]);
+    expect(events).toContainEqual(["call:ended", { conversationId, callId: expect.any(String), reason: "declined" }]);
     for (let n = 0; n < 4; n++) {
       expect(await emit(clientSocket, "call:invite", conversationId)).toBeUndefined();
       expect(await emit(clientSocket, "call:end", conversationId)).toBeUndefined();
@@ -271,8 +271,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("voice call signaling", () => {
     const next = await signIn("DEVELOPER");
     const room = await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } });
     const issue = await prisma.issue.update({ where: { id: room.issueId }, data: { developerId: next.user.id } });
-    await prisma.$transaction((tx) => ensureWorkConversation(tx, issue));
-    return next;
+    const nextRoom = (await prisma.$transaction((tx) => ensureWorkConversation(tx, issue))).id;
+    return Object.assign(next, { nextRoom });
   };
 
   it("logs a call that outlived a developer change without bringing the old developer back", async () => {
@@ -284,7 +284,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("voice call signaling", () => {
     await sleep(200);
     expect(await systemLines()).toHaveLength(1);
     const members = await prisma.conversationParticipant.findMany({ where: { conversationId }, select: { userId: true } });
-    expect(members.map((m) => m.userId).sort()).toEqual([client.user.id, next.user.id].sort());
+    expect(members.map((m) => m.userId)).toEqual([client.user.id]);
+    expect(next.nextRoom).not.toBe(conversationId);
   });
 
   it("does not relay signals to a developer who was replaced", async () => {
@@ -321,9 +322,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("voice call signaling", () => {
     await handlers.evictIssueChat(io as never, (await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } })).issueId);
     await sleep(200);
     expect(await systemLines()).toHaveLength(1);
-    const nextSocket = await joined(next);
-    expect(await emit(nextSocket, "call:invite", conversationId)).toBeUndefined();
-    expect(await emit(nextSocket, "call:end", conversationId)).toBeUndefined();
+    const nextSocket = await joined(next, next.nextRoom);
+    expect(await emit(nextSocket, "call:invite", next.nextRoom)).toBeUndefined();
+    expect(await emit(nextSocket, "call:end", next.nextRoom)).toBeUndefined();
     await sleep(200);
   });
 

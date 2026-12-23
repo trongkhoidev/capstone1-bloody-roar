@@ -89,7 +89,7 @@ export function Navbar() {
             <NotificationsMenu />
           </div>
 
-          {isMounted && (
+          {isMounted && user?.role !== "ADMIN" && (
             <Link
               href="/issues/create"
               className="btn btn-p !hidden sm:!inline-flex items-center gap-1.5 ml-2" aria-label={t("createBounty") || "Post a bounty"}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useToastState } from "@/lib/toast";
+import { confirmAction } from "@/lib/confirm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import Link from "next/link";
@@ -8,14 +9,15 @@ import { DescriptionMarkdown } from "@/components/ui/description-markdown";
 import { useRouter, useSearchParams } from "next/navigation";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat, chatReadOnlyReason } from "@/lib/chat-access";
-import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, Users, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, Package, Lock, X, UserX, PackageCheck, Send, Star, ClipboardCheck, Undo2, Flag } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, Users, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, FileUp, Package, Lock, X, UserX, PackageCheck, Send, Star, ClipboardCheck, Undo2, Flag } from "lucide-react";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { IssueChatRoom as ChatRoom } from "@/components/chat/chat-room";
 import { ChatContextBar } from "@/components/chat/chat-context-bar";
 import { ApplicantsPanel, type Application } from "@/components/issues/applicants-panel";
-import { DeliveriesPanel, type Submission } from "@/components/issues/deliveries-panel";
+import { CreatePatchInstructions, DeliveriesPanel, isPatchFile, type Submission } from "@/components/issues/deliveries-panel";
 import { EscrowActionsPanel, visibleEscrowActions, type EscrowAction } from "@/components/issues/escrow-actions-panel";
 import { errorMessage } from "@/lib/error-messages";
 import { SourcePanel, type Source } from "@/components/issues/source-panel";
@@ -35,7 +37,7 @@ import { ReleaseDialog } from "./release-dialog";
 import type { IssueItem } from "./issue-card";
 import { uploadFile } from "@/lib/upload";
 import { bpsOf, depositTotal, formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
-import { PLATFORM_FEE_BPS, REUSE_PRICE_BPS } from "@bloody-roar/shared/constants";
+import { PLATFORM_FEE_BPS, REQUEST_CHANGES_NO_CHAIN_MARGIN_MS, REUSE_PRICE_BPS } from "@bloody-roar/shared/constants";
 import type * as SendPrepared from "@/lib/web3/send-prepared";
 import type * as FundingIntent from "@/lib/web3/funding-intent";
 
@@ -62,7 +64,7 @@ const ISSUE_QUERY = `
       }
       viewerApplication @include(if: $includeApplications) { id status message }
       viewerSubmissions @include(if: $initial) {
-        id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes developer { name walletAddress }
+        id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes files { name size sha256 url } developer { name walletAddress }
       }
       token { symbol name }
       attachments { id fileName fileUrl fileMime }
@@ -76,7 +78,7 @@ const ACTIONS_QUERY = `
   query IssueActions($id: ID!) {
     issue(id: $id) {
       viewerCapabilities { canApply canSelect canFund canSubmit canRelease canRequestChanges canDispute canProposeSettlement canRevokeSettlement canAcceptSettlement canSubmitEvidence canChallengeRuling canFinalizeRuling canFinalizeArbiterTimeoutSplit canClaimMissedDeliveryRefund canClaimReviewTimeout similarFixIssueId canDeclineReuseOffer reuseOfferUntil }
-      escrow { availableActions { action reasonDisabled } }
+      escrow { settlementClientBps chainTime availableActions { action reasonDisabled } }
     }
   }
 `;
@@ -96,12 +98,13 @@ const CREATE_DRAFT = `mutation CreateDraft($issue: ID!, $submission: ID, $descri
 const PREPARE_SUBMIT = `mutation PrepareSubmit($id: ID!) { prepareSubmitWork(submissionId: $id) { intentId method contractAddress data value expiresAt } }`;
 const PREPARE_RELEASE = `mutation PrepareRelease($id: ID!, $deliveryHash: String!) { prepareReleaseFunds(issueId: $id, deliveryHash: $deliveryHash) { intentId method contractAddress data value } }`;
 const REQUEST_CHANGES = `mutation RequestChanges($id: ID!, $notes: String!) { requestChanges(submissionId: $id, notes: $notes) { changesRequested } }`;
+const DELETE_DELIVERY_FILE = `mutation DeleteDeliveryFile($id: ID!) { deleteDeliveryAttachment(attachmentId: $id) }`;
 const CREATE_EVIDENCE = `mutation CreateEvidence($issue: ID!, $statement: String!, $files: [ID!]) { createEvidenceManifest(issueId: $issue, statement: $statement, attachmentIds: $files) { id } }`;
 const SUBMIT_COUNTERPARTY = `mutation PrepareCounterparty($issue: ID!, $manifest: ID!) { prepareSubmitCounterpartyEvidence(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const SUBMIT_REVIEW = `mutation SubmitReview($issue: ID!, $rating: Int!, $comment: String) { submitReview(issueId: $issue, rating: $rating, comment: $comment) { id } }`;
 const PREPARE_RAISE_DISPUTE = `mutation PrepareRaise($issue: ID!, $manifest: ID!) { prepareRaiseDispute(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const CANCEL_MUTATION = `mutation Cancel($id: ID!) { cancelIssue(id: $id) { id status } }`;
-const SUBMISSIONS_QUERY = `query TaskSubmissions($issueId: String!) { submissions(issueId: $issueId) { id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes developer { name walletAddress } } }`;
+const SUBMISSIONS_QUERY = `query TaskSubmissions($issueId: String!) { submissions(issueId: $issueId) { id status onChain deliveryHash description pullRequestUrl submittedAt reviewedAt reviewNotes files { name size sha256 url } developer { name walletAddress } } }`;
 
 const recordView = (id: string) =>
   graphqlRequest("mutation RecordIssueView($id: ID!) { recordIssueView(issueId: $id) }", { id }).catch(() => undefined);
@@ -114,7 +117,7 @@ type DetailTab = (typeof DETAIL_TABS)[number];
 type ReservationRow = { id: string; status: string; chainId: number; contractAddress: string; tokenAddress: string; escrowKey: string; termsHash: string; amountRaw: string; deliveryDeadline: string; clientWallet: string; developerWallet: string };
 
 type ViewerCapabilities = { canApply?: boolean; canSelect: boolean; canFund: boolean; canSubmit: boolean; canRelease: boolean; canRequestChanges: boolean; canDispute: boolean; canProposeSettlement: boolean; canRevokeSettlement: boolean; canAcceptSettlement: boolean; canSubmitEvidence: boolean; canChallengeRuling: boolean; canFinalizeRuling: boolean; canFinalizeArbiterTimeoutSplit: boolean; canClaimMissedDeliveryRefund: boolean; canClaimReviewTimeout: boolean; similarFixIssueId?: string | null; canDeclineReuseOffer?: boolean; reuseOfferUntil?: string | null };
-type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
+type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; chainOffsetMs?: number | null; chainTime?: string | null; settlementClientBps?: number | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
 
 type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" | "bountyDecimals"> & {
   bountyAmount: { formatted: string; raw: string; decimals: number };
@@ -147,7 +150,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [disputeReason, setDisputeReason] = useState("");
   const [reservationId, setReservationId] = useState<string | null>(null);
   const [fundBy, setFundBy] = useState<string | null>(null);
-  const [deliveryFiles, setDeliveryFiles] = useState<string[]>([]);
+  const [deliveryFiles, setDeliveryFiles] = useState<Array<{ id: string; name: string; size: number }>>([]);
   const [evidenceFiles, setEvidenceFiles] = useState<string[]>([]);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
@@ -160,6 +163,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const viewed = useRef<string | null>(null);
   const [testsPassed, setTestsPassed] = useState(false);
   const [draftSaves, setDraftSaves] = useState(0);
+  const deliverySummary = useRef<HTMLTextAreaElement>(null);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [preparedSubmit, setPreparedSubmit] = useState<PreparedStep | null>(null);
   const [txIntents, setTxIntents] = useState<string[] | null>(null);
   const [disputeConfirm, setDisputeConfirm] = useState(false);
@@ -171,6 +176,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [pullRequestUrl, setPullRequestUrl] = useState("");
   const [commitSha, setCommitSha] = useState("");
   const [reviewNotes, setReviewNotes] = useState("");
+  const [criteriaChecks, setCriteriaChecks] = useState<{ key: string; ids: Set<string> }>({ key: "", ids: new Set() });
+  const checkKey = (sub: Submission) => `${sub.id}:${sub.deliveryHash}`;
+  const checksOf = (sub: Submission) => criteriaChecks.key === checkKey(sub) ? criteriaChecks.ids : new Set<string>();
+  const toggleCheck = (sub: Submission, id: string) => setCriteriaChecks((current) => {
+    const ids = new Set(current.key === checkKey(sub) ? current.ids : []);
+    if (!ids.delete(id)) ids.add(id);
+    return { key: checkKey(sub), ids };
+  });
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
@@ -266,10 +279,11 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     try {
       const { issue: actions } = await graphqlRequest<{ issue: Pick<IssueDetail, "viewerCapabilities" | "escrow"> | null }>(ACTIONS_QUERY, { id: issueId });
       if (!actions || !isCurrent() || actionRequest.current !== request) return;
+      if (actions.escrow && !actions.escrow.chainTime) setActionsUnavailable(true);
       setIssue((current) => current?.id === issueId ? {
         ...current,
         viewerCapabilities: actions.viewerCapabilities ?? null,
-        escrow: current.escrow ? { ...current.escrow, availableActions: actions.escrow?.availableActions ?? [] } : null,
+        escrow: current.escrow ? { ...current.escrow, chainOffsetMs: actions.escrow?.chainTime ? Date.parse(actions.escrow.chainTime) - Date.now() : null, settlementClientBps: actions.escrow?.settlementClientBps ?? null, availableActions: actions.escrow?.availableActions ?? [] } : null,
       } : current);
     } catch {
       if (isCurrent() && actionRequest.current === request) setActionsUnavailable(true);
@@ -338,7 +352,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   useEffect(() => {
     if (!user) return;
     const socket = io({ withCredentials: true, transports: ["websocket"] });
-    socket.emit("task:join", issueId);
+    socket.on("connect", () => socket.emit("task:join", issueId));
+    socket.on("test-run:progress", ({ runId }) => window.dispatchEvent(new CustomEvent("test-run:progress", { detail: runId })));
     socket.on("escrow:invalidate", () => { stopChain(); void load(); void refreshSubmissions().catch(() => undefined); });
     return () => { socket.disconnect(); };
   }, [user, issueId, load, stopChain, refreshSubmissions]);
@@ -484,12 +499,17 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     }
   };
 
+  const removeDeliveryFile = async (id: string) => {
+    await graphqlRequest(DELETE_DELIVERY_FILE, { id });
+    setDeliveryFiles((current) => current.filter((item) => item.id !== id));
+  };
+
   const saveDraft = async () => {
-    const draft = await graphqlRequest<{ createSubmissionDraft: { id: string } }>(CREATE_DRAFT, { issue: issueId, submission: draftId, description: deliveryDescription.trim(), pullRequestUrl: pullRequestUrl.trim() || null, commitSha: commitSha.trim() || null, files: deliveryFiles });
+    const draft = await graphqlRequest<{ createSubmissionDraft: { id: string } }>(CREATE_DRAFT, { issue: issueId, submission: draftId, description: deliveryDescription.trim(), pullRequestUrl: pullRequestUrl.trim() || null, commitSha: commitSha.trim() || null, files: deliveryFiles.map((file) => file.id) });
     setTestsPassed(false); setPreparedSubmit(null); setDraftSaves((value) => value + 1);
     setDraftId(draft.createSubmissionDraft.id); return draft.createSubmissionDraft.id;
   };
-  useEffect(() => { setDraftId(null); setTestsPassed(false); setPreparedSubmit(null); }, [issueId, deliveryDescription, pullRequestUrl, commitSha, deliveryFiles]);
+  useEffect(() => { setDraftId(null); setTestsPassed(false); setPreparedSubmit(null); setConfirmSubmit(false); }, [issueId, deliveryDescription, pullRequestUrl, commitSha, deliveryFiles]);
 
   const hasDelivery = Boolean(deliveryDescription.trim() || pullRequestUrl.trim() || deliveryFiles.length);
   const deliverySteps = [
@@ -510,9 +530,9 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     finally { setIsWorking(false); }
   };
 
-  const submitDelivery = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!preparedSubmit) return;
+  const submitDelivery = async () => {
+    setConfirmSubmit(false);
+    if (!preparedSubmit || isWorking) return;
     setError(null); setNotice(null);
     if (preparedSubmit.expiresAt && Date.parse(preparedSubmit.expiresAt) <= Date.now()) {
       setPreparedSubmit(null);
@@ -562,11 +582,19 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const openNewVersion = () => { setSeenLatestId(latestDelivery?.id ?? null); setDeliveryChanged(false); };
 
   // Runs one prepare mutation from ESCROW_ACTIONS: the server builds the call, the wallet sends it.
-  const runEscrowAction = async (action: EscrowAction, percent?: string) => {
+  const runEscrowAction = async (action: EscrowAction, bps?: number) => {
     setIsWorking(true); setError(null); setNotice(null);
     try {
+      if (action.action === "acceptSettlement") {
+        const latest = (await graphqlRequest<{ issue: Pick<IssueDetail, "escrow"> | null }>(ACTIONS_QUERY, { id: issueId })).issue?.escrow?.settlementClientBps ?? null;
+        if (latest !== bps) {
+          setIssue((current) => current?.escrow ? { ...current, escrow: { ...current.escrow, settlementClientBps: latest } } : current);
+          setError("The proposal changed since you opened this page. Check the new split and accept again.");
+          return;
+        }
+      }
       const variables: Record<string, unknown> = action.needsPercent
-        ? { issue: issueId, bps: Math.round(Number(percent) * 100) }
+        ? { issue: issueId, bps }
         : { issue: issueId };
       const prepared = await graphqlRequest<Record<string, PreparedStep>>(action.mutation, variables);
       await sendTracked([prepared[action.field]!]);
@@ -684,8 +712,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
       setReservationId(result.selectDeveloper.id);
       setReservedRaw(result.selectDeveloper.amountRaw);
       setFundBy(result.selectDeveloper.expiresAt);
-      setNotice("Developer selected. Fund the escrow to start the work.");
       await load("applications");
+      await fundEscrow();
     } catch (reason) { setError(errorMessage(reason, "Could not select developer. Please try again.")); }
     finally { setIsWorking(false); }
   };
@@ -729,7 +757,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   };
 
   const cancel = async () => {
-    if (!window.confirm("Cancel this open bounty? This cannot be undone. Funded bounties cannot be cancelled here; funds must be handled through escrow.")) return;
+    if (!await confirmAction({ title: "Cancel this open bounty?", description: "This cannot be undone. Funded bounties cannot be cancelled here; funds must be handled through escrow.", confirmLabel: "Cancel bounty", cancelLabel: "Keep bounty", tone: "danger" })) return;
     setIsWorking(true); setError(null);
     try { await graphqlRequest(CANCEL_MUTATION, { id: issueId }); await load(); }
     catch (reason) { setError(errorMessage(reason, "Could not cancel bounty. Please try again.")); }
@@ -781,7 +809,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const canFundEscrow = isClient && Boolean(reservationId && issue.viewerCapabilities?.canFund);
   const canReviewDelivery = isClient && issue.status === "IN_PROGRESS" && submissions.some((submission) => submission.status === "SUBMITTED" || submission.status === "UNDER_REVIEW");
   const unreadDiscussionIds = unreadDiscussion?.unreadNotificationIds ?? [];
-  const sourcePanel = <SourcePanel key={issue.id} issueId={issue.id} repository={issue.githubRepo ?? null} editable={canEditBounty} bare={canEditBounty} onSourceChange={setTestSource} />;
+  const sourcePanel = <SourcePanel key={issue.id} issueId={issue.id} repository={issue.githubRepo ?? null} editable={canEditBounty} autoPrepare={issue.category === "BUG_FIX" && issue.status === "OPEN"} bare={canEditBounty} onSourceChange={setTestSource} />;
   const testCasePanel = <TestCasePanel key={`criteria:${issue.id}:${issue.category}`} issueId={issue.id} owner={isClient} issueStatus={issue.status} category={issue.category} source={testSource}
     issue={{ description: issue.description, imageCount: issue.attachments?.filter((attachment) => attachment.fileMime.startsWith("image/")).length ?? 0, skills: issue.requiredSkills }}
     sourceSlot={canEditBounty ? sourcePanel : undefined} scopeRequest={scopeRequest} onExecutableChange={onExecutableChange} onApprovedCountChange={onCheckCounts} onNextStep={setSetupHint} />;
@@ -790,7 +818,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     : <>{sourcePanel}{testCasePanel}</>;
   const sourceReady = testSource?.status === "READY";
   const drafts = checkCounts?.drafts ?? 0;
-  const nextStepText = checkCounts?.approved ? "Wait for applicants, then select a developer."
+  const selectBlocker = issue.status !== "OPEN" || checkCounts === null ? null
+    : !checkCounts.approved ? "No approved checks yet."
+    : testSource && testSource.status !== "FAILED" && !(sourceReady && !testSource.framework) && !requiresTests ? "No approved test with code yet." : null;
+  const nextStepText = checkCounts?.approved ? (selectBlocker ? "Approve a test with code, then select a developer." : "Wait for applicants, then select a developer.")
     : drafts ? "Review and approve the tests."
     : setupHint ? setupHint
     : !sourceReady && issue.category === "BUG_FIX" ? "Add your source code so submissions can be tested automatically."
@@ -819,10 +850,10 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               <span className={`badge ${statusInfo.badge}`}>{statusInfo.label}</span>
             </div>
             <div className="dh-meta">
-              <span>Client <b>{issue.client.name || "Client"}</b></span>
+              <span>Client <Link href={`/users/${issue.client.id}`} className="hover:underline"><b>{issue.client.name || "Client"}</b></Link></span>
               <span>
                 {issue.developer ? (
-                  <>Developer <b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b></>
+                  <>Developer <Link href={`/users/${issue.developer.id}`} className="hover:underline"><b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b></Link></>
                 ) : (
                   "Accepting applications"
                 )}
@@ -1047,30 +1078,6 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
                   {checksBlock}
                   <IssueComments key={user?.id ?? "guest"} issueId={issue.id} ownerId={issue.clientId} focus={discussionFocus} refreshKey={unreadDiscussionIds.join(",")} onCountChange={setDiscussionCount} onViewed={markDiscussionRead} />
-                  {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
-                    <ApplicantsPanel
-                      notice={issue.status === "OPEN" && checkCounts?.approved === 0 ? (
-                        <p className="mut" style={{ margin: "0 0 12px", fontSize: 12 }}>
-                            No approved checks yet. Submissions will be reviewed manually.{" "}
-                            <button type="button" className="text-[var(--link)] underline" onClick={() => openChecks(sourceReady ? "criteria" : "source")}>Set up checks</button>
-                          </p>
-                      ) : null}
-                      applications={applications}
-                      issueOpen={issue.status === "OPEN"}
-                      canSelect={Boolean(issue.viewerCapabilities?.canSelect)}
-                      isWorking={isWorking}
-                      deliveryDeadline={deliveryDeadline}
-                      onDeadlineChange={setDeliveryDeadline}
-                      onCancelReservation={canFundEscrow ? () => void cancelFunding() : null}
-                      onMessage={openApplicationChat}
-                      onSelect={(id) => void assign(id)}
-                      onReject={(id) => void reject(id)}
-                      bounty={issue.bountyAmount}
-                      reusePrice={reusePrice}
-                      reuseDeposit={reuseDeposit}
-                      symbol={issue.token.symbol}
-                    />
-                  )}
                 </>
               )}
 
@@ -1088,7 +1095,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                         <p style={{ color: "var(--ink-2)", fontSize: "13px", margin: 0 }}>
                           Submit your pull request link and verification notes. The client will review against the contract terms.
                         </p>
-                        <form onSubmit={submitDelivery} aria-label="Submit your delivery" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                        <form onSubmit={(event) => { event.preventDefault(); if (preparedSubmit && !isWorking) setConfirmSubmit(true); }} aria-label="Submit your delivery" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                           <ol className="stepper" aria-label="Submission steps">
                             {deliverySteps.map((step, index) => (
                               <li key={step.label} className={step.done ? "done" : index === currentStep ? "on" : ""}><span className="n mono">{index + 1}</span>{step.label}</li>
@@ -1096,6 +1103,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           </ol>
                           <FormField label="Summary of changes" hint="What changed and how the client can verify it.">
                             <textarea
+                              ref={deliverySummary}
                               aria-label="Summary of changes"
                               className="inp"
                               rows={4}
@@ -1125,45 +1133,96 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               />
                             </FormField>
                           </div>
-                          <FormField label="Attach files (optional)" hint="Up to 50 MB each.">
+                          <div className="field">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <label htmlFor="delivery-files" className="flab">{requiresTests ? "Patch file (required)" : "Attach files (optional)"}</label>
+                              <CreatePatchInstructions />
+                            </div>
                             <input
                               type="file"
                               multiple
-                              style={{ display: "block", marginTop: 6, fontSize: 12 }}
+                              id="delivery-files"
+                              aria-describedby="delivery-files-hint"
+                              className="peer sr-only"
                               disabled={isWorking}
                               onChange={async (e) => {
-                                const picked = Array.from(e.target.files ?? []);
+                                const chosen = Array.from(e.target.files ?? []);
+                                const lastPatch = chosen.filter((file) => isPatchFile(file.name)).at(-1);
+                                const picked = chosen.filter((file) => (!isPatchFile(file.name) || file === lastPatch) && !deliveryFiles.some((f) => f.name === file.name && f.size === file.size));
                                 try {
-                                  const ids = await Promise.all(picked.map((file) => attachFile(file, "DELIVERY")));
-                                  setDeliveryFiles((current) => [...current, ...ids]);
+                                  const added = await Promise.all(picked.map(async (file) => ({ id: await attachFile(file, "DELIVERY"), name: file.name, size: file.size })));
+                                  const replacesPatch = added.some((file) => isPatchFile(file.name));
+                                  if (replacesPatch) deliveryFiles.filter((file) => isPatchFile(file.name)).forEach((file) => void graphqlRequest(DELETE_DELIVERY_FILE, { id: file.id }).catch(() => undefined));
+                                  setDeliveryFiles((current) => [...current.filter((file) => !(replacesPatch && isPatchFile(file.name))), ...added]);
+                                  if (picked.length < chosen.length) setUploadStatus("Skipped files that are already attached or extra patches. Only one .patch or .diff file is kept.");
                                 } catch (reason) { setError(errorMessage(reason, "Could not upload the file. Please try again.")); }
                                 e.target.value = "";
                               }}
                             />
-                            {deliveryFiles.length > 0 && <span className="mut"> {deliveryFiles.length} file(s) attached</span>}
-                          </FormField>
+                            <label htmlFor="delivery-files" className="btn btn-o self-start peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--link)] peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
+                              <FileUp size={18} aria-hidden="true" />Upload files
+                            </label>
+                            <span id="delivery-files-hint" className="hint">
+                              {requiresTests
+                                ? "Attach one .patch or .diff file (up to 50 MB) against the original source. Tests run on this file. Other files can be up to 100 MB each."
+                                : "You can attach a .patch or .diff file up to 50 MB for the client to apply. Other files can be up to 100 MB each."}
+                            </span>
+                          </div>
+                          {deliveryFiles.length > 0 && (
+                            <ul aria-label="Attached files" style={{ display: "grid", gap: 6, margin: 0, padding: 0, listStyle: "none" }}>
+                              {deliveryFiles.map((file) => (
+                                <li key={file.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                                  <FileText size={16} aria-hidden="true" />
+                                  <span>{file.name}</span>
+                                  {isPatchFile(file.name) && <span className="mut">· used to run tests</span>}
+                                  <Button type="button" variant="outline" size="sm" disabled={isWorking} aria-label={`Remove ${file.name}`} onClick={() => void removeDeliveryFile(file.id).catch((reason) => setError(errorMessage(reason, "Could not remove the file. Please try again.")))}><X />Remove</Button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                           {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}
                           {requiresTests && <>
                             <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}><Save />Save draft to run tests</Button>
                             {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
                             {draftId && <AcceptanceReport key={`report:${draftId}:${draftSaves}`} submissionId={draftId} followDraft />}
-                            {!testsPassed && <p className="text-sm">Pass the approved tests on this draft before you prepare the submission.</p>}
+                            {!testsPassed && <p className="text-sm">Pass at least half of the approved tests on this draft before you prepare the submission.</p>}
                           </>}
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end" }}>
-                            <button
+                            {preparedSubmit ? <>
+                              <span role="status" className="badge b-open mr-auto">Submission ready</span>
+                              <button type="button" className="btn btn-o" disabled={isWorking} onClick={() => {
+                                setPreparedSubmit(null);
+                                deliverySummary.current?.focus();
+                              }}><Pencil aria-hidden="true" />Edit delivery</button>
+                            </> : <button
                               type="button"
                               className="btn btn-o"
-                              disabled={isWorking || !hasDelivery || Boolean(preparedSubmit) || (requiresTests && (!draftId || !testsPassed)) || !actionEnabled("submitWork")}
+                              disabled={isWorking || !hasDelivery || (requiresTests && (!draftId || !testsPassed)) || !actionEnabled("submitWork")}
                               title={actionOf("submitWork")?.reasonDisabled ?? undefined}
                               onClick={() => void prepareDelivery()}
                             ><PackageCheck aria-hidden="true" />
                               Prepare submission
-                            </button>
+                            </button>}
                             <button type="submit" className="btn btn-p" disabled={isWorking || !preparedSubmit}><Send aria-hidden="true" />
                               Submit for review
                             </button>
                           </div>
-                          {preparedSubmit && <p className="banner bn-warn" style={{ margin: 0 }}>You cannot change this delivery after you sign.</p>}
+                          {preparedSubmit && <Dialog.Root open={confirmSubmit} onOpenChange={setConfirmSubmit}>
+                            <Dialog.Portal>
+                              <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/60" />
+                              <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] max-h-[90vh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl bg-[var(--surface)] p-5 text-[var(--ink)] shadow-xl">
+                                <Dialog.Title className="text-lg font-semibold">Submit delivery for review?</Dialog.Title>
+                                <Dialog.Description className="mt-2 text-sm text-[var(--ink-2)]">
+                                  Signing records this version on-chain and starts the client’s review period.
+                                  You can’t edit this version once submitted. You can submit a revision before the deadline while the bounty is still open.
+                                </Dialog.Description>
+                                <div className="mt-5 flex flex-wrap justify-end gap-2">
+                                  <Dialog.Close type="button" className="btn btn-o">Cancel</Dialog.Close>
+                                  <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => void submitDelivery()}>Sign &amp; submit</button>
+                                </div>
+                              </Dialog.Content>
+                            </Dialog.Portal>
+                          </Dialog.Root>}
                           {reasonLine("submitWork")}
                         </form>
                       </div>
@@ -1177,13 +1236,19 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     requiresTests={requiresTests}
                     newVersion={newVersion}
                     onOpenNewVersion={openNewVersion}
-                    review={isClient && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canRelease && actionOf("releaseFunds") ? {
+                    review={isClient && issue.status === "IN_PROGRESS" && ((issue.viewerCapabilities?.canRelease && actionOf("releaseFunds")) || issue.viewerCapabilities?.canRequestChanges) ? {
                       isWorking,
-                      releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? null,
+                      reviewDeadline: issue.escrow?.deliveryHash ? issue.escrow.reviewDeadline ?? null : null,
+                      reviewClosesAt: issue.escrow?.reviewDeadline ? Date.parse(issue.escrow.reviewDeadline) - (issue.escrow.chainOffsetMs ?? REQUEST_CHANGES_NO_CHAIN_MARGIN_MS) : null,
+                      reviewClosedReason: issue.escrow?.reviewDeadline && issue.escrow.chainOffsetMs == null ? "We could not confirm the chain time, so Request changes closes one hour before the review deadline. Try again in a moment." : null,
+                      requestChangesClosed: issue.viewerCapabilities?.canRequestChanges === false,
+                      releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? (issue.viewerCapabilities?.canRelease ? null : "Release is unavailable until the escrow can be checked. Try again in a moment."),
                       notes: reviewNotes,
                       onNotesChange: setReviewNotes,
                       onRequestChanges: (sub) => void reviewDelivery(sub.id, false),
                       onRelease: setReleaseTarget,
+                      checked: checksOf,
+                      onToggleCheck: toggleCheck,
                     } : null}
                   />
                   {releaseTarget?.deliveryHash && (
@@ -1197,6 +1262,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       feePercent={feePercent}
                       tokenSymbol={issue.token.symbol}
                       newVersion={newVersion}
+                      checked={checksOf(releaseTarget)}
+                      onToggle={(id) => toggleCheck(releaseTarget, id)}
                       onCancel={() => setReleaseTarget(null)}
                       onConfirm={confirmRelease}
                     />
@@ -1211,7 +1278,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   available={issue.escrow?.availableActions}
                   canSubmitEvidence={Boolean(issue.viewerCapabilities?.canSubmitEvidence)}
                   isWorking={isWorking}
-                  onRun={(action, percent) => void runEscrowAction(action, percent)}
+                  settlement={{ principalRaw, decimals: issue.bountyDecimals, symbol: issue.token.symbol, clientBps: issue.escrow?.settlementClientBps ?? null }}
+                  onRun={(action, bps) => void runEscrowAction(action, bps)}
                   onSubmitEvidence={submitCounterpartyEvidence}
                 />
               )}
@@ -1513,6 +1581,32 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                 </section>
               )}
 
+              {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
+                <ApplicantsPanel
+                  notice={selectBlocker ? (
+                    <p className="mut" style={{ margin: "0 0 12px", fontSize: 12 }}>
+                        {selectBlocker} Approve one before selecting a developer.{" "}
+                        <button type="button" className="text-[var(--link)] underline" onClick={() => openChecks(sourceReady ? "criteria" : "source")}>Set up checks</button>
+                      </p>
+                  ) : null}
+                  applications={applications}
+                  issueOpen={issue.status === "OPEN"}
+                  canSelect={Boolean(issue.viewerCapabilities?.canSelect)}
+                  selectBlocked={Boolean(selectBlocker)}
+                  isWorking={isWorking}
+                  deliveryDeadline={deliveryDeadline}
+                  onDeadlineChange={setDeliveryDeadline}
+                  onCancelReservation={canFundEscrow ? () => void cancelFunding() : null}
+                  onMessage={openApplicationChat}
+                  onSelect={(id) => void assign(id)}
+                  onReject={(id) => void reject(id)}
+                  bounty={issue.bountyAmount}
+                  reusePrice={reusePrice}
+                  reuseDeposit={reuseDeposit}
+                  symbol={issue.token.symbol}
+                />
+              )}
+
               {/* Members Panel */}
               <section className="panel">
                 <div className="panel-h">Members</div>
@@ -1520,7 +1614,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   <div className="mem">
                     <span className="av av1">{(issue.client.name || "CL").slice(0, 2).toUpperCase()}</span>
                     <span style={{ fontSize: 13 }}>
-                      <b>{issue.client.name || "Client"}</b>{" "}
+                      <Link href={`/users/${issue.client.id}`} className="hover:underline"><b>{issue.client.name || "Client"}</b></Link>{" "}
                       <span style={{ color: "var(--ink-3)" }}>· client</span>
                     </span>
                   </div>
@@ -1529,7 +1623,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <div className="mem">
                       <span className="av av2">{(issue.developer.name || issue.developer.walletAddress.slice(2, 4)).slice(0, 2).toUpperCase()}</span>
                       <span style={{ fontSize: 13 }}>
-                        <b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b>{" "}
+                        <Link href={`/users/${issue.developer.id}`} className="hover:underline"><b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b></Link>{" "}
                         <span style={{ color: "var(--ink-3)" }}>· developer</span>
                       </span>
                     </div>

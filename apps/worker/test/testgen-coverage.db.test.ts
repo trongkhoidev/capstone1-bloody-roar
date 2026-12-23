@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { prisma } from "@bloody-roar/database";
-import { hasStableEvidence } from "@bloody-roar/shared/testgen";
+import { CoveragePlan, hasStableEvidence, testApprovalEligible } from "@bloody-roar/shared/testgen";
 import { runTestGeneration } from "../src/jobs/testgen";
-import { capacityPlan, feeFile, feePlan, feeSources, searchFile, searchPlan, searchSources } from "./testgen-plan-fixtures";
+import { bandCall, capacityPlan, feeFile, feePlan, feeSources, searchFile, searchPlan, searchSources } from "./testgen-plan-fixtures";
 import { bandFixture, casesOf, feeFixture, failingOn, plannerAI, refs, searchFixture } from "./testgen-fixture";
 
 const enabled = Boolean(process.env.TEST_DATABASE_URL && process.env.DOCKER_TESTS);
@@ -11,7 +11,9 @@ test.skipIf(!enabled)("plans, probes each derived input, verifies in a batch and
   const fixture = await searchFixture();
   try {
     const run = await fixture.queue();
-    const ai = plannerAI(searchPlan());
+    const plan = searchPlan();
+    plan.impact.level = "high";
+    const ai = plannerAI(plan);
     await runTestGeneration(fixture.ctx, ai.complete);
     const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: run.id } });
     expect(result, result.error ?? "").toMatchObject({ status: "DONE", calls: 1, sandboxRuns: 13 });
@@ -96,3 +98,61 @@ test.skipIf(!enabled)("a run cancelled between batches keeps the finished batch,
     expect(await prisma.bugProbe.count({ where: { issueId: fixture.issue.id, status: "DONE" } })).toBe(15);
   } finally { await fixture.cleanup(); }
 }, 900_000);
+
+test.skipIf(!enabled)("a coverage run leaves an approved confirmed example alone instead of regenerating it", async () => {
+  const fixture = await bandFixture();
+  try {
+    await fixture.queue();
+    await runTestGeneration(fixture.ctx, plannerAI(capacityPlan(1, "low")).complete);
+    const approved = await prisma.testCase.update({ where: { id: (await prisma.testCase.findFirstOrThrow({ where: { issueId: fixture.issue.id, criterionRef: "EX-1" } })).id }, data: { isApproved: true } });
+    const run = await fixture.queue();
+    await runTestGeneration(fixture.ctx, plannerAI("unused").complete);
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(JSON.stringify(result.examples)).not.toContain("EX-1");
+    const rows = (await casesOf(fixture)).filter((row) => row.criterionRef === "EX-1");
+    expect(rows).toEqual([approved]);
+  } finally { await fixture.cleanup(); }
+}, 300_000);
+
+test.skipIf(!enabled)("a client-confirmed value the code already returns becomes a guard, while a derived one is still not reproduced", async () => {
+  const fixture = await bandFixture();
+  try {
+    const plan = capacityPlan(2, "low");
+    for (const candidate of plan.candidates) candidate.kind = "bug";
+    const confirmed = plan.candidates[0]!;
+    confirmed.expected = undefined;
+    confirmed.expectedSource = { type: "open", question: "What should band return for 8?", readings: [{ expected: "7", because: "rounds down to a multiple of 7" }, { expected: "8", because: "unchanged" }] };
+    await prisma.testPlan.create({ data: { issueId: fixture.issue.id, briefHash: fixture.hash, sourceSha256: fixture.sha256, plan: CoveragePlan.parse(plan), confirmations: { "SC-1": "7" } } });
+    const run = await fixture.queue();
+    await runTestGeneration(fixture.ctx, plannerAI("unused").complete);
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(result.examples).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "SC-1", status: "verified" }),
+      expect.objectContaining({ id: "SC-2", status: "dropped", reason: "NOT_REPRODUCED" }),
+    ]));
+    const guard = (await casesOf(fixture)).find((row) => row.criterionRef === "SC-1");
+    expect(guard).toMatchObject({ expectBaseFail: false, baseStatus: "passed", validation: { kind: "guard", plan: { basis: "client" } } });
+    const issue = await prisma.issue.findUniqueOrThrow({ where: { id: fixture.issue.id }, include: { testPlan: true, sourceSnapshot: true } });
+    expect(testApprovalEligible(guard!, issue)).toBe(true);
+  } finally { await fixture.cleanup(); }
+}, 300_000);
+
+test.skipIf(!enabled)("a client-confirmed value the code does not return yet becomes a bug, not a guard question", async () => {
+  const fixture = await bandFixture();
+  try {
+    const plan = capacityPlan(1, "low");
+    const confirmed = plan.candidates[0]!;
+    Object.assign(confirmed, { kind: "guard", target: bandCall(11), partition: "remainder 4 of 11", observable: "band(11)", expected: undefined });
+    confirmed.expectedSource = { type: "open", question: "What should band return for 11?", readings: [{ expected: "7", because: "rounds down to a multiple of 7" }, { expected: "14", because: "rounds to the nearest" }] };
+    await prisma.testPlan.create({ data: { issueId: fixture.issue.id, briefHash: fixture.hash, sourceSha256: fixture.sha256, plan: CoveragePlan.parse(plan), confirmations: { "SC-1": "7" } } });
+    const run = await fixture.queue();
+    await runTestGeneration(fixture.ctx, plannerAI("unused").complete);
+    const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(result.examples).toEqual(expect.arrayContaining([expect.objectContaining({ id: "SC-1", status: "verified" })]));
+    expect(JSON.stringify(result.examples)).not.toContain("GUARD_DIFFERS");
+    const bug = (await casesOf(fixture)).find((row) => row.criterionRef === "SC-1");
+    expect(bug).toMatchObject({ expectBaseFail: true, validation: { kind: "bug", plan: { basis: "client" } } });
+    const issue = await prisma.issue.findUniqueOrThrow({ where: { id: fixture.issue.id }, include: { testPlan: true, sourceSnapshot: true } });
+    expect(testApprovalEligible(bug!, issue)).toBe(true);
+  } finally { await fixture.cleanup(); }
+}, 300_000);

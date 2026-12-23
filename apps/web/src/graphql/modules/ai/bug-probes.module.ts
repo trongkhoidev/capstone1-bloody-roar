@@ -1,7 +1,7 @@
 import { sourceReleased } from "@bloody-roar/shared/source-security";
 import { probeCallHash, probeScope, type BugProbe, type Prisma } from "@bloody-roar/database";
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
-import { BugBriefV2, OracleConfirmation, ProbeTarget, canonicalTarget, checkCallBrief } from "@bloody-roar/shared/testgen";
+import { BugBriefV2, MAX_EXAMPLES, OracleConfirmation, ProbeTarget, canonicalTarget, checkCallBrief, preparePythonProbe } from "@bloody-roar/shared/testgen";
 import { z } from "zod";
 import { builder } from "../../builder";
 import { requireAuth } from "../../context";
@@ -45,13 +45,14 @@ builder.mutationField("enqueueBugProbes", t => t.field({
   args: { issueId: t.arg.string({ required: true }), calls: t.arg.string({ required: true }), fresh: t.arg.boolean(), session: t.arg.string() },
   resolve: async (_, args, ctx) => {
     const user = requireAuth(ctx);
-    const inputs = parseOrThrow(z.array(ProbeTarget).min(1).max(6), inputJson(args.calls));
+    const inputs = parseOrThrow(z.array(ProbeTarget).min(1).max(MAX_EXAMPLES), inputJson(args.calls));
     return ctx.db.$transaction(async tx => {
       const { source, scope } = await readySource(tx, args.issueId, user.id);
       const rows: BugProbe[] = [];
       let charged = false;
       for (const input of inputs) {
-        const call = checkedCall(input, { ...source, framework: scope.framework });
+        const target = scope.framework === "PYTEST" && "body" in input ? preparePythonProbe(input) : input;
+        const call = checkedCall(target, { ...source, framework: scope.framework });
         const callHash = probeCallHash(call);
         const previous = await tx.bugProbe.findFirst({ where: { ...scope, callHash, status: { in: args.fresh ? ["QUEUED", "RUNNING"] : ["QUEUED", "RUNNING", "DONE"] } }, orderBy: { createdAt: "desc" } });
         if (previous) { rows.push(previous); continue; }
@@ -69,7 +70,7 @@ builder.queryField("bugProbes", t => t.field({
   type: [Probe], args: { issueId: t.arg.string({ required: true }), ids: t.arg.stringList({ required: true }) },
   resolve: (_, { issueId, ids }, ctx) => {
     const user = requireAuth(ctx);
-    if (ids.length > 6) throw gqlError("Choose up to six calls", "BAD_USER_INPUT");
+    if (ids.length > MAX_EXAMPLES) throw gqlError(`Choose up to ${MAX_EXAMPLES} calls`, "BAD_USER_INPUT");
     return ctx.db.$transaction(async tx => {
       const { scope } = await readySource(tx, issueId, user.id, false);
       const probes = await tx.bugProbe.findMany({ where: { ...scope, id: { in: ids } } });
@@ -91,7 +92,7 @@ builder.mutationField("confirmBugBriefV2", t => t.field({
       id: z.string(), kind: z.enum(["bug", "guard"]).default("bug"), expected: z.string().min(1).max(500), probeId: z.string(), call: ProbeTarget,
       oracleConfirmation: OracleConfirmation.optional(),
       criterion: z.number().int().min(1).max(20).optional(),
-    }).strict()).min(1).max(5), inputJson(args.examples));
+    }).strict()).min(1).max(MAX_EXAMPLES), inputJson(args.examples));
     const description = parseOrThrow(z.string().trim().min(1).max(4000), args.description);
     const expectedResult = args.expectedResult ? scanAndMask(parseOrThrow(z.string().trim().min(1).max(2000), args.expectedResult)).content : undefined;
     return ctx.db.$transaction(async tx => {

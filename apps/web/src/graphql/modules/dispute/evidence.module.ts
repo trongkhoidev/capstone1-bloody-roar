@@ -1,3 +1,4 @@
+import { officialEvidence } from "@bloody-roar/shared/dispute/evidence";
 import { createHash } from "node:crypto";
 import { type Prisma, type EscrowProjection } from "@bloody-roar/database";
 import { canonicalJson, computeEvidenceManifestHash, type EvidenceManifest } from "@bloody-roar/shared/escrow";
@@ -5,7 +6,6 @@ import { builder } from "../../builder";
 import { requireAdmin, requireAuth, type GraphQLContext } from "../../context";
 import { gqlError } from "../../errors";
 import { guardMessage } from "../../../ai/guard/service";
-import { visibleContent } from "../../../lib/chat-secret";
 import { readChainTime } from "../../../lib/escrow/chain-time";
 import { createPreparedCall, escrowTarget } from "../../../lib/escrow/prepare";
 import { getDownloadUrl, putObject } from "../../../lib/storage";
@@ -58,10 +58,20 @@ builder.mutationField("createEvidenceManifest", (t) => t.field({
     let chatRange: EvidenceManifest["chatRange"] = null;
     if (args.chatRange) {
       const fromMessageId = String(args.chatRange.fromMessageId), toMessageId = String(args.chatRange.toMessageId);
-      const [from, to] = await Promise.all([ctx.db.message.findFirst({ where: { id: fromMessageId, issueId: projection.issueId!, conversation: { kind: "ISSUE_WORK" } } }), ctx.db.message.findFirst({ where: { id: toMessageId, issueId: projection.issueId!, conversation: { kind: "ISSUE_WORK" } } })]);
-      if (!from || !to || from.createdAt > to.createdAt) throw gqlError("Invalid chat range", "BAD_USER_INPUT");
-      const messages = await ctx.db.message.findMany({ where: { issueId: projection.issueId!, conversation: { kind: "ISSUE_WORK" }, isDeleted: false, createdAt: { gte: from.createdAt, lte: to.createdAt } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, senderId: true, type: true, content: true, createdAt: true } });
-      const transcript = messages.map(({ id, senderId, createdAt, ...message }) => ({ id, senderId, content: visibleContent(message), createdAt: createdAt.toISOString() }));
+      const issue = await ctx.db.issue.findUniqueOrThrow({ where: { id: projection.issueId! }, select: { clientId: true, developerId: true, assignedAt: true } });
+      if (!issue.developerId) throw gqlError("No current developer", "BAD_USER_INPUT");
+      const scope = {
+        issueId: projection.issueId!, isDeleted: false, senderId: { in: [issue.clientId, issue.developerId] },
+        conversation: { kind: "ISSUE_WORK" as const, participants: { some: { userId: issue.developerId, role: "DEVELOPER" as const } } },
+        ...(issue.assignedAt ? { createdAt: { gte: issue.assignedAt } } : {}),
+      };
+      const [from, to] = await Promise.all([ctx.db.message.findFirst({ where: { id: fromMessageId, ...scope } }), ctx.db.message.findFirst({ where: { id: toMessageId, ...scope } })]);
+      if (!from || !to || from.conversationId !== to.conversationId || from.createdAt > to.createdAt) throw gqlError("Invalid chat range", "BAD_USER_INPUT");
+      const messages = await ctx.db.message.findMany({ where: { ...scope, conversationId: from.conversationId, type: { in: ["TEXT", "FILE"] }, createdAt: { gte: from.createdAt, lte: to.createdAt } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, senderId: true, content: true, createdAt: true } });
+      const first = messages.findIndex(m => m.id === from.id);
+      const last = messages.findIndex(m => m.id === to.id);
+      if (first < 0 || last < first) throw gqlError("Invalid chat range", "BAD_USER_INPUT");
+      const transcript = messages.slice(first, last + 1).map(({ id, senderId, content, createdAt }) => ({ id, senderId, content, createdAt: createdAt.toISOString() }));
       chatRange = { fromMessageId, toMessageId, transcriptSha256: sha256(canonicalJson(transcript)) };
     }
     const text = (await guardMessage(args.statement, { issueId: projection.issueId! })).content;
@@ -104,8 +114,8 @@ type EvidenceFile = EvidenceManifest["files"][number] & { downloadUrl: string };
 const EvidenceFileRef = builder.objectRef<EvidenceFile>("EvidenceFile").implement({ fields: (t) => ({
   key: t.exposeString("key"), sha256: t.exposeString("sha256"), mime: t.exposeString("mime"), size: t.exposeInt("size"), name: t.exposeString("name"), downloadUrl: t.exposeString("downloadUrl"),
 }) });
-const EvidenceViewRef = builder.objectRef<{ id: string; side: string; manifestHash: string; submittedById: string; files: EvidenceFile[] }>("EvidenceView").implement({ fields: (t) => ({
-  id: t.exposeID("id"), side: t.exposeString("side"), manifestHash: t.exposeString("manifestHash"), submittedById: t.exposeString("submittedById"),
+const EvidenceViewRef = builder.objectRef<{ id: string; side: string; manifestHash: string; statement: string; submittedById: string; files: EvidenceFile[] }>("EvidenceView").implement({ fields: (t) => ({
+  id: t.exposeID("id"), side: t.exposeString("side"), manifestHash: t.exposeString("manifestHash"), statement: t.exposeString("statement"), submittedById: t.exposeString("submittedById"),
   files: t.field({ type: [EvidenceFileRef], resolve: (view) => view.files }),
 }) });
 
@@ -113,9 +123,9 @@ builder.queryField("evidenceFiles", (t) => t.field({
   type: [EvidenceViewRef], args: { issueId: t.arg.id({ required: true }) },
   resolve: async (_root, args, ctx) => {
     const admin = requireAdmin(ctx), issueId = String(args.issueId);
-    const dispute = await ctx.db.dispute.findUnique({ where: { issueId }, select: { id: true } });
+    const dispute = await ctx.db.dispute.findUnique({ where: { issueId } });
     if (!dispute) throw gqlError("Dispute not found", "NOT_FOUND");
-    const manifests = await ctx.db.evidenceManifest.findMany({ where: { issueId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+    const manifests = await officialEvidence(ctx.db, dispute);
     const views = await Promise.all(manifests.map(async (row) => {
       const manifest = row.manifest as unknown as EvidenceManifest;
       const files = await Promise.all((manifest.files ?? []).map(async (file) => {
@@ -124,7 +134,7 @@ builder.queryField("evidenceFiles", (t) => t.field({
         if (!key) throw new Error("Evidence file has no storage key");
         return { ...file, downloadUrl: await getDownloadUrl(key, 120) };
       }));
-      return { id: row.id, side: row.side, manifestHash: row.manifestHash, submittedById: row.submittedById, files };
+      return { id: row.id, statement: manifest.statement.text, side: row.side, manifestHash: row.manifestHash, submittedById: row.submittedById, files };
     }));
     await ctx.db.adminLog.create({ data: { adminId: admin.id, action: "view_evidence", target: "issue", targetId: issueId } });
     return views;

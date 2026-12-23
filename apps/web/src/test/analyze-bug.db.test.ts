@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { prisma } from "@bloody-roar/database";
 import { localUploadPath } from "../lib/storage";
+import { openTestgenSession } from "../lib/testgen-session";
 import { execute, loadSchema } from "./graphql-execute";
 import { releasedSourceSecurity } from "./helpers/source-security";
 
@@ -74,6 +75,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     const sent = JSON.stringify(completeAI.mock.calls[0]![0].messages);
     expect(completeAI.mock.calls[0]![0].task).toBe("TESTGEN");
     for (const text of ["Checkout fee is wrong", "rounded down to a whole number", "TypeScript", expectedResult, "Math.floor"]) expect(sent).toContain(text);
+  });
+
+  it("passes display-only suspect and fields through even when expected is dropped", async () => {
+    visionKeys(false);
+    reply({ calls: [
+      { ...call, expected: "2.5", quote: "not in the client's words", suspect: "You said fee(100) returns 2 instead of 2.5", fields: ["accepted", "score"] },
+      { ...call, args: ["9"], suspect: "x".repeat(400), fields: Array.from({ length: 11 }, (_, i) => `f${i}`) },
+    ] });
+    const result = await data(await analyze());
+    expect(result.calls).toEqual([{ ...call, suspect: "You said fee(100) returns 2 instead of 2.5", fields: ["accepted", "score"] }, { ...call, args: ["9"] }]);
+    expect(result.failures ?? []).toHaveLength(0);
   });
 
   it("lets the model infer expected from prose but still demands the client's own words as quote", async () => {
@@ -267,6 +279,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     expect(result.calls).toEqual([call]);
     expect(completeAI).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("OUTPUT_TRUNCATED");
+    expect(completeAI.mock.calls[1]![0].messages[0].content).toContain("up to 3 probes");
+  });
+
+  it("keeps the first round's rejections and gives the retry more room when it is cut off", async () => {
+    visionKeys(false);
+    reply({ calls: [{ ...call, expected: 30 }] });
+    completeAI.mockResolvedValueOnce({ text: "{\"calls\": [", finishReason: "length" });
+    const result = await data(await analyze(admin()));
+    expect(result.reason).toBe("PROBES_REJECTED");
+    expect(result.failures.map((f: { error: string }) => f.error)).toEqual([expect.stringContaining("expected: Expected string, received number"), expect.stringMatching(/^OUTPUT_TRUNCATED: .*at most 3 short probes/)]);
+    expect(completeAI.mock.calls.map(([args]) => args.maxTokens)).toEqual([2500, 4000]);
   });
 
   it("repairs an interrupted provider response before accepting its complete-looking probes", async () => {
@@ -351,6 +374,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     expect(result.failures[0].error).toContain("args.0:");
     expect(completeAI.mock.calls[0]![0].messages[0].content).toContain(JSON.stringify({ file: "src/example.ts", export: "format_text", args: [JSON.stringify("Hello World")] }));
     expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("args.0:");
+    expect(completeAI.mock.calls[0]![0].messages[0].content).not.toContain("asyncio.run");
   });
 
   it("keeps the field path when canonical import lifting exceeds the scenario schema", async () => {
@@ -365,6 +389,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
       expect(result.calls).toEqual([]);
       expect(result.failures[0].error).toContain("imports:");
       expect(JSON.stringify(completeAI.mock.calls[1]![0].messages)).toContain("imports:");
+      expect(completeAI.mock.calls[0]![0].messages[0].content).toContain("The body already runs inside an async function: call async code with await. Never import asyncio or call asyncio.run.");
     } finally {
       await prisma.sourceSnapshot.update({ where: { issueId }, data: { framework: source.framework, fileTree: source.fileTree! } });
     }
@@ -415,6 +440,49 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     expect(enqueue.errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
     const confirm = await execute(CONFIRM, { user: admin(), db: prisma }, { i: issueId, e: JSON.stringify([{ id: "EX-1", kind: "bug", call: noop, probeId: "old-probe", expected: "1" }]) });
     expect(confirm.errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+  });
+
+  const retryAnalysis = () => execute(
+    "mutation($i:String!,$e:String!,$s:String!){analyzeBugForTests(issueId:$i,expectedResult:$e,session:$s)}",
+    { user: owner, db: prisma },
+    { i: issueId, e: expectedResult, s: openTestgenSession(owner.id, issueId) },
+  );
+
+  it("keeps offline Python scenarios when the provider note says no setup is needed", async () => {
+    visionKeys(false);
+    const snapshot = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { issueId } });
+    const file = "app/integrations/stt/local.py";
+    await prisma.sourceSnapshot.update({ where: { issueId }, data: { framework: "PYTEST", fileTree: [{ path: file }] } });
+    const scenario = { title: "Measure PCM budget", imports: [{ file, names: ["LocalWhisperService"] }], body: "class Model:\n    def transcribe(self, audio, **kwargs):\n        self.args = kwargs\n        return [], SimpleNamespace(duration=1)\nmodel = Model()\nawait LocalWhisperService(model).transcribe(bytes(32000))\nreturn model.args.get('max_new_tokens')" };
+    try {
+      reply({ calls: [scenario], setup: { capability: "http_provider", action: "No external setup is needed for an offline injected model; the probes above run locally." } });
+      const result = await data(await retryAnalysis());
+      expect(result.calls).toEqual([scenario]);
+      expect(result.setup).toBeUndefined();
+      expect(result.reason).toBeUndefined();
+      const enqueue = await execute("mutation($i:String!,$c:String!,$s:String!){enqueueBugProbes(issueId:$i,calls:$c,session:$s){call}}", { user: owner, db: prisma }, { i: issueId, c: JSON.stringify(result.calls), s: result.session });
+      expect(enqueue.errors).toBeUndefined();
+      expect(JSON.stringify(enqueue.data)).toContain("python:types");
+    } finally {
+      await prisma.sourceSnapshot.update({ where: { issueId }, data: { framework: snapshot.framework, fileTree: snapshot.fileTree! } });
+    }
+  });
+
+  it("requests a corrected probe once for a contradictory empty response", async () => {
+    visionKeys(false);
+    reply({ calls: [], reason: "NEEDS_SETUP", setup: { capability: "http_provider", action: "No external service is required." } });
+    reply({ calls: [call] });
+    const result = await data(await retryAnalysis());
+    expect(result.calls).toEqual([call]);
+    expect(result.setup).toBeUndefined();
+    expect(completeAI).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an actual HTTP dependency blocking substitute probes", async () => {
+    visionKeys(false);
+    const setup = { capability: "http_provider", action: "Provide an authenticated local HTTP fixture for the live request." };
+    reply({ calls: [call], setup });
+    expect(await data(await retryAnalysis())).toMatchObject({ calls: [], reason: "NEEDS_SETUP", setup });
   });
 
   it("returns an actionable missing capability instead of a substitute call", async () => {

@@ -47,7 +47,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe("AcceptanceReport", () => {
   it("says the report is queued", async () => {
     await show(review({ status: "QUEUED", lint: null, flags: null }));
-    expect(screen.getByText("Report is being prepared")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Report is being prepared");
   });
 
   it("shows lint counts, flags, the advisory note and AI unavailable when done", async () => {
@@ -131,6 +131,43 @@ describe("AcceptanceReport", () => {
     expect(screen.getByText("Mostly right")).toBeInTheDocument();
     expect(screen.getByText(/review-model/)).toBeInTheDocument();
     expect(screen.queryByText("AI review unavailable")).toBeNull();
+  });
+
+  it("leads with the verdict count and summary, lists failed criteria first and names each criterion", async () => {
+    const ai = { criteria: [
+      { id: "AC-1", verdict: "met", evidence: [{ file: "sum.ts", line: 1, note: "returns 5" }] },
+      { id: "AC-2", verdict: "not_met", evidence: [{ file: "sum.ts", line: 1, note: "returns 5, expected -5" }] },
+      { id: "gone", verdict: "unclear", evidence: [] },
+    ], risks: [{ severity: "high", note: "flips the sign" }], summary: "Fails AC-2" };
+    const criteria = [{ id: "AC-1", label: "AC-1", text: "sum(2, 3) returns 5" }, { id: "AC-2", label: "AC-2", text: "sum(-2, -3) returns -5" }];
+    await show(review({ ai: JSON.stringify(ai), criteria: JSON.stringify(criteria), aiModel: "deepseek-v4-pro" }));
+
+    expect(screen.getByText("1 of 3 acceptance criteria not met, 1 unclear")).toBeInTheDocument();
+    const rows = screen.getAllByRole("listitem").filter((item) => item.dataset.verdict);
+    expect(rows.map((row) => row.dataset.verdict)).toEqual(["not_met", "unclear", "met"]);
+    expect(rows[0]).toHaveTextContent("sum(-2, -3) returns -5");
+    expect(rows[0]).toHaveTextContent("AC-2");
+    expect(rows[1]).toHaveTextContent("gone");
+    expect(rows[2]).toHaveTextContent("sum(2, 3) returns 5");
+    const summary = screen.getByText("Fails AC-2");
+    expect(summary.compareDocumentPosition(rows[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("High")).toBeInTheDocument();
+    expect(screen.getByText("flips the sign")).toBeInTheDocument();
+  });
+
+  it("states when every criterion is met", async () => {
+    const ai = { criteria: [{ id: "AC-1", verdict: "met", evidence: [] }], risks: [], summary: "Looks right" };
+    await show(review({ ai: JSON.stringify(ai), criteria: JSON.stringify([{ id: "AC-1", label: "AC-1", text: "sum(2, 3) returns 5" }]) }));
+    expect(screen.getByText("The acceptance criterion is met")).toBeInTheDocument();
+  });
+
+  it("shows no verdict headline without criteria and labels medium and low risks", async () => {
+    const ai = { criteria: [], risks: [{ severity: "medium", note: "slow path" }, { severity: "low", note: "naming" }], summary: "Nothing to judge" };
+    await show(review({ ai: JSON.stringify(ai), criteria: JSON.stringify([]) }));
+    expect(screen.getByText("Nothing to judge")).toBeInTheDocument();
+    expect(screen.queryByText(/acceptance criteri/)).toBeNull();
+    expect(screen.getByText("Medium")).toBeInTheDocument();
+    expect(screen.getByText("Low")).toBeInTheDocument();
   });
 
   it("opens the cited new-side line inline in the correct file and hunk", async () => {

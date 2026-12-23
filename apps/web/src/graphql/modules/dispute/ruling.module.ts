@@ -17,8 +17,8 @@ import { readChainTime } from "../../../lib/escrow/chain-time";
 import { createPreparedCall, escrowTarget } from "../../../lib/escrow/prepare";
 
 const RulingKind = builder.enumType("RulingDraftKind", { values: ["INITIAL", "FINAL"] as const });
-const RulingDraftResult = builder.objectRef<{ draftId: string; decisionHash: string; safeTransactionJson: string }>("RulingDraftResult").implement({ fields: (t) => ({
-  draftId: t.exposeID("draftId"), decisionHash: t.exposeString("decisionHash"), safeTransactionJson: t.exposeString("safeTransactionJson"),
+const RulingDraftResult = builder.objectRef<{ draftId: string; decisionHash: string; safeTransactionJson: string; to: string; data: string }>("RulingDraftResult").implement({ fields: (t) => ({
+  draftId: t.exposeID("draftId"), decisionHash: t.exposeString("decisionHash"), safeTransactionJson: t.exposeString("safeTransactionJson"), to: t.exposeString("to"), data: t.exposeString("data"),
 }) });
 
 builder.mutationField("draftRuling", (t) => t.field({
@@ -29,6 +29,9 @@ builder.mutationField("draftRuling", (t) => t.field({
     if (args.clientBps < 0 || args.clientBps > 10_000 || args.rationale.length < 20 || args.rationale.length > 10_000)
       throw gqlError("Invalid split or reason", "BAD_USER_INPUT");
     const issueId = String(args.issueId);
+    const issue = await ctx.db.issue.findUnique({ where: { id: issueId }, select: { clientId: true, developerId: true } });
+    if (issue && (issue.clientId === admin.id || issue.developerId === admin.id))
+      throw gqlError("An administrator cannot rule on their own task", "FORBIDDEN");
     const projection = await ctx.db.escrowProjection.findUnique({ where: { issueId } });
     if (!projection?.escrowKey) throw gqlError("This bounty has no escrow yet", "NOT_FOUND");
     const target = escrowTarget();
@@ -50,7 +53,7 @@ builder.mutationField("draftRuling", (t) => t.field({
     const safeTransactionJson = JSON.stringify({ version: "1.0", chainId: String(target.chainId), createdAt: Date.now(),
       meta: { name: `BloodyRoar ruling ${issueId}`, description: `${args.kind} clientBps=${args.clientBps}`, txBuilderVersion: "1.16.5", createdFromSafeAddress: projection.arbiter },
       transactions: [{ to: target.contractAddress, value: "0", data, contractMethod: null, contractInputsValues: null }] });
-    return { draftId: draft.id, decisionHash, safeTransactionJson };
+    return { draftId: draft.id, decisionHash, safeTransactionJson, to: target.contractAddress, data };
   },
 }));
 

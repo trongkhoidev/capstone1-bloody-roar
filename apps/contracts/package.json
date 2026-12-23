@@ -16,6 +16,7 @@
     "test:gas": "REPORT_GAS=true hardhat test",
     "deploy:dry-run": "hardhat run scripts/deploy.ts --network hardhat",
     "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
+    "fund:dev": "hardhat run scripts/fund-dev.ts --network localhost",
     "deploy:base-sepolia": "hardhat run scripts/deploy.ts --network baseSepolia",
     "node": "hardhat node",
     "clean": "hardhat clean",

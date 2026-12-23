@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { completeAI, isAIConfigured, type AIRouterDependencies } from "../ai/model-router";
+import { completeAI, isAIConfigured, type AIRouterDependencies, type AIWorkload } from "../ai/model-router";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -225,6 +225,107 @@ describe("DeepSeek provider", () => {
       expect(body).not.toHaveProperty("thinking");
       expect(body).not.toHaveProperty("reasoning_effort");
     }
+  });
+});
+
+describe("review workload", () => {
+  const textTasks = ["GUARD", "TESTGEN", "DEBATE", "SIMILARITY", "SUMMARY"] as const;
+  const modelFor = async (task: AIWorkload) => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] })));
+    const result = await completeAI({ task, messages: [{ role: "user", content: "x" }] }, { fetcher, audit: async () => undefined });
+    return `${result.provider}:${JSON.parse(String(fetcher.mock.calls[0]![1].body)).model}`;
+  };
+  const deepseekOnly = () => {
+    for (const name of ["AI_BASE_URL", "GROQ_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_MODEL_REVIEW", ...textTasks.map((task) => `DEEPSEEK_MODEL_${task}`)]) vi.stubEnv(name, "");
+    vi.stubEnv("DEEPSEEK_API_KEY", "deepseek-test-key");
+  };
+
+  it("routes REVIEW to deepseek-v4-pro and keeps every other DeepSeek task on deepseek-flash", async () => {
+    deepseekOnly();
+    expect(isAIConfigured("REVIEW")).toBe(true);
+    expect(await modelFor("REVIEW")).toBe("deepseek:deepseek-v4-pro");
+    for (const task of textTasks) expect(await modelFor(task)).toBe("deepseek:deepseek-flash");
+  });
+
+  it("lets DEEPSEEK_MODEL_REVIEW override the REVIEW default", async () => {
+    deepseekOnly();
+    vi.stubEnv("DEEPSEEK_MODEL_REVIEW", "deepseek-review-override");
+    expect(await modelFor("REVIEW")).toBe("deepseek:deepseek-review-override");
+  });
+
+  it("keeps Groq and OpenAI REVIEW models when DeepSeek is not set", async () => {
+    for (const name of ["AI_BASE_URL", "DEEPSEEK_API_KEY", "GROQ_MODEL_REVIEW", "OPENAI_MODEL_REVIEW"]) vi.stubEnv(name, "");
+    vi.stubEnv("GROQ_API_KEY", "g");
+    vi.stubEnv("OPENAI_API_KEY", "o");
+    expect(await modelFor("REVIEW")).toBe("groq:openai/gpt-oss-20b");
+    vi.stubEnv("GROQ_API_KEY", "");
+    expect(await modelFor("REVIEW")).toBe("openai:gpt-4.1");
+  });
+});
+
+describe("pinned dispute providers", () => {
+  const input = { task: "DEBATE", provider: "gemini", model: "fake-gemini", thinking: "high" } as const;
+  const reply = () => Response.json({ choices: [{ message: { content: "ok" } }] });
+
+  it("never falls back to another provider and keeps Gemini out of the default chain", async () => {
+    vi.stubEnv("AI_BASE_URL", "http://localhost:4019");
+    vi.stubEnv("GEMINI_API_KEYS", "fake-google");
+    vi.stubEnv("DEEPSEEK_API_KEY", "fake-deepseek");
+    const audit = vi.fn(async () => undefined);
+    const fetcher = vi.fn().mockRejectedValue(new Error("offline"));
+    await expect(completeAI({ ...input, messages: [], provider: "deepseek", model: "fake-flash" }, { fetcher, audit })).rejects.toThrow("offline");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0]![0]).toBe("https://api.deepseek.com/chat/completions");
+    vi.stubEnv("AI_BASE_URL", "");
+    for (const key of ["DEEPSEEK_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY"]) vi.stubEnv(key, "");
+    expect(isAIConfigured("DEBATE")).toBe(false);
+  });
+
+  it("rotates Gemini keys and tries the next key on 429", async () => {
+    vi.stubEnv("GEMINI_API_KEYS", " fake-one, ,fake-two, fake-three,fake-four,fake-five ");
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response("", { status: 429 })).mockImplementation(reply);
+    const audit = vi.fn(async () => undefined);
+    for (let i = 0; i < 2; i++) {
+      expect((await completeAI({ ...input, messages: [] }, { fetcher, audit })).provider).toBe("gemini");
+    }
+    const keys = fetcher.mock.calls.map(([url, init]) => {
+      expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+      const body = JSON.parse(init.body);
+      expect(body.model).toBe(input.model);
+      expect(body).not.toHaveProperty("thinking");
+      expect(body).not.toHaveProperty("reasoning_effort");
+      expect(init.headers.Authorization).toMatch(/^Bearer fake-(one|two|three|four|five)$/);
+      return init.headers.Authorization;
+    });
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).not.toBe(keys[1]);
+    expect(keys[1]).toBe(keys[2]);
+  });
+
+  it("stops on a Gemini 503 instead of trying every key on the same overloaded model", async () => {
+    vi.stubEnv("GEMINI_API_KEYS", "fake-first, fake-second, fake-third");
+    const fetcher = vi.fn().mockResolvedValue(Response.json([{ error: { code: 503, message: "This model is currently experiencing high demand." } }], { status: 503 }));
+    await expect(completeAI({ ...input, messages: [] }, { fetcher, audit: async () => undefined })).rejects.toThrow("HTTP 503");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves to the next Gemini key on a closed connection", async () => {
+    vi.stubEnv("GEMINI_API_KEYS", "fake-first, fake-second");
+    const fetcher = vi.fn().mockRejectedValueOnce(new Error("The socket connection was closed")).mockImplementation(reply);
+    await completeAI({ ...input, messages: [] }, { fetcher, audit: async () => undefined });
+    expect(fetcher.mock.calls[0]![1].headers.Authorization).not.toBe(fetcher.mock.calls[1]![1].headers.Authorization);
+  });
+
+  it("masks every key in HTTP and network errors and audits", async () => {
+    vi.stubEnv("GEMINI_API_KEYS", "fake-first,fake-second");
+    vi.stubEnv("DEEPSEEK_API_KEY", "fake-deep");
+    const message = "fake-first fake-second fake-deep";
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(message, { status: 401 })).mockRejectedValue(new Error(message));
+    const audit = vi.fn(async () => undefined);
+    const error = await completeAI({ ...input, messages: [] }, { fetcher, audit }).catch(String);
+    expect(error).toContain("[REDACTED]");
+    expect(audit).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify([error, audit.mock.calls])).not.toMatch(/fake-(first|second|deep)/);
   });
 });
 

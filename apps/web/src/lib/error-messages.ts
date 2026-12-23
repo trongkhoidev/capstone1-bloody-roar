@@ -43,7 +43,7 @@ const MESSAGES: Record<string, string> = {
   REVIEW_WINDOW_NOT_REACHED: "The review period has not ended yet.",
   SUBMISSION_NOT_DRAFT: "This draft was already sent. Refresh the page.",
   SUBMISSION_NOT_REVIEWABLE: "This work is no longer waiting for review. Refresh the page.",
-  TESTS_NOT_PASSED: "Run the approved checks on this draft and make them pass first.",
+  TESTS_NOT_PASSED: "Run the approved checks on this draft and pass at least half of them first.",
   NO_PATCH_FILE: "Attach a .patch or .diff file with your work.",
   INVALID_PULL_REQUEST_URL: "Enter a valid GitHub pull request link.",
   PULL_REQUEST_REPOSITORY_MISMATCH: "The pull request must be in this bounty's repository.",

@@ -2,11 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { callQuery } from "./helpers/call-query";
 import { client } from "./helpers/users";
 
+const escrow = `0x${"cd".repeat(20)}`;
+vi.stubEnv("ESCROW_ADDRESS", escrow);
+vi.stubEnv("CHAIN_ID", "31337");
 const admin = { id: "admin-1", role: "ADMIN", walletAddress: "0xadmin" };
-const checkpoint = { chainId: 31337, contractAddress: "0xescrow", lastScannedBlock: 12n, lastCanonicalBlockHash: "0xhash", updatedAt: new Date() };
+const checkpoint = { chainId: 31337, contractAddress: escrow, lastScannedBlock: 12n, lastCanonicalBlockHash: "0xhash", updatedAt: new Date() };
 const finding = { id: "finding-1", escrowIdHash: "0xkey", kind: "chain:31337:0xescrow:amount", expected: {}, actual: {}, blockNumber: 12n, resolvedAt: null, createdAt: new Date() };
 const intent = { id: "intent-1", status: "SUBMITTED", submittedAt: new Date(Date.now() - 3_600_000) };
-const config = { chainId: 31337, contractAddress: "0xescrow", paused: false, owner: "0xowner", arbiter: "0xarbiter", feeRecipient: "0xfee" };
+const config = { chainId: 31337, contractAddress: escrow, paused: false, owner: "0xowner", arbiter: "0xarbiter", feeRecipient: "0xfee" };
 
 
 // Returns the GraphQL error code a call throws, or undefined when it does not throw.
@@ -35,6 +38,9 @@ describe("admin ops queries", () => {
     await expect(callQuery("indexerStatus", {}, admin, db)).resolves.toEqual([checkpoint]);
     await expect(callQuery("contractConfig", {}, admin, db)).resolves.toEqual([config]);
     await expect(callQuery("reconciliationFindings", {}, admin, db)).resolves.toEqual([finding]);
+    const where = { chainId: 31337, contractAddress: { equals: escrow, mode: "insensitive" } };
+    expect(db.projectionCheckpoint.findMany.mock.calls[0]?.[0]).toMatchObject({ where });
+    expect(db.contractConfig.findMany.mock.calls[0]?.[0]).toMatchObject({ where });
     expect(db.reconciliationFinding.findMany.mock.calls[0]?.[0]).toMatchObject({ where: { resolvedAt: null }, take: 20 });
   });
 

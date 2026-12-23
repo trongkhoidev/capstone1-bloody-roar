@@ -54,10 +54,10 @@ async function command(name: string, args: string[], env: Record<string, string 
 let summary = "Harness did not finish";
 try {
   for (const port of [rpcPort, 4011, 4012, 4019]) await assertPortFree(port);
-  const env = { ...process.env, DATABASE_URL: databaseUrl, DIRECT_URL: databaseUrl, TEST_DATABASE_URL: databaseUrl,
+  const env = { ...process.env, ISSUE_DAILY_LIMIT: "100000", DATABASE_URL: databaseUrl, DIRECT_URL: databaseUrl, TEST_DATABASE_URL: databaseUrl,
     RPC_URL: `http://127.0.0.1:${rpcPort}`, LOCAL_RPC_URL: `http://127.0.0.1:${rpcPort}`, CHAIN_ID: "31337", FINALITY: "latest", AI_BASE_URL: "http://127.0.0.1:4019",
     AI_EXTERNAL_GUARD: "false", WARM_ROUTES: "0", NEXT_DIST_DIR: ".next-e2e", NEXT_PUBLIC_APP_URL: "http://localhost:4012", WORKER_PORT: "4011", PORT: "4012", NODE_ENV: "development",
-    GITHUB_WEBHOOK_SECRET: "harness-webhook-secret", NEXT_PUBLIC_CHAIN_ID: "31337" };
+    GITHUB_WEBHOOK_SECRET: "harness-webhook-secret", NEXT_PUBLIC_CHAIN_ID: "31337", ...(process.env.DOCKER_TESTS && { TEST_RUNNER_ENABLED: "true" }) };
   const hardhat = await start("hardhat", ["sh", "-c", `ulimit -n 65536; exec bun run --cwd apps/contracts node --port ${rpcPort}`], env);
   await waitFor(async () => {
     if (hardhat.exitCode !== null) throw new Error("Hardhat exited before becoming ready");
@@ -75,7 +75,10 @@ try {
   await command("reset", ["bun", "run", "--cwd", "packages/database", "prisma", "migrate", "reset", "--force", "--skip-seed"], env);
   await command("seed", ["bun", "run", "tests/e2e/harness/seed.ts"], env);
   await start("ai-mock", ["bun", "run", "tests/e2e/mocks/ai-server.ts"], env);
-  const worker = await start("worker", ["bun", "src/index.ts"], env, `${process.cwd()}/apps/worker`);
+  const worker = await start("worker", ["bun", "--preload", "../../tests/e2e/mocks/ai-server.ts", "src/index.ts"], {
+    ...env, E2E_MOCK_DISPUTE_AI: "true", DEEPSEEK_API_KEY: "fake-deepseek", DISPUTE_JUDGE: "claude",
+    PATH: `${process.cwd()}/tests/e2e/mocks/bin:${process.env.PATH}`,
+  }, `${process.cwd()}/apps/worker`);
   await waitHealthy("http://localhost:4011/health", worker, 60_000);
   const web = await start("web", ["bun", "server.ts"], env, `${process.cwd()}/apps/web`);
   await waitHealthy("http://localhost:4012/api/health", web, 300_000);

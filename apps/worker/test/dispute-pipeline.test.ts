@@ -1,3 +1,4 @@
+import { demoTokenBoost } from "@bloody-roar/shared/ai/model-router";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { prisma } from "@bloody-roar/database";
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
@@ -215,7 +216,7 @@ test("Pro thinking reserves reasoning space and rejects even parseable truncated
   await result;
   const judges = requests.filter((r) => r.model === models.pro);
   expect(judges).toHaveLength(2);
-  expect(judges[0]).toMatchObject({ max_tokens: 16_384, reasoning_effort: "high" });
+  expect(judges[0]).toMatchObject({ max_tokens: demoTokenBoost() ? 49_152 : 16_384, reasoning_effort: "high" });
 });
 
 test("retries bad JSON and incomplete or duplicate criterion coverage", async () => {

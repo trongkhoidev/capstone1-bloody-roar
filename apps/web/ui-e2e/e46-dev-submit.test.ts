@@ -70,6 +70,7 @@ test.skipIf(!process.env.DOCKER_TESTS)("E46: the developer uploads a patch, runs
   await expect(prepare).toBeEnabled({ timeout: 60_000 });
   await prepare.click();
   await developer.getByRole("button", { name: "Submit for review" }).click();
+  await developer.getByRole("button", { name: "Sign & submit" }).click();
   const submitted = await waitFor(() => f.prisma.submission.findFirst({ where: { issueId: f.issueId, status: "SUBMITTED" } }));
   expect(submitted.description).toBe(summary);
 

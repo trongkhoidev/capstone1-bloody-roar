@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { ArrowDown, ArrowRight, Check, MessageSquare, PackageCheck, Paperclip, ScanSearch, Send, Sparkles, TriangleAlert, UserCheck, UserX } from "lucide-react";
+import { ArrowDown, ArrowRight, Check, MessageSquare, PackageCheck, Paperclip, ScanSearch, Send, Sparkles, UserCheck, UserX } from "lucide-react";
 
 const fake: CSSProperties = { display: "flex", alignItems: "center", color: "var(--ink-3)", fontSize: 13 };
 const small: CSSProperties = { margin: 0, fontSize: 12.5, color: "var(--ink-2)", lineHeight: 1.5 };
@@ -267,7 +267,7 @@ export function SubmitFigure() {
             <Spot n={3}><span className="btn btn-o"><PackageCheck />Prepare submission</span></Spot>
             <Spot n={4}><span className="btn btn-p"><Send />Submit for review</span></Spot>
           </div>
-          <p className="banner bn-warn" style={{ margin: 0 }}><TriangleAlert size={16} /><span>You cannot change this delivery after you sign.</span></p>
+          <span className="badge b-open">Submission ready</span>
         </div>
       </div>
     </Figure>

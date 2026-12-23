@@ -2,11 +2,32 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { completeAI, isAIConfigured, type AIRouterDependencies, type AIWorkload } from "../ai/model-router";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
 describe("hosted model router", () => {
+  it.each([
+    ["GUARD", 300], ["TESTGEN", 4096], ["DEBATE", 16384],
+    ["REVIEW", 3000], ["SUMMARY", 600], ["SIMILARITY", 800], ["VISION", 700],
+  ] as const)("temporarily increases %s output for the demo day in Vietnam", async (task, maxTokens) => {
+    vi.stubEnv("AI_BASE_URL", "");
+    vi.stubEnv("DEEPSEEK_API_KEY", "fixture");
+    vi.useFakeTimers();
+    const limits: number[] = [];
+    for (const day of [17, 18, 19]) {
+      vi.setSystemTime(new Date(`2026-12-${day}T12:00:00+07:00`));
+      await completeAI({ task, maxTokens, messages: [{ role: "user", content: "test" }] }, {
+        fetcher: async (_, init) => {
+          limits.push(JSON.parse(String(init?.body)).max_tokens);
+          return Response.json({ choices: [{ message: { content: "ok" } }] });
+        },
+        audit: async () => undefined,
+      });
+    }
+    expect(limits).toEqual([maxTokens, 3 * maxTokens, maxTokens]);
+  });
   it.each(["content_filter", "tool_calls", "unrecognized"])("retains and audits incomplete text output (%s)", async reason => {
     vi.stubEnv("AI_BASE_URL", "http://localhost:4019/v1");
     const events: unknown[] = [];

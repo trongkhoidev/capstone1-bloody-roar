@@ -1,4 +1,5 @@
 import { sourceReleased } from "@bloody-roar/shared/source-security";
+import { deniesProviderRequirement } from "@bloody-roar/shared/testgen/target";
 import { validBugProbes } from "@bloody-roar/database";
 import { IssueStatus, TestCasePriority, TestCaseSource } from "@bloody-roar/database";
 import { Prisma, type AILog, type TestCase as TestCaseModel, type TestGenRun } from "@bloody-roar/database";
@@ -418,6 +419,7 @@ Return the smallest observation whose entire expected value follows from the cli
 A probe may include expected, the correct return value as a source literal, when the client's words (description, expectedResult or answers) state it or make it follow, for example the client says off-topic input must be rejected, so a probe on an off-topic input expects false. Always include quote, the words copied character for character from description, expectedResult or answers that it comes from. expected must be a JSON string containing a source literal: "30" means numeric 30, while "\\\"30\\\"" means text. Never send expected:30. Preserve dtype, unit and precision when required by acceptance criteria; return dtype.kind alongside values rather than coercing to int. Never stringify a numeric or boolean observation to simplify the oracle. A real type-changing bug needs the client to confirm the return contract. Write expected in the same shape the contract requires. Parts of the value the words do not decide must remain pending confirmation; source or baseline output is never authority for expected values. If you cannot name a quote, leave expected out. Every probe includes suspect, one plain sentence that tells the client why this probe may show the bug, citing their words. When the probe returns a fixed-length array or tuple, include fields, the name of each element taken from the code, for example return accepted, score gives ["accepted","score"].
 A probe may include criterion, the number of the acceptance criterion in criteria that it checks. When focusCriterion is set, every probe must check that criterion.
 If attempts lists probes that failed to run, fix them or propose different ones.
+When you supply runnable calls, omit setup entirely. A local recording model injected into a service needs no HTTP provider. For Python recording models, explicitly import SimpleNamespace from types if used and read optional keyword arguments with kwargs.get(key).
 The runner supports literal calls, bounded in-memory scenarios, and one fixed reviewed lifecycle profile. For the saved internal UCYield useCommitProgress lifecycle only, use {profile:"ucyield-internal-v1",title:"Internal saved record verification lifecycle",imports:[{file:"apps/issuer-dashboard/src/hooks/use-commit-progress.ts",names:["useCommitProgress"]}],body:"return await lifecycle();"}. It returns before, atDeadline (phase,notice,polling), completed, failed, retried, afterUnmountRequests and transactions using renderer, fake clock and offline seams. Do not infer unspecified expected fields; ask for confirmation. Other component clocks, live HTTP/provider sessions, PostgreSQL concurrency and browser storage need separate reviewed fixtures that are not available here. If those capabilities are essential, return calls:[], reason:"NEEDS_SETUP", setup:{capability:"component_clock"|"http_provider"|"postgres_concurrency"|"browser_storage",action:"the missing local fixture and what it must control"}. An injected offline provider function may be used when it is already a public seam. Never replace missing behavior with typeof or an independent calculation. Never request secrets or production OAuth/payment access.
 If the screenshot notes conflict with the text or may show a different bug, add imageQuestion: one short yes/no question about the screenshot.
 Return JSON {calls:[...probes], questions?:[...], imageQuestion?, reason?}. Each probe is one flat object, for example {"file":"src/a.mjs","export":"fee","args":["100"],"criterion":1} or {"title":"...","imports":[{"file":"src/a.mjs","names":["fee"]}],"body":"return fee(100);"}, never wrapped in a "call" or "scenario" key.`;
@@ -478,6 +480,11 @@ builder.mutationField("analyzeBugForTests", (t) => t.string({
         rejected: [{ label: "Probe response", error: incomplete ? `${incomplete.kind}: the answer was cut off; return at most 3 short probes` : "INVALID_RESPONSE: return a JSON object with calls as an array of probes" }],
       };
       const rejected: Array<{ label: string; error: string }> = [];
+      const setup = data.data.setup;
+      if (setup?.capability === "http_provider" && deniesProviderRequirement(setup.action)) {
+        delete data.data.setup;
+        if (!data.data.calls.length) rejected.push({ label: "Offline checks", error: "Return the runnable local scenarios and omit setup." });
+      }
       const calls = (data.data.setup ? [] : data.data.calls).flatMap((item, index) => {
         const { call: wrapped, scenario, ...rest } = item && typeof item === "object" ? item as Record<string, unknown> : {};
         const inner = [wrapped, scenario].find((value) => value && typeof value === "object");

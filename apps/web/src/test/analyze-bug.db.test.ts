@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { prisma } from "@bloody-roar/database";
 import { localUploadPath } from "../lib/storage";
+import { openTestgenSession } from "../lib/testgen-session";
 import { execute, loadSchema } from "./graphql-execute";
 import { releasedSourceSecurity } from "./helpers/source-security";
 
@@ -439,6 +440,49 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("analyzeBugForTests on the test 
     expect(enqueue.errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
     const confirm = await execute(CONFIRM, { user: admin(), db: prisma }, { i: issueId, e: JSON.stringify([{ id: "EX-1", kind: "bug", call: noop, probeId: "old-probe", expected: "1" }]) });
     expect(confirm.errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+  });
+
+  const retryAnalysis = () => execute(
+    "mutation($i:String!,$e:String!,$s:String!){analyzeBugForTests(issueId:$i,expectedResult:$e,session:$s)}",
+    { user: owner, db: prisma },
+    { i: issueId, e: expectedResult, s: openTestgenSession(owner.id, issueId) },
+  );
+
+  it("keeps offline Python scenarios when the provider note says no setup is needed", async () => {
+    visionKeys(false);
+    const snapshot = await prisma.sourceSnapshot.findUniqueOrThrow({ where: { issueId } });
+    const file = "app/integrations/stt/local.py";
+    await prisma.sourceSnapshot.update({ where: { issueId }, data: { framework: "PYTEST", fileTree: [{ path: file }] } });
+    const scenario = { title: "Measure PCM budget", imports: [{ file, names: ["LocalWhisperService"] }], body: "class Model:\n    def transcribe(self, audio, **kwargs):\n        self.args = kwargs\n        return [], SimpleNamespace(duration=1)\nmodel = Model()\nawait LocalWhisperService(model).transcribe(bytes(32000))\nreturn model.args.get('max_new_tokens')" };
+    try {
+      reply({ calls: [scenario], setup: { capability: "http_provider", action: "No external setup is needed for an offline injected model; the probes above run locally." } });
+      const result = await data(await retryAnalysis());
+      expect(result.calls).toEqual([scenario]);
+      expect(result.setup).toBeUndefined();
+      expect(result.reason).toBeUndefined();
+      const enqueue = await execute("mutation($i:String!,$c:String!,$s:String!){enqueueBugProbes(issueId:$i,calls:$c,session:$s){call}}", { user: owner, db: prisma }, { i: issueId, c: JSON.stringify(result.calls), s: result.session });
+      expect(enqueue.errors).toBeUndefined();
+      expect(JSON.stringify(enqueue.data)).toContain("python:types");
+    } finally {
+      await prisma.sourceSnapshot.update({ where: { issueId }, data: { framework: snapshot.framework, fileTree: snapshot.fileTree! } });
+    }
+  });
+
+  it("requests a corrected probe once for a contradictory empty response", async () => {
+    visionKeys(false);
+    reply({ calls: [], reason: "NEEDS_SETUP", setup: { capability: "http_provider", action: "No external service is required." } });
+    reply({ calls: [call] });
+    const result = await data(await retryAnalysis());
+    expect(result.calls).toEqual([call]);
+    expect(result.setup).toBeUndefined();
+    expect(completeAI).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an actual HTTP dependency blocking substitute probes", async () => {
+    visionKeys(false);
+    const setup = { capability: "http_provider", action: "Provide an authenticated local HTTP fixture for the live request." };
+    reply({ calls: [call], setup });
+    expect(await data(await retryAnalysis())).toMatchObject({ calls: [], reason: "NEEDS_SETUP", setup });
   });
 
   it("returns an actionable missing capability instead of a substitute call", async () => {

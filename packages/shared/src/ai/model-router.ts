@@ -8,6 +8,7 @@ export type AIContentPart = { type: "text"; text: string } | { type: "image_url"
 
 export interface AICompletionInput {
   task: AIWorkload;
+  planRepair?: boolean;
   provider?: "deepseek" | "gemini";
   model?: string;
   messages: Array<AIMessage | { role: "user"; content: AIContentPart[] }>;
@@ -104,7 +105,13 @@ export function maskAIError(message: string) {
 
 const deepseekEndpoint = "https://api.deepseek.com/chat/completions";
 
-function buildProviders(task: AIWorkload, pinned?: AICompletionInput["provider"], model?: string): AIProvider[] {
+export class AIRequestTimeout extends Error {}
+
+export function demoTokenBoost(time = Date.now()) {
+  return time >= Date.parse("2026-12-18T00:00:00+07:00") && time < Date.parse("2026-12-19T00:00:00+07:00");
+}
+
+function buildProviders(task: AIWorkload, pinned?: AICompletionInput["provider"], model?: string, planRepair = false): AIProvider[] {
   if (pinned) {
     if (!model?.trim()) return [];
     if (pinned === "deepseek") {
@@ -136,7 +143,7 @@ function buildProviders(task: AIWorkload, pinned?: AICompletionInput["provider"]
       name: "deepseek",
       endpoint: deepseekEndpoint,
       apiKey: process.env.DEEPSEEK_API_KEY,
-      model: modelOverride("DEEPSEEK", task) || (task === "REVIEW" ? "deepseek-v4-pro" : "deepseek-flash"),
+      model: (task === "TESTGEN" && planRepair && process.env.DEEPSEEK_MODEL_PLAN_REPAIR?.trim()) || modelOverride("DEEPSEEK", task) || (task === "REVIEW" ? "deepseek-v4-pro" : "deepseek-flash"),
     });
   }
 
@@ -166,7 +173,7 @@ export function isAIConfigured(task: AIWorkload) {
   return buildProviders(task).length > 0;
 }
 
-async function persistAudit(event: AIAuditEvent) {
+export async function persistAudit(event: AIAuditEvent) {
   await prisma.aILog.create({
     data: {
       task: event.task,
@@ -194,7 +201,7 @@ function timeoutFor(task: AIWorkload) {
 }
 
 export async function completeAI(input: AICompletionInput, dependencies: AIRouterDependencies = {}): Promise<AICompletion> {
-  const providers = buildProviders(input.task, input.provider, input.model);
+  const providers = buildProviders(input.task, input.provider, input.model, input.planRepair);
   if (!providers.length && input.provider) throw new Error(`${input.provider} is not configured`);
   if (!providers.length) throw new Error("No AI provider is configured. Set DEEPSEEK_API_KEY, GROQ_API_KEY, OPENAI_API_KEY, or AI_BASE_URL.");
 
@@ -203,11 +210,17 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
   const audit = dependencies.audit ?? persistAudit;
   const inputHash = auditHash(input.messages.map((message) => `${message.role}:${typeof message.content === "string" ? message.content : message.content.map((part) => part.type === "text" ? part.text : part.image_url.url).join("\n")}`).join("\n"));
   const errors: string[] = [];
+  const baseTokens = input.maxTokens ?? (input.task === "GUARD" ? 300 : 1800);
+  const outputTokens = !dependencies.beforeRequest && demoTokenBoost() ? baseTokens * 3 : baseTokens;
+  let timedOut = false;
   const deadline = Date.now() + (input.timeoutMs ?? timeoutFor(input.task));
 
   for (const [index, provider] of providers.entries()) {
     const remainingMs = deadline - Date.now();
-    if (remainingMs <= 0) break;
+    if (remainingMs <= 0) {
+      timedOut = true;
+      break;
+    }
     const startedAt = Date.now();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), remainingMs);
@@ -216,7 +229,7 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
       const request = {
         model: provider.model,
         messages: input.messages,
-        max_tokens: input.maxTokens ?? (input.task === "GUARD" ? 300 : 1800),
+        max_tokens: provider.model.startsWith("gpt-4.1") ? Math.min(32_768, outputTokens) : outputTokens,
         ...(input.jsonMode ? { response_format: { type: "json_object" } } : {}),
         ...(provider.name === "deepseek" ? {
           thinking: { type: thinking === "off" ? "disabled" : "enabled" },
@@ -300,7 +313,8 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
     } catch (error) {
       if (error instanceof RequestStopped) throw error.reason;
       const latencyMs = Date.now() - startedAt;
-      const message = error instanceof Error && error.name === "AbortError" ? "request timed out" : error instanceof Error ? maskAIError(error.message) : "request failed";
+      timedOut = controller.signal.aborted || (error instanceof Error && error.name === "AbortError");
+      const message = timedOut ? "request timed out" : error instanceof Error ? maskAIError(error.message) : "request failed";
       errors.push(`${provider.name}: ${message}`);
       await audit({
         task: input.task,
@@ -323,5 +337,6 @@ export async function completeAI(input: AICompletionInput, dependencies: AIRoute
     }
   }
 
-  throw new Error(`AI providers could not complete this request (${errors.join("; ")}).`);
+  const failure = `AI providers could not complete this request (${errors.join("; ")}).`;
+  throw timedOut ? new AIRequestTimeout(failure) : new Error(failure);
 }

@@ -33,6 +33,23 @@ const view = (): PlanView => ({
 });
 
 describe("coverage plan card", () => {
+  it("keeps controls in English and hides validation details in saved reports", () => {
+    const data = view();
+    data.plan.clientSummary = "Review the fee.";
+    data.report.criteria = [{ index: 1, text: "VIP được miễn phí", cases: [], status: "uncovered" }];
+    const error = "questions.0.text: String must contain at most 300 character(s)";
+    data.report.gaps.push({ kind: "PLANNER", text: error }, { kind: "PLANNER", text: "Check the fee threshold." });
+    data.report.diagnostics = [error];
+    render(<CoveragePlanCard view={data} busy={false} onAdd={vi.fn()} onConfirm={vi.fn()} />);
+    expect(screen.getByRole("table")).toHaveTextContent("VIP được miễn phí");
+    expect(screen.getByRole("columnheader", { name: "Acceptance criteria" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add tests" })).toBeVisible();
+    expect(screen.getByText("Check the fee threshold.")).toBeVisible();
+    fireEvent.click(screen.getByText("Technical details"));
+    expect(screen.queryByText(/questions\.0|String must contain/)).toBeNull();
+    expect(screen.getByText("Some AI suggestions could not be validated. Review the coverage above.")).toBeVisible();
+  });
+
   it("keeps technical plan terms out of the visible summary", () => {
     const { container } = render(<CoveragePlanCard view={view()} busy={false} onConfirm={vi.fn()} />);
     const visible = container.cloneNode(true) as HTMLElement;
@@ -57,10 +74,11 @@ describe("coverage plan card", () => {
     expect(screen.getByRole("table")).toHaveTextContent("EX-1");
     expect(screen.getByText("Mức phí này đúng chưa?")).toBeVisible();
     expect(container.querySelectorAll("form")).toHaveLength(1);
-    expect(screen.getByText("OUTPUT_TRUNCATED")).not.toBeVisible();
+    expect(screen.queryByText("OUTPUT_TRUNCATED")).toBeNull();
+    expect(screen.getByText("The AI response was incomplete.")).not.toBeVisible();
     expect(container.querySelector("details")).not.toHaveAttribute("open");
     fireEvent.change(screen.getByLabelText("Expected result for SC-2"), { target: { value: "49" } });
-    fireEvent.click(screen.getByRole("button", { name: "Đúng, thêm 2 test" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm 2 values" }));
     await waitFor(() => expect(confirm.mock.calls).toEqual([["SC-2", "49"], ["SC-3", "0"]]));
   });
   it("uses measured totals when the planner's second sentence counts discarded proposals", () => {
@@ -69,7 +87,7 @@ describe("coverage plan card", () => {
     data.report.verified = 4;
     render(<CoveragePlanCard view={data} busy={false} onConfirm={vi.fn()} />);
     expect(screen.getByText("Phí bị tính sai.")).toBeVisible();
-    expect(screen.getByText("4 test đã chạy ổn định.")).toBeVisible();
+    expect(screen.getByText("4 verified tests.")).toBeVisible();
     expect(screen.queryByText(/18 kiểm thử/)).toBeNull();
   });
   it("groups legacy suggestions, ignores unrelated question rows and stops at a failed confirmation", async () => {

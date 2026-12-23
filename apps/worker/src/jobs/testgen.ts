@@ -3,7 +3,7 @@ import { sourceReleased } from "@bloody-roar/shared/source-security";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createNotificationIdempotent, probeCallHash, probeScope, validBugProbes, Prisma, type TestGenStatus } from "@bloody-roar/database";
-import { completeAI, type AIMessage } from "@bloody-roar/shared/ai/model-router";
+import { AIRequestTimeout, completeAI, demoTokenBoost, type AIMessage } from "@bloody-roar/shared/ai/model-router";
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
 import { readArchiveFile } from "@bloody-roar/shared/source-archive";
 import { classifyFailure } from "@bloody-roar/shared/test-verdict";
@@ -26,6 +26,17 @@ type NeedsInfo = { exampleId: string; received: string; clientActual: string };
 type Progress = { id: string; status: "checking" | "verified" | "needs_info" | "dropped" | "unconfirmed" | "not_run"; reason?: string; detail?: string; plan?: string };
 
 const mask = (text: string) => scanAndMask(text).content;
+
+export function testGenerationLimits(startedAt: Date, planned: boolean) {
+  const boosted = demoTokenBoost(startedAt.getTime());
+  const input = boosted ? 160_000 : 60_000;
+  if (planned) {
+    const output = boosted ? 48_000 : 20_000;
+    return { input, output, repair: output, total: 2 * output };
+  }
+  const multiplier = boosted ? 3 : 1;
+  return { input, output: 6000 * multiplier, repair: 4000 * multiplier, total: 20_000 * multiplier };
+}
 
 type Output = { cases: GeneratedTest[]; skipped: { exampleId: string; reason: string }[]; failures?: { exampleId?: string; kind: string; log: string }[] };
 
@@ -144,7 +155,6 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
     if (!changed.count) throw new Cancelled();
   };
   const expired = () => now().getTime() >= deadline;
-  const exhausted = () => expired() || budget.promptTokens - budget.cacheHitTokens > 60_000 || budget.completionTokens > 20_000;
 
   try {
     const { issue, source, storagePath, framework } = await ensureCurrent();
@@ -156,6 +166,9 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
     if (briefHash(brief) !== run.briefHash) throw new Cancelled();
     const rebuilt = target && rebuildBudgetTest(target, issue);
     const planned = confirmed !== undefined && !target && run.coverage;
+    const limits = testGenerationLimits(run.startedAt ?? now(), planned);
+    const outputLimit = limits.total;
+    const exhausted = () => expired() || budget.promptTokens - budget.cacheHitTokens > limits.input || budget.completionTokens > outputLimit;
     if (run.reverifyCaseId && !rebuilt) throw new NotReverifiable();
     const approved = planned ? new Set((await db.testCase.findMany({ where: { issueId: run.issueId, source: "AI", isApproved: true }, select: { criterionRef: true } })).map(({ criterionRef }) => criterionRef)) : new Set();
     for (const { id } of brief.examples) {
@@ -192,19 +205,20 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
 
     const history: AIMessage[] = [{ role: "user", content: mask(GENERATE_MESSAGE) }];
     let finishReason: string | null | undefined;
-    const ask = async (maxTokens: number) => {
+    const ask = async (maxTokens: number, planRepair = false) => {
       const messages = [...prefix, ...history];
       const promptUpperBound = messages.reduce((size, message) => size + Buffer.byteLength(message.content) + 16, 0);
       try {
         const result = await complete({
           task: "TESTGEN", issueId: run.issueId, runId: run.id, jsonMode: true, thinking: "off",
-          messages, maxTokens, timeoutMs: Math.min(120_000, Math.max(1, deadline - now().getTime())),
+          messages, maxTokens, planRepair,
+          timeoutMs: Math.min(planned ? 240_000 : 120_000, Math.max(1, deadline - now().getTime())),
         }, {
           beforeRequest: async () => {
             await ensureCurrent();
-            if (exhausted() || budget.calls >= 4 || budget.completionTokens >= 20_000 || budget.promptTokens - budget.cacheHitTokens >= 60_000) throw new BudgetExceeded();
+            if (exhausted() || budget.calls >= 4 || budget.completionTokens >= outputLimit || budget.promptTokens - budget.cacheHitTokens >= limits.input) throw new BudgetExceeded();
             budget.calls++;
-            return Math.min(maxTokens, 20_000 - budget.completionTokens);
+            return Math.min(maxTokens, outputLimit - budget.completionTokens);
           },
           onUsage: ({ promptTokens, cacheHitTokens, completionTokens }, requestedTokens) => {
             const used = promptTokens ?? promptUpperBound;
@@ -364,16 +378,25 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
       }
       prefix = buildPlanMessages({ context: buildRepoContext({ fileTree: source.fileTree, skeleton: source.skeleton, focus, hints: [issue.description, confirmed!.description, ...confirmed!.examples.map(item => JSON.stringify(item.call))] }), brief: confirmed!, issue: { title: issue.title, description: issue.description }, framework });
       history.splice(0, history.length, { role: "user", content: mask(PLAN_MESSAGE) });
-      let response = await ask(16_000);
-      let parsed = parseCoveragePlan(response, finishReason);
+      const response = await ask(limits.output).catch((error: unknown) => {
+        if (!(error instanceof AIRequestTimeout)) throw error;
+        return null;
+      });
+      let parsed = response === null
+        ? { plan: null, errors: ["TIMEOUT: return a concise plan with the highest priority cases first"] }
+        : parseCoveragePlan(response, finishReason);
       if (parsed.errors.length) {
         const kept = parsed.plan;
         const initialErrors = parsed.errors;
-        log.warn({ runId: run.id, finishReason, errors: parsed.errors.map(mask), excerpt: mask(response).slice(-1000) }, "Coverage candidates failed protocol validation");
-        history.push({ role: "assistant", content: mask(response) }, { role: "user", content: mask(`Repair these exact validation errors: ${parsed.errors.join("\n").slice(0, 4000)}. expected must be a STRING containing a source literal, never a JSON number or boolean. Return the full plan JSON again; preserve valid candidates and their obligations.`) });
+        log.warn({ runId: run.id, finishReason, errors: parsed.errors.map(mask) }, "Retrying coverage plan");
+        if (response === null || finishReason === "length") {
+          history[0]!.content += "\n" + parsed.errors[0];
+        } else {
+          history.push({ role: "assistant", content: mask(response) }, { role: "user", content: mask(`Repair these exact validation errors: ${parsed.errors.join("\n").slice(0, 4000)}. expected must be a STRING containing a source literal, never a JSON number or boolean. Return the full plan JSON again; preserve valid candidates and their obligations.`) });
+        }
         try {
-          response = await ask(8_000);
-          parsed = parseCoveragePlan(response, finishReason);
+          const repaired = await ask(limits.repair, true);
+          parsed = parseCoveragePlan(repaired, finishReason);
         } catch (error) {
           if (!kept || error instanceof Cancelled) throw error;
           parsed = { plan: null, errors: [error instanceof BudgetExceeded ? "REPAIR_BUDGET: original candidates retained" : "REPAIR_UNAVAILABLE: repair request failed; original candidates retained"] };
@@ -517,7 +540,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
     } else if (saved.length === examples.size) {
       output = { cases: saved, skipped: [] };
     } else {
-      response = await ask(6000);
+      response = await ask(limits.output);
       output = parseOutput(response);
       output = { ...output, cases: [...saved, ...output.cases.filter((test) => !saved.some((kept) => kept.exampleId === test.exampleId))] };
     }
@@ -532,7 +555,7 @@ export async function runTestGeneration({ db, config, now, log }: JobContext, co
         await save({ stage: "REPAIRING", repairAttempt: round });
         history.push({ role: "assistant", content: JSON.stringify(last, (_key, value: unknown) => typeof value === "string" ? mask(value) : value) }, { role: "user", content: mask(REPAIR_MESSAGE + JSON.stringify(failures)) });
         try {
-          response = await ask(4000);
+          response = await ask(limits.repair);
         } catch (error) {
           if (error instanceof BudgetExceeded && verified.size) break;
           throw error;

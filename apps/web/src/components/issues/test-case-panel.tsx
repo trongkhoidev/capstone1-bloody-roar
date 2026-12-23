@@ -9,7 +9,7 @@ import { baseVerified } from "@bloody-roar/shared/test-verdict";
 import { Button } from "@/components/ui/button";
 import type { StoredBugBrief } from "@bloody-roar/shared/testgen";
 import { MAX_EXAMPLES, targetFiles, targetLabel } from "@bloody-roar/shared/testgen/target";
-import { ExpectedResultStep, type IssueSummary, type NeedsInfo } from "./automated-checks";
+import { ExpectedResultStep, pendingChecks, type IssueSummary, type NeedsInfo } from "./automated-checks";
 import { acceptanceCriteria } from "@bloody-roar/shared/testgen/focus";
 import { readGenerationJson, TestGenerationProgress, type TestGenRun } from "./test-generation-progress";
 import type { Source } from "./source-panel";
@@ -87,6 +87,12 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
   useEffect(() => { if (confirm) cancelConfirm.current?.focus(); }, [confirm]);
 
   const [savedBrief, setSavedBrief] = useState<StoredBugBrief | null>(null);
+  const [briefLoaded, setBriefLoaded] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const onPreparation = useCallback((status: string | null) => {
+    setPreparing(!!status);
+    onNextStep?.(status);
+  }, [onNextStep]);
   const [showDetails, setShowDetails] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const manualForm = useRef<HTMLDetailsElement>(null);
@@ -124,11 +130,13 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
   }, [issueId, setError]);
 
   useEffect(() => {
+    setBriefLoaded(false);
     if (!verifiedFlow) return;
     const controller = new AbortController();
     void graphqlRequest<{ issueBrief: string | null }>(BRIEF_QUERY, { issueId }, controller.signal)
       .then(({ issueBrief }) => { if (!controller.signal.aborted) setSavedBrief(issueBrief ? JSON.parse(issueBrief) as StoredBugBrief : null); })
-      .catch(() => { if (!controller.signal.aborted) setError("Could not load the saved test brief."); });
+      .catch(() => { if (!controller.signal.aborted) setError("Could not load the saved test brief."); })
+      .finally(() => { if (!controller.signal.aborted) setBriefLoaded(true); });
     return () => controller.abort();
   }, [issueId, verifiedFlow, setError]);
 
@@ -248,6 +256,13 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
     } finally { setGenerating(false); }
   };
   const recoveryId = run?.status === "NEEDS_INFO" && savedBrief && "version" in savedBrief ? readGenerationJson<Array<{ exampleId: string }>>(run.needsInfo)?.find((item) => savedBrief.examples.some((example) => example.id === item.exampleId))?.exampleId : undefined;
+  const snapshot = source?.id ? `${source.id}:${source.attempt ?? 0}` : undefined;
+  const scopeKey = JSON.stringify([snapshot, run?.id, issue?.description, savedBrief]);
+  useEffect(() => {
+    if (verifiedFlow && briefLoaded && runLoaded && !activeRun && !recoveryId && pendingChecks(issueId, scopeKey)) {
+      setEditingChecks(true);
+    }
+  }, [verifiedFlow, briefLoaded, runLoaded, activeRun, recoveryId, issueId, scopeKey]);
   const reverify = async (id: string) => {
     setGenerating(true); setError(null);
     try {
@@ -263,6 +278,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
       if (verifiedFlow) {
         const { startTestGeneration } = await graphqlRequest<{ startTestGeneration: TestGenRun }>(START_GENERATION, { issueId });
         setRun(startTestGeneration);
+        setEditingChecks(false);
         return;
       }
       const result = await graphqlRequest<{ generateTestCases: TestCase[] }>(GENERATE_TEST_CASES, { issueId });
@@ -326,7 +342,7 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
   const drafts = verifiedFlow && completedRunId && !hideCriteria ? testCases.filter((c) => c.testCode && !c.isApproved && c.approvalEligible !== false && baseVerified(c) && readGenerationJson<{ rerun?: string }>(c.validation)?.rerun !== "budget") : [];
   const stage = !verifiedFlow || hideCriteria || editingChecks ? null : drafts.length ? "review" : approvedCount && !recoveryId ? "done" : null;
   const selected = drafts.filter((c) => !unchecked[c.id]);
-  const showList = !stage || showDetails;
+  const showList = (!stage && !editingChecks) || showDetails;
   const stepAt = !isBugWithSource ? 0 : stage === "done" ? 3 : stage === "review" ? 2 : 1;
   const exampleFor = (ref: string | null | undefined) => savedBrief?.examples.find((e) => e.id === ref);
   const legacyBrief = savedBrief && !("version" in savedBrief) ? savedBrief : null;
@@ -396,17 +412,19 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         </>}
       </div>}
 
-      {verifiedFlow && runLoaded && !activeRun && !loadingVerifiedCases && !stage && <div className="mt-5">
+      {verifiedFlow && briefLoaded && runLoaded && !activeRun && !loadingVerifiedCases && !stage && <div className="mt-5">
         <h3 className="mb-1 text-[15px] font-semibold">Generate and verify executable tests</h3>
         <p className="mb-3 text-[13px] text-[var(--ink-2)]">AI reads your bounty, runs your code and lists the tests it will write. You confirm the list, then approve the tests.</p>
-        <ExpectedResultStep key={`${savedBrief && "version" in savedBrief ? savedBrief.expectedResult ?? "" : legacyBrief?.expected ?? ""}:${focus?.index ?? ""}`} issueId={issueId} issue={issue ?? { description: "", imageCount: 0, skills: [] }} fileCount={source.fileTree?.length ?? 0}
-          stored={savedBrief && "version" in savedBrief ? savedBrief : null} legacy={legacyBrief} needsInfo={runNeedsInfo} recoveryId={recoveryId} focus={focus} autoStart={source.id ? `${source.id}:${source.attempt ?? 0}` : undefined} onConfirmed={onBriefConfirmed} onStatus={onNextStep}
+        {editingChecks && (drafts.length > 0 || approvedCount > 0) && !focus && !preparing && <Button type="button" variant="link" onClick={() => setEditingChecks(false)}>Back to tests</Button>}
+        <ExpectedResultStep scope={scopeKey} key={`${issueId}:${source.id}:${source.attempt}:${run?.id}:${savedBrief && "version" in savedBrief ? savedBrief.expectedResult ?? "" : legacyBrief?.expected ?? ""}:${focus?.index ?? ""}`} issueId={issueId} issue={issue ?? { description: "", imageCount: 0, skills: [] }} fileCount={source.fileTree?.length ?? 0}
+          stored={savedBrief && "version" in savedBrief ? savedBrief : null} legacy={legacyBrief} needsInfo={runNeedsInfo} recoveryId={recoveryId} focus={focus} autoStart={snapshot} onConfirmed={onBriefConfirmed} onStatus={onPreparation}
           onCancelFocus={() => { setFocus(null); setEditingChecks(false); }}
-          onManual={() => setManualOpen(true)} onUseSaved={canGenerate && savedBrief && !generating ? () => void generate() : undefined} />
+          onManual={() => { setManualOpen(true); setShowDetails(true); }} onUseSaved={canGenerate && savedBrief && !generating ? () => void generate() : undefined} />
       </div>}
       {stage === "review" && <div className="mt-5 space-y-3.5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div><h3 className="text-[15px] font-semibold">{plural(drafts.length, "test")} {drafts.length === 1 ? "is" : "are"} ready for your review</h3><p className="text-[13px] text-[var(--ink-2)]">A correct fix must pass all of them.</p></div>
+          <Button type="button" variant="link" className="h-11 px-0" disabled={savingId !== null} onClick={() => { setEditingChecks(true); setShowDetails(false); }}>Regenerate tests</Button>
           <Button type="button" variant="link" className="h-11 px-0" onClick={() => { setManualOpen(true); setShowDetails(true); }}>Add a test manually</Button>
         </div>
         <ul className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)]">{drafts.map((c) => {
@@ -465,13 +483,13 @@ export function TestCasePanel({ issueId, owner, issueStatus, category, source, i
         Could not load test generation progress. <Button type="button" variant="outline" size="sm" onClick={() => setRunReload((count) => count + 1)}><RefreshCw />Reload progress</Button>
       </div>}
       {verifiedFlow && !runLoaded && !runLoadFailed && <p role="status" className="mt-3 text-sm text-[var(--ink-3)]">Loading test generation progress…</p>}
-      {verifiedFlow && run && <TestGenerationProgress run={run} brief={savedBrief} busy={cancelling || generating} canRetry={run.reverifyCaseId ? !loadingVerifiedCases && testCases.some(item => item.id === run.reverifyCaseId && item.reverifyEligible) : canGenerate} onCancel={() => void cancelGeneration()} onRetry={() => void (run.reverifyCaseId ? reverify(run.reverifyCaseId) : generate())} onManual={(exampleId) => {
+      {verifiedFlow && run && (activeRun || (!preparing && !editingChecks)) && <TestGenerationProgress run={run} brief={savedBrief} busy={cancelling || generating} canRetry={run.reverifyCaseId ? !loadingVerifiedCases && testCases.some(item => item.id === run.reverifyCaseId && item.reverifyEligible) : canGenerate} onCancel={() => void cancelGeneration()} onRetry={() => void (run.reverifyCaseId ? reverify(run.reverifyCaseId) : generate())} onManual={(exampleId) => {
         const candidate = planView?.plan.candidates.find((item) => item.id === exampleId);
         const measured = readGenerationJson<NeedsInfo[]>(run.needsInfo)?.find((item) => item.exampleId === exampleId);
         setManual({ ...emptyDraft, title: `${exampleId} expected result`, description: `Check the expected result for ${exampleId}. Your code returns ${measured?.received ?? "an unknown value"}. This note does not create a runnable test or approve the expected result.`, given: candidate?.condition ?? `The local setup for ${exampleId}`, when: candidate ? targetLabel(candidate.target) : `Run the reported steps for ${exampleId}`, then: `Expected ${measured?.clientActual ?? "the confirmed result"}. Check the required type and value.` });
         setManualOpen(true); setShowDetails(true);
       }} />}
-      {verifiedFlow && planView && !activeRun && <CoveragePlanCard key={planView.id} view={planView} onAdd={addForCriterion} busy={generating || cancelling} onConfirm={confirmExpected} onGenerate={canGenerate ? () => void generate() : undefined} />}
+      {verifiedFlow && planView && !preparing && !editingChecks && !activeRun && <CoveragePlanCard key={planView.id} view={planView} onAdd={addForCriterion} busy={generating || cancelling} onConfirm={confirmExpected} onGenerate={canGenerate ? () => void generate() : undefined} />}
 
       {loadingVerifiedCases && (verifiedCasesLoadFailed
         ? <div className="mt-3 flex items-center gap-2 text-sm text-[var(--bad)]" role="alert">

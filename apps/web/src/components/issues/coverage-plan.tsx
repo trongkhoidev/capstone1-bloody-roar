@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { CoveragePlan, PlanReview } from "@bloody-roar/shared/testgen";
+import { isPlanDiagnostic } from "@bloody-roar/shared/testgen/gaps";
 import { targetLabel } from "@bloody-roar/shared/testgen/target";
 
 export type PlanReport = {
@@ -35,7 +36,7 @@ const whyWaiting: Record<string, string> = {
   BOUNDARY_CLOCK_REQUIRED: "This boundary depends on time, and the test cannot control the clock.", BOUNDARY_CONTRADICTION: "The boundary says inclusive and exclusive at once.",
 };
 
-function questionGroups({ plan, review }: PlanView, vietnamese: boolean) {
+function questionGroups({ plan, review }: PlanView) {
   const pending = review.decisions.filter(item => item.status === "needs_confirmation" || item.status === "needs_info").slice(0, 5);
   const remaining = pending.flatMap(decision => {
     const candidate = plan.candidates.find(item => item.id === decision.id);
@@ -51,7 +52,7 @@ function questionGroups({ plan, review }: PlanView, vietnamese: boolean) {
     });
     return rows.length ? [{ id: question.id, text: question.text, rows }] : [];
   });
-  const fallback = vietnamese ? "Các kết quả dưới đây đúng chưa?" : "Are these expected results correct?";
+  const fallback = "Are these expected results correct?";
   if (remaining.length && groups.length === 3) remaining.unshift(...groups.pop()!.rows);
   if (remaining.length) {
     const separate = !plan.questions && groups.length + remaining.length <= 3;
@@ -76,39 +77,47 @@ export function CoveragePlanCard({ view, busy, onConfirm, onGenerate, onAdd }: {
   const { report, plan, review } = view;
   const [values, setValues] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-  const vietnamese = /[ăâđêôơưạ-ỹ]/i.test([plan.clientSummary, ...(report.criteria ?? []).map(item => item.text)].join(" "));
   const summary = plan.clientSummary?.split(/(?<=[.!?])\s+/).filter(sentence => {
     const count = sentence.match(/(\d+)\s+(?:tests?\b|kiểm thử|ca kiểm thử)/i);
     return !count || Number(count[1]) === report.verified;
   }).join(" ");
-  const total = vietnamese ? `${report.verified} test đã chạy ổn định.` : `${report.verified} verified tests.`;
-  const questions = questionGroups(view, vietnamese);
+  const total = `${report.verified} verified tests.`;
+  const questions = questionGroups(view);
   const conflicts = review.decisions.filter(item => item.status === "conflict");
   const unused = review.decisions.filter(item => ["rejected", "duplicate", "deferred", "unsupported"].includes(item.status));
-  const clientGaps = plan.clientSummary ? report.gaps.filter(gap => gap.kind === "PLANNER").slice(0, 3) : [];
-  const otherGaps = report.gaps.filter(gap => gap.kind !== "UNCOVERED_OBLIGATION" && !clientGaps.includes(gap));
+  const diagnostics = new Set(report.diagnostics);
+  const gaps = report.gaps.filter(gap => {
+    if (!isPlanDiagnostic(gap.text)) return true;
+    diagnostics.add(gap.text);
+    return false;
+  });
+  const notices = new Set(Array.from(diagnostics, message => message.startsWith("OUTPUT_TRUNCATED")
+    ? "The AI response was incomplete."
+    : "Some AI suggestions could not be validated. Review the coverage above."));
+  const clientGaps = plan.clientSummary ? gaps.filter(gap => gap.kind === "PLANNER").slice(0, 3) : [];
+  const otherGaps = gaps.filter(gap => gap.kind !== "UNCOVERED_OBLIGATION" && !clientGaps.includes(gap));
   const disabled = busy || submitting;
 
   return <section aria-label="Coverage plan" className="mt-4 space-y-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-4 text-sm text-[var(--ink-2)]">
     <h3 className="text-[15px] font-semibold text-[var(--ink)]">Coverage plan</h3>
     <p>{summary && <span>{summary} </span>}{(!summary || summary !== plan.clientSummary) && <span>{total}</span>}</p>
     {!!report.criteria?.length && <table className="w-full text-left">
-      <thead className="text-[var(--ink)]"><tr><th scope="col">{vietnamese ? "Tiêu chí" : "Acceptance criteria"}</th><th scope="col">{vietnamese ? "Test" : "Tests"}</th></tr></thead>
+      <thead className="text-[var(--ink)]"><tr><th scope="col">Acceptance criteria</th><th scope="col">Tests</th></tr></thead>
       <tbody>{report.criteria.map(item => {
         const count = questions.filter(group => group.rows.some(row => row.criterion === item.index)).length;
         return <tr key={item.index} className="border-t border-[var(--line)] align-top">
           <td className="break-words py-2 pr-3"><span className="mono">{item.index}.</span> {item.text}</td>
           <td className="py-2">
-            {item.cases.length ? <><span className="text-[var(--ok)]">✓</span> <span className="mono">{item.cases.length}</span> test{!vietnamese && item.cases.length > 1 && "s"} <span className="mono text-xs">({item.cases.join(", ")})</span></>
-              : onAdd ? <button type="button" className="text-[var(--link)]" onClick={() => onAdd(item)}>{vietnamese ? "Thêm test" : "Add tests"}</button>
-              : vietnamese ? "Chưa có test" : "No verified tests"}
-            {count > 0 && <> · <span className="mono">{count}</span> {vietnamese ? "câu hỏi" : count === 1 ? "question" : "questions"}</>}
+            {item.cases.length ? <><span className="text-[var(--ok)]">✓</span> <span className="mono">{item.cases.length}</span> test{item.cases.length > 1 && "s"} <span className="mono text-xs">({item.cases.join(", ")})</span></>
+              : onAdd ? <button type="button" className="text-[var(--link)]" onClick={() => onAdd(item)}>Add tests</button>
+              : "No verified tests"}
+            {count > 0 && <> · <span className="mono">{count}</span> {count === 1 ? "question" : "questions"}</>}
           </td>
         </tr>;
       })}</tbody>
     </table>}
     {questions.length > 0 && <div className="space-y-2">
-      <h4 className="font-medium text-[var(--ink)]">{vietnamese ? "Cần bạn trả lời" : "Waiting for your answer"} <span className="mono">({questions.length})</span></h4>
+      <h4 className="font-medium text-[var(--ink)]">Waiting for your answer <span className="mono">({questions.length})</span></h4>
       {questions.map(group => {
         const rows = group.rows.map(row => ({ ...row, value: values[row.decision.id] ?? view.confirmations[row.decision.id] ?? row.proposed }));
         const submit = async () => {
@@ -130,19 +139,19 @@ export function CoveragePlanCard({ view, busy, onConfirm, onGenerate, onAdd }: {
             {decision.readings?.map(reading => <button key={reading.expected} type="button" disabled={disabled} className="rounded border border-[var(--line)] px-2 py-1 text-xs" onClick={() => setValues({ ...values, [decision.id]: reading.expected })} title={reading.because}>{reading.expected}{!plan.questions && `: ${reading.because}`}</button>)}
           </div>)}
           <Button type="submit" size="sm" variant="outline" disabled={disabled || rows.some(row => !row.value.trim())}>
-            {vietnamese ? `Đúng, thêm ${rows.length} test` : rows.length === 1 ? "Confirm value" : `Confirm ${rows.length} values`}
+            {rows.length === 1 ? "Confirm value" : `Confirm ${rows.length} values`}
           </Button>
         </form>;
       })}
     </div>}
     {clientGaps.map((gap, i) => <p key={i}>{gap.text}</p>)}
-    {!!report.measuredBlockers?.length && <p role="status">{vietnamese ? `Cần bạn xem lại kết quả đo của ${report.measuredBlockers.join(", ")} ở khung vàng phía trên.` : `Check the measured result for ${report.measuredBlockers.join(", ")} in the yellow box above.`}</p>}
+    {!!report.measuredBlockers?.length && <p role="status">{`Check the measured result for ${report.measuredBlockers.join(", ")} in the yellow box above.`}</p>}
     {conflicts.length > 0 && <p role="status" className="text-[var(--warn)]">{conflicts.map(item => item.id).join(", ")} disagree with another result. Fix the brief, then generate again.</p>}
     {report.notRun > 0 && onGenerate && <Button type="button" size="sm" disabled={disabled} onClick={onGenerate}>
-      {vietnamese ? `Tạo ${report.notRun} test còn lại` : `Generate the ${report.notRun} case${report.notRun === 1 ? "" : "s"} still waiting`}
+      {`Generate the ${report.notRun} case${report.notRun === 1 ? "" : "s"} still waiting`}
     </Button>}
     <details className="space-y-2 text-xs text-[var(--ink-3)]">
-      <summary className="cursor-pointer">{vietnamese ? "Chi tiết kỹ thuật (cho dev)" : "Technical details"}</summary>
+      <summary className="cursor-pointer">Technical details</summary>
       <p>Severity <strong>{report.severity}</strong>: we aim for <span className="mono">{report.range[0]}–{report.range[1]}</span> tests.</p>
       <p>{plan.impact.reasons.join(" ")} Confidence in this analysis: {plan.impact.confidence}.</p>
       <p className="mono">{report.verified} verified · {report.needsInfo} need your answer · {report.unconfirmed} ran once · {report.notRun} not run yet · {report.dropped} left out</p>
@@ -152,7 +161,7 @@ export function CoveragePlanCard({ view, busy, onConfirm, onGenerate, onAdd }: {
         <ul className="list-disc pl-5">{report.uncovered.map(item => <li key={item.id}>{item.text} <span>({item.priority} priority)</span></li>)}</ul></div>}
       {questions.flatMap(group => group.rows).map(({ decision }) => decision.reason && whyWaiting[decision.reason] && <p key={decision.id}>{decision.id} · {whyWaiting[decision.reason]}</p>)}
       {otherGaps.map((gap, i) => <p key={i}>{gap.text}</p>)}
-      {report.diagnostics?.map((message, i) => <p key={i} className="break-words">{message}</p>)}
+      {Array.from(notices, message => <p key={message}>{message}</p>)}
       {report.notRead.length > 0 && <p className="break-words">Files not read: {report.notRead.join(", ")}</p>}
       {unused.length > 0 && <div><p>{unused.length} proposal{unused.length === 1 ? "" : "s"} not used (these are not tests)</p>
         <ul>{unused.map(item => <li key={item.id}>{item.id}: {reasons[item.reason ?? ""] ?? item.reason}{item.duplicateOf ? ` (${item.duplicateOf})` : ""}</li>)}</ul></div>}

@@ -1,9 +1,55 @@
 import { expect, test } from "bun:test";
 import { prisma } from "@bloody-roar/database";
 import { completeAI } from "@bloody-roar/shared/ai/model-router";
-import { runTestGeneration } from "../src/jobs/testgen";
+import { testGenerationLimits, runTestGeneration } from "../src/jobs/testgen";
 import { coverageFixture, fixtureCompletion, plannerAI, testgenFixture } from "./testgen-fixture";
 import { bandDescription, bandFile, bandSeed, bandSources, capacityPlan } from "./testgen-plan-fixtures";
+
+test("coverage budget returns to normal at midnight in Vietnam", () => {
+  const today = new Date("2026-12-18T23:59:59+07:00");
+  const tomorrow = new Date("2026-12-19T00:00:00+07:00");
+  expect(testGenerationLimits(today, true)).toEqual({ input: 160_000, output: 48_000, repair: 48_000, total: 96_000 });
+  expect(testGenerationLimits(tomorrow, true)).toEqual({ input: 60_000, output: 20_000, repair: 20_000, total: 40_000 });
+  expect(testGenerationLimits(today, false)).toEqual({ input: 160_000, output: 18_000, repair: 12_000, total: 60_000 });
+  expect(testGenerationLimits(tomorrow, false)).toEqual({ input: 60_000, output: 6000, repair: 4000, total: 20_000 });
+});
+
+for (const failure of ["length", "timeout"]) {
+  test.skipIf(!process.env.TEST_DATABASE_URL || !process.env.DOCKER_TESTS)(`full coverage retry after ${failure} uses the repair model and a fresh output allowance`, async () => {
+    const fixture = await coverageFixture({ files: { [bandFile]: bandSources.baseline }, description: bandDescription, seeds: [bandSeed] });
+    const requests: Array<{ model: string; max_tokens: number; timeout?: number | undefined }> = [];
+    const env = { DEEPSEEK_API_KEY: "fixture", DEEPSEEK_MODEL_TESTGEN: "deepseek-flash", DEEPSEEK_MODEL_PLAN_REPAIR: "deepseek-v4-pro", AI_BASE_URL: "" };
+    const original = Object.keys(env).map(key => [key, process.env[key]] as const);
+    Object.assign(process.env, env);
+    try {
+      const run = await fixture.queue();
+      const limits = testGenerationLimits(fixture.ctx.now(), true);
+      await runTestGeneration(fixture.ctx, (input, deps) => completeAI(input, { ...deps, fetcher: async (_, init) => {
+        const body = JSON.parse(String(init?.body));
+        requests.push({ model: body.model, max_tokens: body.max_tokens, timeout: input.timeoutMs });
+        const first = requests.length === 1;
+        if (first && failure === "timeout") throw new DOMException("timeout", "AbortError");
+        return Response.json({
+          choices: [{ finish_reason: first ? "length" : "stop", message: { content: first ? '{"behavior":' : JSON.stringify(capacityPlan(1, "low")) } }],
+          usage: { prompt_tokens: limits.input / 2, completion_tokens: first ? body.max_tokens : 600 },
+        });
+      } }));
+      expect(requests).toEqual([
+        { model: "deepseek-flash", max_tokens: limits.output, timeout: 240_000 },
+        { model: "deepseek-v4-pro", max_tokens: limits.output, timeout: 240_000 },
+      ]);
+      const result = await prisma.testGenRun.findUniqueOrThrow({ where: { id: run.id } });
+      expect(result.completionTokens).toBe(failure === "length" ? limits.output + 600 : 600);
+      expect(await prisma.testPlan.count({ where: { issueId: fixture.issue.id } })).toBe(1);
+    } finally {
+      for (const [key, value] of original) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      await fixture.cleanup();
+    }
+  }, 300_000);
+}
 
 async function confirmBandPlan(fixture: Awaited<ReturnType<typeof coverageFixture>>) {
   await prisma.testPlan.update({ where: { issueId: fixture.issue.id }, data: { confirmations: { "SC-1": "7", "SC-2": "7" } } });

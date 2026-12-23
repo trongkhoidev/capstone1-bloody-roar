@@ -4,6 +4,7 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import { delimiter, join } from "node:path";
 import { prisma } from "@bloody-roar/database";
 import { auditHash } from "@bloody-roar/shared/ai/hash";
+import { demoTokenBoost } from "@bloody-roar/shared/ai/model-router";
 
 function parseCodex(stdout: string) {
   const events: Array<{
@@ -131,6 +132,7 @@ function cliModel(provider: "codex" | "claude") {
                 "--json",
                 "-",
               ];
+        const boosted = demoTokenBoost();
         const stdout = await new Promise<string>((resolve, reject) => {
           const child = execFile(
             provider,
@@ -144,13 +146,14 @@ function cliModel(provider: "codex" | "claude") {
                     : process.env.PATH,
                 HOME: process.env.HOME,
                 ...(provider === "claude" ? { USER: process.env.USER || userInfo().username } : {}),
+                ...(provider === "claude" && boosted ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: "128000" } : {}),
                 ...(provider === "claude" && process.env.CLAUDE_CONFIG_DIR
                   ? { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR }
                   : {}),
                 ...(provider === "codex" && process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {}),
               },
               timeout: timeoutMs,
-              maxBuffer: 1024 * 1024,
+              maxBuffer: (boosted ? 8 : 1) * 1024 * 1024,
               killSignal: "SIGKILL",
               encoding: "utf8",
             },

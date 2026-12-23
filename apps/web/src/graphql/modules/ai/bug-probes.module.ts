@@ -1,7 +1,7 @@
 import { sourceReleased } from "@bloody-roar/shared/source-security";
 import { probeCallHash, probeScope, type BugProbe, type Prisma } from "@bloody-roar/database";
 import { scanAndMask } from "@bloody-roar/shared/ai/scanner";
-import { BugBriefV2, MAX_EXAMPLES, OracleConfirmation, ProbeTarget, canonicalTarget, checkCallBrief } from "@bloody-roar/shared/testgen";
+import { BugBriefV2, MAX_EXAMPLES, OracleConfirmation, ProbeTarget, canonicalTarget, checkCallBrief, preparePythonProbe } from "@bloody-roar/shared/testgen";
 import { z } from "zod";
 import { builder } from "../../builder";
 import { requireAuth } from "../../context";
@@ -51,7 +51,8 @@ builder.mutationField("enqueueBugProbes", t => t.field({
       const rows: BugProbe[] = [];
       let charged = false;
       for (const input of inputs) {
-        const call = checkedCall(input, { ...source, framework: scope.framework });
+        const target = scope.framework === "PYTEST" && "body" in input ? preparePythonProbe(input) : input;
+        const call = checkedCall(target, { ...source, framework: scope.framework });
         const callHash = probeCallHash(call);
         const previous = await tx.bugProbe.findFirst({ where: { ...scope, callHash, status: { in: args.fresh ? ["QUEUED", "RUNNING"] : ["QUEUED", "RUNNING", "DONE"] } }, orderBy: { createdAt: "desc" } });
         if (previous) { rows.push(previous); continue; }

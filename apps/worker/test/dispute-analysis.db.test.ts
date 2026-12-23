@@ -1,3 +1,4 @@
+import { demoTokenBoost } from "@bloody-roar/shared/ai/model-router";
 import { mkdtemp, chmod, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -572,6 +573,7 @@ END
         script,
         `#!/bin/sh
 [ -n "$USER" ] && [ -z "$DEEPSEEK_API_KEY" ] || exit 1
+[ "$CLAUDE_CODE_MAX_OUTPUT_TOKENS" = "${demoTokenBoost() ? "128000" : ""}" ] || exit 1
 case "$*" in
   *'--safe-mode --strict-mcp-config --tools  --no-session-persistence --model claude-opus-5-5 --effort high'*) ;;
   *) exit 1 ;;

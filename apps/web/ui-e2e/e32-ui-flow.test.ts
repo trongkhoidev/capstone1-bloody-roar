@@ -81,6 +81,7 @@ test("E32: client funds, developer delivers, client releases, developer claims, 
   }
   await developer.getByRole("button", { name: "Prepare submission" }).click();
   await developer.getByRole("button", { name: "Submit for review" }).click();
+  await developer.getByRole("button", { name: "Sign & submit" }).click();
   await waitFor(async () => (await f.prisma.submission.findFirst({ where: { issueId: f.issueId, status: "SUBMITTED" } })) !== null);
   await expectNoError(developer);
 

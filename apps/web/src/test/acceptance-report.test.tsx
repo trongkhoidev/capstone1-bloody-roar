@@ -47,7 +47,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe("AcceptanceReport", () => {
   it("says the report is queued", async () => {
     await show(review({ status: "QUEUED", lint: null, flags: null }));
-    expect(screen.getByText("Report is being prepared")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Report is being prepared");
   });
 
   it("shows lint counts, flags, the advisory note and AI unavailable when done", async () => {

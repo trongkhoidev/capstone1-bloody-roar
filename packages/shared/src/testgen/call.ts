@@ -49,6 +49,17 @@ const allowedPythonImport = (file: string, module: string, names: string[]) =>
   PYTHON_STDLIB.includes(module) || (file === "python:types" && names.length === 1 && names[0] === "SimpleNamespace");
 const stdlibModule = (file: string) => /^python(?:-module)?:/.test(file) ? file.slice(file.indexOf(":") + 1) : null;
 
+export function preparePythonProbe(input: ScenarioTarget): ScenarioTarget {
+  let { imports, body } = input;
+  if (/(?:^|[^\w.])SimpleNamespace\s*\(/m.test(body) && !imports.some(item => item.names.includes("SimpleNamespace"))) {
+    imports = [...imports, { file: "python:types", names: ["SimpleNamespace"] }];
+  }
+  if (/\*\*kwargs\s*\)/.test(body) && /self\.calls\.append\(kwargs\)/.test(body)) {
+    body = body.replace(/(?:^|\n)return (\w+\.calls\[\d+\])\[(['"]\w+['"])\]\s*$/, "\nreturn $1.get($2)");
+  }
+  return { ...input, imports, body };
+}
+
 export function canonicalScenario(input: ScenarioTarget, framework: TestgenFramework, fileTree: unknown): ScenarioTarget {
   const parsed = ScenarioTarget.parse(input);
   if (parsed.profile) {

@@ -47,7 +47,7 @@ export function TestGenerationProgress({ run, brief, busy, canRetry, onCancel, o
   const { t } = useUiPreferences();
   const active = run.status === "QUEUED" || run.status === "RUNNING";
   const stage = stageNames.findIndex((name) => name === run.stage);
-  const stages = [run.reverifyCaseId ? "Loading the saved test" : "Generating", "Running on your current code", `Fixing tests${run.repairAttempt ? ` (${run.repairAttempt}/2)` : ""}`, "Re-running to drop flaky tests"];
+  const stages = [run.reverifyCaseId ? "Loading the saved test" : "Generating", "Running on your current code", run.repairAttempt ? `Fixing tests (${run.repairAttempt}/2)` : "Fixing tests", "Re-running to drop flaky tests"];
   const examples = readGenerationJson<ExampleProgress[]>(run.examples) ?? [];
   const needsInfo = readGenerationJson<NeedsInfo[]>(run.needsInfo) ?? [];
   const dropped = examples.filter((example) => example.status === "dropped" && example.id !== "PLAN");

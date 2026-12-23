@@ -598,7 +598,7 @@ export function ChatRoom({
     setContent(message.content);
     textareaRef.current?.focus();
   };
-  const snippet = (message: { isDeleted?: boolean | undefined; type: string; content: string; fileName?: string | undefined }) => message.isDeleted ? "Recalled message" : message.type === "SECRET" ? "Secret" : message.content || message.fileName || "Attachment";
+  const snippet = (message: { isDeleted?: boolean | undefined; type: string; content: string; fileName?: string | undefined }) => message.isDeleted ? t("Recalled message") : message.type === "SECRET" ? t("Secret") : message.content || message.fileName || t("Attachment");
   const pinned = mergeMessages(pins, messages).filter((message) => message.pinnedById && !message.isDeleted);
   const sendDisabled = locked || connection !== "ready" || isSending || (!content.trim() && !pendingFile);
 
@@ -668,11 +668,11 @@ export function ChatRoom({
                   <span className="font-medium">{own ? t("You") : message.senderName}</span>
                   <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
                 </div>}
-                {!message.isDeleted && message.replyToId && <button type="button" onClick={() => { if (!parent) { setError("The original message is no longer available."); return; } jumpPages.current = 0; setJumpTarget({ id: message.replyToId!, missing: "The original message is no longer available." }); }} className={`mb-1 block max-w-full truncate rounded-lg border-l-2 border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-2.5 py-1 text-left text-xs text-[hsl(var(--foreground-muted))] ${own ? "ml-auto" : ""}`}>{parent ? `${parent.senderId === user.id ? "You" : parent.senderName ?? "Member"}: ${snippet(parent)}` : t("Original message")}</button>}
+                {!message.isDeleted && message.replyToId && <button type="button" onClick={() => { if (!parent) { setError("The original message is no longer available."); return; } jumpPages.current = 0; setJumpTarget({ id: message.replyToId!, missing: "The original message is no longer available." }); }} className={`mb-1 block max-w-full truncate rounded-lg border-l-2 border-[hsl(var(--border))] bg-[hsl(var(--background-secondary))] px-2.5 py-1 text-left text-xs text-[hsl(var(--foreground-muted))] ${own ? "ml-auto" : ""}`}>{parent ? `${parent.senderId === user.id ? t("You") : parent.senderName ?? t("Member")}: ${snippet(parent)}` : t("Original message")}</button>}
                 <div className={`group flex items-center gap-1 ${own ? "flex-row-reverse" : ""}`}>
                 <div className={`min-w-0 rounded-2xl px-3.5 py-2.5 ${message.isDeleted ? "border border-dashed border-[hsl(var(--border))] text-[hsl(var(--foreground-muted))]" : own ? "rounded-br-md bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]" : "rounded-bl-md border border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))]"}`}>
                   {message.isDeleted ? <>
-                    <p className="text-sm italic leading-6">{own ? t("You recalled a message") : `${message.senderName || "Member"} recalled a message`}</p>
+                    <p className="text-sm italic leading-6">{own ? t("You recalled a message") : t("{name} recalled a message", { name: message.senderName || t("Member") })}</p>
                     {user?.role === "ADMIN" && (message.recalledContent || message.fileUrl) && <div className="mt-2 border-t border-dashed border-[hsl(var(--border))] pt-2 text-[hsl(var(--foreground))]">
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-[hsl(var(--warning))]">{t("Original, shown to admins only")}</p>
                       {message.recalledContent && <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.recalledContent}</p>}
@@ -717,7 +717,7 @@ export function ChatRoom({
           {prompts.map((prompt) => <Button key={prompt} type="button" size="sm" variant="outline" className="h-auto max-w-full whitespace-normal py-1 text-left text-xs" onClick={() => { setContent(prompt); textareaRef.current?.focus(); }}>{prompt}</Button>)}
         </div>}
         {(replyTo || editing) && <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-4 py-2 text-xs text-[hsl(var(--foreground-muted))]">
-          <span className="min-w-0 truncate">{editing ? t("Editing message") : `Replying to ${replyTo!.senderId === user.id ? "yourself" : replyTo!.senderName}: ${snippet(replyTo!)}`}</span>
+          <span className="min-w-0 truncate">{editing ? t("Editing message") : t("Replying to {name}: {message}", { name: replyTo!.senderId === user.id ? t("yourself") : replyTo!.senderName, message: snippet(replyTo!) })}</span>
           <button type="button" onClick={() => { if (editingId) stopEdit(); setReplyTo(null); }} className="rounded p-1 hover:bg-[hsl(var(--background-secondary))]" aria-label={editing ? t("Cancel edit") : t("Cancel reply")}><X className="h-3.5 w-3.5" /></button>
         </div>}
         <form onSubmit={send} {...dropZone("attach")} className={`flex items-end gap-2 border-t border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 sm:gap-3 sm:p-4 ${dragTarget === "attach" ? "ring-2 ring-inset ring-[hsl(var(--primary))]" : ""}`}>

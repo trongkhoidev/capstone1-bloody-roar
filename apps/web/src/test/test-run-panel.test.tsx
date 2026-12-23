@@ -2,7 +2,6 @@ import React from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TestRunPanel } from "../components/issues/test-run-panel";
-import { renderDetailed } from "./helpers/detailed-checks";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
@@ -39,16 +38,6 @@ describe("TestRunPanel (US-39)", () => {
     expect(screen.getByText("1 of 2 checks passed")).toBeInTheDocument();
     expect(screen.queryByText(/case-1/)).toBeNull();
     expect(screen.queryByText(/SUBMISSION/)).toBeNull();
-    expect(screen.queryByText("expected 0")).toBeNull();
-    expect(screen.getByText("Switch to Detailed to see why.")).toBeInTheDocument();
-  });
-
-  it("shows the failure message and the log in the detailed view", async () => {
-    runs = [run("FAILED", [{ testCaseId: "case-2", status: "failed", message: "expected 0" }])];
-    await act(async () => { renderDetailed(<TestRunPanel issueId="issue" submissionId="draft" canRun />); });
-    expect(await screen.findByText("expected 0")).toBeInTheDocument();
-    expect(screen.getByText("View test log")).toBeInTheDocument();
-    window.localStorage.clear();
   });
 
   it("shows partial results without unlocking the draft", async () => {

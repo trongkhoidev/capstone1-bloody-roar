@@ -34,7 +34,7 @@ export function ProfileView() {
   const authUser = useAuthStore((state) => state.user);
   const authUserId = authUser?.id;
   const authStatus = useAuthStore((state) => state.status);
-  const { t, theme } = useUiPreferences();
+  const { t, theme, locale } = useUiPreferences();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [form, setForm] = useState(fieldsOf({ skills: [], role: "DEVELOPER" }));
   const [avatar, setAvatar] = useState("");
@@ -117,7 +117,7 @@ export function ProfileView() {
   };
 
   if (authStatus === "restoring") return <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8"><div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--card))]" /></main>;
-  if (!authUser) return <main className="mx-auto max-w-4xl px-4 py-16"><AuthRequiredPanel title={t("Build your Bloody-Roar profile")} description={t("Connect your wallet to add your skills, GitHub verification, and the information clients see before selecting a developer.")} actionLabel="Connect wallet to edit profile" /></main>;
+  if (!authUser) return <main className="mx-auto max-w-4xl px-4 py-16"><AuthRequiredPanel title={t("Build your Bloody-Roar profile")} description={t("Connect your wallet to add your skills, GitHub verification, and the information clients see before selecting a developer.")} actionLabel={t("Connect wallet to edit profile")} /></main>;
   if (!profile || profile.id !== authUserId) return <main className="mx-auto max-w-5xl px-4 py-8">{!loading && error ? <p role="alert">{t(error)}</p> : <div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--card))]" />}</main>;
 
   const updateScore = (profileScore: number) => {
@@ -173,20 +173,20 @@ export function ProfileView() {
 
           <div role="tablist" aria-label={t("Profile sections")} className="flex gap-2 border-b border-[var(--line)]">
             {tabs.map(([id, label, Icon]) => <button key={id} type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={tab === id} onClick={() => setTab(id)}
-              className={`-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] ${tab === id ? "border-[var(--ink)] text-[var(--ink)]" : "border-transparent text-[var(--ink-3)] hover:text-[var(--ink)]"}`}><Icon className="h-4 w-4" aria-hidden="true" />{label}</button>)}
+              className={`-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] ${tab === id ? "border-[var(--ink)] text-[var(--ink)]" : "border-transparent text-[var(--ink-3)] hover:text-[var(--ink)]"}`}><Icon className="h-4 w-4" aria-hidden="true" />{t(label)}</button>)}
           </div>
 
           <div role="tabpanel" id="panel-profile" aria-labelledby="tab-profile" hidden={tab !== "profile"}>
             <div className="grid gap-6 min-[900px]:grid-cols-[240px_minmax(0,1fr)] min-[900px]:items-start">
               <aside className="space-y-4 min-[900px]:sticky min-[900px]:top-20">
                 <nav aria-label={t("Profile form")} className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3">
-                  {sections.map(([id, label, Icon]) => <a key={id} href={`#${id}`} className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]"><Icon className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />{label}</a>)}
+                  {sections.map(([id, label, Icon]) => <a key={id} href={`#${id}`} className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]"><Icon className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />{t(label)}</a>)}
                 </nav>
                 <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
                   <div className="flex items-baseline justify-between gap-2"><h2 className="text-sm font-semibold">{t("Profile strength")}</h2><span className="mono text-sm">{profile.profileScore.toFixed(2)} / 1</span></div>
                   <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--sunk)]"><div className="h-full rounded-full bg-[var(--brand)]" style={{ width: `${Math.min(profile.profileScore, 1) * 100}%` }} /></div>
                   <ul className="mt-3 space-y-2 text-sm">
-                    {strength?.map(([label, done]) => <li key={label} className={`flex items-center gap-2 ${done ? "text-[var(--ink)]" : "text-[var(--ink-2)]"}`}>{done ? <Check className="h-4 w-4 text-[var(--ok)]" aria-label={t("Done")} /> : <Circle className="h-4 w-4 text-[var(--ink-3)]" aria-label={t("To do")} />}{label}</li>)}
+                    {strength?.map(([label, done]) => <li key={label} className={`flex items-center gap-2 ${done ? "text-[var(--ink)]" : "text-[var(--ink-2)]"}`}>{done ? <Check className="h-4 w-4 text-[var(--ok)]" aria-label={t("Done")} /> : <Circle className="h-4 w-4 text-[var(--ink-3)]" aria-label={t("To do")} />}{t(label)}</li>)}
                     <li className="flex items-center gap-2 text-[var(--ink-3)]"><Circle className="h-4 w-4" aria-label={t("To do")} />{t("Verify eKYC · coming soon")}</li>
                   </ul>
                   <button type="button" onClick={() => setTab("credentials")} className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-left text-sm text-[var(--link)] hover:underline"><Plus className="h-4 w-4" aria-hidden="true" />{t("Add a credential")}</button>
@@ -233,8 +233,8 @@ export function ProfileView() {
                       {([["DEVELOPER", "Developer", "Apply and deliver", CodeXml], ["CLIENT", "Client", "Post bounties and hire", BriefcaseBusiness]] as const).map(([value, label, hint, Icon]) => <label key={value}
                         className={`flex min-h-11 cursor-pointer flex-col rounded-xl border px-4 py-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--brand)] ${form.role === value ? "border-2 border-[var(--ink)]" : "border-[var(--line-2)] hover:border-[var(--ink-3)]"}`}>
                         <input type="radio" name="role" value={value} checked={form.role === value} onChange={() => set("role")(value)} className="sr-only" />
-                        <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]"><Icon className="h-4 w-4" aria-hidden="true" />{label}</span>
-                        <span className="text-sm text-[var(--ink-3)]">{hint}</span>
+                        <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]"><Icon className="h-4 w-4" aria-hidden="true" />{t(label)}</span>
+                        <span className="text-sm text-[var(--ink-3)]">{t(hint)}</span>
                       </label>)}
                     </div>
                     {fieldErrors.role?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{t(message)}</span>)}
@@ -256,7 +256,7 @@ export function ProfileView() {
                       <button type="button" disabled={saving} onClick={() => { if (saved) setForm(saved); setFieldErrors({}); }} className="min-h-11 rounded-lg px-4 text-sm font-medium hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] disabled:opacity-50 inline-flex items-center gap-1.5"><RotateCcw className="h-4 w-4" aria-hidden="true" />{t("Discard")}</button>
                       <Button type="submit" isLoading={saving} className="min-h-11 bg-[var(--cta-ink)] text-[var(--cta)] hover:opacity-90 focus-visible:ring-[var(--brand)]"><Save />{saving ? t("Saving…") : t("saveProfile")}</Button>
                     </div>
-                    : <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink-2)]"><Check className="h-4 w-4 text-[var(--ok)]" aria-hidden="true" />{savedAt ? `Profile saved · ${savedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : t("All changes saved")}</div>}
+                    : <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink-2)]"><Check className="h-4 w-4 text-[var(--ok)]" aria-hidden="true" />{savedAt ? t("Profile saved · {time}", { time: savedAt.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }) }) : t("All changes saved")}</div>}
                 </div>
               </form>
             </div>

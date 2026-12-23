@@ -29,7 +29,7 @@ export function ApplicantsPanel({ notice, applications, issueOpen, canSelect, se
 }) {
   const { t, rich } = useUiPreferences();
   return (
-    <section className="card" aria-label={t("Applicants")}>
+    <section id="applicants" tabIndex={-1} className="card scroll-mt-20" aria-label={t("Applicants")}>
       <div className="card-h">
         <h2>{t("Review Applicants")}</h2>
         <span className="badge b-open" style={{ marginLeft: "auto" }}>
@@ -64,7 +64,7 @@ export function ApplicantsPanel({ notice, applications, issueOpen, canSelect, se
                     {app.developer.isGithubVerified && <ShieldCheck className="ico" aria-label={t("GitHub verified")} style={{ color: "var(--ok)", width: 15, height: 15, flexShrink: 0 }} />}
                   </div>
                   <span className="mono" style={{ fontSize: 12, color: "var(--ink-3)" }}>
-                    {rich("{reputationScore} rep", { reputationScore: app.developer.reputationScore })}{!!app.developer.disputesLost && ` · ${app.developer.disputesLost} dispute${app.developer.disputesLost === 1 ? "" : "s"} lost`}
+                    {rich("{reputationScore} rep", { reputationScore: app.developer.reputationScore })}{!!app.developer.disputesLost && ` · ${t(app.developer.disputesLost === 1 ? "1 dispute lost" : "{count} disputes lost", { count: app.developer.disputesLost })}`}
                   </span>
                 </div>
                 {app.status === "REJECTED" && <span className="badge b-closed" style={{ fontSize: 11 }}>{t("Rejected")}</span>}

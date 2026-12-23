@@ -10,8 +10,6 @@ interface UiPreferences {
   setTheme: (theme: UiTheme) => void;
   language: Language;
   setLanguage: (language: Language) => void;
-  detailedChecks: boolean;
-  setDetailedChecks: (detailed: boolean) => void;
   locale: string | undefined;
   t: (text: MessageKey | (string & {}), vars?: Vars) => string;
   rich: (text: string, parts?: RichParts) => ReactNode;
@@ -28,8 +26,6 @@ const defaultPreferences: UiPreferences = {
   theme: "light",
   setTheme: () => undefined,
   setLanguage: () => undefined,
-  detailedChecks: false,
-  setDetailedChecks: () => undefined,
   ...inLanguage("en"),
 };
 
@@ -51,7 +47,6 @@ function applyTheme(theme: UiTheme) {
 export function UiPreferencesProvider({ children, initialLanguage = "en" }: { children: ReactNode; initialLanguage?: Language }) {
   const [language, setLanguageState] = useState(initialLanguage);
   const [theme, setThemeState] = useState<UiTheme>("light");
-  const [detailedChecks, setDetailedChecksState] = useState(false);
 
   useEffect(() => {
     const savedTheme = window.localStorage.getItem("bloody-roar-theme");
@@ -59,7 +54,6 @@ export function UiPreferencesProvider({ children, initialLanguage = "en" }: { ch
     const nextTheme: UiTheme = savedTheme === "dark" || savedTheme === "light" ? savedTheme : systemPrefersDark ? "dark" : "light";
     setThemeState(nextTheme);
     applyTheme(nextTheme);
-    setDetailedChecksState(window.localStorage.getItem("bloody-roar-checks-detail") === "detailed");
   }, []);
 
   const setTheme = useCallback((next: UiTheme) => {
@@ -74,12 +68,7 @@ export function UiPreferencesProvider({ children, initialLanguage = "en" }: { ch
     document.documentElement.lang = next;
   }, []);
 
-  const setDetailedChecks = useCallback((detailed: boolean) => {
-    setDetailedChecksState(detailed);
-    window.localStorage.setItem("bloody-roar-checks-detail", detailed ? "detailed" : "simple");
-  }, []);
-
-  const value = useMemo<UiPreferences>(() => ({ theme, setTheme, setLanguage, detailedChecks, setDetailedChecks, ...inLanguage(language) }), [theme, setTheme, setLanguage, detailedChecks, setDetailedChecks, language]);
+  const value = useMemo<UiPreferences>(() => ({ theme, setTheme, setLanguage, ...inLanguage(language) }), [theme, setTheme, setLanguage, language]);
 
   return <UiPreferencesContext.Provider value={value}>{children}</UiPreferencesContext.Provider>;
 }

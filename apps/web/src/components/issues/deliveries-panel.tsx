@@ -216,8 +216,11 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                 <span className={version === undefined ? "badge b-mut" : "badge b-open"}>{sub.status.replaceAll("_", " ")}</span>
               </div>
               {sub.deliveryHash && (
-                <p className="mono" style={{ margin: 0, fontSize: 12, color: "var(--ink-3)", wordBreak: "break-all" }}>{t("deliveryHash")}{" "}<span style={{ color: "var(--ink-2)" }}>{sub.deliveryHash}</span>
+                <details>
+                  <summary className="cursor-pointer text-xs text-[var(--ink-3)]">{t("Technical details")}</summary>
+                  <p className="mono" style={{ margin: 0, fontSize: 12, color: "var(--ink-3)", wordBreak: "break-all" }}>{t("deliveryHash")}{" "}<span style={{ color: "var(--ink-2)" }}>{sub.deliveryHash}</span>
                 </p>
+                </details>
               )}
               {sub.pullRequestUrl && (
                 <div className="pr">
@@ -253,7 +256,7 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
               {review && (sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW") && (
                 <div style={{ borderTop: "1px solid var(--line)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
                   {!requiresTests && <ReviewChecklist issueId={issueId} checked={review.checked(sub)} onToggle={(id) => review.onToggleCheck(sub, id)} />}
-                  <FormField label={t("Review notes")} hint="Shown to the developer. Be specific when requesting changes.">
+                  <FormField label={t("Review notes")} hint={t("Shown to the developer. Be specific when requesting changes.")}>
                     <textarea className="inp" rows={3} maxLength={2000} value={review.notes} onChange={(e) => review.onNotesChange(e.target.value)} placeholder={t("e.g. Looks good, but please add a test for the zero-balance case.")} />
                   </FormField>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -262,10 +265,10 @@ export function DeliveriesPanel({ issueId, submissions, requiresTests, newVersio
                       type="button"
                       className="btn btn-ok btn-sm"
                       disabled={review.isWorking || newVersion || Boolean(review.releaseReason) || !sub.deliveryHash}
-                      title={review.releaseReason ?? undefined}
+                      title={review.releaseReason ? t(review.releaseReason) : undefined}
                       onClick={() => review.onRelease(sub)}
                     ><HandCoins aria-hidden="true" />{t("Release")}</button>
-                    {review.releaseReason && <p className="mut" style={{ fontSize: 12 }}>{review.releaseReason}</p>}
+                    {review.releaseReason && <p className="mut" style={{ fontSize: 12 }}>{t(review.releaseReason)}</p>}
                   </div>
                   {reviewClosed
                     ? <p className="mut" style={{ margin: 0, fontSize: 12 }}>{review.reviewClosedReason ?? t("The review window has closed. Request changes no longer applies.")}</p>

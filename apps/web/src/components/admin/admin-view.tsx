@@ -145,7 +145,7 @@ export function AdminView() {
     if (!reason) { setError("Enter a reason before suspending an account."); return; }
     void act(target.id, async () => {
       await graphqlRequest(BAN_USER, { input: { userId: target.id, reason } });
-      setNotice(`Account ${short(target.walletAddress)} suspended.`); await loadUsers(search.trim());
+      setNotice(t("Account {wallet} suspended.", { wallet: short(target.walletAddress) })); await loadUsers(search.trim());
     }, "Could not suspend user.");
   };
 
@@ -201,11 +201,11 @@ export function AdminView() {
         <section className="panel">
           <div className="panel-h"><h2>{t("System health")}</h2><button type="button" className="btn btn-o btn-sm" onClick={() => void loadOps()}><RefreshCw />{t("Refresh")}</button></div>
           <div className="panel-b">{!ops ? <p className="hint">{t("Loading…")}</p> : <>
-            <Health ok={!!indexer && indexer.lagSeconds < LAG_WARN_SECONDS} label={t("Indexer")} value={indexer ? `block ${indexer.lastScannedBlock} · lag ${indexer.lagSeconds}s` : "no checkpoint"} />
-            <Health ok={!!contract && !contract.paused} label={t("Escrow contract")} value={contract ? `${contract.paused ? "paused" : "active"} · chain ${contract.chainId}` : "not indexed"} />
-            <Health ok={ops.reconciliationFindings.length === 0} label={t("Reconciliation findings")} value={`${ops.reconciliationFindings.length} open`} />
-            <Health ok={ops.stuckIntents.length === 0} label={t("Stuck transactions")} value={`${ops.stuckIntents.length} older than 30 min`} />
-            {contract && <Health ok label={t("Arbiter wallet")} value={`${short(contract.arbiter)}${contract.arbiter.toLowerCase() === user.walletAddress.toLowerCase() ? " · you" : ""}`} />}
+            <Health ok={!!indexer && indexer.lagSeconds < LAG_WARN_SECONDS} label={t("Indexer")} value={indexer ? t("block {block} · lag {seconds}s", { block: indexer.lastScannedBlock, seconds: indexer.lagSeconds }) : t("no checkpoint")} />
+            <Health ok={!!contract && !contract.paused} label={t("Escrow contract")} value={contract ? `${contract.paused ? t("paused") : t("active")} · chain ${contract.chainId}` : t("not indexed")} />
+            <Health ok={ops.reconciliationFindings.length === 0} label={t("Reconciliation findings")} value={t("{count} open", { count: ops.reconciliationFindings.length })} />
+            <Health ok={ops.stuckIntents.length === 0} label={t("Stuck transactions")} value={t("{count} older than 30 min", { count: ops.stuckIntents.length })} />
+            {contract && <Health ok label={t("Arbiter wallet")} value={`${short(contract.arbiter)}${contract.arbiter.toLowerCase() === user.walletAddress.toLowerCase() ? ` · ${t("you")}` : ""}`} />}
           </>}</div>
         </section>
       </div>
@@ -279,7 +279,7 @@ export function AdminView() {
 
 function Tile({ label, value, note, tone }: { label: string; value?: number | undefined; note?: string; tone?: string | undefined }) {
   const { t } = useUiPreferences();
-  return <div className="tile"><div className="lab">{t(label)}</div><span className="v mono" style={tone ? { color: tone } : undefined}>{value?.toLocaleString() ?? "—"}</span>{note && <div className="d">{note}</div>}</div>;
+  return <div className="tile"><div className="lab">{t(label)}</div><span className="v mono" style={tone ? { color: tone } : undefined}>{value?.toLocaleString() ?? "—"}</span>{note && <div className="d">{t(note)}</div>}</div>;
 }
 
 function Health({ ok, label, value }: { ok: boolean; label: string; value: string }) {
@@ -303,8 +303,8 @@ function OpsPanel({ ops, onRefresh }: { ops: OpsData | null; onRefresh: () => vo
         {(ops?.contractConfig ?? []).map((cfg) => <dl key={cfg.contractAddress} className="kv">
           <dt>{t("Status")}</dt><dd>{cfg.paused ? <span className="badge b-bad">{t("Paused")}</span> : <span className="badge b-open">{t("Active")}</span>}</dd>
           <dt>{t("Owner")}</dt><dd className="mono">{cfg.owner}</dd>
-          <dt>{t("Arbiter")}</dt><dd className="mono">{cfg.arbiter}{cfg.pendingArbiter ? ` (pending: ${cfg.pendingArbiter})` : ""}</dd>
-          <dt>{t("Fee recipient")}</dt><dd className="mono">{cfg.feeRecipient}{cfg.pendingFeeRecipient ? ` (pending: ${cfg.pendingFeeRecipient})` : ""}</dd></dl>)}
+          <dt>{t("Arbiter")}</dt><dd className="mono">{cfg.arbiter}{cfg.pendingArbiter ? ` (${t("pending")}: ${cfg.pendingArbiter})` : ""}</dd>
+          <dt>{t("Fee recipient")}</dt><dd className="mono">{cfg.feeRecipient}{cfg.pendingFeeRecipient ? ` (${t("pending")}: ${cfg.pendingFeeRecipient})` : ""}</dd></dl>)}
         {ops && ops.contractConfig.length === 0 && <p className="hint">{t("No contract config indexed.")}</p>}
       </div></section>
       <section className="panel"><div className="panel-h"><h2>{t("Open findings")}</h2><span className="mono hint">{ops?.reconciliationFindings.length ?? 0}</span></div><div className="panel-b">

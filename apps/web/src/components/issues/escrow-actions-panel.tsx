@@ -38,12 +38,14 @@ function SettlementSplit({ settlement, bps }: { settlement: Settlement; bps: num
 export const visibleEscrowActions = (capabilities: Partial<Record<CapabilityFlag, boolean>> | null | undefined, available: ActionEntry[] | undefined) =>
   ESCROW_ACTIONS.filter((action) => capabilities?.[action.flag] && available?.some((item) => item.action === action.action));
 
-export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWorking, settlement, onRun, onSubmitEvidence }: {
+export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWorking, settlement, outcomes, evidenceInput, onRun, onSubmitEvidence }: {
   actions: EscrowAction[];
   available: ActionEntry[] | undefined;
   canSubmitEvidence: boolean;
   isWorking: boolean;
   settlement: Settlement;
+  outcomes?: Record<string, string>;
+  evidenceInput?: React.ReactNode;
   onRun: (action: EscrowAction, bps?: number) => void;
   onSubmitEvidence: (statement: string) => Promise<boolean>;
 }) {
@@ -51,7 +53,7 @@ export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWo
   const [percent, setPercent] = useState("50");
   const [statement, setStatement] = useState("");
   return (
-    <section className="card" aria-label={t("Escrow actions")}>
+    <section id="escrow-actions" tabIndex={-1} className="card scroll-mt-20" aria-label={t("Escrow actions")}>
       <div className="card-h"><h2>{t("Escrow actions")}</h2></div>
       <div className="card-b" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {actions.map((action) => {
@@ -62,17 +64,20 @@ export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWo
           return (
             <div key={action.flag} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               {action.needsPercent && <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>{t("Client share (%)")}<input className="inp" type="number" min={0} max={100} step="0.01" required style={{ height: 32, width: 90, fontSize: 12 }} value={percent} onChange={(e) => setPercent(e.target.value)} /></label>}
-              <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => onRun(action, bps ?? undefined)}><action.icon aria-hidden="true" />{action.label}</button>
+              <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ? t(reason) : undefined} onClick={() => onRun(action, bps ?? undefined)}><action.icon aria-hidden="true" />{t(action.label)}</button>
               {bps !== null && <SettlementSplit settlement={settlement} bps={bps} />}
-              {reason && <span className="mut" style={{ fontSize: 12 }}>{reason}</span>}
+              {reason && <span className="mut" style={{ fontSize: 12 }}>{t(reason)}</span>}
+              {action.needsPercent && bps === null ? <p style={{ margin: 0, fontSize: 12.5, flexBasis: "100%", color: "var(--ink-2)" }}>{t("Enter a share between 0 and 100.")}</p>
+                : outcomes?.[action.action] && <p style={{ margin: 0, fontSize: 12.5, flexBasis: "100%", color: "var(--ink-2)" }}>{outcomes[action.action]}</p>}
             </div>
           );
         })}
         {canSubmitEvidence && (
           <form onSubmit={(e) => { e.preventDefault(); void onSubmitEvidence(statement.trim()).then((sent) => { if (sent) setStatement(""); }); }} style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
-            <FormField label={t("Your statement")} hint="At least 10 characters. Be specific and factual." required>
+            <FormField label={t("Your statement")} hint={t("At least 10 characters. Be specific and factual.")} required>
               <textarea className="inp" rows={4} minLength={10} maxLength={5000} required value={statement} onChange={(e) => setStatement(e.target.value)} placeholder={t("Explain your side of the dispute and what the evidence shows.")} />
             </FormField>
+            {evidenceInput}
             <button type="submit" className="btn btn-o btn-sm" disabled={isWorking || statement.trim().length < 10}><FileUp aria-hidden="true" />{t("Submit counterparty evidence")}</button>
           </form>
         )}

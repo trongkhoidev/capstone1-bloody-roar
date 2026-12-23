@@ -284,9 +284,9 @@ describe("money actions explain their outcome", () => {
     inProgress({ canProposeSettlement: true }, { availableActions: [enabled("proposeSettlement")] });
     await show();
     const actions = screen.getByRole("region", { name: "Escrow actions" });
-    expect(actions).toHaveTextContent("The client gets 55 USDC, the developer gets 50 USDC and the platform fee is 5 USDC.");
+    expect(actions).toHaveTextContent("Client 55 USDC · Developer 50 USDC · Platform 5 USDC");
     fireEvent.change(screen.getByLabelText("Client share (%)"), { target: { value: "33.33" } });
-    expect(actions).toHaveTextContent("The client gets 36.663 USDC, the developer gets 66.67 USDC and the platform fee is 6.667 USDC.");
+    expect(actions).toHaveTextContent("Client 36.663 USDC · Developer 66.67 USDC · Platform 6.667 USDC");
     for (const value of ["101", "-1", ""]) {
       fireEvent.change(screen.getByLabelText("Client share (%)"), { target: { value } });
       expect(screen.getByRole("button", { name: "Propose settlement" })).toBeDisabled();
@@ -297,7 +297,7 @@ describe("money actions explain their outcome", () => {
   it("shows the split behind a proposal the other side made", async () => {
     inProgress({ canAcceptSettlement: true }, { settlementProposer: "0x2", settlementClientBps: 10000, availableActions: [enabled("acceptSettlement")] });
     await show();
-    expect(screen.getByRole("region", { name: "Escrow actions" })).toHaveTextContent("The client gets 110 USDC, the developer gets 0 USDC and the platform fee is 0 USDC.");
+    expect(screen.getByRole("region", { name: "Escrow actions" })).toHaveTextContent("Client 110 USDC · Developer 0 USDC · Platform 0 USDC");
   });
 
   it("says how the arbiter split the money before the ruling is paid out", async () => {

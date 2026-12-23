@@ -12,7 +12,6 @@ const { request, send, session, upload } = vi.hoisted(() => ({
 }));
 vi.mock("../lib/graphql-client", async (original) => ({ ...await original<object>(), graphqlRequest: request }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (selector: (state: typeof session) => unknown) => selector(session) }));
-vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light" }) }));
 vi.mock("../lib/upload", () => ({ uploadFile: upload }));
 vi.mock("../lib/web3/send-prepared", () => ({ sendPreparedCalls: send }));
 vi.mock("socket.io-client", () => ({ io: () => ({ emit: vi.fn(), on: vi.fn(), disconnect: vi.fn() }) }));

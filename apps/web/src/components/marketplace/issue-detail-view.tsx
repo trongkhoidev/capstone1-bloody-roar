@@ -10,7 +10,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat, chatReadOnlyReason } from "@/lib/chat-access";
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, Users, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, FileUp, Package, Lock, X, UserX, PackageCheck, Send, Star, ClipboardCheck, Undo2, Flag } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, Users, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, FileUp, Package, Lock, X, UserX, PackageCheck, Send, Star, ClipboardCheck, Undo2, Flag, Gavel, Handshake, Wallet, type LucideIcon } from "lucide-react";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -18,7 +18,8 @@ import { IssueChatRoom as ChatRoom } from "@/components/chat/chat-room";
 import { ChatContextBar } from "@/components/chat/chat-context-bar";
 import { ApplicantsPanel, type Application } from "@/components/issues/applicants-panel";
 import { CreatePatchInstructions, DeliveriesPanel, isPatchFile, type Submission } from "@/components/issues/deliveries-panel";
-import { EscrowActionsPanel, visibleEscrowActions, type EscrowAction } from "@/components/issues/escrow-actions-panel";
+import { BountyProgress } from "@/components/issues/bounty-progress";
+import { ESCROW_ACTIONS, EscrowActionsPanel, visibleEscrowActions, type EscrowAction } from "@/components/issues/escrow-actions-panel";
 import { errorMessage } from "@/lib/error-messages";
 import { SourcePanel, type Source } from "@/components/issues/source-panel";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
@@ -56,7 +57,7 @@ const ISSUE_QUERY = `
     issue(id: $id) {
       id title description category status githubRepo bountyAmount { formatted raw decimals } requiredSkills difficulty timeEstimate
       expiresAt viewCount applicationCount commentCount createdAt clientId developerId noExecutableTests
-      escrow { amountRaw deliveryDeadline reviewDeadline deliveryHash }
+      escrow { amountRaw deliveryDeadline reviewDeadline deliveryHash resolutionKind settlementClientBps rulingClientBps clientAmountRaw developerAmountRaw }
       reservation @include(if: $initial) { id status amountRaw expiresAt }
       ownerApplications @include(if: $includeApplications) {
         id status message createdAt reuseOfIssueId
@@ -78,7 +79,7 @@ const ACTIONS_QUERY = `
   query IssueActions($id: ID!) {
     issue(id: $id) {
       viewerCapabilities { canApply canSelect canFund canSubmit canRelease canRequestChanges canDispute canProposeSettlement canRevokeSettlement canAcceptSettlement canSubmitEvidence canChallengeRuling canFinalizeRuling canFinalizeArbiterTimeoutSplit canClaimMissedDeliveryRefund canClaimReviewTimeout similarFixIssueId canDeclineReuseOffer reuseOfferUntil }
-      escrow { settlementClientBps chainTime availableActions { action reasonDisabled } }
+      escrow { settlementClientBps chainTime availableActions { action enabledAt reasonDisabled } }
     }
   }
 `;
@@ -99,7 +100,13 @@ const PREPARE_SUBMIT = `mutation PrepareSubmit($id: ID!) { prepareSubmitWork(sub
 const PREPARE_RELEASE = `mutation PrepareRelease($id: ID!, $deliveryHash: String!) { prepareReleaseFunds(issueId: $id, deliveryHash: $deliveryHash) { intentId method contractAddress data value } }`;
 const REQUEST_CHANGES = `mutation RequestChanges($id: ID!, $notes: String!) { requestChanges(submissionId: $id, notes: $notes) { changesRequested } }`;
 const DELETE_DELIVERY_FILE = `mutation DeleteDeliveryFile($id: ID!) { deleteDeliveryAttachment(attachmentId: $id) }`;
-const CREATE_EVIDENCE = `mutation CreateEvidence($issue: ID!, $statement: String!, $files: [ID!]) { createEvidenceManifest(issueId: $issue, statement: $statement, attachmentIds: $files) { id } }`;
+const EVIDENCE_CHAT = `query EvidenceChat($issue: String!, $after: String) {
+  messages(issueId: $issue, first: 50, after: $after) {
+    edges { node { id content senderId createdAt type } }
+    pageInfo { hasNextPage startCursor }
+  }
+}`;
+const CREATE_EVIDENCE = `mutation CreateEvidence($issue: ID!, $statement: String!, $files: [ID!], $chat: EvidenceChatRangeInput) { createEvidenceManifest(issueId: $issue, statement: $statement, attachmentIds: $files, chatRange: $chat) { id } }`;
 const SUBMIT_COUNTERPARTY = `mutation PrepareCounterparty($issue: ID!, $manifest: ID!) { prepareSubmitCounterpartyEvidence(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const SUBMIT_REVIEW = `mutation SubmitReview($issue: ID!, $rating: Int!, $comment: String) { submitReview(issueId: $issue, rating: $rating, comment: $comment) { id } }`;
 const PREPARE_RAISE_DISPUTE = `mutation PrepareRaise($issue: ID!, $manifest: ID!) { prepareRaiseDispute(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
@@ -117,7 +124,7 @@ type DetailTab = (typeof DETAIL_TABS)[number];
 type ReservationRow = { id: string; status: string; chainId: number; contractAddress: string; tokenAddress: string; escrowKey: string; termsHash: string; amountRaw: string; deliveryDeadline: string; clientWallet: string; developerWallet: string };
 
 type ViewerCapabilities = { canApply?: boolean; canSelect: boolean; canFund: boolean; canSubmit: boolean; canRelease: boolean; canRequestChanges: boolean; canDispute: boolean; canProposeSettlement: boolean; canRevokeSettlement: boolean; canAcceptSettlement: boolean; canSubmitEvidence: boolean; canChallengeRuling: boolean; canFinalizeRuling: boolean; canFinalizeArbiterTimeoutSplit: boolean; canClaimMissedDeliveryRefund: boolean; canClaimReviewTimeout: boolean; similarFixIssueId?: string | null; canDeclineReuseOffer?: boolean; reuseOfferUntil?: string | null };
-type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; chainOffsetMs?: number | null; chainTime?: string | null; settlementClientBps?: number | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
+type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; chainOffsetMs?: number | null; chainTime?: string | null; settlementClientBps?: number | null; resolutionKind?: string; rulingClientBps?: number | null; clientAmountRaw?: string | null; developerAmountRaw?: string | null; availableActions?: Array<{ action: string; enabledAt?: string | null; reasonDisabled: string | null }> } | null };
 
 type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" | "bountyDecimals"> & {
   bountyAmount: { formatted: string; raw: string; decimals: number };
@@ -127,6 +134,7 @@ type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" |
   viewerSubmissions?: Submission[];
 }) | null };
 
+type ChatEvidence = { id: string; content: string; senderId: string; createdAt: string; type: string };
 type SubmissionResponse = { submissions: Submission[] };
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -141,7 +149,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const currentView = useRef({ issueId, userId: user?.id });
   currentView.current = { issueId, userId: user?.id };
   const actionRequest = useRef(0);
-  const { t, rich, theme } = useUiPreferences();
+  const { t, rich, theme, locale } = useUiPreferences();
   const [issue, setIssue] = useState<IssueDetail | null>(null);
   const [applications, setApplications] = useState<Application[]>([]);
   const [applicationText, setApplicationText] = useState("");
@@ -208,6 +216,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [actionsUnavailable, setActionsUnavailable] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
   const [error, setError] = useToastState("error");
+  const [fundConfirm, setFundConfirm] = useState<{ applicationId?: string; raw: bigint } | null>(null);
+  const [olderChat, setOlderChat] = useState<string | null>();
+  const [chatOptions, setChatOptions] = useState<ChatEvidence[]>([]);
+  const [chatRange, setChatRange] = useState<{ fromMessageId: string; toMessageId: string } | null>(null);
+  const [counterFiles, setCounterFiles] = useState<string[]>([]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(timer); }, []);
+  useEffect(() => { setFundConfirm(null); }, [issueId]);
   const [, setNotice] = useToastState("success");
   const [myApplication, setMyApplication] = useState<{ id: string; status: string; message?: string | null } | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -439,7 +455,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   // The server's availability entry for an action; absent means the action does not apply to this task right now.
   const actionOf = (name: string) => issue?.escrow?.availableActions?.find((item) => item.action === name) ?? null;
   const actionEnabled = (name: string) => { const entry = actionOf(name); return Boolean(entry && !entry.reasonDisabled); };
-  const reasonLine = (name: string) => { const reason = actionOf(name)?.reasonDisabled; return reason ? <p className="mut" style={{ fontSize: 12 }}>{reason}</p> : null; };
+  const reasonLine = (name: string) => { const reason = actionOf(name)?.reasonDisabled; return reason ? <p className="mut" style={{ fontSize: 12 }}>{t(reason)}</p> : null; };
   // The card shows only when the server lists an action or evidence step for this viewer; the status check lives there.
   const escrowActions = visibleEscrowActions(issue?.viewerCapabilities, issue?.escrow?.availableActions);
   const escrowCardVisible = Boolean(issue?.viewerCapabilities?.canSubmitEvidence || escrowActions.length);
@@ -487,11 +503,54 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   }, [stopChain, load]);
 
   // Uploads one file for this task and returns its attachment id; the server checks the uploader's role in the task.
+  const loadChatOptions = async () => {
+    setIsWorking(true);
+    try {
+      const { messages } = await graphqlRequest<{ messages: { edges: { node: ChatEvidence }[]; pageInfo: { hasNextPage: boolean; startCursor: string } } }>(EVIDENCE_CHAT, { issue: issueId, after: olderChat });
+      if (currentView.current.issueId !== issueId || currentView.current.userId !== user?.id) return;
+      const items = messages.edges.map(edge => edge.node).filter(m =>
+        m.type === "TEXT" && (m.senderId === issue?.client.id || m.senderId === issue?.developerId));
+      setChatOptions(current => [...items, ...current]);
+      setOlderChat(messages.pageInfo.hasNextPage ? messages.pageInfo.startCursor : null);
+    } catch { setError("Could not load the conversation."); }
+    finally { setIsWorking(false); }
+  };
+  const chatOption = (m: ChatEvidence) => <option key={m.id} value={m.id}>{new Date(m.createdAt).toLocaleString(locale)} · {m.senderId === issue?.client.id ? t("Client") : t("Developer")} · {m.content.slice(0, 100)}</option>;
+  const evidenceInput = (ids: string[], update: (ids: string[]) => void) => (
+    <>
+    <FormField label={t("Evidence files (optional)")}>
+      <input type="file" multiple disabled={isWorking || ids.length >= 10} onChange={async (event) => {
+        const files = Array.from(event.target.files ?? []);
+        event.target.value = "";
+        if (files.length + ids.length > 10) { setError("Attach up to 10 files."); return; }
+        setIsWorking(true);
+        const results = await Promise.allSettled(files.map(file => attachFile(file, "EVIDENCE")));
+        if (currentView.current.issueId !== issueId || currentView.current.userId !== user?.id) { setIsWorking(false); return; }
+        update([...ids, ...results.flatMap(r => r.status === "fulfilled" ? [r.value] : [])]);
+        if (results.some(r => r.status === "rejected")) setError("Some files could not be uploaded. Check the attachment count before submitting.");
+        setIsWorking(false);
+      }} />
+      {ids.length > 0 && <span className="mut">{" "}{t("{count} file(s) attached", { count: ids.length })}</span>}
+    </FormField>
+    {olderChat !== null && <button type="button" className="btn btn-o btn-sm" disabled={isWorking} onClick={() => void loadChatOptions()}>{olderChat ? t("Load earlier messages") : t("Cite a chat excerpt")}</button>}
+    {olderChat === null && !chatOptions.length && <p>{t("No messages to select")}</p>}
+    {chatOptions.length > 0 && <fieldset className="grid gap-2">
+      <legend>{t("Chat excerpt (optional)")}</legend>
+      <select className="inp" aria-label={t("First message")} value={chatRange?.fromMessageId ?? ""} onChange={e => setChatRange(e.target.value ? { fromMessageId: e.target.value, toMessageId: e.target.value } : null)}>
+        <option value="">{t("No selected excerpt")}</option>{chatOptions.map(chatOption)}
+      </select>
+      {chatRange && <select className="inp" aria-label={t("Last message")} value={chatRange.toMessageId} onChange={e => setChatRange({ ...chatRange, toMessageId: e.target.value })}>
+        {chatOptions.slice(chatOptions.findIndex(m => m.id === chatRange.fromMessageId)).map(chatOption)}
+      </select>}
+    </fieldset>}
+    </>
+  );
+
   const attachFile = async (file: File, purpose: "DELIVERY" | "EVIDENCE") => {
     setUploadStatus(`Uploading ${file.name}…`);
     try {
       const { attachmentId } = await uploadFile(file, purpose, issueId);
-      setUploadStatus(`${file.name} uploaded.`);
+      setUploadStatus(t("{file} uploaded.", { file: file.name }));
       return attachmentId;
     } catch (reason) {
       setUploadStatus(null);
@@ -598,19 +657,19 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
         : { issue: issueId };
       const prepared = await graphqlRequest<Record<string, PreparedStep>>(action.mutation, variables);
       await sendTracked([prepared[action.field]!]);
-      setNotice(`${action.label}: sent on-chain.`);
+      setNotice(t("{action}: sent on-chain.", { action: t(action.label) }));
       awaitChain();
-    } catch (reason) { setError(errorMessage(reason, `Could not ${action.label.toLowerCase()}. Please try again.`)); }
+    } catch (reason) { setError(errorMessage(reason, t("Could not finish “{action}”. Please try again.", { action: t(action.label) }))); }
     finally { setIsWorking(false); }
   };
 
   const submitCounterpartyEvidence = async (statement: string) => {
     setIsWorking(true); setError(null); setNotice(null);
     try {
-      const evidence = await graphqlRequest<{ createEvidenceManifest: { id: string } }>(CREATE_EVIDENCE, { issue: issueId, statement, files: [] });
+      const evidence = await graphqlRequest<{ createEvidenceManifest: { id: string } }>(CREATE_EVIDENCE, { issue: issueId, statement, files: counterFiles, chat: chatRange });
       const prepared = await graphqlRequest<{ prepareSubmitCounterpartyEvidence: PreparedStep }>(SUBMIT_COUNTERPARTY, { issue: issueId, manifest: evidence.createEvidenceManifest.id });
       await sendTracked([prepared.prepareSubmitCounterpartyEvidence]);
-      setNotice("Counterparty evidence sent on-chain."); awaitChain();
+      setNotice("Counterparty evidence sent on-chain."); setCounterFiles([]); setChatRange(null); awaitChain();
       return true;
     } catch (reason) { setError(errorMessage(reason, "Could not submit evidence. Please try again.")); return false; }
     finally { setIsWorking(false); }
@@ -640,6 +699,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   };
 
   const declineReuseOffer = async () => {
+    if (!await confirmAction({ title: t("Decline this offer?"), description: t("The bounty opens to everyone and you no longer have priority on it."), confirmLabel: t("Decline and open to everyone"), tone: "danger" })) return;
     setIsWorking(true); setError(null); setNotice(null);
     try {
       await graphqlRequest(DECLINE_REUSE_OFFER, { issueId });
@@ -650,6 +710,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   };
 
   const withdraw = async (applicationId: string) => {
+    if (!await confirmAction({ title: t("Withdraw your application?"), description: t("The client can no longer choose you. You can apply again while the bounty is open."), confirmLabel: t("Withdraw application"), tone: "danger" })) return;
     setIsWorking(true); setError(null); setNotice(null);
     try {
       await graphqlRequest(WITHDRAW_APPLICATION, { id: applicationId });
@@ -738,6 +799,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   // Client drops a reservation that is still waiting for funding.
   const cancelFunding = async () => {
     if (!reservationId) return;
+    if (!await confirmAction({ title: t("Cancel this reservation?"), description: t("Cancelling reopens the bounty. No money has moved yet."), confirmLabel: t("Cancel reservation"), tone: "danger" })) return;
     setIsWorking(true); setError(null); setNotice(null);
     try {
       await graphqlRequest(CANCEL_RESERVATION, { id: reservationId });
@@ -767,7 +829,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const raiseDispute = async () => {
     setDisputeConfirm(false); setIsWorking(true); setError(null); setNotice(null);
     try {
-      const evidence = await graphqlRequest<{ createEvidenceManifest: { id: string } }>(CREATE_EVIDENCE, { issue: issueId, statement: disputeReason.trim(), files: evidenceFiles });
+      const evidence = await graphqlRequest<{ createEvidenceManifest: { id: string } }>(CREATE_EVIDENCE, { issue: issueId, statement: disputeReason.trim(), files: evidenceFiles, chat: chatRange });
       const prepared = await graphqlRequest<{ prepareRaiseDispute: PreparedStep }>(PREPARE_RAISE_DISPUTE, { issue: issueId, manifest: evidence.createEvidenceManifest.id });
       await sendTracked([prepared.prepareRaiseDispute]);
       setNotice("Dispute opened on-chain. The arbiter will review the evidence.");
@@ -827,6 +889,142 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     : !sourceReady && issue.category === "BUG_FIX" ? "Add your source code so submissions can be tested automatically."
     : issue.category === "BUG_FIX" ? "Describe what should happen, then generate tests." : "Add criteria or draft them from the description.";
 
+  const money = (raw: bigint) => `${formatTokenAmount(raw, issue.bountyDecimals)} ${issue.token.symbol}`;
+  const splitAt = (clientBps: number) => {
+    const split = splitPayout(principalRaw, PLATFORM_FEE_BPS, clientBps);
+    return { client: money(split.client), developer: money(split.developer), fee: money(split.fee) };
+  };
+  const splitText = (clientBps: number) => t("The client gets {client}, the developer gets {developer} and the platform fee is {fee}.", splitAt(clientBps));
+  const proposedBps = issue.escrow?.settlementClientBps;
+  const ruledBps = issue.escrow?.rulingClientBps;
+  const ruledSplit = ruledBps == null ? "" : ` ${splitText(ruledBps)}`;
+  const outcomes: Record<string, string> = {
+    revokeSettlement: t("Withdraws your proposal. No money moves."),
+    acceptSettlement: proposedBps == null ? "" : t("This closes the bounty and cannot be undone."),
+    challengeRuling: t("Asks the arbiter for a final ruling. No money moves yet."),
+    finalizeRuling: `${t("Pays both sides as the arbiter ruled and closes the bounty.")}${ruledSplit}`,
+    finalizeArbiterTimeoutSplit: splitText(5000),
+    claimMissedDeliveryRefund: t("Returns {total} to the client, fee included, and closes the bounty.", { total: splitAt(10_000).client }),
+    claimReviewTimeout: t("Pays the developer {amount} and closes the bounty.", { amount: money(payout.developer) }),
+    proposeSettlement: t("Money moves only if the other side accepts."),
+  };
+
+  const timeLeft = (until?: string | null) => {
+    const minutes = Math.max(1, Math.floor((Date.parse(until ?? "") - now) / 60_000));
+    const [value, unit] = minutes >= 2880 ? [Math.floor(minutes / 1440), "day"] : minutes >= 120 ? [Math.floor(minutes / 60), "hour"] : [minutes, "minute"];
+    return new Intl.NumberFormat(locale ?? "en", { style: "unit", unit, unitDisplay: "long" }).format(value);
+  };
+  const focusSection = (id: string) => requestAnimationFrame(() => {
+    const section = document.getElementById(id);
+    section?.scrollIntoView?.({ block: "start" });
+    section?.focus({ preventScroll: true });
+  });
+  const claimButton = (name: string) => {
+    const action = ESCROW_ACTIONS.find((item) => item.action === name)!;
+    return issue.viewerCapabilities?.[action.flag] && actionEnabled(name)
+      ? { action: name, label: t(action.label), icon: action.icon, run: () => void runEscrowAction(action) }
+      : {};
+  };
+  const nextStep = (): { text: string; label?: string; icon?: LucideIcon; run?: () => void; action?: string } => {
+    const { escrow } = issue;
+    const devAmount = money(payout.developer);
+    const toDelivery = () => { openTab("delivery"); focusSection("workroom-delivery-tab"); };
+    const browse = { label: t("Browse open bounties"), icon: ScanSearch, run: () => router.push("/marketplace") };
+    if (issue.status === "CANCELLED") return { text: t("This bounty was cancelled. There is nothing left to do.") };
+    if (issue.status === "COMPLETED") {
+      const mine = BigInt((isClient ? escrow?.clientAmountRaw : isDeveloper ? escrow?.developerAmountRaw : null) ?? 0);
+      if (mine > 0n) return { text: t("This bounty is finished and {amount} is yours. If it is not in your wallet yet, withdraw it on the Wallet page.", { amount: money(mine) }), label: t("Open wallet"), icon: Wallet, run: () => router.push("/wallet") };
+      if (isClient && escrow?.developerAmountRaw) return { text: t("This bounty is finished. The developer was paid {amount}.", { amount: money(BigInt(escrow.developerAmountRaw)) }) };
+      return { text: t("This bounty is finished.") };
+    }
+    if (chainPending) return { text: t("The blockchain is confirming your transaction. This page updates by itself.") };
+
+    if (issue.status === "DISPUTED" && !isClient && !isDeveloper && !isAdmin) return { text: t("This bounty is in dispute. The money is frozen until it is resolved.") };
+    const stall = actionOf("finalizeArbiterTimeoutSplit")?.enabledAt;
+    if (issue.status === "DISPUTED" && isAdmin) return {
+      text: stall && Date.parse(stall) > now ? t("Both sides are waiting for a ruling. {left} left.", { left: timeLeft(stall) }) : t("This bounty is in dispute. The money is frozen until it is resolved."),
+      label: t("Open disputes"), icon: Gavel, run: () => router.push("/admin"),
+    };
+    if (issue.status === "DISPUTED" && issue.viewerCapabilities?.canSubmitEvidence) return {
+      text: t("A dispute is open and the money is frozen. Send your side within {left}.", { left: timeLeft(actionOf("postInitialRuling")?.enabledAt) }),
+      label: t("Send my side"), icon: FileUp, run: () => focusSection("escrow-actions"),
+    };
+    if (issue.viewerCapabilities?.canAcceptSettlement && proposedBps != null) {
+      const split = splitAt(proposedBps);
+      return {
+        text: t(isClient ? "The developer proposes to end the bounty now: you get {mine} and they get {theirs}. If you do nothing, the current deadlines still apply." : "The client proposes to end the bounty now: you get {mine} and they get {theirs}. If you do nothing, the current deadlines still apply.", { mine: isClient ? split.client : split.developer, theirs: isClient ? split.developer : split.client }),
+        label: t("See the proposal"), icon: Handshake, run: () => focusSection("escrow-actions"),
+      };
+    }
+    if (issue.status === "DISPUTED") {
+      const ruling = actionOf("finalizeRuling");
+      if (actionEnabled("finalizeArbiterTimeoutSplit")) return { text: t("The arbiter did not rule in time, so the money can be split in half: the client gets {client} and the developer gets {developer}.", splitAt(5000)), ...claimButton("finalizeArbiterTimeoutSplit") };
+      if (issue.viewerCapabilities?.canChallengeRuling) return { text: t("The arbiter has ruled. If you disagree, challenge the ruling within {left}.", { left: timeLeft(ruling?.enabledAt) }) + ruledSplit, label: t("See your options"), icon: Gavel, run: () => focusSection("escrow-actions") };
+      if (actionEnabled("finalizeRuling")) return { text: t("The ruling is final. You can now pay out the money as the arbiter decided.") + ruledSplit, ...claimButton("finalizeRuling") };
+      if (ruling?.enabledAt) return { text: t("The arbiter has ruled. The money can be paid out in {left}.", { left: timeLeft(ruling.enabledAt) }) + ruledSplit };
+      return { text: stall ? t("The money is frozen while the arbiter decides. If there is no ruling within {left}, the money can be split in half.", { left: timeLeft(stall) }) : t("The money is frozen while the arbiter decides.") };
+    }
+
+    if (issue.status === "IN_PROGRESS") {
+      const changesRequested = Boolean(submissions.find((submission) => submission.status === "SUBMITTED")?.reviewNotes);
+      const reviewLeft = timeLeft(escrow?.reviewDeadline);
+      const reviewOver = actionEnabled("claimReviewTimeout");
+      const due = escrow?.deliveryDeadline ? new Date(escrow.deliveryDeadline).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" }) : "";
+      const submit = issue.viewerCapabilities?.canSubmit ? { label: t("Submit work"), icon: Send, run: toDelivery } : {};
+      if (isClient && (escrow?.deliveryHash || canReviewDelivery)) return {
+        text: !escrow?.reviewDeadline ? t("The developer has delivered. Review the work.")
+          : reviewOver ? t("Your review time is over, so the developer can collect {amount}. You can still release it yourself.", { amount: devAmount })
+          : changesRequested ? t("You asked for changes. The developer can still collect the payment in {left}, so release it or open a dispute before then.", { left: reviewLeft })
+          : t("You have {left} to review the delivery. After that, the developer can collect the payment without you.", { left: reviewLeft }),
+        label: t("Review delivery"), icon: ClipboardCheck, run: toDelivery,
+      };
+      if (isClient) return actionEnabled("claimMissedDeliveryRefund")
+        ? { text: t("Nothing was delivered by the deadline. You can take back {total}, fee included.", { total: splitAt(10_000).client }), ...claimButton("claimMissedDeliveryRefund") }
+        : { text: escrow?.deliveryDeadline ? t("The developer is working and has {left} left to deliver. You do not need to do anything yet.", { left: timeLeft(escrow.deliveryDeadline) }) : t("The developer is working. You do not need to do anything yet.") };
+      if (isDeveloper && !escrow?.deliveryHash) return actionEnabled("claimMissedDeliveryRefund")
+        ? { text: t("The delivery deadline has passed. The client can now take the money back.") }
+        : { text: t("{amount} is locked for you. Submit your work before {due}.", { amount: devAmount, due }), ...submit };
+      if (isDeveloper) return reviewOver ? { text: t("The client did not review in time. You can collect {amount} now.", { amount: devAmount }), ...claimButton("claimReviewTimeout") }
+        : changesRequested && actionEnabled("submitWork") ? { text: t("The client asked for changes. Submit a new version before {due}.", { due }), ...submit }
+        : { text: t("Waiting for the client to review. If they do nothing within {left}, you can collect {amount} yourself.", { left: reviewLeft, amount: devAmount }) };
+      return { text: t("A developer is already working on this bounty."), ...browse };
+    }
+
+    if (issue.status === "AWAITING_FUNDING") {
+      const expired = Boolean(fundBy && Date.parse(fundBy) <= now);
+      if (isClient && expired) return { text: t("The 24 hours to deposit have passed. No money was taken. The bounty reopens shortly so you can select again.") };
+      if (isClient && reservationId) return {
+        text: t("Deposit {total} within {left}, including the {fee} fee. The developer starts once the money is locked.", { total: money(depositTotal(principalRaw, PLATFORM_FEE_BPS)), left: timeLeft(fundBy), fee: money(payout.fee) }),
+        ...(canFundEscrow ? { label: t("Fund escrow"), icon: Lock, run: () => setFundConfirm({ raw: principalRaw }) } : {}),
+      };
+      if (isClient) return { text: t("Your deposit is waiting for blockchain confirmation.") };
+      if (user && fundBy) return { text: expired ? t("The client did not deposit in time, so no money is locked. Do not start working.") : t("Waiting for the client to deposit, {left} left. Do not start working yet.", { left: timeLeft(fundBy) }) };
+      return { text: t("The client has selected a developer and is funding the bounty.") };
+    }
+
+    const closed = Boolean(issue.expiresAt && Date.parse(issue.expiresAt) <= now);
+    if (isClient) {
+      const waiting = applications.filter((application) => application.status === "PENDING");
+      if (closed) return { text: t("The application deadline has passed, so nobody can be selected. Cancel this bounty and post a new one to continue.") };
+      if (selectBlocker) return { text: t(nextStepText), label: t("Set up checks"), icon: ClipboardCheck, run: () => openChecks(sourceReady ? "criteria" : "source") };
+      if (waiting.length > 0) return {
+        text: waiting.some((application) => application.reuseOfIssueId) ? t("Choose someone to start. Each applicant shows the amount you would deposit.")
+          : t("Choose someone to start. You will deposit {total}, including a {fee} fee.", { total: money(depositTotal(principalRaw, PLATFORM_FEE_BPS)), fee: money(payout.fee) }),
+        label: t("View applicants"), icon: Users, run: () => focusSection("applicants"),
+      };
+      if (!checkCounts || checkCounts.approved) return { text: t("Wait for applicants, then select a developer.") };
+      return { text: t(nextStepText), label: t("Set up checks"), icon: ClipboardCheck, run: () => openChecks(sourceReady ? "criteria" : "source") };
+    }
+    const applyButton = { label: t("Apply"), icon: Send, run: () => focusSection("apply") };
+    if (closed) return { text: t("Applications are closed for this bounty."), ...browse };
+    if (!user) return { text: t("Connect your wallet to apply. You receive {amount} once the client approves your work.", { amount: devAmount }), ...applyButton };
+    if (myApplication?.status === "PENDING") return { text: t("Your application is in. Waiting for the client to choose.") };
+    if (myApplication?.status === "REJECTED") return { text: t("The client did not select you for this bounty."), ...browse };
+    if (issue.viewerCapabilities?.canApply) return { text: t("Apply for this bounty. You receive {amount} once the client approves your work.", { amount: devAmount }), ...applyButton };
+    return { text: t("This bounty is accepting applications.") };
+  };
+  const step = nextStep();
+
 
   return (
     <div className={`br ${theme === "dark" ? "dark" : ""}`}>
@@ -840,7 +1038,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
           <div style={{ fontSize: "12.5px", color: "var(--ink-3)" }}>
             <Link href="/marketplace" style={{ color: "var(--ink-2)", display: "inline-flex", alignItems: "center", gap: 4 }}>
               <ArrowLeft style={{ width: 13, height: 13 }} />{" "}{t("Bounties")}</Link>{" "}
-            / <span className="mono">{rich("BR-{id}", { id: issue.id.slice(0, 8) })}</span>
+            / <span className="mono">BR-{issue.id.slice(0, 8)}</span>
           </div>
 
           <header className="dh">
@@ -899,8 +1097,50 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
             </div>
           </header>
 
-          {issue.noExecutableTests === true && isClient && <span className="badge b-attn">{t("No automated checks")}</span>}
-          {issue.noExecutableTests === true && !isClient && (
+          <section className="card" aria-label={t("Next step")}>
+            <div className="card-b" style={{ gap: 14 }}>
+              <BountyProgress status={issue.status} delivered={Boolean(issue.escrow?.deliveryHash) || canReviewDelivery} skippedDelivery={Boolean(issue.escrow && !issue.escrow.deliveryHash)} refunded={issue.escrow?.resolutionKind === "MISSED_DELIVERY_REFUND"} />
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+                <div style={{ flex: "1 1 320px", minWidth: 0 }}>
+                  <p style={{ margin: "0 0 4px", fontSize: 12, fontWeight: 600, color: "var(--ink-3)" }}>{t("Next step")}</p>
+                  <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5 }}>{step.text}</p>
+                </div>
+                {step.label && <button type="button" className="btn btn-p" disabled={isWorking} onClick={step.run}>{step.icon && <step.icon aria-hidden="true" />}{step.label}</button>}
+              </div>
+            </div>
+          </section>
+
+          <Dialog.Root open={fundConfirm !== null} onOpenChange={(open) => { if (!open) setFundConfirm(null); }}>
+            <Dialog.Portal>
+              <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/60" />
+              <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] max-h-[90vh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl bg-[var(--surface)] p-5 text-[var(--ink)] shadow-xl">
+                <Dialog.Title className="text-lg font-semibold">{t("Check the amount before your wallet opens")}</Dialog.Title>
+                <Dialog.Description className="mt-2 text-sm text-[var(--ink-2)]">{t("The money is locked in escrow. The developer is paid when you approve the work, or if you do not review it in time.")}</Dialog.Description>
+                {fundConfirm && <dl className="kv" style={{ marginTop: 16 }}>
+                  <dt>{t("Developer receives")}</dt><dd className="mono" data-testid="fund-reward">{money(fundConfirm.raw)}</dd>
+                  <dt>{t("Platform fee ({feePercent})", { feePercent })}</dt><dd className="mono" data-testid="fund-fee">{money(bpsOf(fundConfirm.raw, PLATFORM_FEE_BPS))}</dd>
+                  <dt>{t("You deposit")}</dt><dd className="mono" style={{ color: "var(--gold)", fontWeight: 600 }} data-testid="fund-total">{money(depositTotal(fundConfirm.raw, PLATFORM_FEE_BPS))}</dd>
+                  {fundConfirm.applicationId && <><dt>{t("Delivery deadline")}</dt><dd>{new Date(`${deliveryDeadline}T23:59:59Z`).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" })}</dd></>}
+                </dl>}
+                <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-[var(--ink-2)]">
+                  <li>{t("Your wallet asks you to confirm up to 3 times: the terms, permission to use your USDC, then the deposit. Only the last one moves the {total}.", { total: fundConfirm ? money(depositTotal(fundConfirm.raw, PLATFORM_FEE_BPS)) : "" })}</li>
+                  <li>{t("The network also charges a small fee in ETH.")}</li>
+                  <li>{fundConfirm?.applicationId ? t("After you continue, you have 24 hours to finish. If you do not, the selection is cancelled and no money is taken.") : t("You have {left} to finish. After that, the selection is cancelled and no money is taken.", { left: timeLeft(fundBy) })}</li>
+                </ul>
+                <div className="mt-5 flex flex-wrap justify-end gap-2">
+                  <Dialog.Close type="button" className="btn btn-o">{t("Cancel")}</Dialog.Close>
+                  <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => {
+                    const applicationId = fundConfirm?.applicationId;
+                    setFundConfirm(null);
+                    void (applicationId ? assign(applicationId) : fundEscrow());
+                  }}><Wallet aria-hidden="true" />{t("Continue to wallet")}</button>
+                </div>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+
+          {!["COMPLETED", "CANCELLED"].includes(issue.status) && issue.noExecutableTests === true && isClient && <span className="badge b-attn">{t("No automated checks")}</span>}
+          {!["COMPLETED", "CANCELLED"].includes(issue.status) && issue.noExecutableTests === true && !isClient && (
             <aside role="alert" aria-label={t("Automated checks warning")} style={{ display: "flex", gap: 12, padding: 18, borderRadius: 10, border: "1px solid var(--gold-line)", background: "var(--warn-bg)", color: "var(--warn)" }}>
               <AlertTriangle aria-hidden="true" style={{ width: 24, height: 24, flexShrink: 0 }} />
               <div>
@@ -1001,7 +1241,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               required
                             />
                           </FormField>
-                          <FormField label={t("Description")} hint="Markdown supported. Describe the problem and the acceptance criteria." required>
+                          <FormField label={t("Description")} hint={t("Markdown supported. Describe the problem and the acceptance criteria.")} required>
                             <textarea
                               className="inp"
                               rows={6}
@@ -1081,7 +1321,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               <li key={step.label} className={step.done ? "done" : index === currentStep ? "on" : ""}><span className="n mono">{index + 1}</span>{step.label}</li>
                             ))}
                           </ol>
-                          <FormField label={t("Summary of changes")} hint="What changed and how the client can verify it.">
+                          <FormField label={t("Summary of changes")} hint={t("What changed and how the client can verify it.")}>
                             <textarea
                               ref={deliverySummary}
                               aria-label={t("Summary of changes")}
@@ -1212,7 +1452,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       isWorking,
                       reviewDeadline: issue.escrow?.deliveryHash ? issue.escrow.reviewDeadline ?? null : null,
                       reviewClosesAt: issue.escrow?.reviewDeadline ? Date.parse(issue.escrow.reviewDeadline) - (issue.escrow.chainOffsetMs ?? REQUEST_CHANGES_NO_CHAIN_MARGIN_MS) : null,
-                      reviewClosedReason: issue.escrow?.reviewDeadline && issue.escrow.chainOffsetMs == null ? "We could not confirm the chain time, so Request changes closes one hour before the review deadline. Try again in a moment." : null,
+                      reviewClosedReason: issue.escrow?.reviewDeadline && issue.escrow.chainOffsetMs == null ? t("We could not confirm the chain time, so Request changes closes one hour before the review deadline. Try again in a moment.") : null,
                       requestChangesClosed: issue.viewerCapabilities?.canRequestChanges === false,
                       releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? (issue.viewerCapabilities?.canRelease ? null : "Release is unavailable until the escrow can be checked. Try again in a moment."),
                       notes: reviewNotes,
@@ -1246,7 +1486,9 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               {/* TAB 3: CHAT */}
               {escrowCardVisible && (
                 <EscrowActionsPanel
-                  actions={escrowActions}
+                  actions={escrowActions.filter((action) => action.action !== step.action)}
+                  outcomes={outcomes}
+                  evidenceInput={evidenceInput(counterFiles, setCounterFiles)}
                   available={issue.escrow?.availableActions}
                   canSubmitEvidence={Boolean(issue.viewerCapabilities?.canSubmitEvidence)}
                   isWorking={isWorking}
@@ -1315,8 +1557,6 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   <div className="card-b">
                     <div className="calldata">
                       <dl className="kv">
-                        <dt>{t("Escrow ID")}</dt>
-                        <dd className="mono">{rich("BR-{id}", { id: issue.id.slice(0, 12) })}</dd>
                         <dt>{t("Total Locked (client pays)")}</dt>
                         <dd className="mono" style={{ color: "var(--gold)", fontWeight: 600 }}>
                           {clientTotal} {issue.token.symbol}
@@ -1335,6 +1575,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <div className="banner bn-info" style={{ marginTop: 8 }}>
                       <div>{rich("**On-chain guarantee:** Funds are held in the BloodyRoarEscrow smart contract. Neither the client nor the platform can withdraw unilaterally once funded.")}</div>
                     </div>
+                    <details style={{ marginTop: 12 }}>
+                      <summary className="cursor-pointer text-sm text-[var(--ink-2)]">{t("Technical details")}</summary>
+                      <dl className="kv" style={{ marginTop: 8 }}>
+                        <dt>{t("Escrow ID")}</dt>
+                        <dd className="mono">BR-{issue.id.slice(0, 12)}</dd>
+                        {issue.escrow?.deliveryHash && <><dt>{t("deliveryHash")}</dt><dd className="mono" style={{ wordBreak: "break-all" }}>{issue.escrow.deliveryHash}</dd></>}
+                      </dl>
+                    </details>
                   </div>
                 </section>
               )}
@@ -1362,12 +1610,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                     <span><i style={{ background: "var(--ok)" }} />{" "}{t("Developer:")}{" "}<b className="mono">{devShare}</b></span>
                     <span><i style={{ background: "var(--ink-3)" }} />{" "}{t("Fee:")}{" "}<b className="mono">{platformFee}</b></span>
                   </div>
-                  <EscrowDeadlines status={issue.status} escrow={issue.escrow?.deliveryDeadline && issue.escrow.reviewDeadline ? { deliveryDeadline: issue.escrow.deliveryDeadline, reviewDeadline: issue.escrow.reviewDeadline, deliveryHash: issue.escrow.deliveryHash ?? null } : null} fundBy={reservationId ? fundBy : null} />
-                  {canFundEscrow && <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => void fundEscrow()}><Lock aria-hidden="true" />{t("Fund escrow")}</button>}
-                  {canReviewDelivery && <button type="button" className="btn btn-p" onClick={() => {
-                    openTab("delivery");
-                    requestAnimationFrame(() => document.getElementById("workroom-delivery-tab")?.focus());
-                  }}><ClipboardCheck aria-hidden="true" />{t("Review delivery")}</button>}
+                  <EscrowDeadlines status={issue.status} escrow={issue.escrow?.deliveryDeadline && issue.escrow.reviewDeadline ? { deliveryDeadline: issue.escrow.deliveryDeadline, reviewDeadline: issue.escrow.reviewDeadline, deliveryHash: issue.escrow.deliveryHash ?? null } : null} fundBy={reservationId || (!isClient && issue.status === "AWAITING_FUNDING") ? fundBy : null} />
 
                   {/* Actions for Developer */}
                   {!user && issue.status === "OPEN" && (
@@ -1426,7 +1669,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       )}
 
                       {issue.status === "OPEN" && (!myApplication || myApplication.status === "WITHDRAWN") && (
-                        <form id="apply" onSubmit={apply} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        <form id="apply" tabIndex={-1} className="scroll-mt-20" onSubmit={apply} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                           <FormField label={t("Cover note (optional)")}>
                             <textarea
                               className="inp"
@@ -1444,8 +1687,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           {issue.viewerCapabilities?.reuseOfferUntil && (
                             <p style={{ fontSize: 13, color: "var(--ink-2)", margin: 0 }} data-testid="reuse-offer-note">
                               {issue.viewerCapabilities.canApply
-                                ? `You fixed a matching issue, so you can apply first until ${new Date(issue.viewerCapabilities.reuseOfferUntil).toLocaleString()}.`
-                                : `Reserved for the developer who fixed a matching issue until ${new Date(issue.viewerCapabilities.reuseOfferUntil).toLocaleString()}.`}
+                                ? t("You fixed a matching issue, so you can apply first until {time}.", { time: new Date(issue.viewerCapabilities.reuseOfferUntil).toLocaleString(locale) })
+                                : t("Reserved for the developer who fixed a matching issue until {time}.", { time: new Date(issue.viewerCapabilities.reuseOfferUntil).toLocaleString(locale) })}
                             </p>
                           )}
                           <button type="submit" className="btn btn-p" disabled={isWorking || issue.viewerCapabilities?.canApply !== true}>
@@ -1492,7 +1735,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
                   {showDisputeForm && (
                     <form onSubmit={(e) => { e.preventDefault(); setDisputeConfirm(true); }} style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid var(--line)", paddingTop: 10 }}>
-                      <FormField label={t("Reason for dispute")} hint="At least 20 characters. An arbiter will read this." required>
+                      <FormField label={t("Reason for dispute")} hint={t("At least 20 characters. An arbiter will read this.")} required>
                         <textarea
                           className="inp"
                           rows={4}
@@ -1504,42 +1747,18 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           placeholder={t("What was agreed, what was delivered, and why it does not meet the terms.")}
                         />
                       </FormField>
-                      <FormField label={t("Evidence files (optional)")}>
-                        <input
-                          type="file"
-                          multiple
-                          style={{ display: "block", marginTop: 6, fontSize: 12 }}
-                          disabled={isWorking}
-                          onChange={async (e) => {
-                            const picked = Array.from(e.target.files ?? []);
-                            try {
-                              const ids = await Promise.all(picked.map((file) => attachFile(file, "EVIDENCE")));
-                              setEvidenceFiles((current) => [...current, ...ids]);
-                            } catch (reason) { setError(errorMessage(reason, "Could not upload the file. Please try again.")); }
-                            e.target.value = "";
-                          }}
-                        />
-                        {evidenceFiles.length > 0 && <span className="mut"> {rich("{count} file(s) attached", { count: evidenceFiles.length })}</span>}
-                      </FormField>
+                      {evidenceInput(evidenceFiles, setEvidenceFiles)}
                       <button type="submit" className="btn btn-bad btn-sm" disabled={isWorking}><Flag aria-hidden="true" />{t("Confirm dispute")}</button>
                     </form>
                   )}
                 </div>
               </section>
-              {canEditBounty && checkCounts !== null && (
-                <section className="card" aria-label={t("Next step")}>
-                  <div className="card-b">
-                    <p style={{ margin: "0 0 6px", fontSize: 13, fontWeight: 600 }}>{t("Next step")}</p>
-                    <p className="mut" style={{ margin: 0, fontSize: 13 }}>{nextStepText}</p>
-                  </div>
-                </section>
-              )}
 
               {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
                 <ApplicantsPanel
                   notice={selectBlocker ? (
                     <p className="mut" style={{ margin: "0 0 12px", fontSize: 12 }}>
-                        {rich("{selectBlocker} Approve one before selecting a developer.", { selectBlocker })}{" "}
+                        {rich("{selectBlocker} Approve one before selecting a developer.", { selectBlocker: t(selectBlocker) })}{" "}
                         <button type="button" className="text-[var(--link)] underline" onClick={() => openChecks(sourceReady ? "criteria" : "source")}>{t("Set up checks")}</button>
                       </p>
                   ) : null}
@@ -1552,8 +1771,11 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   onDeadlineChange={setDeliveryDeadline}
                   onCancelReservation={canFundEscrow ? () => void cancelFunding() : null}
                   onMessage={openApplicationChat}
-                  onSelect={(id) => void assign(id)}
-                  onReject={(id) => void reject(id)}
+                  onSelect={(id) => { const reuse = applications.find((application) => application.id === id)?.reuseOfIssueId; setFundConfirm({ applicationId: id, raw: reuse ? reuseRaw : BigInt(issue.bountyRaw) }); }}
+                  onReject={async (id) => {
+                    const { developer } = applications.find((application) => application.id === id)!;
+                    if (await confirmAction({ title: t("Reject {name}?", { name: developer.name || developer.walletAddress.slice(0, 10) }), description: t("They are told they were not selected and cannot apply to this bounty again."), confirmLabel: t("Reject"), tone: "danger" })) await reject(id);
+                  }}
                   bounty={issue.bountyAmount}
                   reusePrice={reusePrice}
                   reuseDeposit={reuseDeposit}

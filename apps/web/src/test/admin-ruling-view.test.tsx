@@ -14,7 +14,6 @@ beforeEach(() => openTab("tab=disputes&dispute=dispute"));
 vi.mock("../lib/store/use-auth-store", () => ({
   useAuthStore: (select: (state: unknown) => unknown) => select(state),
 }));
-vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ t: (key: string) => key }) }));
 
 it.each([
   ["DISPUTED", "INITIAL", false],

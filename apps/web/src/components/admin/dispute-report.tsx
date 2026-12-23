@@ -18,8 +18,8 @@ const percent = (bps: number) => (bps / 100).toFixed(2) + "%";
 const date = (value: string | Date) => new Date(value).toLocaleString();
 const box = "rounded-lg border border-[var(--line)] bg-[var(--surface)] p-4 space-y-2";
 const link = "text-[var(--link)] underline underline-offset-2";
-const split = (bps: number | null) =>
-  bps == null ? "Insufficient evidence" : "Client " + percent(bps) + " · Developer " + percent(10000 - bps);
+const split = (bps: number | null, t: ReturnType<typeof useUiPreferences>["t"]) =>
+  bps == null ? t("Insufficient evidence") : t("Client {client} · Developer {developer}", { client: percent(bps), developer: percent(10000 - bps) });
 
 function parse(raw: string) {
   try {
@@ -238,7 +238,7 @@ export function DisputeReport({
                     {r.label} · {r.provider} · {r.model}
                     {"effort" in r && r.effort ? " · " + r.effort : ""}
                   </strong>
-                  <p>{r.report ? split(r.report.suggestedClientBps) : t("Unavailable")}</p>
+                  <p>{r.report ? split(r.report.suggestedClientBps, t) : t("Unavailable")}</p>
                   <p>{r.report?.reasoning}</p>
                 </div>
               ))}
@@ -246,7 +246,7 @@ export function DisputeReport({
                 <p key={i}>{a}</p>
               ))}
             </details>
-            <p className="font-semibold">{rich("Advisory only · {suggestedClientBps}", { suggestedClientBps: split(report.suggestedClientBps) })}</p>
+            <p className="font-semibold">{rich("Advisory only · {suggestedClientBps}", { suggestedClientBps: split(report.suggestedClientBps, t) })}</p>
             <p className="text-xs text-[var(--ink-2)]">
               {rich("{model}{thinking} · Model confidence {confidenceScore}% (uncalibrated)", { model: report.final.model, thinking: report.final.thinking ? " · Thinking " + report.final.thinking : "", confidenceScore: Math.round(report.confidenceScore * 100) })}</p>
           </section>

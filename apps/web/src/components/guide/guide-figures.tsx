@@ -24,28 +24,31 @@ function Spot({ n, style, children }: { n: number; style?: CSSProperties; childr
 }
 
 function Field({ label, value, pin, tall }: { label: string; value: string; pin?: number; tall?: boolean }) {
+  const { t } = useUiPreferences();
   const body = (
     <div className="field" style={{ flex: 1, minWidth: 150 }}>
       <span className="flab">{label}</span>
-      <div className="inp" style={{ ...fake, height: tall ? 52 : 32, alignItems: tall ? "flex-start" : "center", paddingTop: tall ? 8 : undefined, whiteSpace: tall ? "pre-line" : "nowrap", overflow: "hidden" }}><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{value}</span></div>
+      <div className="inp" style={{ ...fake, height: tall ? 52 : 32, alignItems: tall ? "flex-start" : "center", paddingTop: tall ? 8 : undefined, whiteSpace: tall ? "pre-line" : "nowrap", overflow: "hidden" }}><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{t(value)}</span></div>
     </div>
   );
   return pin ? <Spot n={pin} style={{ flex: 1, minWidth: 150, display: "flex" }}>{body}</Spot> : body;
 }
 
 function Node({ title, who, tone }: { title: string; who: string; tone: string }) {
+  const { t } = useUiPreferences();
   return (
     <div style={{ flex: "none", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px", minWidth: 112 }}>
-      <span className={`badge ${tone}`}>{who}</span>
-      <div style={{ fontWeight: 600, fontSize: 13, marginTop: 6, color: "var(--ink)" }}>{title}</div>
+      <span className={`badge ${tone}`}>{t(who)}</span>
+      <div style={{ fontWeight: 600, fontSize: 13, marginTop: 6, color: "var(--ink)" }}>{t(title)}</div>
     </div>
   );
 }
 
 function Stepper({ labels, on }: { labels: string[]; on: number }) {
+  const { t } = useUiPreferences();
   return (
     <ol className="stepper g-stepper">
-      {labels.map((label, index) => <li key={label} className={index < on ? "done" : index === on ? "on" : ""}><span className="n mono">{index + 1}</span>{label}</li>)}
+      {labels.map((label, index) => <li key={label} className={index < on ? "done" : index === on ? "on" : ""}><span className="n mono">{index + 1}</span>{t(label)}</li>)}
     </ol>
   );
 }
@@ -69,8 +72,8 @@ export function LifecycleFigure() {
       <ol className="g-flow">
         {steps.map(([title, who, limit], index) => (
           <li key={title} data-who={who}>
-            <span className="g-flow-top"><span className="mono">{index + 1}</span><span className="g-who">{who}</span>{limit && <span className="g-limit mono">{limit}</span>}</span>
-            <b>{title}</b>
+            <span className="g-flow-top"><span className="mono">{index + 1}</span><span className="g-who">{t(who)}</span>{limit && <span className="g-limit mono">{t(limit)}</span>}</span>
+            <b>{t(title)}</b>
           </li>
         ))}
       </ol>
@@ -128,9 +131,9 @@ export function SourceChecksFigure() {
     <div style={{ display: "flex", gap: 10, padding: "10px 0", borderTop: "1px solid var(--line)" }}>
       <span style={{ ...tick, marginTop: 2 }}><Check size={12} /></span>
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontWeight: 600, fontSize: 13 }}>{title}</div>
+        <div style={{ fontWeight: 600, fontSize: 13 }}>{t(title)}</div>
         <div className="mono" style={{ fontSize: 12, color: "var(--ink-2)" }}>
-          {now === should ? <>returns {now} · keep it this way</> : <>{t("now")}{" "}<span style={{ color: "var(--bad)" }}>{now}</span>{" "}{t("→ should be")}{" "}<span style={{ color: "var(--ok)" }}>{should}</span></>}
+          {now === should ? t("returns {value} · keep it this way", { value: now }) : <>{t("now")}{" "}<span style={{ color: "var(--bad)" }}>{now}</span>{" "}{t("→ should be")}{" "}<span style={{ color: "var(--ok)" }}>{should}</span></>}
         </div>
       </div>
       <span style={{ marginLeft: "auto", fontSize: 12.5, color: "var(--link)" }}>{t("Edit")}</span>
@@ -139,8 +142,8 @@ export function SourceChecksFigure() {
   const test = (title: string, tag: string) => (
     <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "10px 12px", borderTop: "1px solid var(--line)" }}>
       <span style={tick}><Check size={12} /></span>
-      <b style={{ fontSize: 13 }}>{title}</b>
-      <span className="badge b-mut">{tag}</span>
+      <b style={{ fontSize: 13 }}>{t(title)}</b>
+      <span className="badge b-mut">{t(tag)}</span>
     </div>
   );
   return (
@@ -229,9 +232,9 @@ export function ReviewFigure() {
   const { t } = useUiPreferences();
   const branch = (badge: string, tone: string, title: string, body: string) => (
     <div style={{ flex: "1 0 150px", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, padding: 12 }}>
-      <span className={`badge ${tone}`}>{badge}</span>
-      <div style={{ fontWeight: 600, fontSize: 13, marginTop: 6 }}>{title}</div>
-      <p style={{ ...small, marginTop: 4 }}>{body}</p>
+      <span className={`badge ${tone}`}>{t(badge)}</span>
+      <div style={{ fontWeight: 600, fontSize: 13, marginTop: 6 }}>{t(title)}</div>
+      <p style={{ ...small, marginTop: 4 }}>{t(body)}</p>
     </div>
   );
   return (
@@ -240,7 +243,7 @@ export function ReviewFigure() {
         <Node title={t("Delivery v1 submitted")} who="Developer" tone="b-mut" />
         <ArrowDown style={{ width: 16, color: "var(--ink-3)" }} />
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, width: "100%" }}>
-          {branch("Client", "b-open", "Release", "Escrow pays out. The developer withdraws under Wallet & claims.")}
+          {branch("Client", "b-open", "Release", "Escrow pays out. The developer withdraws in Wallet.")}
           {branch("Client", "b-prog", "Request changes", "Notes go to the developer, who submits v2. The 7-day window restarts.")}
           {branch("Either side", "b-bad", "Raise dispute", "72 h for evidence, then an arbiter rules.")}
           {branch("No answer", "b-mut", "Silence for 7 days", "The developer can Claim review timeout and get paid.")}

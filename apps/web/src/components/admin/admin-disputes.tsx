@@ -86,7 +86,7 @@ export function DeadlineCell({ dispute }: { dispute: AdminDispute }) {
   const soon = next.at.getTime() - Date.now() < SOON_MS;
   return <div>
     <div className={`mono ${soon ? "dl hot" : ""}`}>{relative(next.at)}</div>
-    <div className="hint">{next.label} · {formatDate(next.at)}</div>
+    <div className="hint">{t(next.label)} · {formatDate(next.at)}</div>
     {soon && <span className="badge b-bad mt-1">{t("Due within 3 days")}</span>}
   </div>;
 }
@@ -112,10 +112,10 @@ export function DisputeQueue({ disputes, loading }: { disputes: AdminDispute[]; 
           const phase = phaseBadge(dispute), ai = aiBadge(dispute);
           return <tr key={dispute.id}>
             <td className="max-w-[360px]"><p className="line-clamp-2 font-medium text-[var(--ink)]">{dispute.reason}</p><span className="mono hint">{dispute.issueId}</span></td>
-            <td><span className={`badge ${phase.cls}`}>{phase.label}</span></td>
+            <td><span className={`badge ${phase.cls}`}>{t(phase.label)}</span></td>
             <td><DeadlineCell dispute={dispute} /></td>
-            <td><span className={`badge ${ai.cls}`}>{ai.label}</span></td>
-            <td className="text-xs text-[var(--ink-2)]">{dispute.adminIsParty ? t("You are a party") : rulingState(dispute, rulingKind(dispute.escrowPhase))}</td>
+            <td><span className={`badge ${ai.cls}`}>{t(ai.label)}</span></td>
+            <td className="text-xs text-[var(--ink-2)]">{dispute.adminIsParty ? t("You are a party") : t(rulingState(dispute, rulingKind(dispute.escrowPhase)))}</td>
             <td className="r"><Link className="btn btn-o btn-sm" href={`/admin?tab=disputes&dispute=${dispute.id}`}>{t("Open")}</Link></td>
           </tr>;
         })}</tbody>
@@ -168,7 +168,7 @@ function AiReport({ dispute, onQueue, busy }: { dispute: AdminDispute; onQueue: 
     <div className="panel-b break-words text-[var(--ink-2)]">
       {current ? <DisputeReport raw={dispute.aiReport} issueId={dispute.issueId} status={dispute.aiStatus} /> : <>
       {dispute.aiStatus && dispute.aiStatus !== "COMPLETED" && <p role="status" className="text-xs font-medium">
-        {dispute.aiStatus === "UNAVAILABLE" ? t("AI is not configured on this server") : `AI analysis · ${dispute.aiStatus}`}{report && " · Showing previous report"}
+        {dispute.aiStatus === "UNAVAILABLE" ? t("AI is not configured on this server") : `${t("AI analysis")} · ${t(dispute.aiStatus)}`}{report && ` · ${t("Showing previous report")}`}
       </p>}
       {!report && !dispute.aiStatus && bps == null && <p className="hint">{t("No AI report yet.")}</p>}
       {bps != null && <div className="flex flex-col gap-2 rounded-md border border-[var(--line)] bg-[var(--surface-2)] p-3">
@@ -181,7 +181,7 @@ function AiReport({ dispute, onQueue, busy }: { dispute: AdminDispute; onQueue: 
       {report && <>
         <p className="text-[var(--ink)]">{report.summary}</p>
         {lists.some(([, items]) => items?.length) && <div className="g2">{lists.map(([title, items]) => items?.length
-          ? <div key={title}><h3 className="lab mb-1.5">{title}</h3><ul className="list-disc space-y-1 pl-5">{items.map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null)}</div>}
+          ? <div key={title}><h3 className="lab mb-1.5">{t(title)}</h3><ul className="list-disc space-y-1 pl-5">{items.map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null)}</div>}
         {ids.length > 0 && <div className="tscroll rounded-md border border-[var(--line)]"><table className="t table-fixed text-xs">
           <thead><tr><th className="w-24">{t("Criterion")}</th>{labels.map((label) => <th key={label}>{rich("Reviewer {label}", { label })}</th>)}</tr></thead>
           <tbody>{ids.map((id) => <tr key={id} className="align-top">
@@ -189,7 +189,7 @@ function AiReport({ dispute, onQueue, busy }: { dispute: AdminDispute; onQueue: 
             {columns.map((column, index) => {
               const criterion = column.find((item) => item.id === id);
               return <td key={labels[index]}>{criterion
-                ? <><span className={`badge ${criterion.verdict === "met" ? "b-open" : criterion.verdict === "not_met" ? "b-bad" : "b-mut"}`}>{criterion.verdict.replace("_", " ")}</span><p className="mt-1">{criterion.note}</p></>
+                ? <><span className={`badge ${criterion.verdict === "met" ? "b-open" : criterion.verdict === "not_met" ? "b-bad" : "b-mut"}`}>{t(criterion.verdict.replace("_", " "))}</span><p className="mt-1">{criterion.note}</p></>
                 : <span className="hint">{t("Unavailable")}</span>}</td>;
             })}
           </tr>)}</tbody>
@@ -264,7 +264,7 @@ export function DisputeConsole({ dispute, wallet, onChanged }: { dispute: AdminD
     <Link href="/admin?tab=disputes" className="inline-flex items-center gap-1.5 self-start text-sm text-[var(--ink-2)] hover:text-[var(--ink)]"><ArrowLeft className="h-4 w-4" />{t("All disputes")}</Link>
     <div className="ph">
       <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2"><h1 className="h1">{t("Dispute")}</h1><span className={`badge ${phase.cls}`}>{phase.label}</span></div>
+        <div className="flex flex-wrap items-center gap-2"><h1 className="h1">{t("Dispute")}</h1><span className={`badge ${phase.cls}`}>{t(phase.label)}</span></div>
         <p className="sub max-w-3xl break-words">{dispute.reason}</p>
       </div>
       <div className="flex flex-wrap gap-2">

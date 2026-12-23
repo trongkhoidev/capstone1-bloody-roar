@@ -23,10 +23,12 @@ function readReviewJson(value: string | null): unknown {
   try { return value ? JSON.parse(value) : null; } catch { return null; }
 }
 
-function lintSummary(findings: LintFinding[]) {
+type Translate = ReturnType<typeof useUiPreferences>["t"];
+
+function lintSummary(findings: LintFinding[], t: Translate) {
   const parts = (["error", "warning", "info"] as const).flatMap((severity) => {
     const n = findings.filter((finding) => finding.severity === severity).length;
-    return n ? [`${n} ${severity}${n === 1 || severity === "info" ? "" : "s"}`] : [];
+    return n ? [t(`{count} ${severity}${n === 1 || severity === "info" ? "" : "s"}`, { count: n })] : [];
   });
   return parts.join(", ");
 }
@@ -36,11 +38,11 @@ const VERDICT_ORDER = ["not_met", "unclear", "met"];
 const RISKS = { high: ["High", "b-bad"], medium: ["Medium", "b-attn"], low: ["Low", ""] } as const;
 const ReviewCriteria = z.array(z.object({ id: z.string(), label: z.string(), text: z.string() }));
 
-function verdictHeadline(verdicts: Array<keyof typeof VERDICTS>) {
+function verdictHeadline(verdicts: Array<keyof typeof VERDICTS>, t: Translate) {
   const total = verdicts.length, notMet = verdicts.filter((v) => v === "not_met").length, unclear = verdicts.filter((v) => v === "unclear").length;
-  if (notMet) return { text: `${notMet} of ${total} acceptance criteria not met${unclear ? `, ${unclear} unclear` : ""}`, tone: "text-[var(--bad)]" };
-  if (unclear) return { text: `${unclear} of ${total} acceptance criteria unclear`, tone: "text-[var(--attn)]" };
-  return { text: total === 1 ? "The acceptance criterion is met" : `All ${total} acceptance criteria met`, tone: "text-[var(--ok)]" };
+  if (notMet) return { text: t("{count} of {total} acceptance criteria not met", { count: notMet, total }) + (unclear ? t(", {count} unclear", { count: unclear }) : ""), tone: "text-[var(--bad)]" };
+  if (unclear) return { text: t("{count} of {total} acceptance criteria unclear", { count: unclear, total }), tone: "text-[var(--attn)]" };
+  return { text: total === 1 ? t("The acceptance criterion is met") : t("All {total} acceptance criteria met", { total }), tone: "text-[var(--ok)]" };
 }
 
 function AiSection({ ai, aiModel, criteria, patchUrl }: { ai: string | null; aiModel: string | null; criteria: string | null; patchUrl: string | null }) {
@@ -48,7 +50,7 @@ function AiSection({ ai, aiModel, criteria, patchUrl }: { ai: string | null; aiM
   const result = ReviewOutput.safeParse(readReviewJson(ai)).data;
   const criteriaById = new Map((ReviewCriteria.safeParse(readReviewJson(criteria)).data ?? []).map((item) => [item.id, item]));
   const rows = [...(result?.criteria ?? [])].sort((a, b) => VERDICT_ORDER.indexOf(a.verdict) - VERDICT_ORDER.indexOf(b.verdict));
-  const headline = verdictHeadline(rows.map((row) => row.verdict));
+  const headline = verdictHeadline(rows.map((row) => row.verdict), t);
   return <div>
     <div className="flex items-center justify-between gap-2">
       <h4 className="text-xs font-medium text-[var(--ink-2)]">{t("AI review")}</h4>
@@ -61,7 +63,7 @@ function AiSection({ ai, aiModel, criteria, patchUrl }: { ai: string | null; aiM
         const name = criteriaById.get(criterion.id);
         return <li key={criterion.id} data-verdict={criterion.verdict} className="flex flex-col gap-1">
           <div className="flex items-start gap-2">
-            <span className={`badge shrink-0 ${VERDICTS[criterion.verdict][1]}`}>{VERDICTS[criterion.verdict][0]}</span>
+            <span className={`badge shrink-0 ${VERDICTS[criterion.verdict][1]}`}>{t(VERDICTS[criterion.verdict][0])}</span>
             <span className={`flex-1 ${name ? "" : "mono"}`}>{name?.text ?? criterion.id}</span>
             {name && <span className="shrink-0 text-[var(--ink-3)]">{name.label}</span>}
           </div>
@@ -71,7 +73,7 @@ function AiSection({ ai, aiModel, criteria, patchUrl }: { ai: string | null; aiM
       {result.risks.length > 0 && <div>
         <h5 className="font-medium text-[var(--ink-2)]">{t("Risks")}</h5>
         <ul className="mt-1 flex flex-col gap-1">{result.risks.map((risk, index) => <li key={index} className="flex items-start gap-2">
-          <span className={`badge shrink-0 ${RISKS[risk.severity][1]}`}>{RISKS[risk.severity][0]}</span>
+          <span className={`badge shrink-0 ${RISKS[risk.severity][1]}`}>{t(RISKS[risk.severity][0])}</span>
           <span>{risk.note}</span>
         </li>)}</ul>
       </div>}
@@ -112,7 +114,7 @@ function SubmissionReport({ submissionId, followDraft }: { submissionId: string;
     <div className="flex flex-wrap items-center gap-2">
       <h3 className="font-medium">{t("Acceptance report")}</h3>
       {ACTIVE.includes(review.status) && <span role="status" className="inline-flex items-center gap-2 text-[var(--ink-2)]">
-        <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" />{t("Report is being prepared")}{followDraft && ". You can submit while you wait."}
+        <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" />{followDraft ? t("Report is being prepared. You can submit while you wait.") : t("Report is being prepared")}
       </span>}
       {review.status === "FAILED" && <span className="badge b-bad">{t("The report could not be made")}</span>}
     </div>
@@ -122,7 +124,7 @@ function SubmissionReport({ submissionId, followDraft }: { submissionId: string;
       <div>
         <h4 className="text-xs font-medium text-[var(--ink-2)]">{t("Lint")}</h4>
         {lint && lint.findings.length > 0 ? <details>
-          <summary className="cursor-pointer text-xs mono">{lintSummary(lint.findings)}</summary>
+          <summary className="cursor-pointer text-xs mono">{lintSummary(lint.findings, t)}</summary>
           <ul className="mt-1 flex flex-col gap-1 text-xs">{lint.findings.map((finding) => <li key={`${finding.file}:${finding.line}:${finding.rule}`}><span className="mono">{finding.file}:{finding.line}</span> <span className="mono text-[var(--ink-3)]">{finding.rule}</span> <span>{finding.message}</span></li>)}</ul>
         </details> : <p className="text-xs text-[var(--ink-3)]">{lint ? t("No lint findings on the lines you added") : t("Lint unavailable")}</p>}
       </div>

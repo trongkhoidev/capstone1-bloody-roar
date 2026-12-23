@@ -56,7 +56,7 @@ export function InboxView() {
   const active = listed ?? (fetched?.id === selected ? fetched : undefined);
   const open = (id: string | null) => { setSelected(id); window.history.replaceState(null, "", id ? `/messages?c=${encodeURIComponent(id)}` : "/messages"); };
   const remove = async (row: Conversation) => {
-    if (!await confirmAction({ title: "Delete this conversation?", description: "The history is removed for you only; the other person keeps it.", confirmLabel: "Delete", tone: "danger" })) return;
+    if (!await confirmAction({ title: t("Delete this conversation?"), description: t("The history is removed for you only; the other person keeps it."), confirmLabel: t("Delete"), tone: "danger" })) return;
     try {
       await graphqlRequest(`mutation ClearConversation($id: ID!) { clearConversation(conversationId: $id) }`, { id: row.id });
       if (selected === row.id) open(null);
@@ -67,15 +67,15 @@ export function InboxView() {
   if (!user) return <main className="mx-auto max-w-4xl px-4 py-16"><AuthRequiredPanel title={t("Your conversations")} description={t("Connect your wallet to read messages from clients and applicants.")} actionLabel="Connect wallet" /></main>;
   return <main className={`br mx-auto max-w-6xl px-4 py-8 ${theme === "dark" ? "dark" : ""}`}>
     <h1 className="mb-5 text-2xl font-bold">{t("Messages")}</h1>
-    {error && loadedFor === user.id && <p role="alert">{error}</p>}
+    {error && loadedFor === user.id && <p role="alert">{t(error)}</p>}
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[320px_minmax(0,1fr)]">
       <aside className={`rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 ${selected ? "hidden md:block" : ""}`}>
         <label className="mb-4 flex gap-2 text-sm"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />{t("Unread only")}</label>
         {rows.filter((r) => !unreadOnly || r.unreadCount > 0).map((row) => <div key={row.id} className="group relative mb-2"><button data-testid={`conversation-${row.id}`} onClick={() => open(row.id)} className={`block w-full rounded-lg border p-3 pr-10 text-left ${selected === row.id ? "border-[var(--link)] bg-[var(--tag-bg)]" : "border-[var(--line)]"}`}>
-          <span className="flex justify-between gap-2 text-sm font-semibold"><span>{nameOf(row)}</span>{row.unreadCount > 0 && <span aria-label={`${row.unreadCount} unread messages`}>{row.unreadCount}</span>}</span>
+          <span className="flex justify-between gap-2 text-sm font-semibold"><span>{nameOf(row)}</span>{row.unreadCount > 0 && <span aria-label={t("{count} unread messages", { count: row.unreadCount })}>{row.unreadCount}</span>}</span>
           <span className="mt-1 block truncate text-xs text-[var(--ink-3)]">{row.issue.title}</span><span className="mt-2 block truncate text-sm">{row.lastMessage?.type === "SECRET" ? t("Secret") : row.lastMessage?.content || t("No messages yet")}</span>
           {row.lastMessageAt && <time className="mt-1 block text-xs text-[var(--ink-3)]" dateTime={row.lastMessageAt}>{new Date(row.lastMessageAt).toLocaleString()}</time>}
-        </button><button type="button" aria-label={`Delete conversation with ${nameOf(row)}`} title={t("Delete conversation")} onClick={() => void remove(row)} className="absolute right-2 top-2 rounded p-1.5 text-[var(--ink-3)] opacity-0 hover:bg-[var(--tag-bg)] hover:text-[color:var(--bad)] focus:opacity-100 group-hover:opacity-100"><Trash2 className="h-4 w-4" /></button></div>)}
+        </button><button type="button" aria-label={t("Delete conversation with {name}", { name: nameOf(row) })} title={t("Delete conversation")} onClick={() => void remove(row)} className="absolute right-2 top-2 rounded p-1.5 text-[var(--ink-3)] opacity-0 hover:bg-[var(--tag-bg)] hover:text-[color:var(--bad)] focus:opacity-100 group-hover:opacity-100"><Trash2 className="h-4 w-4" /></button></div>)}
         {!rows.length && <p className="text-sm text-[var(--ink-3)]">{t("No conversations yet. Open a chat from an application or assigned task.")}</p>}
         {more && <Button variant="outline" onClick={() => void load(rows.at(-1)?.id)}><ChevronDown />{t("Load more")}</Button>}
       </aside>

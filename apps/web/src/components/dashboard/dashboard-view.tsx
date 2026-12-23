@@ -8,7 +8,6 @@ import { useSearchParams } from "next/navigation";
 import { ChevronRight, Wallet, Layers, ClipboardList, UserCheck, Inbox, RotateCw, Compass } from "lucide-react";
 import { formatTokenAmount } from "@bloody-roar/shared/money";
 import { useAuthStore } from "@/lib/store/use-auth-store";
-import { Button } from "@/components/ui/button";
 import { APPLICATION_STATUS, CATEGORY_LABELS, issueStatus } from "@/lib/issue-status";
 import { AuthRequiredPanel } from "@/components/auth/auth-required-panel";
 import { FirstSteps } from "@/components/guide/first-steps";

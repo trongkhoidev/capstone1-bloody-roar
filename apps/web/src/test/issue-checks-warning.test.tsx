@@ -2,6 +2,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ConfirmDialog } from "../components/ui/confirm-dialog";
 import { IssueDetailView } from "../components/marketplace/issue-detail-view";
 
 const { request, replace, session, uploadFile, source } = vi.hoisted(() => ({ request: vi.fn(), replace: vi.fn(), uploadFile: vi.fn(), source: { current: null as { status: string; framework?: string | null } | null }, session: { user: { id: "client", role: "CLIENT", walletAddress: "0x1111111111111111111111111111111111111111" } } }));
@@ -21,7 +22,7 @@ const criterion = { id: "case", title: "Addition works", description: "Verify ad
 let noChecks: boolean;
 let cases: Array<typeof criterion>;
 function renderIssue(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }), discussion?: string) {
-  return render(<QueryClientProvider client={queryClient}><IssueDetailView issueId="issue" discussion={discussion} /></QueryClientProvider>);
+  return render(<QueryClientProvider client={queryClient}><IssueDetailView issueId="issue" discussion={discussion} /><ConfirmDialog /></QueryClientProvider>);
 }
 async function showIssue() {
   await act(async () => { renderIssue(); });
@@ -193,7 +194,7 @@ describe("workroom discussion and bounty management", () => {
     const view = renderIssue(client);
     expect(await screen.findByRole("tab", { name: /bounty chat/i })).toHaveAttribute("aria-selected", "true");
     window.history.pushState(null, "", "/issues/issue?tab=overview&checks=open");
-    view.rerender(<QueryClientProvider client={client}><IssueDetailView issueId="issue" /></QueryClientProvider>);
+    view.rerender(<QueryClientProvider client={client}><IssueDetailView issueId="issue" /><ConfirmDialog /></QueryClientProvider>);
     expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true");
     await waitFor(() => expect(document.getElementById("test-case-heading")).toHaveFocus());
   });
@@ -212,10 +213,10 @@ describe("workroom discussion and bounty management", () => {
     await waitFor(() => expect(document.getElementById("test-case-heading")).not.toBeNull());
     gate = new Promise<void>((resolve) => { release = resolve; });
     window.history.pushState(null, "", "/issues/issue?tab=chat");
-    view.rerender(<QueryClientProvider client={client}><IssueDetailView issueId="issue" /></QueryClientProvider>);
+    view.rerender(<QueryClientProvider client={client}><IssueDetailView issueId="issue" /><ConfirmDialog /></QueryClientProvider>);
     expect(await screen.findByRole("tab", { name: /bounty chat/i })).toHaveAttribute("aria-selected", "true");
     window.history.pushState(null, "", "/issues/issue?tab=overview&checks=open");
-    view.rerender(<QueryClientProvider client={client}><IssueDetailView issueId="issue" /></QueryClientProvider>);
+    view.rerender(<QueryClientProvider client={client}><IssueDetailView issueId="issue" /><ConfirmDialog /></QueryClientProvider>);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); release(); });
     await waitFor(() => expect(document.getElementById("test-case-heading")).toHaveFocus());
     expect(new URLSearchParams(window.location.search).get("checks")).toBeNull();

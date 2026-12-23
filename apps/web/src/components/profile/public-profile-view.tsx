@@ -22,8 +22,8 @@ type HistoryRow = { id: string; date: string | null; applicationStatus: string |
 type Review = { id: string; rating: number; comment: string | null; createdAt: string; client: { id: string; name: string | null; walletAddress: string } | null; issue: { id: string; title: string } | null };
 
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
-const monthYear = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", year: "numeric" });
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const monthYear = (iso: string, locale: string) => new Date(iso).toLocaleDateString(locale, { month: "short", year: "numeric" });
+const day = (iso: string, locale: string) => new Date(iso).toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" });
 const linkText = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
 const TABS: Array<{ key: Tab; label: string; count: keyof Counts; date: string; empty: string }> = [
   { key: "POSTED", label: "Posted", count: "posted", date: "Posted", empty: "Bounties this person posts will appear here." },
@@ -37,7 +37,7 @@ function useFlash() {
 }
 
 export function PublicProfileView({ userId }: { userId: string }) {
-  const { t } = useUiPreferences();
+  const { t, locale = "en-US" } = useUiPreferences();
   const me = useAuthStore((s) => s.user);
   const [copied, flashCopied] = useFlash();
   const [shared, flashShared] = useFlash();
@@ -61,7 +61,7 @@ export function PublicProfileView({ userId }: { userId: string }) {
   const copyWallet = async () => { await navigator.clipboard.writeText(u.walletAddress); flashCopied(); };
   const share = async () => {
     const url = window.location.href;
-    if (navigator.share) return navigator.share({ title: `${displayName} on Bloody-Roar`, url }).catch(() => undefined);
+    if (navigator.share) return navigator.share({ title: t("{name} on Bloody-Roar", { name: displayName }), url }).catch(() => undefined);
     await navigator.clipboard.writeText(url);
     flashShared();
   };
@@ -84,7 +84,7 @@ export function PublicProfileView({ userId }: { userId: string }) {
             </h1>
             <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--ink-3)]">
               {u.location && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" aria-hidden />{u.location}</span>}
-              <span>Member since {monthYear(u.createdAt)}</span>
+              <span>{t("Member since {date}", { date: monthYear(u.createdAt, locale) })}</span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="mono text-[var(--ink)]">{short(u.walletAddress)}</span>
                 <button type="button" className="ibtn !h-7 !w-7" onClick={copyWallet} aria-label={copied ? t("Wallet address copied") : t("Copy wallet address")}>
@@ -106,7 +106,7 @@ export function PublicProfileView({ userId }: { userId: string }) {
         <div className="tile">
           <span className="lab">{t("reviewScore")}</span>
           <span className="mono v">{u.reputationScore.toFixed(2)} <small className="text-sm text-[var(--ink-3)]">/ 5</small></span>
-          <span className="text-sm text-[var(--ink-3)]">{u.reviewCount ? `From ${u.reviewCount} review${u.reviewCount === 1 ? "" : "s"}` : t("No reviews yet")}</span>
+          <span className="text-sm text-[var(--ink-3)]">{u.reviewCount ? t(u.reviewCount === 1 ? "From 1 review" : "From {count} reviews", { count: u.reviewCount }) : t("No reviews yet")}</span>
         </div>
         <div className="tile">
           <span className="lab">{t("profileScore")}</span>
@@ -156,7 +156,7 @@ export function PublicProfileView({ userId }: { userId: string }) {
                 <dd className="text-right font-semibold">
                   {u.isGithubVerified
                     ? u.githubUsername
-                      ? <a href={`https://github.com/${encodeURIComponent(u.githubUsername)}`} target="_blank" rel="noopener noreferrer" className="!text-[var(--ok)]" aria-label={`GitHub verified: @${u.githubUsername}`}>{t("GitHub verified")}</a>
+                      ? <a href={`https://github.com/${encodeURIComponent(u.githubUsername)}`} target="_blank" rel="noopener noreferrer" className="!text-[var(--ok)]" aria-label={t("GitHub verified: @{name}", { name: u.githubUsername })}>{t("GitHub verified")}</a>
                       : <span className="text-[var(--ok)]">{t("GitHub verified")}</span>
                     : <span className="font-normal text-[var(--ink-3)]">{t("Not verified")}</span>}
                 </dd>
@@ -165,7 +165,7 @@ export function PublicProfileView({ userId }: { userId: string }) {
                 <dt className="text-[var(--ink-2)]">{t("Wallet")}</dt>
                 <dd className="mono text-right">{short(u.walletAddress)}</dd>
                 <dt className="text-[var(--ink-2)]">{t("Member since")}</dt>
-                <dd className="text-right">{monthYear(u.createdAt)}</dd>
+                <dd className="text-right">{monthYear(u.createdAt, locale)}</dd>
               </dl>
               <p className="rounded-md bg-[var(--surface-2)] p-3 text-xs text-[var(--ink-2)]">{t("Identity is checked through GitHub sign-in. Only the result is public, never the account token.")}</p>
             </div>
@@ -200,7 +200,7 @@ export function PublicProfileView({ userId }: { userId: string }) {
 }
 
 function BountyHistory({ userId, counts, defaultTab }: { userId: string; counts: Counts; defaultTab: Tab }) {
-  const { t } = useUiPreferences();
+  const { t, locale = "en-US" } = useUiPreferences();
   const [tab, setTab] = useState<Tab>(defaultTab);
   const current = TABS.find((x) => x.key === tab)!;
   const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
@@ -219,7 +219,7 @@ function BountyHistory({ userId, counts, defaultTab }: { userId: string; counts:
           <div className="seg" role="tablist" aria-label={t("Bounty history")}>
             {TABS.map((x) => (
               <button key={x.key} type="button" role="tab" aria-selected={tab === x.key} className={tab === x.key ? "on" : ""} onClick={() => setTab(x.key)}>
-                {x.label} <span className="mono text-[var(--ink-3)]">{counts[x.count]}</span>
+                {t(x.label)} <span className="mono text-[var(--ink-3)]">{counts[x.count]}</span>
               </button>
             ))}
           </div>
@@ -227,7 +227,7 @@ function BountyHistory({ userId, counts, defaultTab }: { userId: string; counts:
         {isLoading ? <p className="text-[var(--ink-3)]">{t("Loading…")}</p> : rows.length === 0 ? (
           <div className="profile-empty">
             <p className="font-semibold text-[var(--ink)]">{t("No public bounties yet")}</p>
-            <p className="mt-1 text-sm">{current.empty}</p>
+            <p className="mt-1 text-sm">{t(current.empty)}</p>
           </div>
         ) : (
           <ul className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)]">
@@ -237,10 +237,10 @@ function BountyHistory({ userId, counts, defaultTab }: { userId: string; counts:
                 <li key={row.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
                   <div className="min-w-0 flex-1">
                     <Link href={`/issues/${row.issue.id}`} className="block truncate font-semibold !text-[var(--ink)] hover:!text-[var(--link)]">{row.issue.title}</Link>
-                    {row.date && <span className="text-xs text-[var(--ink-3)]">{current.date} {day(row.date)}</span>}
+                    {row.date && <span className="text-xs text-[var(--ink-3)]">{t(current.date)} {day(row.date, locale)}</span>}
                   </div>
                   <span className="mono font-semibold text-[var(--gold)]">{row.issue.bountyAmount.formatted} <small>{row.issue.bountyAmount.symbol}</small></span>
-                  <span className={`badge ${pill.badge}`}>{pill.label}</span>
+                  <span className={`badge ${pill.badge}`}>{t(pill.label)}</span>
                 </li>
               );
             })}
@@ -253,7 +253,7 @@ function BountyHistory({ userId, counts, defaultTab }: { userId: string; counts:
 }
 
 function Reviews({ userId, count }: { userId: string; count: number }) {
-  const { t } = useUiPreferences();
+  const { t, locale = "en-US" } = useUiPreferences();
   const { data, isLoading } = useQuery({
     queryKey: ["profile-reviews", userId],
     queryFn: ({ signal }) => graphqlRequest<{ reviews: Review[] }>(REVIEWS, { id: userId }, signal),
@@ -265,7 +265,7 @@ function Reviews({ userId, count }: { userId: string; count: number }) {
       <div className="card-b !gap-4 !p-6">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{t("Reviews")}</h2>
-          <span className="mono text-sm text-[var(--ink-3)]">{count} review{count === 1 ? "" : "s"}</span>
+          <span className="mono text-sm text-[var(--ink-3)]">{t(count === 1 ? "1 review" : "{count} reviews", { count })}</span>
         </div>
         {isLoading ? <p className="text-[var(--ink-3)]">{t("Loading…")}</p> : reviews.length === 0 ? (
           <div className="profile-empty">
@@ -276,12 +276,12 @@ function Reviews({ userId, count }: { userId: string; count: number }) {
           <ul className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)]">
             {reviews.map((r) => (
               <li key={r.id} className="flex flex-col gap-1 px-4 py-3">
-                <span className="tracking-widest text-[var(--gold)]" aria-label={`${r.rating} out of 5`}>{"★".repeat(r.rating)}<span className="text-[var(--line-2)]">{"★".repeat(5 - r.rating)}</span></span>
+                <span className="tracking-widest text-[var(--gold)]" aria-label={t("{rating} out of 5", { rating: r.rating })}>{"★".repeat(r.rating)}<span className="text-[var(--line-2)]">{"★".repeat(5 - r.rating)}</span></span>
                 {r.comment && <p className="whitespace-pre-wrap">{r.comment}</p>}
                 <span className="text-xs text-[var(--ink-3)]">
                   {r.client && <Link href={`/users/${r.client.id}`}>{r.client.name || short(r.client.walletAddress)}</Link>}
                   {r.issue && <> · <Link href={`/issues/${r.issue.id}`}>{r.issue.title}</Link></>}
-                  {" · "}{day(r.createdAt)}
+                  {" · "}{day(r.createdAt, locale)}
                 </span>
               </li>
             ))}

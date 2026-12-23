@@ -198,7 +198,7 @@ export function ProfileCredentials({ initialCredentials, score, onScoreChange }:
         <section className={card}>
           <div className="mb-4 flex items-baseline justify-between gap-2">
             <h2 className="text-base font-semibold text-[var(--ink)]">{t("Your credentials")}</h2>
-            <span className="text-sm text-[var(--ink-3)]">{points.size} counted of {credentials.length}</span>
+            <span className="text-sm text-[var(--ink-3)]">{t("{counted} counted of {total}", { counted: points.size, total: credentials.length })}</span>
           </div>
           {credentials.length > 0
             ? <CredentialList credentials={credentials} actions={(row) => <>
@@ -233,10 +233,10 @@ export function ProfileCredentials({ initialCredentials, score, onScoreChange }:
                   </label>; })}
                 </div>
               </fieldset>
-              <label className="grid gap-1 text-sm font-medium">{t("credentialTitle")}<input ref={titleInput} name="title" className="inp" required placeholder={titleHint} maxLength={120} defaultValue={editing?.title} /></label>
-              <label className="grid gap-1 text-sm font-medium">{t("credentialIssuer")}<input name="issuer" className="inp" required placeholder={issuerHint} maxLength={120} defaultValue={editing?.issuer} /></label>
+              <label className="grid gap-1 text-sm font-medium">{t("credentialTitle")}<input ref={titleInput} name="title" className="inp" required placeholder={t(titleHint)} maxLength={120} defaultValue={editing?.title} /></label>
+              <label className="grid gap-1 text-sm font-medium">{t("credentialIssuer")}<input name="issuer" className="inp" required placeholder={t(issuerHint)} maxLength={120} defaultValue={editing?.issuer} /></label>
               <label className="grid gap-1 text-sm font-medium">{t("credentialPrivateEvidence")}<input name="evidenceUrl" className="inp" type="url" maxLength={1000} defaultValue={editing?.evidenceUrl ?? ""} placeholder={t("https://")} /></label>
-              <p className="-mt-2 text-xs text-[var(--ink-3)]">{evidenceHint}</p>
+              <p className="-mt-2 text-xs text-[var(--ink-3)]">{t(evidenceHint)}</p>
               <div className="grid gap-1 text-sm font-medium">
                 <span>{t("Evidence file (optional)")}</span>
                 {file

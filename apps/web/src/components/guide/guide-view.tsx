@@ -21,7 +21,7 @@ const FAQ = [
   ["Can I finish a bounty later?", "Yes. Continue saves a private draft. Nobody sees it until you publish."],
   ["How many bounties can I post?", "Up to 5 a day."],
   ["Can I edit a signed delivery?", "No. Submit a new version instead (v2, v3, …)."],
-  ["Where is my money after release?", "In Wallet & claims. Press Withdraw funds."],
+  ["Where is my money after release?", "In Wallet. Press Withdraw funds."],
   ["Is the AI the final judge?", "No. AI drafts criteria, tests and reports. You approve tests, and an arbiter rules disputes."],
 ];
 
@@ -82,7 +82,6 @@ const PATHS: [keyof typeof AUDIENCE, string, [string, string][]][] = [
   ["developer", "I want to solve bounties", [["#find-apply", "Find and apply"], ["#submit-work", "Submit your code"], ["#get-paid", "Get paid"]]],
 ];
 
-const ui = (text: string) => <b style={{ color: "var(--ink)" }}>{text}</b>;
 
 export function GuideView({ isAdmin }: { isAdmin: boolean }) {
   const { t, rich } = useUiPreferences();
@@ -172,14 +171,14 @@ export function GuideView({ isAdmin }: { isAdmin: boolean }) {
 
         <Section id="review" audience="client" title={t("Review a delivery")}>
           <p>{rich("New deliveries appear in the **Delivery & Submissions** tab, with test results and an advisory AI report.")}</p>
-          <p>{t("Download the patch and")}{" "}<a href="/run-patch.sh" download style={{ color: "var(--link)" }}>{t("run-patch.sh")}</a>{" "}{t("into the root of a fresh copy of the original source. Open a terminal there with Git installed (Git Bash on Windows). Run")}{" "}<code>bash run-patch.sh correct.patch</code>{" "}{t("using the downloaded patch filename. After you see “Applied”, review the changes and run the checks in the developer’s summary.")}</p>
+          <p>{rich("Download the patch and {script} into the root of a fresh copy of the original source. Open a terminal there with Git installed (Git Bash on Windows). Run `bash run-patch.sh correct.patch` using the downloaded patch filename. After you see “Applied”, review the changes and run the checks in the developer’s summary.", { script: <a href="/run-patch.sh" download style={{ color: "var(--link)" }}>run-patch.sh</a> })}</p>
           <ReviewFigure />
           <Note warn>{t("No answer for 7 days lets the developer claim the payment.")}</Note>
         </Section>
 
         <Section id="find-apply" audience="developer" title={t("Find and apply")}>
           <Steps items={[
-            ["Find a bounty", rich("Search the **Marketplace** and read the criteria and approved tests.")],
+            ["Find a bounty", rich("Search the **Bounties** and read the criteria and approved tests.")],
             ["Ask first", "Unclear scope causes most disputes. Ask in the discussion."],
             ["Apply", rich("Say how and how fast, then press **Apply to this task**.")],
             ["Wait for funding", rich("Start coding once the bounty shows **In progress**.")],
@@ -199,7 +198,7 @@ export function GuideView({ isAdmin }: { isAdmin: boolean }) {
         </Section>
 
         <Section id="get-paid" audience="developer" title={t("Get paid")}>
-          <p>{rich("After release, open **Wallet & claims** and press **Withdraw funds**. If the client is silent for 7 days, press **Claim review timeout** on the bounty.")}</p>
+          <p>{rich("After release, open **Wallet** and press **Withdraw funds**. If the client is silent for 7 days, press **Claim review timeout** on the bounty.")}</p>
         </Section>
 
         <Section id="rules" audience="reference" title={t("Escrow rules")}>

@@ -5,8 +5,7 @@ import { GraphQLRequestError } from "../lib/graphql-client";
 import { TestCasePanel } from "../components/issues/test-case-panel";
 import { Toaster } from "../components/ui/toaster";
 import { useToastStore } from "../lib/toast";
-import { UiPreferencesProvider } from "../lib/ui-preferences";
-import { renderDetailed } from "./helpers/detailed-checks";
+import { ConfirmDialog } from "../components/ui/confirm-dialog";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../lib/graphql-client", async (importOriginal) => ({ ...(await importOriginal<object>()), graphqlRequest: request }));
@@ -24,7 +23,7 @@ describe("manual acceptance criteria", () => {
       if (query.includes("DeleteTestCase")) { await new Promise((resolve) => setTimeout(resolve, 20)); return { deleteTestCase: true }; }
       throw new Error(`Unexpected query: ${query}`);
     });
-    render(<><TestCasePanel issueId="issue1" owner issueStatus="OPEN" /><Toaster /></>);
+    render(<><TestCasePanel issueId="issue1" owner issueStatus="OPEN" /><Toaster /><ConfirmDialog /></>);
     expect(await screen.findByText(/AI drafts suggestions from the description; no code is run/)).toBeVisible();
     fireEvent.click(await screen.findByText("Draft text criteria"));
     expect(await screen.findByText("AI is not enabled. Add criteria manually.")).toBeInTheDocument();
@@ -35,7 +34,7 @@ describe("manual acceptance criteria", () => {
     expect(await screen.findByText(item.title)).toBeInTheDocument();
     expect(screen.getByText("Expected result: session opens")).toBeInTheDocument();
     expect(screen.getByText("Checked by hand when the work is reviewed.")).toBeInTheDocument();
-    expect(screen.queryByText("Given")).toBeNull();
+    expect(screen.getByText("Given")).not.toBeVisible();
     for (const [query] of request.mock.calls) {
       expect(query).toContain("bddThen");
       expect(query).not.toContain("bddThen: then");
@@ -66,11 +65,11 @@ it("confirms regeneration when unapproved AI drafts would be deleted", async () 
     if (query.includes("GenerateTestCases")) return { generateTestCases: [draft] };
     throw new Error(`Unexpected query: ${query}`);
   });
-  render(<TestCasePanel issueId="issue1" owner issueStatus="OPEN" category="FEATURE" source={{ status: "READY", framework: null, repoUrl: null, ref: null, commitSha: null, error: null }} />);
+  render(<><TestCasePanel issueId="issue1" owner issueStatus="OPEN" category="FEATURE" source={{ status: "READY", framework: null, repoUrl: null, ref: null, commitSha: null, error: null }} /><ConfirmDialog /></>);
   fireEvent.click(await screen.findByRole("button", { name: "Regenerate text criteria" }));
   expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(false);
-  expect(screen.getByRole("button", { name: "Go back" })).toHaveFocus();
-  fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+  expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Regenerate text criteria" }));
   fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
@@ -183,7 +182,7 @@ describe("verified bug test generation", () => {
       }
       throw new Error(`Unexpected query: ${query}`);
     });
-    renderDetailed(<><TestCasePanel issueId="verified" owner issueStatus="OPEN" category="BUG_FIX" source={source} /><Toaster /></>);
+    render(<><TestCasePanel issueId="verified" owner issueStatus="OPEN" category="BUG_FIX" source={source} /><Toaster /></>);
   }
 
   it("shows the input, the expected value and the wrong behaviour a derived case catches right in the review list", async () => {
@@ -240,7 +239,7 @@ describe("verified bug test generation", () => {
     request.mockResolvedValue({
       testCases: [{ ...criterion, isApproved: true, baseFailureKind: null, criterionRef: null, validation: null }],
     });
-    renderDetailed(<TestCasePanel issueId="legacy" owner issueStatus="OPEN" />);
+    render(<TestCasePanel issueId="legacy" owner issueStatus="OPEN" />);
 
     expect(await screen.findByText("Base check needs a rerun")).toBeVisible();
     expect(screen.getByRole("button", { name: "Run base check again" })).toBeEnabled();
@@ -426,17 +425,14 @@ describe("BUG_FIX setup flow", () => {
   });
 });
 
-it("shows automated checks in plain words first and the code only in the detailed view", async () => {
-  window.localStorage.clear();
+it("shows automated checks in plain words first and keeps the code inside collapsed details", async () => {
   const check = { id: "c1", title: "VIP fee is rounded", description: "Fee for a VIP order", given: "a VIP order", when: "the fee is computed", bddThen: "it returns 50", isEdgeCase: true, priority: "CRITICAL", source: "AI", isApproved: true, testCode: "expect(fee(1)).toBe(50)", testFilePath: "fee.test.ts", expectBaseFail: true, baseStatus: "failed", baseFailureKind: "assertion", criterionRef: "EX-1" };
   request.mockImplementation(async (query: string) => { if (query.includes("TaskTestCases")) return { testCases: [check] }; throw new Error(`Unexpected query: ${query}`); });
-  render(<UiPreferencesProvider><TestCasePanel issueId="simple" owner={false} issueStatus="IN_PROGRESS" /></UiPreferencesProvider>);
+  render(<TestCasePanel issueId="simple" owner={false} issueStatus="IN_PROGRESS" />);
   expect(await screen.findByText("Expected result: it returns 50")).toBeVisible();
   expect(screen.getByText("Runs automatically on every submission.")).toBeVisible();
-  for (const text of [check.testCode, "a VIP order", /edge case/, /Executable test/]) expect(screen.queryByText(text)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Detailed" }));
-  expect(screen.getByText(check.testCode)).toBeInTheDocument();
+  for (const text of [check.testCode, "a VIP order"]) expect(screen.getByText(text)).not.toBeVisible();
+  fireEvent.click(screen.getByText("Details"));
   expect(screen.getByText("a VIP order")).toBeVisible();
-  expect(window.localStorage.getItem("bloody-roar-checks-detail")).toBe("detailed");
-  window.localStorage.clear();
+  expect(screen.getByText(check.testCode)).not.toBeVisible();
 });

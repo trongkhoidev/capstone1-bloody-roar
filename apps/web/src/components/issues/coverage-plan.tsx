@@ -83,7 +83,7 @@ export function CoveragePlanCard({ view, busy, onConfirm, onGenerate, onAdd }: {
     const count = sentence.match(/(\d+)\s+(?:tests?\b|kiểm thử|ca kiểm thử)/i);
     return !count || Number(count[1]) === report.verified;
   }).join(" ");
-  const total = `${report.verified} verified tests.`;
+  const total = t(`${report.verified} verified tests.`);
   const questions = questionGroups(view);
   const conflicts = review.decisions.filter(item => item.status === "conflict");
   const unused = review.decisions.filter(item => ["rejected", "duplicate", "deferred", "unsupported"].includes(item.status));
@@ -141,16 +141,16 @@ export function CoveragePlanCard({ view, busy, onConfirm, onGenerate, onAdd }: {
             {decision.readings?.map(reading => <button key={reading.expected} type="button" disabled={disabled} className="rounded border border-[var(--line)] px-2 py-1 text-xs" onClick={() => setValues({ ...values, [decision.id]: reading.expected })} title={reading.because}>{reading.expected}{!plan.questions && `: ${reading.because}`}</button>)}
           </div>)}
           <Button type="submit" size="sm" variant="outline" disabled={disabled || rows.some(row => !row.value.trim())}>
-            {rows.length === 1 ? t("Confirm value") : `Confirm ${rows.length} values`}
+            {rows.length === 1 ? t("Confirm value") : t("Confirm {count} values", { count: rows.length })}
           </Button>
         </form>;
       })}
     </div>}
     {clientGaps.map((gap, i) => <p key={i}>{gap.text}</p>)}
-    {!!report.measuredBlockers?.length && <p role="status">{`Check the measured result for ${report.measuredBlockers.join(", ")} in the yellow box above.`}</p>}
+    {!!report.measuredBlockers?.length && <p role="status">{t("Check the measured result for {examples} in the yellow box above.", { examples: report.measuredBlockers.join(", ") })}</p>}
     {conflicts.length > 0 && <p role="status" className="text-[var(--warn)]">{rich("{id} disagree with another result. Fix the brief, then generate again.", { id: conflicts.map(item => item.id).join(", ") })}</p>}
     {report.notRun > 0 && onGenerate && <Button type="button" size="sm" disabled={disabled} onClick={onGenerate}>
-      {`Generate the ${report.notRun} case${report.notRun === 1 ? "" : "s"} still waiting`}
+      {t(report.notRun === 1 ? "Generate the 1 case still waiting" : "Generate the {count} cases still waiting", { count: report.notRun })}
     </Button>}
     <details className="space-y-2 text-xs text-[var(--ink-3)]">
       <summary className="cursor-pointer">{t("Technical details")}</summary>
@@ -160,8 +160,8 @@ export function CoveragePlanCard({ view, busy, onConfirm, onGenerate, onAdd }: {
       <p>{t("Verified tests ran twice on your code with the same result. They check behaviour, not line coverage.")}</p>
       {report.shortfall && <p>{rich("Only {found} cases could be grounded in your brief, below the target of {min}.", { found: report.shortfall.found, min: report.shortfall.min })}</p>}
       {report.uncovered.length > 0 && <div><h4>{t("Requirements with no test yet")}</h4>
-        <ul className="list-disc pl-5">{report.uncovered.map(item => <li key={item.id}>{item.text} <span>{rich("({priority} priority)", { priority: item.priority })}</span></li>)}</ul></div>}
-      {questions.flatMap(group => group.rows).map(({ decision }) => decision.reason && whyWaiting[decision.reason] && <p key={decision.id}>{decision.id} · {whyWaiting[decision.reason]}</p>)}
+        <ul className="list-disc pl-5">{report.uncovered.map(item => <li key={item.id}>{item.text} <span>{rich("({priority} priority)", { priority: t(item.priority) })}</span></li>)}</ul></div>}
+      {questions.flatMap(group => group.rows).map(({ decision }) => decision.reason && whyWaiting[decision.reason] && <p key={decision.id}>{decision.id} · {t(whyWaiting[decision.reason]!)}</p>)}
       {otherGaps.map((gap, i) => <p key={i}>{gap.text}</p>)}
       {Array.from(notices, message => <p key={message}>{t(message)}</p>)}
       {report.notRead.length > 0 && <p className="break-words">{rich("Files not read: {notRead}", { notRead: report.notRead.join(", ") })}</p>}
@@ -183,8 +183,8 @@ export function PlanDetails({ validation, expectBaseFail }: { validation: string
   try { parsed = validation ? JSON.parse(validation) : null; } catch { return null; }
   if (!parsed?.plan || !parsed.example) return null;
   const { plan, example } = parsed;
-  const basis = plan.provenance === "client_criteria" ? `From your acceptance criterion “${plan.quote}”.` : plan.provenance === "reviewed_rule" ? `Computed from the executable rule you specified for this target: ${plan.derivation}.` : plan.basis === "derived" ? `AI-inferred calculation ${plan.derivation}, proposed from “${plan.quote}”.`
-    : plan.basis === "client" ? "You confirmed this value." : "Taken from your confirmed example.";
+  const basis = plan.provenance === "client_criteria" ? t("From your acceptance criterion “{quote}”.", { quote: plan.quote }) : plan.provenance === "reviewed_rule" ? t("Computed from the executable rule you specified for this target: {rule}.", { rule: plan.derivation }) : plan.basis === "derived" ? t("AI-inferred calculation {rule}, proposed from “{quote}”.", { rule: plan.derivation, quote: plan.quote })
+    : plan.basis === "client" ? t("You confirmed this value.") : t("Taken from your confirmed example.");
   return <dl className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
     <div><dt className="inline font-medium">{t("Input:")}{" "}</dt><dd className="mono inline break-words">{targetLabel(example.call)}</dd></div>
     <div><dt className="inline font-medium">{t("Expected:")}{" "}</dt><dd className="mono inline break-words">{example.expected}</dd></div>

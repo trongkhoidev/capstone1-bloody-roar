@@ -3,7 +3,6 @@ import { disputeAnalysisJob } from "./dispute-analysis";
 import { alertsJob } from "../alerts";
 import { sourceSnapshotJob } from "./source-snapshot";
 import { testRunsJob } from "./test-runs";
-import { disputeAnalysisJob } from "./dispute-analysis";
 import { reviewsJob } from "./reviews";
 import { bugProbeJob } from "./bug-probes";
 import { testgenJob } from "./testgen";

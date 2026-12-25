@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { CoveragePlan, PlanReview } from "@bloody-roar/shared/testgen";
 import { isPlanDiagnostic } from "@bloody-roar/shared/testgen/gaps";
 import { targetLabel } from "@bloody-roar/shared/testgen/target";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 export type PlanReport = {
   severity: string; range: [number, number]; planned: number; verified: number; unconfirmed: number; dropped: number; notRun: number; needsInfo: number;
@@ -74,6 +75,7 @@ export function CoveragePlanCard({ view, busy, onConfirm, onGenerate, onAdd }: {
   view: PlanView; busy: boolean; onConfirm: (candidateId: string, expected: string) => Promise<void | boolean>;
   onGenerate?: (() => void) | undefined; onAdd?: (criterion: Criterion) => void;
 }) {
+  const { t, rich } = useUiPreferences();
   const { report, plan, review } = view;
   const [values, setValues] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -81,7 +83,7 @@ export function CoveragePlanCard({ view, busy, onConfirm, onGenerate, onAdd }: {
     const count = sentence.match(/(\d+)\s+(?:tests?\b|kiểm thử|ca kiểm thử)/i);
     return !count || Number(count[1]) === report.verified;
   }).join(" ");
-  const total = `${report.verified} verified tests.`;
+  const total = t(`${report.verified} verified tests.`);
   const questions = questionGroups(view);
   const conflicts = review.decisions.filter(item => item.status === "conflict");
   const unused = review.decisions.filter(item => ["rejected", "duplicate", "deferred", "unsupported"].includes(item.status));
@@ -98,26 +100,26 @@ export function CoveragePlanCard({ view, busy, onConfirm, onGenerate, onAdd }: {
   const otherGaps = gaps.filter(gap => gap.kind !== "UNCOVERED_OBLIGATION" && !clientGaps.includes(gap));
   const disabled = busy || submitting;
 
-  return <section aria-label="Coverage plan" className="mt-4 space-y-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-4 text-sm text-[var(--ink-2)]">
-    <h3 className="text-[15px] font-semibold text-[var(--ink)]">Coverage plan</h3>
+  return <section aria-label={t("Coverage plan")} className="mt-4 space-y-3 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-4 text-sm text-[var(--ink-2)]">
+    <h3 className="text-[15px] font-semibold text-[var(--ink)]">{t("Coverage plan")}</h3>
     <p>{summary && <span>{summary} </span>}{(!summary || summary !== plan.clientSummary) && <span>{total}</span>}</p>
     {!!report.criteria?.length && <table className="w-full text-left">
-      <thead className="text-[var(--ink)]"><tr><th scope="col">Acceptance criteria</th><th scope="col">Tests</th></tr></thead>
+      <thead className="text-[var(--ink)]"><tr><th scope="col">{t("Acceptance criteria")}</th><th scope="col">{t("Tests")}</th></tr></thead>
       <tbody>{report.criteria.map(item => {
         const count = questions.filter(group => group.rows.some(row => row.criterion === item.index)).length;
         return <tr key={item.index} className="border-t border-[var(--line)] align-top">
           <td className="break-words py-2 pr-3"><span className="mono">{item.index}.</span> {item.text}</td>
           <td className="py-2">
-            {item.cases.length ? <><span className="text-[var(--ok)]">✓</span> <span className="mono">{item.cases.length}</span> test{item.cases.length > 1 && "s"} <span className="mono text-xs">({item.cases.join(", ")})</span></>
-              : onAdd ? <button type="button" className="text-[var(--link)]" onClick={() => onAdd(item)}>Add tests</button>
-              : "No verified tests"}
-            {count > 0 && <> · <span className="mono">{count}</span> {count === 1 ? "question" : "questions"}</>}
+            {item.cases.length ? <><span className="text-[var(--ok)]">✓</span> <span className="mono">{item.cases.length}</span>{" "}{t("test")}{item.cases.length > 1 && "s"} <span className="mono text-xs">({item.cases.join(", ")})</span></>
+              : onAdd ? <button type="button" className="text-[var(--link)]" onClick={() => onAdd(item)}>{t("Add tests")}</button>
+              : t("No verified tests")}
+            {count > 0 && <> · <span className="mono">{count}</span> {count === 1 ? t("question") : t("questions")}</>}
           </td>
         </tr>;
       })}</tbody>
     </table>}
     {questions.length > 0 && <div className="space-y-2">
-      <h4 className="font-medium text-[var(--ink)]">Waiting for your answer <span className="mono">({questions.length})</span></h4>
+      <h4 className="font-medium text-[var(--ink)]">{t("Waiting for your answer")}{" "}<span className="mono">({questions.length})</span></h4>
       {questions.map(group => {
         const rows = group.rows.map(row => ({ ...row, value: values[row.decision.id] ?? view.confirmations[row.decision.id] ?? row.proposed }));
         const submit = async () => {
@@ -134,36 +136,36 @@ export function CoveragePlanCard({ view, busy, onConfirm, onGenerate, onAdd }: {
           {rows.map(({ decision, call, value }) => <div key={decision.id} className="flex flex-wrap items-center gap-2">
             <label className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               <span className="mono min-w-0 flex-1 break-words text-xs">{call}</span> →
-              <input aria-label={`Expected result for ${decision.id}`} className="mono w-28 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 py-1 text-xs" value={value} disabled={disabled} onChange={event => setValues({ ...values, [decision.id]: event.target.value })} />
+              <input aria-label={t("Expected result for {id}", { id: decision.id })} className="mono w-28 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 py-1 text-xs" value={value} disabled={disabled} onChange={event => setValues({ ...values, [decision.id]: event.target.value })} />
             </label>
             {decision.readings?.map(reading => <button key={reading.expected} type="button" disabled={disabled} className="rounded border border-[var(--line)] px-2 py-1 text-xs" onClick={() => setValues({ ...values, [decision.id]: reading.expected })} title={reading.because}>{reading.expected}{!plan.questions && `: ${reading.because}`}</button>)}
           </div>)}
           <Button type="submit" size="sm" variant="outline" disabled={disabled || rows.some(row => !row.value.trim())}>
-            {rows.length === 1 ? "Confirm value" : `Confirm ${rows.length} values`}
+            {rows.length === 1 ? t("Confirm value") : t("Confirm {count} values", { count: rows.length })}
           </Button>
         </form>;
       })}
     </div>}
     {clientGaps.map((gap, i) => <p key={i}>{gap.text}</p>)}
-    {!!report.measuredBlockers?.length && <p role="status">{`Check the measured result for ${report.measuredBlockers.join(", ")} in the yellow box above.`}</p>}
-    {conflicts.length > 0 && <p role="status" className="text-[var(--warn)]">{conflicts.map(item => item.id).join(", ")} disagree with another result. Fix the brief, then generate again.</p>}
+    {!!report.measuredBlockers?.length && <p role="status">{t("Check the measured result for {examples} in the yellow box above.", { examples: report.measuredBlockers.join(", ") })}</p>}
+    {conflicts.length > 0 && <p role="status" className="text-[var(--warn)]">{rich("{id} disagree with another result. Fix the brief, then generate again.", { id: conflicts.map(item => item.id).join(", ") })}</p>}
     {report.notRun > 0 && onGenerate && <Button type="button" size="sm" disabled={disabled} onClick={onGenerate}>
-      {`Generate the ${report.notRun} case${report.notRun === 1 ? "" : "s"} still waiting`}
+      {t(report.notRun === 1 ? "Generate the 1 case still waiting" : "Generate the {count} cases still waiting", { count: report.notRun })}
     </Button>}
     <details className="space-y-2 text-xs text-[var(--ink-3)]">
-      <summary className="cursor-pointer">Technical details</summary>
-      <p>Severity <strong>{report.severity}</strong>: we aim for <span className="mono">{report.range[0]}–{report.range[1]}</span> tests.</p>
-      <p>{plan.impact.reasons.join(" ")} Confidence in this analysis: {plan.impact.confidence}.</p>
-      <p className="mono">{report.verified} verified · {report.needsInfo} need your answer · {report.unconfirmed} ran once · {report.notRun} not run yet · {report.dropped} left out</p>
-      <p>Verified tests ran twice on your code with the same result. They check behaviour, not line coverage.</p>
-      {report.shortfall && <p>Only {report.shortfall.found} cases could be grounded in your brief, below the target of {report.shortfall.min}.</p>}
-      {report.uncovered.length > 0 && <div><h4>Requirements with no test yet</h4>
-        <ul className="list-disc pl-5">{report.uncovered.map(item => <li key={item.id}>{item.text} <span>({item.priority} priority)</span></li>)}</ul></div>}
-      {questions.flatMap(group => group.rows).map(({ decision }) => decision.reason && whyWaiting[decision.reason] && <p key={decision.id}>{decision.id} · {whyWaiting[decision.reason]}</p>)}
+      <summary className="cursor-pointer">{t("Technical details")}</summary>
+      <p>{t("Severity")}{" "}<strong>{report.severity}</strong>{t(": we aim for")}{" "}<span className="mono">{report.range[0]}–{report.range[1]}</span>{" "}{t("tests.")}</p>
+      <p>{rich("{reasons} Confidence in this analysis: {confidence}.", { reasons: plan.impact.reasons.join(" "), confidence: plan.impact.confidence })}</p>
+      <p className="mono">{rich("{verified} verified · {needsInfo} need your answer · {unconfirmed} ran once · {notRun} not run yet · {dropped} left out", { verified: report.verified, needsInfo: report.needsInfo, unconfirmed: report.unconfirmed, notRun: report.notRun, dropped: report.dropped })}</p>
+      <p>{t("Verified tests ran twice on your code with the same result. They check behaviour, not line coverage.")}</p>
+      {report.shortfall && <p>{rich("Only {found} cases could be grounded in your brief, below the target of {min}.", { found: report.shortfall.found, min: report.shortfall.min })}</p>}
+      {report.uncovered.length > 0 && <div><h4>{t("Requirements with no test yet")}</h4>
+        <ul className="list-disc pl-5">{report.uncovered.map(item => <li key={item.id}>{item.text} <span>{rich("({priority} priority)", { priority: t(item.priority) })}</span></li>)}</ul></div>}
+      {questions.flatMap(group => group.rows).map(({ decision }) => decision.reason && whyWaiting[decision.reason] && <p key={decision.id}>{decision.id} · {t(whyWaiting[decision.reason]!)}</p>)}
       {otherGaps.map((gap, i) => <p key={i}>{gap.text}</p>)}
-      {Array.from(notices, message => <p key={message}>{message}</p>)}
-      {report.notRead.length > 0 && <p className="break-words">Files not read: {report.notRead.join(", ")}</p>}
-      {unused.length > 0 && <div><p>{unused.length} proposal{unused.length === 1 ? "" : "s"} not used (these are not tests)</p>
+      {Array.from(notices, message => <p key={message}>{t(message)}</p>)}
+      {report.notRead.length > 0 && <p className="break-words">{rich("Files not read: {notRead}", { notRead: report.notRead.join(", ") })}</p>}
+      {unused.length > 0 && <div><p>{rich("{count} proposal{unused} not used (these are not tests)", { count: unused.length, unused: unused.length === 1 ? "" : "s" })}</p>
         <ul>{unused.map(item => <li key={item.id}>{item.id}: {reasons[item.reason ?? ""] ?? item.reason}{item.duplicateOf ? ` (${item.duplicateOf})` : ""}</li>)}</ul></div>}
     </details>
   </section>;
@@ -176,17 +178,18 @@ type CaseValidation = {
 };
 
 export function PlanDetails({ validation, expectBaseFail }: { validation: string | null | undefined; expectBaseFail: boolean }) {
+  const { t, rich } = useUiPreferences();
   let parsed: CaseValidation | null = null;
   try { parsed = validation ? JSON.parse(validation) : null; } catch { return null; }
   if (!parsed?.plan || !parsed.example) return null;
   const { plan, example } = parsed;
-  const basis = plan.provenance === "client_criteria" ? `From your acceptance criterion “${plan.quote}”.` : plan.provenance === "reviewed_rule" ? `Computed from the executable rule you specified for this target: ${plan.derivation}.` : plan.basis === "derived" ? `AI-inferred calculation ${plan.derivation}, proposed from “${plan.quote}”.`
-    : plan.basis === "client" ? "You confirmed this value." : "Taken from your confirmed example.";
+  const basis = plan.provenance === "client_criteria" ? t("From your acceptance criterion “{quote}”.", { quote: plan.quote }) : plan.provenance === "reviewed_rule" ? t("Computed from the executable rule you specified for this target: {rule}.", { rule: plan.derivation }) : plan.basis === "derived" ? t("AI-inferred calculation {rule}, proposed from “{quote}”.", { rule: plan.derivation, quote: plan.quote })
+    : plan.basis === "client" ? t("You confirmed this value.") : t("Taken from your confirmed example.");
   return <dl className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
-    <div><dt className="inline font-medium">Input: </dt><dd className="mono inline break-words">{targetLabel(example.call)}</dd></div>
-    <div><dt className="inline font-medium">Expected: </dt><dd className="mono inline break-words">{example.expected}</dd></div>
-    <div className="sm:col-span-2"><dt className="inline font-medium">Why this test: </dt><dd className="inline break-words">{plan.reason}</dd><details><summary className="cursor-pointer">Technical details</summary><p>Expected value basis: {basis}</p>{plan.hypothesis && <p>AI fault hypothesis: {plan.hypothesis}.</p>}</details></div>
-    <div className="sm:col-span-2"><dt className="inline font-medium">Run evidence: </dt><dd className="inline break-words">The current code returned {parsed.observed ?? example.actual}. The expected value {expectBaseFail ? "fails" : "passes"} on it{parsed.rerun === "stable" ? ", confirmed in a second independent run" : ", not yet confirmed in a second run"}.</dd></div>
+    <div><dt className="inline font-medium">{t("Input:")}{" "}</dt><dd className="mono inline break-words">{targetLabel(example.call)}</dd></div>
+    <div><dt className="inline font-medium">{t("Expected:")}{" "}</dt><dd className="mono inline break-words">{example.expected}</dd></div>
+    <div className="sm:col-span-2"><dt className="inline font-medium">{t("Why this test:")}{" "}</dt><dd className="inline break-words">{plan.reason}</dd><details><summary className="cursor-pointer">{t("Technical details")}</summary><p>{rich("Expected value basis: {basis}", { basis })}</p>{plan.hypothesis && <p>{rich("AI fault hypothesis: {hypothesis}.", { hypothesis: plan.hypothesis })}</p>}</details></div>
+    <div className="sm:col-span-2"><dt className="inline font-medium">{t("Run evidence:")}{" "}</dt><dd className="inline break-words">{rich("The current code returned {example}. The expected value {passes} on it{run}.", { example: parsed.observed ?? example.actual, passes: expectBaseFail ? t("fails") : t("passes"), run: parsed.rerun === "stable" ? t(", confirmed in a second independent run") : t(", not yet confirmed in a second run") })}</dd></div>
   </dl>;
 }
 

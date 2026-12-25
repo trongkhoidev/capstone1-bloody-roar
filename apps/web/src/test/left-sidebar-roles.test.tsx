@@ -12,9 +12,8 @@ const { session, params, path, request } = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({ usePathname: () => path.value, useSearchParams: () => params.value }));
 vi.mock("../lib/store/use-auth-store", () => ({ useAuthStore: (select: (state: typeof session) => unknown) => select(session) }));
 vi.mock("../lib/graphql-client", () => ({ graphqlRequest: request }));
-vi.mock("../lib/ui-preferences", () => ({ useUiPreferences: () => ({ t: (key: string) => key }) }));
 
-const workspace = ["Overview", "My bounties", "Post a bounty", "Wallet & claims"];
+const workspace = ["My work", "My bounties", "Post a bounty", "Wallet"];
 
 beforeEach(() => {
   params.value = new URLSearchParams();
@@ -27,7 +26,7 @@ it("shows admins the admin console instead of client and developer workspace lin
   render(<LeftSidebar />);
   expect(screen.getByRole("link", { name: "Disputes" })).toHaveAttribute("href", "/admin?tab=disputes");
   expect(screen.getByRole("link", { name: "Operations" })).toHaveAttribute("href", "/admin?tab=ops");
-  expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/profile");
+  expect(screen.getByRole("link", { name: "Profile" })).toHaveAttribute("href", "/profile");
   for (const name of workspace) expect(screen.queryByRole("link", { name })).toBeNull();
 });
 

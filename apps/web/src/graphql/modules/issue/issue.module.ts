@@ -23,7 +23,8 @@ import { gqlError, parseOrThrow } from "../../errors";
 import type { Prisma } from "@bloody-roar/database";
 import { IssueCategory, IssueStatus, UserRole, ApplicationStatus } from "@bloody-roar/database";
 import { createNotificationSafely } from "../../../lib/services/notifications";
-import { detectSimilarIssuesInBackground } from "../../../lib/services/similar-issues";
+import { detectSimilarIssuesInBackground, suggestSimilarIssues, type SimilarIssue } from "../../../lib/services/similar-issues";
+import { rateLimit } from "../../../lib/rate-limit";
 import { UserRef } from "../user/user.module";
 import { AttachmentRef } from "../chat/chat.module";
 import { z } from "zod";
@@ -499,6 +500,30 @@ builder.queryField("issues", (t) =>
         page: () => page ??= fetchPage(),
         count: () => count ??= ctx.db.issue.count({ where }),
       };
+    },
+  }),
+);
+
+const SimilarIssueRef = builder.objectRef<SimilarIssue>("SimilarIssue").implement({
+  fields: (t) => ({
+    id: t.exposeID("id"),
+    title: t.exposeString("title"),
+    status: t.exposeString("status"),
+    mine: t.exposeBoolean("mine"),
+    verdict: t.exposeString("verdict", { description: "DUPLICATE, RELATED or SIMILAR_WORDING" }),
+  }),
+});
+
+builder.queryField("similarIssues", (t) =>
+  t.field({
+    description: "Public bounties that look like the one being written; advisory only",
+    type: [SimilarIssueRef],
+    args: { title: t.arg.string({ required: true }), description: t.arg.string({ required: true }), githubRepo: t.arg.string() },
+    resolve: (_root, args, ctx) => {
+      const user = requireAuth(ctx);
+      const draft = parseOrThrow(z.object({ title: z.string().trim().min(10).max(120), description: z.string().trim().min(30).max(5000), githubRepo: z.string().max(300).nullish() }), args);
+      if (!rateLimit(`similar-search:${user.id}`, { limit: 60, windowMs: 3_600_000 }).ok) throw gqlError("Too many similarity checks. Try again later.", "RATE_LIMITED");
+      return suggestSimilarIssues(ctx.db, draft, user);
     },
   }),
 );

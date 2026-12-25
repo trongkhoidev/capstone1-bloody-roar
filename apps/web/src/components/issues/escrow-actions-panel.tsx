@@ -5,6 +5,7 @@ import { CircleCheck, FileUp, Gavel, Handshake, Split, TriangleAlert, Undo2, Wal
 import { PLATFORM_FEE_BPS } from "@bloody-roar/shared/constants";
 import { formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
 import { FormField } from "@/components/ui/form-field";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 export type CapabilityFlag = "canRevokeSettlement" | "canAcceptSettlement" | "canChallengeRuling" | "canFinalizeRuling" | "canFinalizeArbiterTimeoutSplit" | "canClaimMissedDeliveryRefund" | "canClaimReviewTimeout" | "canProposeSettlement";
 export type EscrowAction = { action: string; flag: CapabilityFlag; label: string; icon: LucideIcon; mutation: string; field: string; needsPercent?: boolean };
@@ -25,11 +26,11 @@ export const percentToBps = (text: string) => /^\d{1,3}(\.\d{1,2})?$/.test(text.
 
 type Settlement = { principalRaw: bigint; decimals: number; symbol: string; clientBps: number | null };
 function SettlementSplit({ settlement, bps }: { settlement: Settlement; bps: number }) {
+  const { t, rich } = useUiPreferences();
   const split = splitPayout(settlement.principalRaw, PLATFORM_FEE_BPS, bps);
   const amount = (raw: bigint) => `${formatTokenAmount(raw, settlement.decimals)} ${settlement.symbol}`;
   return (
-    <span role="group" aria-label="Proposed split" className="mut" style={{ fontSize: 12 }}>
-      Client {amount(split.client)} · Developer {amount(split.developer)} · Platform {amount(split.fee)}
+    <span role="group" aria-label={t("Proposed split")} className="mut" style={{ fontSize: 12 }}>{rich("Client {client} · Developer {developer} · Platform {fee}", { client: amount(split.client), developer: amount(split.developer), fee: amount(split.fee) })}
     </span>
   );
 }
@@ -37,20 +38,23 @@ function SettlementSplit({ settlement, bps }: { settlement: Settlement; bps: num
 export const visibleEscrowActions = (capabilities: Partial<Record<CapabilityFlag, boolean>> | null | undefined, available: ActionEntry[] | undefined) =>
   ESCROW_ACTIONS.filter((action) => capabilities?.[action.flag] && available?.some((item) => item.action === action.action));
 
-export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWorking, settlement, onRun, onSubmitEvidence }: {
+export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWorking, settlement, outcomes, evidenceInput, onRun, onSubmitEvidence }: {
   actions: EscrowAction[];
   available: ActionEntry[] | undefined;
   canSubmitEvidence: boolean;
   isWorking: boolean;
   settlement: Settlement;
+  outcomes?: Record<string, string>;
+  evidenceInput?: React.ReactNode;
   onRun: (action: EscrowAction, bps?: number) => void;
   onSubmitEvidence: (statement: string) => Promise<boolean>;
 }) {
+  const { t } = useUiPreferences();
   const [percent, setPercent] = useState("50");
   const [statement, setStatement] = useState("");
   return (
-    <section className="card" aria-label="Escrow actions">
-      <div className="card-h"><h2>Escrow actions</h2></div>
+    <section id="escrow-actions" tabIndex={-1} className="card scroll-mt-20" aria-label={t("Escrow actions")}>
+      <div className="card-h"><h2>{t("Escrow actions")}</h2></div>
       <div className="card-b" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {actions.map((action) => {
           const accepting = action.action === "acceptSettlement";
@@ -59,19 +63,22 @@ export function EscrowActionsPanel({ actions, available, canSubmitEvidence, isWo
           const disabled = isWorking || Boolean(reason) || ((action.needsPercent || action.action === "acceptSettlement") && bps === null);
           return (
             <div key={action.flag} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              {action.needsPercent && <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>Client share (%)<input className="inp" type="number" min={0} max={100} step="0.01" required style={{ height: 32, width: 90, fontSize: 12 }} value={percent} onChange={(e) => setPercent(e.target.value)} /></label>}
-              <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ?? undefined} onClick={() => onRun(action, bps ?? undefined)}><action.icon aria-hidden="true" />{action.label}</button>
+              {action.needsPercent && <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>{t("Client share (%)")}<input className="inp" type="number" min={0} max={100} step="0.01" required style={{ height: 32, width: 90, fontSize: 12 }} value={percent} onChange={(e) => setPercent(e.target.value)} /></label>}
+              <button type="button" className="btn btn-o btn-sm" disabled={disabled} title={reason ? t(reason) : undefined} onClick={() => onRun(action, bps ?? undefined)}><action.icon aria-hidden="true" />{t(action.label)}</button>
               {bps !== null && <SettlementSplit settlement={settlement} bps={bps} />}
-              {reason && <span className="mut" style={{ fontSize: 12 }}>{reason}</span>}
+              {reason && <span className="mut" style={{ fontSize: 12 }}>{t(reason)}</span>}
+              {action.needsPercent && bps === null ? <p style={{ margin: 0, fontSize: 12.5, flexBasis: "100%", color: "var(--ink-2)" }}>{t("Enter a share between 0 and 100.")}</p>
+                : outcomes?.[action.action] && <p style={{ margin: 0, fontSize: 12.5, flexBasis: "100%", color: "var(--ink-2)" }}>{outcomes[action.action]}</p>}
             </div>
           );
         })}
         {canSubmitEvidence && (
           <form onSubmit={(e) => { e.preventDefault(); void onSubmitEvidence(statement.trim()).then((sent) => { if (sent) setStatement(""); }); }} style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
-            <FormField label="Your statement" hint="At least 10 characters. Be specific and factual." required>
-              <textarea className="inp" rows={4} minLength={10} maxLength={5000} required value={statement} onChange={(e) => setStatement(e.target.value)} placeholder="Explain your side of the dispute and what the evidence shows." />
+            <FormField label={t("Your statement")} hint={t("At least 10 characters. Be specific and factual.")} required>
+              <textarea className="inp" rows={4} minLength={10} maxLength={5000} required value={statement} onChange={(e) => setStatement(e.target.value)} placeholder={t("Explain your side of the dispute and what the evidence shows.")} />
             </FormField>
-            <button type="submit" className="btn btn-o btn-sm" disabled={isWorking || statement.trim().length < 10}><FileUp aria-hidden="true" />Submit counterparty evidence</button>
+            {evidenceInput}
+            <button type="submit" className="btn btn-o btn-sm" disabled={isWorking || statement.trim().length < 10}><FileUp aria-hidden="true" />{t("Submit counterparty evidence")}</button>
           </form>
         )}
       </div>

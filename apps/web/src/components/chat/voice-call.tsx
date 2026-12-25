@@ -7,6 +7,7 @@ import type { CallSignal } from "@bloody-roar/shared/types";
 import { Button } from "@/components/ui/button";
 import { useToastState } from "@/lib/toast";
 import { useCallTone } from "./call-tone";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
 const ICE_SERVERS = ((): RTCIceServer[] => {
@@ -27,6 +28,7 @@ const CONNECT_MS = 45_000;
 const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
 export function VoiceCall({ socket, conversationId }: { socket: Socket; conversationId: string }) {
+  const { t, rich } = useUiPreferences();
   const [state, setState] = useState<CallState>("idle");
   const [caller, setCaller] = useState("");
   const [rang, setRang] = useState<{ at?: number }>();
@@ -269,19 +271,19 @@ export function VoiceCall({ socket, conversationId }: { socket: Socket; conversa
 
   return (
     <div className="flex items-center gap-2">
-      {state === "idle" && <Button size="sm" variant="outline" onClick={() => void startCall()}><Phone /> Call</Button>}
+      {state === "idle" && <Button size="sm" variant="outline" onClick={() => void startCall()}><Phone />{" "}{t("Call")}</Button>}
       {state === "ringing" && (
         <div role="alert" className="flex items-center gap-2 text-xs">
-          <span>{caller} is calling</span>
-          <Button size="sm" onClick={() => void accept()}><Phone /> Accept</Button>
-          <Button size="sm" variant="outline" onClick={() => hangUp("call:decline")}><PhoneOff /> Decline</Button>
+          <span>{rich("{caller} is calling", { caller })}</span>
+          <Button size="sm" onClick={() => void accept()}><Phone />{" "}{t("Accept")}</Button>
+          <Button size="sm" variant="outline" onClick={() => hangUp("call:decline")}><PhoneOff />{" "}{t("Decline")}</Button>
         </div>
       )}
       {(state === "calling" || state === "connecting" || state === "live") && (
         <>
-          <span role="timer" className="mono text-xs text-[hsl(var(--foreground-muted))]" aria-live="polite">{state === "live" ? clock(Math.max(0, Math.floor((now - startedAt) / 1000))) : state === "calling" ? "Calling…" : "Connecting…"}</span>
-          <Button size="icon" variant="outline" className="h-8 w-8" aria-pressed={muted} aria-label={muted ? "Unmute microphone" : "Mute microphone"} onClick={toggleMute}>{muted ? <MicOff /> : <Mic />}</Button>
-          <Button size="sm" variant="destructive" onClick={() => hangUp("call:end")}><PhoneOff /> End</Button>
+          <span role="timer" className="mono text-xs text-[hsl(var(--foreground-muted))]" aria-live="polite">{state === "live" ? clock(Math.max(0, Math.floor((now - startedAt) / 1000))) : state === "calling" ? t("Calling…") : t("Connecting…")}</span>
+          <Button size="icon" variant="outline" className="h-8 w-8" aria-pressed={muted} aria-label={muted ? t("Unmute microphone") : t("Mute microphone")} onClick={toggleMute}>{muted ? <MicOff /> : <Mic />}</Button>
+          <Button size="sm" variant="destructive" onClick={() => hangUp("call:end")}><PhoneOff />{" "}{t("End")}</Button>
         </>
       )}
     </div>

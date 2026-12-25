@@ -10,7 +10,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { issueStatus } from "@/lib/issue-status";
 import { canWriteIssueChat, chatReadOnlyReason } from "@/lib/chat-access";
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, Users, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, FileUp, Package, Lock, X, UserX, PackageCheck, Send, Star, ClipboardCheck, Undo2, Flag } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ScanSearch, Eye, MessageSquare, Ellipsis, Users, Clock, RotateCw, Save, Pencil, GitBranch, CircleX, FileText, FileUp, Package, Lock, X, UserX, PackageCheck, Send, Star, ClipboardCheck, Undo2, Flag, Gavel, Handshake, Wallet, type LucideIcon } from "lucide-react";
 import { GraphQLRequestError, graphqlRequest } from "@/lib/graphql-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/lib/store/use-auth-store";
@@ -18,7 +18,8 @@ import { IssueChatRoom as ChatRoom } from "@/components/chat/chat-room";
 import { ChatContextBar } from "@/components/chat/chat-context-bar";
 import { ApplicantsPanel, type Application } from "@/components/issues/applicants-panel";
 import { CreatePatchInstructions, DeliveriesPanel, isPatchFile, type Submission } from "@/components/issues/deliveries-panel";
-import { EscrowActionsPanel, visibleEscrowActions, type EscrowAction } from "@/components/issues/escrow-actions-panel";
+import { BountyProgress } from "@/components/issues/bounty-progress";
+import { ESCROW_ACTIONS, EscrowActionsPanel, visibleEscrowActions, type EscrowAction } from "@/components/issues/escrow-actions-panel";
 import { errorMessage } from "@/lib/error-messages";
 import { SourcePanel, type Source } from "@/components/issues/source-panel";
 import { TestRunPanel } from "@/components/issues/test-run-panel";
@@ -56,7 +57,7 @@ const ISSUE_QUERY = `
     issue(id: $id) {
       id title description category status githubRepo bountyAmount { formatted raw decimals } requiredSkills difficulty timeEstimate
       expiresAt viewCount applicationCount commentCount createdAt clientId developerId noExecutableTests
-      escrow { amountRaw deliveryDeadline reviewDeadline deliveryHash }
+      escrow { amountRaw deliveryDeadline reviewDeadline deliveryHash resolutionKind settlementClientBps rulingClientBps clientAmountRaw developerAmountRaw }
       reservation @include(if: $initial) { id status amountRaw expiresAt }
       ownerApplications @include(if: $includeApplications) {
         id status message createdAt reuseOfIssueId
@@ -78,7 +79,7 @@ const ACTIONS_QUERY = `
   query IssueActions($id: ID!) {
     issue(id: $id) {
       viewerCapabilities { canApply canSelect canFund canSubmit canRelease canRequestChanges canDispute canProposeSettlement canRevokeSettlement canAcceptSettlement canSubmitEvidence canChallengeRuling canFinalizeRuling canFinalizeArbiterTimeoutSplit canClaimMissedDeliveryRefund canClaimReviewTimeout similarFixIssueId canDeclineReuseOffer reuseOfferUntil }
-      escrow { settlementClientBps chainTime availableActions { action reasonDisabled } }
+      escrow { settlementClientBps chainTime availableActions { action enabledAt reasonDisabled } }
     }
   }
 `;
@@ -99,7 +100,13 @@ const PREPARE_SUBMIT = `mutation PrepareSubmit($id: ID!) { prepareSubmitWork(sub
 const PREPARE_RELEASE = `mutation PrepareRelease($id: ID!, $deliveryHash: String!) { prepareReleaseFunds(issueId: $id, deliveryHash: $deliveryHash) { intentId method contractAddress data value } }`;
 const REQUEST_CHANGES = `mutation RequestChanges($id: ID!, $notes: String!) { requestChanges(submissionId: $id, notes: $notes) { changesRequested } }`;
 const DELETE_DELIVERY_FILE = `mutation DeleteDeliveryFile($id: ID!) { deleteDeliveryAttachment(attachmentId: $id) }`;
-const CREATE_EVIDENCE = `mutation CreateEvidence($issue: ID!, $statement: String!, $files: [ID!]) { createEvidenceManifest(issueId: $issue, statement: $statement, attachmentIds: $files) { id } }`;
+const EVIDENCE_CHAT = `query EvidenceChat($issue: String!, $after: String) {
+  messages(issueId: $issue, first: 50, after: $after) {
+    edges { node { id content senderId createdAt type } }
+    pageInfo { hasNextPage startCursor }
+  }
+}`;
+const CREATE_EVIDENCE = `mutation CreateEvidence($issue: ID!, $statement: String!, $files: [ID!], $chat: EvidenceChatRangeInput) { createEvidenceManifest(issueId: $issue, statement: $statement, attachmentIds: $files, chatRange: $chat) { id } }`;
 const SUBMIT_COUNTERPARTY = `mutation PrepareCounterparty($issue: ID!, $manifest: ID!) { prepareSubmitCounterpartyEvidence(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
 const SUBMIT_REVIEW = `mutation SubmitReview($issue: ID!, $rating: Int!, $comment: String) { submitReview(issueId: $issue, rating: $rating, comment: $comment) { id } }`;
 const PREPARE_RAISE_DISPUTE = `mutation PrepareRaise($issue: ID!, $manifest: ID!) { prepareRaiseDispute(issueId: $issue, manifestId: $manifest) { intentId method contractAddress data value } }`;
@@ -117,7 +124,7 @@ type DetailTab = (typeof DETAIL_TABS)[number];
 type ReservationRow = { id: string; status: string; chainId: number; contractAddress: string; tokenAddress: string; escrowKey: string; termsHash: string; amountRaw: string; deliveryDeadline: string; clientWallet: string; developerWallet: string };
 
 type ViewerCapabilities = { canApply?: boolean; canSelect: boolean; canFund: boolean; canSubmit: boolean; canRelease: boolean; canRequestChanges: boolean; canDispute: boolean; canProposeSettlement: boolean; canRevokeSettlement: boolean; canAcceptSettlement: boolean; canSubmitEvidence: boolean; canChallengeRuling: boolean; canFinalizeRuling: boolean; canFinalizeArbiterTimeoutSplit: boolean; canClaimMissedDeliveryRefund: boolean; canClaimReviewTimeout: boolean; similarFixIssueId?: string | null; canDeclineReuseOffer?: boolean; reuseOfferUntil?: string | null };
-type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; chainOffsetMs?: number | null; chainTime?: string | null; settlementClientBps?: number | null; availableActions?: Array<{ action: string; reasonDisabled: string | null }> } | null };
+type IssueDetail = IssueItem & { commentCount: number; noExecutableTests: boolean; githubRepo?: string | null; bountyRaw: string; bountyDecimals: number; clientId: string; developerId?: string | null; developer?: IssueItem["client"] | null; viewerCapabilities?: ViewerCapabilities | null; escrow?: { amountRaw?: string; deliveryDeadline?: string; reviewDeadline?: string; deliveryHash?: string | null; chainOffsetMs?: number | null; chainTime?: string | null; settlementClientBps?: number | null; resolutionKind?: string; rulingClientBps?: number | null; clientAmountRaw?: string | null; developerAmountRaw?: string | null; availableActions?: Array<{ action: string; enabledAt?: string | null; reasonDisabled: string | null }> } | null };
 
 type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" | "bountyDecimals"> & {
   bountyAmount: { formatted: string; raw: string; decimals: number };
@@ -127,6 +134,7 @@ type DetailResponse = { issue: (Omit<IssueDetail, "bountyAmount" | "bountyRaw" |
   viewerSubmissions?: Submission[];
 }) | null };
 
+type ChatEvidence = { id: string; content: string; senderId: string; createdAt: string; type: string };
 type SubmissionResponse = { submissions: Submission[] };
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -141,7 +149,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const currentView = useRef({ issueId, userId: user?.id });
   currentView.current = { issueId, userId: user?.id };
   const actionRequest = useRef(0);
-  const { theme } = useUiPreferences();
+  const { t, rich, theme, locale } = useUiPreferences();
   const [issue, setIssue] = useState<IssueDetail | null>(null);
   const [applications, setApplications] = useState<Application[]>([]);
   const [applicationText, setApplicationText] = useState("");
@@ -208,6 +216,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const [actionsUnavailable, setActionsUnavailable] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
   const [error, setError] = useToastState("error");
+  const [fundConfirm, setFundConfirm] = useState<{ applicationId?: string; raw: bigint } | null>(null);
+  const [olderChat, setOlderChat] = useState<string | null>();
+  const [chatOptions, setChatOptions] = useState<ChatEvidence[]>([]);
+  const [chatRange, setChatRange] = useState<{ fromMessageId: string; toMessageId: string } | null>(null);
+  const [counterFiles, setCounterFiles] = useState<string[]>([]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(timer); }, []);
+  useEffect(() => { setFundConfirm(null); }, [issueId]);
   const [, setNotice] = useToastState("success");
   const [myApplication, setMyApplication] = useState<{ id: string; status: string; message?: string | null } | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -439,7 +455,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   // The server's availability entry for an action; absent means the action does not apply to this task right now.
   const actionOf = (name: string) => issue?.escrow?.availableActions?.find((item) => item.action === name) ?? null;
   const actionEnabled = (name: string) => { const entry = actionOf(name); return Boolean(entry && !entry.reasonDisabled); };
-  const reasonLine = (name: string) => { const reason = actionOf(name)?.reasonDisabled; return reason ? <p className="mut" style={{ fontSize: 12 }}>{reason}</p> : null; };
+  const reasonLine = (name: string) => { const reason = actionOf(name)?.reasonDisabled; return reason ? <p className="mut" style={{ fontSize: 12 }}>{t(reason)}</p> : null; };
   // The card shows only when the server lists an action or evidence step for this viewer; the status check lives there.
   const escrowActions = visibleEscrowActions(issue?.viewerCapabilities, issue?.escrow?.availableActions);
   const escrowCardVisible = Boolean(issue?.viewerCapabilities?.canSubmitEvidence || escrowActions.length);
@@ -487,11 +503,54 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   }, [stopChain, load]);
 
   // Uploads one file for this task and returns its attachment id; the server checks the uploader's role in the task.
+  const loadChatOptions = async () => {
+    setIsWorking(true);
+    try {
+      const { messages } = await graphqlRequest<{ messages: { edges: { node: ChatEvidence }[]; pageInfo: { hasNextPage: boolean; startCursor: string } } }>(EVIDENCE_CHAT, { issue: issueId, after: olderChat });
+      if (currentView.current.issueId !== issueId || currentView.current.userId !== user?.id) return;
+      const items = messages.edges.map(edge => edge.node).filter(m =>
+        m.type === "TEXT" && (m.senderId === issue?.client.id || m.senderId === issue?.developerId));
+      setChatOptions(current => [...items, ...current]);
+      setOlderChat(messages.pageInfo.hasNextPage ? messages.pageInfo.startCursor : null);
+    } catch { setError("Could not load the conversation."); }
+    finally { setIsWorking(false); }
+  };
+  const chatOption = (m: ChatEvidence) => <option key={m.id} value={m.id}>{new Date(m.createdAt).toLocaleString(locale)} · {m.senderId === issue?.client.id ? t("Client") : t("Developer")} · {m.content.slice(0, 100)}</option>;
+  const evidenceInput = (ids: string[], update: (ids: string[]) => void) => (
+    <>
+    <FormField label={t("Evidence files (optional)")}>
+      <input type="file" multiple disabled={isWorking || ids.length >= 10} onChange={async (event) => {
+        const files = Array.from(event.target.files ?? []);
+        event.target.value = "";
+        if (files.length + ids.length > 10) { setError("Attach up to 10 files."); return; }
+        setIsWorking(true);
+        const results = await Promise.allSettled(files.map(file => attachFile(file, "EVIDENCE")));
+        if (currentView.current.issueId !== issueId || currentView.current.userId !== user?.id) { setIsWorking(false); return; }
+        update([...ids, ...results.flatMap(r => r.status === "fulfilled" ? [r.value] : [])]);
+        if (results.some(r => r.status === "rejected")) setError("Some files could not be uploaded. Check the attachment count before submitting.");
+        setIsWorking(false);
+      }} />
+      {ids.length > 0 && <span className="mut">{" "}{t("{count} file(s) attached", { count: ids.length })}</span>}
+    </FormField>
+    {olderChat !== null && <button type="button" className="btn btn-o btn-sm" disabled={isWorking} onClick={() => void loadChatOptions()}>{olderChat ? t("Load earlier messages") : t("Cite a chat excerpt")}</button>}
+    {olderChat === null && !chatOptions.length && <p>{t("No messages to select")}</p>}
+    {chatOptions.length > 0 && <fieldset className="grid gap-2">
+      <legend>{t("Chat excerpt (optional)")}</legend>
+      <select className="inp" aria-label={t("First message")} value={chatRange?.fromMessageId ?? ""} onChange={e => setChatRange(e.target.value ? { fromMessageId: e.target.value, toMessageId: e.target.value } : null)}>
+        <option value="">{t("No selected excerpt")}</option>{chatOptions.map(chatOption)}
+      </select>
+      {chatRange && <select className="inp" aria-label={t("Last message")} value={chatRange.toMessageId} onChange={e => setChatRange({ ...chatRange, toMessageId: e.target.value })}>
+        {chatOptions.slice(chatOptions.findIndex(m => m.id === chatRange.fromMessageId)).map(chatOption)}
+      </select>}
+    </fieldset>}
+    </>
+  );
+
   const attachFile = async (file: File, purpose: "DELIVERY" | "EVIDENCE") => {
     setUploadStatus(`Uploading ${file.name}…`);
     try {
       const { attachmentId } = await uploadFile(file, purpose, issueId);
-      setUploadStatus(`${file.name} uploaded.`);
+      setUploadStatus(t("{file} uploaded.", { file: file.name }));
       return attachmentId;
     } catch (reason) {
       setUploadStatus(null);
@@ -598,19 +657,19 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
         : { issue: issueId };
       const prepared = await graphqlRequest<Record<string, PreparedStep>>(action.mutation, variables);
       await sendTracked([prepared[action.field]!]);
-      setNotice(`${action.label}: sent on-chain.`);
+      setNotice(t("{action}: sent on-chain.", { action: t(action.label) }));
       awaitChain();
-    } catch (reason) { setError(errorMessage(reason, `Could not ${action.label.toLowerCase()}. Please try again.`)); }
+    } catch (reason) { setError(errorMessage(reason, t("Could not finish “{action}”. Please try again.", { action: t(action.label) }))); }
     finally { setIsWorking(false); }
   };
 
   const submitCounterpartyEvidence = async (statement: string) => {
     setIsWorking(true); setError(null); setNotice(null);
     try {
-      const evidence = await graphqlRequest<{ createEvidenceManifest: { id: string } }>(CREATE_EVIDENCE, { issue: issueId, statement, files: [] });
+      const evidence = await graphqlRequest<{ createEvidenceManifest: { id: string } }>(CREATE_EVIDENCE, { issue: issueId, statement, files: counterFiles, chat: chatRange });
       const prepared = await graphqlRequest<{ prepareSubmitCounterpartyEvidence: PreparedStep }>(SUBMIT_COUNTERPARTY, { issue: issueId, manifest: evidence.createEvidenceManifest.id });
       await sendTracked([prepared.prepareSubmitCounterpartyEvidence]);
-      setNotice("Counterparty evidence sent on-chain."); awaitChain();
+      setNotice("Counterparty evidence sent on-chain."); setCounterFiles([]); setChatRange(null); awaitChain();
       return true;
     } catch (reason) { setError(errorMessage(reason, "Could not submit evidence. Please try again.")); return false; }
     finally { setIsWorking(false); }
@@ -640,6 +699,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   };
 
   const declineReuseOffer = async () => {
+    if (!await confirmAction({ title: t("Decline this offer?"), description: t("The bounty opens to everyone and you no longer have priority on it."), confirmLabel: t("Decline and open to everyone"), tone: "danger" })) return;
     setIsWorking(true); setError(null); setNotice(null);
     try {
       await graphqlRequest(DECLINE_REUSE_OFFER, { issueId });
@@ -650,6 +710,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   };
 
   const withdraw = async (applicationId: string) => {
+    if (!await confirmAction({ title: t("Withdraw your application?"), description: t("The client can no longer choose you. You can apply again while the bounty is open."), confirmLabel: t("Withdraw application"), tone: "danger" })) return;
     setIsWorking(true); setError(null); setNotice(null);
     try {
       await graphqlRequest(WITHDRAW_APPLICATION, { id: applicationId });
@@ -738,6 +799,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   // Client drops a reservation that is still waiting for funding.
   const cancelFunding = async () => {
     if (!reservationId) return;
+    if (!await confirmAction({ title: t("Cancel this reservation?"), description: t("Cancelling reopens the bounty. No money has moved yet."), confirmLabel: t("Cancel reservation"), tone: "danger" })) return;
     setIsWorking(true); setError(null); setNotice(null);
     try {
       await graphqlRequest(CANCEL_RESERVATION, { id: reservationId });
@@ -757,7 +819,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   };
 
   const cancel = async () => {
-    if (!await confirmAction({ title: "Cancel this open bounty?", description: "This cannot be undone. Funded bounties cannot be cancelled here; funds must be handled through escrow.", confirmLabel: "Cancel bounty", cancelLabel: "Keep bounty", tone: "danger" })) return;
+    if (!await confirmAction({ title: t("Cancel this open bounty?"), description: t("This cannot be undone. Funded bounties cannot be cancelled here; funds must be handled through escrow."), confirmLabel: t("Cancel bounty"), cancelLabel: t("Keep bounty"), tone: "danger" })) return;
     setIsWorking(true); setError(null);
     try { await graphqlRequest(CANCEL_MUTATION, { id: issueId }); await load(); }
     catch (reason) { setError(errorMessage(reason, "Could not cancel bounty. Please try again.")); }
@@ -767,7 +829,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
   const raiseDispute = async () => {
     setDisputeConfirm(false); setIsWorking(true); setError(null); setNotice(null);
     try {
-      const evidence = await graphqlRequest<{ createEvidenceManifest: { id: string } }>(CREATE_EVIDENCE, { issue: issueId, statement: disputeReason.trim(), files: evidenceFiles });
+      const evidence = await graphqlRequest<{ createEvidenceManifest: { id: string } }>(CREATE_EVIDENCE, { issue: issueId, statement: disputeReason.trim(), files: evidenceFiles, chat: chatRange });
       const prepared = await graphqlRequest<{ prepareRaiseDispute: PreparedStep }>(PREPARE_RAISE_DISPUTE, { issue: issueId, manifest: evidence.createEvidenceManifest.id });
       await sendTracked([prepared.prepareRaiseDispute]);
       setNotice("Dispute opened on-chain. The arbiter will review the evidence.");
@@ -789,7 +851,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     return (
       <main className="mx-auto max-w-3xl px-4 py-16 text-center">
         <MarketplaceEmpty onResetFilters={() => { router.push("/marketplace"); }} />
-        {error && <p className="mt-4 text-sm" style={{ color: "var(--bad)" }}>{error}</p>}
+        {error && <p className="mt-4 text-sm" style={{ color: "var(--bad)" }}>{t(error)}</p>}
       </main>
     );
   }
@@ -827,45 +889,178 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
     : !sourceReady && issue.category === "BUG_FIX" ? "Add your source code so submissions can be tested automatically."
     : issue.category === "BUG_FIX" ? "Describe what should happen, then generate tests." : "Add criteria or draft them from the description.";
 
+  const money = (raw: bigint) => `${formatTokenAmount(raw, issue.bountyDecimals)} ${issue.token.symbol}`;
+  const splitAt = (clientBps: number) => {
+    const split = splitPayout(principalRaw, PLATFORM_FEE_BPS, clientBps);
+    return { client: money(split.client), developer: money(split.developer), fee: money(split.fee) };
+  };
+  const splitText = (clientBps: number) => t("The client gets {client}, the developer gets {developer} and the platform fee is {fee}.", splitAt(clientBps));
+  const proposedBps = issue.escrow?.settlementClientBps;
+  const ruledBps = issue.escrow?.rulingClientBps;
+  const ruledSplit = ruledBps == null ? "" : ` ${splitText(ruledBps)}`;
+  const outcomes: Record<string, string> = {
+    revokeSettlement: t("Withdraws your proposal. No money moves."),
+    acceptSettlement: proposedBps == null ? "" : t("This closes the bounty and cannot be undone."),
+    challengeRuling: t("Asks the arbiter for a final ruling. No money moves yet."),
+    finalizeRuling: `${t("Pays both sides as the arbiter ruled and closes the bounty.")}${ruledSplit}`,
+    finalizeArbiterTimeoutSplit: splitText(5000),
+    claimMissedDeliveryRefund: t("Returns {total} to the client, fee included, and closes the bounty.", { total: splitAt(10_000).client }),
+    claimReviewTimeout: t("Pays the developer {amount} and closes the bounty.", { amount: money(payout.developer) }),
+    proposeSettlement: t("Money moves only if the other side accepts."),
+  };
+
+  const timeLeft = (until?: string | null) => {
+    const minutes = Math.max(1, Math.floor((Date.parse(until ?? "") - now) / 60_000));
+    const [value, unit] = minutes >= 2880 ? [Math.floor(minutes / 1440), "day"] : minutes >= 120 ? [Math.floor(minutes / 60), "hour"] : [minutes, "minute"];
+    return new Intl.NumberFormat(locale ?? "en", { style: "unit", unit, unitDisplay: "long" }).format(value);
+  };
+  const focusSection = (id: string) => requestAnimationFrame(() => {
+    const section = document.getElementById(id);
+    section?.scrollIntoView?.({ block: "start" });
+    section?.focus({ preventScroll: true });
+  });
+  const claimButton = (name: string) => {
+    const action = ESCROW_ACTIONS.find((item) => item.action === name)!;
+    return issue.viewerCapabilities?.[action.flag] && actionEnabled(name)
+      ? { action: name, label: t(action.label), icon: action.icon, run: () => void runEscrowAction(action) }
+      : {};
+  };
+  const nextStep = (): { text: string; label?: string; icon?: LucideIcon; run?: () => void; action?: string } => {
+    const { escrow } = issue;
+    const devAmount = money(payout.developer);
+    const toDelivery = () => { openTab("delivery"); focusSection("workroom-delivery-tab"); };
+    const browse = { label: t("Browse open bounties"), icon: ScanSearch, run: () => router.push("/marketplace") };
+    if (issue.status === "CANCELLED") return { text: t("This bounty was cancelled. There is nothing left to do.") };
+    if (issue.status === "COMPLETED") {
+      const mine = BigInt((isClient ? escrow?.clientAmountRaw : isDeveloper ? escrow?.developerAmountRaw : null) ?? 0);
+      if (mine > 0n) return { text: t("This bounty is finished and {amount} is yours. If it is not in your wallet yet, withdraw it on the Wallet page.", { amount: money(mine) }), label: t("Open wallet"), icon: Wallet, run: () => router.push("/wallet") };
+      if (isClient && escrow?.developerAmountRaw) return { text: t("This bounty is finished. The developer was paid {amount}.", { amount: money(BigInt(escrow.developerAmountRaw)) }) };
+      return { text: t("This bounty is finished.") };
+    }
+    if (chainPending) return { text: t("The blockchain is confirming your transaction. This page updates by itself.") };
+
+    if (issue.status === "DISPUTED" && !isClient && !isDeveloper && !isAdmin) return { text: t("This bounty is in dispute. The money is frozen until it is resolved.") };
+    const stall = actionOf("finalizeArbiterTimeoutSplit")?.enabledAt;
+    if (issue.status === "DISPUTED" && isAdmin) return {
+      text: stall && Date.parse(stall) > now ? t("Both sides are waiting for a ruling. {left} left.", { left: timeLeft(stall) }) : t("This bounty is in dispute. The money is frozen until it is resolved."),
+      label: t("Open disputes"), icon: Gavel, run: () => router.push("/admin"),
+    };
+    if (issue.status === "DISPUTED" && issue.viewerCapabilities?.canSubmitEvidence) return {
+      text: t("A dispute is open and the money is frozen. Send your side within {left}.", { left: timeLeft(actionOf("postInitialRuling")?.enabledAt) }),
+      label: t("Send my side"), icon: FileUp, run: () => focusSection("escrow-actions"),
+    };
+    if (issue.viewerCapabilities?.canAcceptSettlement && proposedBps != null) {
+      const split = splitAt(proposedBps);
+      return {
+        text: t(isClient ? "The developer proposes to end the bounty now: you get {mine} and they get {theirs}. If you do nothing, the current deadlines still apply." : "The client proposes to end the bounty now: you get {mine} and they get {theirs}. If you do nothing, the current deadlines still apply.", { mine: isClient ? split.client : split.developer, theirs: isClient ? split.developer : split.client }),
+        label: t("See the proposal"), icon: Handshake, run: () => focusSection("escrow-actions"),
+      };
+    }
+    if (issue.status === "DISPUTED") {
+      const ruling = actionOf("finalizeRuling");
+      if (actionEnabled("finalizeArbiterTimeoutSplit")) return { text: t("The arbiter did not rule in time, so the money can be split in half: the client gets {client} and the developer gets {developer}.", splitAt(5000)), ...claimButton("finalizeArbiterTimeoutSplit") };
+      if (issue.viewerCapabilities?.canChallengeRuling) return { text: t("The arbiter has ruled. If you disagree, challenge the ruling within {left}.", { left: timeLeft(ruling?.enabledAt) }) + ruledSplit, label: t("See your options"), icon: Gavel, run: () => focusSection("escrow-actions") };
+      if (actionEnabled("finalizeRuling")) return { text: t("The ruling is final. You can now pay out the money as the arbiter decided.") + ruledSplit, ...claimButton("finalizeRuling") };
+      if (ruling?.enabledAt) return { text: t("The arbiter has ruled. The money can be paid out in {left}.", { left: timeLeft(ruling.enabledAt) }) + ruledSplit };
+      return { text: stall ? t("The money is frozen while the arbiter decides. If there is no ruling within {left}, the money can be split in half.", { left: timeLeft(stall) }) : t("The money is frozen while the arbiter decides.") };
+    }
+
+    if (issue.status === "IN_PROGRESS") {
+      const changesRequested = Boolean(submissions.find((submission) => submission.status === "SUBMITTED")?.reviewNotes);
+      const reviewLeft = timeLeft(escrow?.reviewDeadline);
+      const reviewOver = actionEnabled("claimReviewTimeout");
+      const due = escrow?.deliveryDeadline ? new Date(escrow.deliveryDeadline).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" }) : "";
+      const submit = issue.viewerCapabilities?.canSubmit ? { label: t("Submit work"), icon: Send, run: toDelivery } : {};
+      if (isClient && (escrow?.deliveryHash || canReviewDelivery)) return {
+        text: !escrow?.reviewDeadline ? t("The developer has delivered. Review the work.")
+          : reviewOver ? t("Your review time is over, so the developer can collect {amount}. You can still release it yourself.", { amount: devAmount })
+          : changesRequested ? t("You asked for changes. The developer can still collect the payment in {left}, so release it or open a dispute before then.", { left: reviewLeft })
+          : t("You have {left} to review the delivery. After that, the developer can collect the payment without you.", { left: reviewLeft }),
+        label: t("Review delivery"), icon: ClipboardCheck, run: toDelivery,
+      };
+      if (isClient) return actionEnabled("claimMissedDeliveryRefund")
+        ? { text: t("Nothing was delivered by the deadline. You can take back {total}, fee included.", { total: splitAt(10_000).client }), ...claimButton("claimMissedDeliveryRefund") }
+        : { text: escrow?.deliveryDeadline ? t("The developer is working and has {left} left to deliver. You do not need to do anything yet.", { left: timeLeft(escrow.deliveryDeadline) }) : t("The developer is working. You do not need to do anything yet.") };
+      if (isDeveloper && !escrow?.deliveryHash) return actionEnabled("claimMissedDeliveryRefund")
+        ? { text: t("The delivery deadline has passed. The client can now take the money back.") }
+        : { text: t("{amount} is locked for you. Submit your work before {due}.", { amount: devAmount, due }), ...submit };
+      if (isDeveloper) return reviewOver ? { text: t("The client did not review in time. You can collect {amount} now.", { amount: devAmount }), ...claimButton("claimReviewTimeout") }
+        : changesRequested && actionEnabled("submitWork") ? { text: t("The client asked for changes. Submit a new version before {due}.", { due }), ...submit }
+        : { text: t("Waiting for the client to review. If they do nothing within {left}, you can collect {amount} yourself.", { left: reviewLeft, amount: devAmount }) };
+      return { text: t("A developer is already working on this bounty."), ...browse };
+    }
+
+    if (issue.status === "AWAITING_FUNDING") {
+      const expired = Boolean(fundBy && Date.parse(fundBy) <= now);
+      if (isClient && expired) return { text: t("The 24 hours to deposit have passed. No money was taken. The bounty reopens shortly so you can select again.") };
+      if (isClient && reservationId) return {
+        text: t("Deposit {total} within {left}, including the {fee} fee. The developer starts once the money is locked.", { total: money(depositTotal(principalRaw, PLATFORM_FEE_BPS)), left: timeLeft(fundBy), fee: money(payout.fee) }),
+        ...(canFundEscrow ? { label: t("Fund escrow"), icon: Lock, run: () => setFundConfirm({ raw: principalRaw }) } : {}),
+      };
+      if (isClient) return { text: t("Your deposit is waiting for blockchain confirmation.") };
+      if (user && fundBy) return { text: expired ? t("The client did not deposit in time, so no money is locked. Do not start working.") : t("Waiting for the client to deposit, {left} left. Do not start working yet.", { left: timeLeft(fundBy) }) };
+      return { text: t("The client has selected a developer and is funding the bounty.") };
+    }
+
+    const closed = Boolean(issue.expiresAt && Date.parse(issue.expiresAt) <= now);
+    if (isClient) {
+      const waiting = applications.filter((application) => application.status === "PENDING");
+      if (closed) return { text: t("The application deadline has passed, so nobody can be selected. Cancel this bounty and post a new one to continue.") };
+      if (selectBlocker) return { text: t(nextStepText), label: t("Set up checks"), icon: ClipboardCheck, run: () => openChecks(sourceReady ? "criteria" : "source") };
+      if (waiting.length > 0) return {
+        text: waiting.some((application) => application.reuseOfIssueId) ? t("Choose someone to start. Each applicant shows the amount you would deposit.")
+          : t("Choose someone to start. You will deposit {total}, including a {fee} fee.", { total: money(depositTotal(principalRaw, PLATFORM_FEE_BPS)), fee: money(payout.fee) }),
+        label: t("View applicants"), icon: Users, run: () => focusSection("applicants"),
+      };
+      if (!checkCounts || checkCounts.approved) return { text: t("Wait for applicants, then select a developer.") };
+      return { text: t(nextStepText), label: t("Set up checks"), icon: ClipboardCheck, run: () => openChecks(sourceReady ? "criteria" : "source") };
+    }
+    const applyButton = { label: t("Apply"), icon: Send, run: () => focusSection("apply") };
+    if (closed) return { text: t("Applications are closed for this bounty."), ...browse };
+    if (!user) return { text: t("Connect your wallet to apply. You receive {amount} once the client approves your work.", { amount: devAmount }), ...applyButton };
+    if (myApplication?.status === "PENDING") return { text: t("Your application is in. Waiting for the client to choose.") };
+    if (myApplication?.status === "REJECTED") return { text: t("The client did not select you for this bounty."), ...browse };
+    if (issue.viewerCapabilities?.canApply) return { text: t("Apply for this bounty. You receive {amount} once the client approves your work.", { amount: devAmount }), ...applyButton };
+    return { text: t("This bounty is accepting applications.") };
+  };
+  const step = nextStep();
+
 
   return (
     <div className={`br ${theme === "dark" ? "dark" : ""}`}>
       <main className="wrap">
         <div className="content" style={{ flexBasis: "100%", display: "flex", flexDirection: "column", gap: 16 }}>
           {actionsUnavailable && <div role="status" className="flex items-center gap-3 text-sm">
-            <span>Bounty actions could not be loaded.</span>
-            <Button variant="outline" size="sm" onClick={() => void load()}><RotateCw />Try again</Button>
+            <span>{t("Bounty actions could not be loaded.")}</span>
+            <Button variant="outline" size="sm" onClick={() => void load()}><RotateCw />{t("Try again")}</Button>
           </div>}
           {/* Breadcrumbs */}
           <div style={{ fontSize: "12.5px", color: "var(--ink-3)" }}>
             <Link href="/marketplace" style={{ color: "var(--ink-2)", display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <ArrowLeft style={{ width: 13, height: 13 }} /> Bounties
-            </Link>{" "}
+              <ArrowLeft style={{ width: 13, height: 13 }} />{" "}{t("Bounties")}</Link>{" "}
             / <span className="mono">BR-{issue.id.slice(0, 8)}</span>
           </div>
 
           <header className="dh">
             <div className="dh-title">
               <h1 className="h1">{issue.title}</h1>
-              <span className={`badge ${statusInfo.badge}`}>{statusInfo.label}</span>
+              <span className={`badge ${statusInfo.badge}`}>{t(statusInfo.label)}</span>
             </div>
             <div className="dh-meta">
-              <span>Client <Link href={`/users/${issue.client.id}`} className="hover:underline"><b>{issue.client.name || "Client"}</b></Link></span>
+              <span>{t("Client")}{" "}<Link href={`/users/${issue.client.id}`} className="hover:underline"><b>{issue.client.name || t("Client")}</b></Link></span>
               <span>
                 {issue.developer ? (
-                  <>Developer <Link href={`/users/${issue.developer.id}`} className="hover:underline"><b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b></Link></>
+                  <>{t("Developer")}{" "}<Link href={`/users/${issue.developer.id}`} className="hover:underline"><b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b></Link></>
                 ) : (
-                  "Accepting applications"
+                  t("Accepting applications")
                 )}
               </span>
-              <span>Posted <b>{new Date(issue.createdAt).toLocaleDateString()}</b></span>
-              <span><Eye className="ico" aria-hidden /> <b className="mono">{issue.viewCount}</b> views</span>
-              <span><Users className="ico" aria-hidden /> <b className="mono">{issue.applicationCount ?? applications.length}</b> applicants</span>
-              <span><Clock className="ico" aria-hidden /> Deadline <b>{issue.expiresAt ? new Date(issue.expiresAt).toLocaleDateString() : "Flexible"}</b></span>
+              <span>{t("Posted")}{" "}<b>{new Date(issue.createdAt).toLocaleDateString(locale)}</b></span>
+              <span><Eye className="ico" aria-hidden /> <b className="mono">{issue.viewCount}</b>{" "}{t("views")}</span>
+              <span><Users className="ico" aria-hidden /> <b className="mono">{issue.applicationCount ?? applications.length}</b>{" "}{t("applicants")}</span>
+              <span><Clock className="ico" aria-hidden />{" "}{t("Deadline")}{" "}<b>{issue.expiresAt ? new Date(issue.expiresAt).toLocaleDateString(locale) : t("Flexible")}</b></span>
               {issue.viewerCapabilities?.similarFixIssueId && (
-                <Link href={`/issues/${issue.viewerCapabilities.similarFixIssueId}`} className="cd" data-testid="similar-fix-label">
-                  You fixed a similar problem
-                </Link>
+                <Link href={`/issues/${issue.viewerCapabilities.similarFixIssueId}`} className="cd" data-testid="similar-fix-label">{t("You fixed a similar problem")}</Link>
               )}
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -873,44 +1068,84 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                 openTab("overview");
                 setDiscussionFocus({ notificationIds: unreadDiscussionIds });
               }}>
-                <MessageSquare className="h-4 w-4" aria-hidden="true" />
-                Discussion ({discussionCount ?? issue.commentCount ?? 0})
-                {unreadDiscussionIds.length > 0 && <span className="badge b-info">{unreadDiscussionIds.length} new</span>}
+                <MessageSquare className="h-4 w-4" aria-hidden="true" />{rich("Discussion ({commentCount})", { commentCount: discussionCount ?? issue.commentCount ?? 0 })}{unreadDiscussionIds.length > 0 && <span className="badge b-info">{rich("{count} new", { count: unreadDiscussionIds.length })}</span>}
               </button>
               {canEditBounty && (
                 <details ref={bountyMenu} className="relative ml-auto">
-                  <summary aria-label="Manage bounty" className="btn btn-o btn-sm list-none cursor-pointer [&::-webkit-details-marker]:hidden">
+                  <summary aria-label={t("Manage bounty")} className="btn btn-o btn-sm list-none cursor-pointer [&::-webkit-details-marker]:hidden">
                     <Ellipsis className="h-4 w-4" aria-hidden="true" />
                   </summary>
                   <div className="absolute right-0 z-20 mt-2 grid w-48 gap-1 rounded-md border border-[var(--line)] bg-[var(--surface)] p-1 shadow-lg [&>button]:flex [&>button]:items-center [&>button]:gap-2 [&>button>svg]:size-4 [&>button]:shrink-0 [&>button]:rounded [&>button]:px-3 [&>button]:py-2 [&>button]:text-left [&>button]:text-sm [&>button:hover]:bg-[var(--surface-2)] [&>button:disabled]:opacity-50">
-                    <button type="button" disabled={isWorking} onClick={startEditing}><Pencil aria-hidden="true" />Edit bounty</button>
+                    <button type="button" disabled={isWorking} onClick={startEditing}><Pencil aria-hidden="true" />{t("Edit bounty")}</button>
                     <button type="button" onClick={() => {
                       if (bountyMenu.current) bountyMenu.current.open = false;
                       openChecks();
-                    }}><GitBranch aria-hidden="true" />Manage source &amp; checks</button>
+                    }}><GitBranch aria-hidden="true" />{t("Manage source & checks")}</button>
                     <button type="button" onClick={() => {
                       if (bountyMenu.current) bountyMenu.current.open = false;
                       setScopeRequest((count) => count + 1);
                       openChecks();
-                    }}><ScanSearch aria-hidden="true" />Check my scope</button>
+                    }}><ScanSearch aria-hidden="true" />{t("Check my scope")}</button>
                     <button type="button" className="border-t border-[var(--line)] text-[var(--bad)]" disabled={isWorking} onClick={() => {
                       if (bountyMenu.current) bountyMenu.current.open = false;
                       bountyMenu.current?.querySelector("summary")?.focus();
                       void cancel();
-                    }}><CircleX aria-hidden="true" />Cancel bounty</button>
+                    }}><CircleX aria-hidden="true" />{t("Cancel bounty")}</button>
                   </div>
                 </details>
               )}
             </div>
           </header>
 
-          {issue.noExecutableTests === true && isClient && <span className="badge b-attn">No automated checks</span>}
-          {issue.noExecutableTests === true && !isClient && (
-            <aside role="alert" aria-label="Automated checks warning" style={{ display: "flex", gap: 12, padding: 18, borderRadius: 10, border: "1px solid var(--gold-line)", background: "var(--warn-bg)", color: "var(--warn)" }}>
+          <section className="card" aria-label={t("Next step")}>
+            <div className="card-b" style={{ gap: 14 }}>
+              <BountyProgress status={issue.status} delivered={Boolean(issue.escrow?.deliveryHash) || canReviewDelivery} skippedDelivery={Boolean(issue.escrow && !issue.escrow.deliveryHash)} refunded={issue.escrow?.resolutionKind === "MISSED_DELIVERY_REFUND"} />
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+                <div style={{ flex: "1 1 320px", minWidth: 0 }}>
+                  <p style={{ margin: "0 0 4px", fontSize: 12, fontWeight: 600, color: "var(--ink-3)" }}>{t("Next step")}</p>
+                  <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5 }}>{step.text}</p>
+                </div>
+                {step.label && <button type="button" className="btn btn-p" disabled={isWorking} onClick={step.run}>{step.icon && <step.icon aria-hidden="true" />}{step.label}</button>}
+              </div>
+            </div>
+          </section>
+
+          <Dialog.Root open={fundConfirm !== null} onOpenChange={(open) => { if (!open) setFundConfirm(null); }}>
+            <Dialog.Portal>
+              <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/60" />
+              <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] max-h-[90vh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl bg-[var(--surface)] p-5 text-[var(--ink)] shadow-xl">
+                <Dialog.Title className="text-lg font-semibold">{t("Check the amount before your wallet opens")}</Dialog.Title>
+                <Dialog.Description className="mt-2 text-sm text-[var(--ink-2)]">{t("The money is locked in escrow. The developer is paid when you approve the work, or if you do not review it in time.")}</Dialog.Description>
+                {fundConfirm && <dl className="kv" style={{ marginTop: 16 }}>
+                  <dt>{t("Developer receives")}</dt><dd className="mono" data-testid="fund-reward">{money(fundConfirm.raw)}</dd>
+                  <dt>{t("Platform fee ({feePercent})", { feePercent })}</dt><dd className="mono" data-testid="fund-fee">{money(bpsOf(fundConfirm.raw, PLATFORM_FEE_BPS))}</dd>
+                  <dt>{t("You deposit")}</dt><dd className="mono" style={{ color: "var(--gold)", fontWeight: 600 }} data-testid="fund-total">{money(depositTotal(fundConfirm.raw, PLATFORM_FEE_BPS))}</dd>
+                  {fundConfirm.applicationId && <><dt>{t("Delivery deadline")}</dt><dd>{new Date(`${deliveryDeadline}T23:59:59Z`).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" })}</dd></>}
+                </dl>}
+                <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-[var(--ink-2)]">
+                  <li>{t("Your wallet asks you to confirm up to 3 times: the terms, permission to use your USDC, then the deposit. Only the last one moves the {total}.", { total: fundConfirm ? money(depositTotal(fundConfirm.raw, PLATFORM_FEE_BPS)) : "" })}</li>
+                  <li>{t("The network also charges a small fee in ETH.")}</li>
+                  <li>{fundConfirm?.applicationId ? t("After you continue, you have 24 hours to finish. If you do not, the selection is cancelled and no money is taken.") : t("You have {left} to finish. After that, the selection is cancelled and no money is taken.", { left: timeLeft(fundBy) })}</li>
+                </ul>
+                <div className="mt-5 flex flex-wrap justify-end gap-2">
+                  <Dialog.Close type="button" className="btn btn-o">{t("Cancel")}</Dialog.Close>
+                  <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => {
+                    const applicationId = fundConfirm?.applicationId;
+                    setFundConfirm(null);
+                    void (applicationId ? assign(applicationId) : fundEscrow());
+                  }}><Wallet aria-hidden="true" />{t("Continue to wallet")}</button>
+                </div>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+
+          {!["COMPLETED", "CANCELLED"].includes(issue.status) && issue.noExecutableTests === true && isClient && <span className="badge b-attn self-start">{t("No automated checks")}</span>}
+          {!["COMPLETED", "CANCELLED"].includes(issue.status) && issue.noExecutableTests === true && !isClient && (
+            <aside role="alert" aria-label={t("Automated checks warning")} style={{ display: "flex", gap: 12, padding: 18, borderRadius: 10, border: "1px solid var(--gold-line)", background: "var(--warn-bg)", color: "var(--warn)" }}>
               <AlertTriangle aria-hidden="true" style={{ width: 24, height: 24, flexShrink: 0 }} />
               <div>
-                <p style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>This bounty has no automated checks.</p>
-                <p style={{ margin: "6px 0 0", fontSize: 13, lineHeight: 1.5 }}>No automated patch checks or secret screening are enforced for this bounty.</p>
+                <p style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{t("This bounty has no automated checks.")}</p>
+                <p style={{ margin: "6px 0 0", fontSize: 13, lineHeight: 1.5 }}>{t("No automated patch checks or secret screening are enforced for this bounty.")}</p>
               </div>
             </aside>
           )}
@@ -923,9 +1158,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               aria-selected={activeTab === "overview"}
               className={activeTab === "overview" ? "on" : ""}
               onClick={() => openTab("overview")}
-            ><FileText aria-hidden="true" />
-              Overview &amp; Scope
-            </button>
+            ><FileText aria-hidden="true" />{t("Overview & Scope")}</button>
             <button
               type="button"
               role="tab"
@@ -933,8 +1166,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               aria-selected={activeTab === "delivery"}
               className={activeTab === "delivery" ? "on" : ""}
               onClick={() => openTab("delivery")}
-            ><Package aria-hidden="true" />
-              Delivery &amp; Submissions {submissions.length > 0 && <span className="mono">({submissions.length})</span>}
+            ><Package aria-hidden="true" />{t("Delivery & Submissions")}{" "}{submissions.length > 0 && <span className="mono">({submissions.length})</span>}
             </button>
             {canChat && (
               <button
@@ -943,10 +1175,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                 aria-selected={activeTab === "chat"}
                 className={activeTab === "chat" ? "on" : ""}
                 onClick={() => openTab("chat")}
-              ><MessageSquare aria-hidden="true" />
-                Bounty Chat
-                {chatUnread > 0 && (
-                  <span className="tab-badge" aria-label={`${chatUnread} unread messages`}>{chatUnread > 99 ? "99+" : chatUnread}</span>
+              ><MessageSquare aria-hidden="true" />{t("Bounty Chat")}{chatUnread > 0 && (
+                  <span className="tab-badge" aria-label={t("{chatUnread} unread messages", { chatUnread })}>{chatUnread > 99 ? "99+" : chatUnread}</span>
                 )}
               </button>
             )}
@@ -956,13 +1186,11 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               aria-selected={activeTab === "escrow"}
               className={activeTab === "escrow" ? "on" : ""}
               onClick={() => openTab("escrow")}
-            ><Lock aria-hidden="true" />
-              Escrow terms
-            </button>
+            ><Lock aria-hidden="true" />{t("Escrow terms")}</button>
           </div>
 
           {/* Notices & Banners */}
-          {txIntents ? <TransactionStatus intentIds={txIntents} onSettled={onTxSettled} /> : chainPending && <div className="banner bn-info"><div>Waiting for chain confirmation</div></div>}
+          {txIntents ? <TransactionStatus intentIds={txIntents} onSettled={onTxSettled} /> : chainPending && <div className="banner bn-info"><div>{t("Waiting for chain confirmation")}</div></div>}
 
           {/* Main 2-column Grid */}
           <div className="cols">
@@ -974,25 +1202,23 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   {isEditing && canEditBounty ? (
                     <section className="card">
                       <div className="card-h">
-                        <h2 ref={editHeading} tabIndex={-1}>Edit Bounty</h2>
-                        <button type="button" className="btn btn-o btn-sm" onClick={() => setIsEditing(false)}><X aria-hidden="true" />
-                          Cancel
-                        </button>
+                        <h2 ref={editHeading} tabIndex={-1}>{t("Edit Bounty")}</h2>
+                        <button type="button" className="btn btn-o btn-sm" onClick={() => setIsEditing(false)}><X aria-hidden="true" />{t("Cancel")}</button>
                       </div>
                       <div className="card-b">
                         <form onSubmit={updateTask} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                          <FormField label="Title" required>
+                          <FormField label={t("Title")} required>
                             <input
                               type="text"
                               className="inp"
                               value={editTitle}
                               maxLength={120}
-                              placeholder="e.g. Fix reentrancy in StakingVault.withdraw()"
+                              placeholder={t("e.g. Fix reentrancy in StakingVault.withdraw()")}
                               onChange={(e) => setEditTitle(e.target.value)}
                               required
                             />
                           </FormField>
-                          <FormField label="Category" {...(editCategory !== issue.category ? { hint: "Changing the category unapproves every criterion." } : {})}>
+                          <FormField label={t("Category")} {...(editCategory !== issue.category ? { hint: "Changing the category unapproves every criterion." } : {})}>
                             <select
                               className="inp"
                               value={editCategory}
@@ -1000,12 +1226,12 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             >
                               {Object.keys(CATEGORY_LABELS).map((cat) => (
                                 <option key={cat} value={cat}>
-                                  {CATEGORY_LABELS[cat] ?? cat}
+                                  {t(CATEGORY_LABELS[cat] ?? cat)}
                                 </option>
                               ))}
                             </select>
                           </FormField>
-                          <FormField label={`Bounty amount (${issue.token.symbol})`} required>
+                          <FormField label={t("Bounty amount ({symbol})", { symbol: issue.token.symbol })} required>
                             <input
                               type="number"
                               className="inp"
@@ -1015,7 +1241,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               required
                             />
                           </FormField>
-                          <FormField label="Description" hint="Markdown supported. Describe the problem and the acceptance criteria." required>
+                          <FormField label={t("Description")} hint={t("Markdown supported. Describe the problem and the acceptance criteria.")} required>
                             <textarea
                               className="inp"
                               rows={6}
@@ -1027,12 +1253,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             />
                           </FormField>
                           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 8 }}>
-                            <button type="button" className="btn btn-o" onClick={() => setIsEditing(false)}><X aria-hidden="true" />
-                              Cancel
-                            </button>
-                            <button type="submit" className="btn btn-p" disabled={isWorking}><Save aria-hidden="true" />
-                              Save changes
-                            </button>
+                            <button type="button" className="btn btn-o" onClick={() => setIsEditing(false)}><X aria-hidden="true" />{t("Cancel")}</button>
+                            <button type="submit" className="btn btn-p" disabled={isWorking}><Save aria-hidden="true" />{t("Save changes")}</button>
                           </div>
                         </form>
                       </div>
@@ -1040,9 +1262,9 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   ) : (
                     <section className="card">
                       <div className="card-h">
-                        <h2>Description</h2>
+                        <h2>{t("Description")}</h2>
                         <span className="badge b-info" style={{ marginLeft: "auto" }}>
-                          {CATEGORY_LABELS[issue.category] ?? issue.category}
+                          {t(CATEGORY_LABELS[issue.category] ?? issue.category)}
                         </span>
                       </div>
                       <div className="card-b">
@@ -1088,54 +1310,52 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   {isDeveloper && issue.status === "IN_PROGRESS" && issue.viewerCapabilities?.canSubmit && actionOf("submitWork") && (
                     <section className="card">
                       <div className="card-h">
-                        <h2>Submit your delivery</h2>
-                        <span className="badge b-prog" style={{ marginLeft: "auto" }}>Awaiting submission</span>
+                        <h2>{t("Submit your delivery")}</h2>
+                        <span className="badge b-prog" style={{ marginLeft: "auto" }}>{t("Awaiting submission")}</span>
                       </div>
                       <div className="card-b">
-                        <p style={{ color: "var(--ink-2)", fontSize: "13px", margin: 0 }}>
-                          Submit your pull request link and verification notes. The client will review against the contract terms.
-                        </p>
-                        <form onSubmit={(event) => { event.preventDefault(); if (preparedSubmit && !isWorking) setConfirmSubmit(true); }} aria-label="Submit your delivery" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                          <ol className="stepper" aria-label="Submission steps">
+                        <p style={{ color: "var(--ink-2)", fontSize: "13px", margin: 0 }}>{t("Submit your pull request link and verification notes. The client will review against the contract terms.")}</p>
+                        <form onSubmit={(event) => { event.preventDefault(); if (preparedSubmit && !isWorking) setConfirmSubmit(true); }} aria-label={t("Submit your delivery")} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                          <ol className="stepper" aria-label={t("Submission steps")}>
                             {deliverySteps.map((step, index) => (
-                              <li key={step.label} className={step.done ? "done" : index === currentStep ? "on" : ""}><span className="n mono">{index + 1}</span>{step.label}</li>
+                              <li key={step.label} className={step.done ? "done" : index === currentStep ? "on" : ""}><span className="n mono">{index + 1}</span>{t(step.label)}</li>
                             ))}
                           </ol>
-                          <FormField label="Summary of changes" hint="What changed and how the client can verify it.">
+                          <FormField label={t("Summary of changes")} hint={t("What changed and how the client can verify it.")}>
                             <textarea
                               ref={deliverySummary}
-                              aria-label="Summary of changes"
+                              aria-label={t("Summary of changes")}
                               className="inp"
                               rows={4}
                               maxLength={4000}
                               value={deliveryDescription}
                               onChange={(e) => setDeliveryDescription(e.target.value)}
-                              placeholder="e.g. Added a reentrancy guard to withdraw(). Run `bun run contracts:test` to verify."
+                              placeholder={t("e.g. Added a reentrancy guard to withdraw(). Run `bun run contracts:test` to verify.")}
                             />
                           </FormField>
                           <div className="two">
-                            <FormField label="Pull request URL">
+                            <FormField label={t("Pull request URL")}>
                               <input
                                 type="url"
                                 className="inp"
                                 value={pullRequestUrl}
                                 onChange={(e) => setPullRequestUrl(e.target.value)}
-                                placeholder="https://github.com/org/repo/pull/123"
+                                placeholder={t("https://github.com/org/repo/pull/123")}
                               />
                             </FormField>
-                            <FormField label="Commit SHA (optional)">
+                            <FormField label={t("Commit SHA (optional)")}>
                               <input
                                 className="inp"
                                 value={commitSha}
                                 onChange={(e) => setCommitSha(e.target.value)}
                                 maxLength={64}
-                                placeholder="e.g. 9fceb02"
+                                placeholder={t("e.g. 9fceb02")}
                               />
                             </FormField>
                           </div>
                           <div className="field">
                             <div className="flex flex-wrap items-center gap-2">
-                              <label htmlFor="delivery-files" className="flab">{requiresTests ? "Patch file (required)" : "Attach files (optional)"}</label>
+                              <label htmlFor="delivery-files" className="flab">{requiresTests ? t("Patch file (required)") : t("Attach files (optional)")}</label>
                               <CreatePatchInstructions />
                             </div>
                             <input
@@ -1160,65 +1380,57 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               }}
                             />
                             <label htmlFor="delivery-files" className="btn btn-o self-start peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--link)] peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
-                              <FileUp size={18} aria-hidden="true" />Upload files
-                            </label>
+                              <FileUp size={18} aria-hidden="true" />{t("Upload files")}</label>
                             <span id="delivery-files-hint" className="hint">
                               {requiresTests
-                                ? "Attach one .patch or .diff file (up to 50 MB) against the original source. Tests run on this file. Other files can be up to 100 MB each."
-                                : "You can attach a .patch or .diff file up to 50 MB for the client to apply. Other files can be up to 100 MB each."}
+                                ? t("Attach one .patch or .diff file (up to 50 MB) against the original source. Tests run on this file. Other files can be up to 100 MB each.")
+                                : t("You can attach a .patch or .diff file up to 50 MB for the client to apply. Other files can be up to 100 MB each.")}
                             </span>
                           </div>
                           {deliveryFiles.length > 0 && (
-                            <ul aria-label="Attached files" style={{ display: "grid", gap: 6, margin: 0, padding: 0, listStyle: "none" }}>
+                            <ul aria-label={t("Attached files")} style={{ display: "grid", gap: 6, margin: 0, padding: 0, listStyle: "none" }}>
                               {deliveryFiles.map((file) => (
                                 <li key={file.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
                                   <FileText size={16} aria-hidden="true" />
                                   <span>{file.name}</span>
-                                  {isPatchFile(file.name) && <span className="mut">· used to run tests</span>}
-                                  <Button type="button" variant="outline" size="sm" disabled={isWorking} aria-label={`Remove ${file.name}`} onClick={() => void removeDeliveryFile(file.id).catch((reason) => setError(errorMessage(reason, "Could not remove the file. Please try again.")))}><X />Remove</Button>
+                                  {isPatchFile(file.name) && <span className="mut">{t("· used to run tests")}</span>}
+                                  <Button type="button" variant="outline" size="sm" disabled={isWorking} aria-label={t("Remove {name}", { name: file.name })} onClick={() => void removeDeliveryFile(file.id).catch((reason) => setError(errorMessage(reason, "Could not remove the file. Please try again.")))}><X />{t("Remove")}</Button>
                                 </li>
                               ))}
                             </ul>
                           )}
                           {uploadStatus && <p className="mut" style={{ fontSize: 12 }}>{uploadStatus}</p>}
                           {requiresTests && <>
-                            <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}><Save />Save draft to run tests</Button>
+                            <Button type="button" variant="outline" style={{ alignSelf: "flex-start" }} disabled={isWorking || !hasDelivery} onClick={() => { setIsWorking(true); void saveDraft().catch((e) => setError(errorMessage(e, "Could not save the draft. Please try again."))).finally(() => setIsWorking(false)); }}><Save />{t("Save draft to run tests")}</Button>
                             {draftId && <TestRunPanel key={`${draftId}:${draftSaves}`} issueId={issueId} submissionId={draftId} canRun onPassed={setTestsPassed} />}
                             {draftId && <AcceptanceReport key={`report:${draftId}:${draftSaves}`} submissionId={draftId} followDraft />}
-                            {!testsPassed && <p className="text-sm">Pass at least half of the approved tests on this draft before you prepare the submission.</p>}
+                            {!testsPassed && <p className="text-sm">{t("Pass at least half of the approved tests on this draft before you prepare the submission.")}</p>}
                           </>}
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end" }}>
                             {preparedSubmit ? <>
-                              <span role="status" className="badge b-open mr-auto">Submission ready</span>
+                              <span role="status" className="badge b-open mr-auto">{t("Submission ready")}</span>
                               <button type="button" className="btn btn-o" disabled={isWorking} onClick={() => {
                                 setPreparedSubmit(null);
                                 deliverySummary.current?.focus();
-                              }}><Pencil aria-hidden="true" />Edit delivery</button>
+                              }}><Pencil aria-hidden="true" />{t("Edit delivery")}</button>
                             </> : <button
                               type="button"
                               className="btn btn-o"
                               disabled={isWorking || !hasDelivery || (requiresTests && (!draftId || !testsPassed)) || !actionEnabled("submitWork")}
                               title={actionOf("submitWork")?.reasonDisabled ?? undefined}
                               onClick={() => void prepareDelivery()}
-                            ><PackageCheck aria-hidden="true" />
-                              Prepare submission
-                            </button>}
-                            <button type="submit" className="btn btn-p" disabled={isWorking || !preparedSubmit}><Send aria-hidden="true" />
-                              Submit for review
-                            </button>
+                            ><PackageCheck aria-hidden="true" />{t("Prepare submission")}</button>}
+                            <button type="submit" className="btn btn-p" disabled={isWorking || !preparedSubmit}><Send aria-hidden="true" />{t("Submit for review")}</button>
                           </div>
                           {preparedSubmit && <Dialog.Root open={confirmSubmit} onOpenChange={setConfirmSubmit}>
                             <Dialog.Portal>
                               <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/60" />
                               <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] max-h-[90vh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl bg-[var(--surface)] p-5 text-[var(--ink)] shadow-xl">
-                                <Dialog.Title className="text-lg font-semibold">Submit delivery for review?</Dialog.Title>
-                                <Dialog.Description className="mt-2 text-sm text-[var(--ink-2)]">
-                                  Signing records this version on-chain and starts the client’s review period.
-                                  You can’t edit this version once submitted. You can submit a revision before the deadline while the bounty is still open.
-                                </Dialog.Description>
+                                <Dialog.Title className="text-lg font-semibold">{t("Submit delivery for review?")}</Dialog.Title>
+                                <Dialog.Description className="mt-2 text-sm text-[var(--ink-2)]">{t("Signing records this version on-chain and starts the client’s review period. You can’t edit this version once submitted. You can submit a revision before the deadline while the bounty is still open.")}</Dialog.Description>
                                 <div className="mt-5 flex flex-wrap justify-end gap-2">
-                                  <Dialog.Close type="button" className="btn btn-o">Cancel</Dialog.Close>
-                                  <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => void submitDelivery()}>Sign &amp; submit</button>
+                                  <Dialog.Close type="button" className="btn btn-o">{t("Cancel")}</Dialog.Close>
+                                  <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => void submitDelivery()}>{t("Sign & submit")}</button>
                                 </div>
                               </Dialog.Content>
                             </Dialog.Portal>
@@ -1240,7 +1452,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       isWorking,
                       reviewDeadline: issue.escrow?.deliveryHash ? issue.escrow.reviewDeadline ?? null : null,
                       reviewClosesAt: issue.escrow?.reviewDeadline ? Date.parse(issue.escrow.reviewDeadline) - (issue.escrow.chainOffsetMs ?? REQUEST_CHANGES_NO_CHAIN_MARGIN_MS) : null,
-                      reviewClosedReason: issue.escrow?.reviewDeadline && issue.escrow.chainOffsetMs == null ? "We could not confirm the chain time, so Request changes closes one hour before the review deadline. Try again in a moment." : null,
+                      reviewClosedReason: issue.escrow?.reviewDeadline && issue.escrow.chainOffsetMs == null ? t("We could not confirm the chain time, so Request changes closes one hour before the review deadline. Try again in a moment.") : null,
                       requestChangesClosed: issue.viewerCapabilities?.canRequestChanges === false,
                       releaseReason: actionOf("releaseFunds")?.reasonDisabled ?? (issue.viewerCapabilities?.canRelease ? null : "Release is unavailable until the escrow can be checked. Try again in a moment."),
                       notes: reviewNotes,
@@ -1274,7 +1486,9 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               {/* TAB 3: CHAT */}
               {escrowCardVisible && (
                 <EscrowActionsPanel
-                  actions={escrowActions}
+                  actions={escrowActions.filter((action) => action.action !== step.action)}
+                  outcomes={outcomes}
+                  evidenceInput={evidenceInput(counterFiles, setCounterFiles)}
                   available={issue.escrow?.availableActions}
                   canSubmitEvidence={Boolean(issue.viewerCapabilities?.canSubmitEvidence)}
                   isWorking={isWorking}
@@ -1285,27 +1499,25 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               )}
               {isClient && issue.status === "COMPLETED" && (
                 <section className="card">
-                  <div className="card-h"><h2>Review the developer</h2></div>
+                  <div className="card-h"><h2>{t("Review the developer")}</h2></div>
                   <form onSubmit={submitReview} className="card-b" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    <FormField label="Rating">
+                    <FormField label={t("Rating")}>
                       <select className="inp" value={reviewRating} onChange={(e) => setReviewRating(Number(e.target.value))}>
-                        {[5, 4, 3, 2, 1].map((stars) => <option key={stars} value={stars}>{stars} {stars === 1 ? "star" : "stars"}</option>)}
+                        {[5, 4, 3, 2, 1].map((stars) => <option key={stars} value={stars}>{stars} {stars === 1 ? t("star") : t("stars")}</option>)}
                       </select>
                     </FormField>
-                    <FormField label="Comment (optional)">
-                      <textarea className="inp" rows={3} maxLength={2000} value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} placeholder="How was working with this developer? Quality, communication, speed." />
+                    <FormField label={t("Comment (optional)")}>
+                      <textarea className="inp" rows={3} maxLength={2000} value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} placeholder={t("How was working with this developer? Quality, communication, speed.")} />
                     </FormField>
-                    <button type="submit" className="btn btn-p btn-sm" disabled={isWorking}><Star aria-hidden="true" />Submit review</button>
+                    <button type="submit" className="btn btn-p btn-sm" disabled={isWorking}><Star aria-hidden="true" />{t("Submit review")}</button>
                   </form>
                 </section>
               )}
               {activeTab === "chat" && canChat && issue.developerId && (
                 <section className="card">
                   <div className="card-h">
-                    <h2>Bounty Room</h2>
-                    <span style={{ fontSize: "12px", color: "var(--ink-3)", marginLeft: "auto" }}>
-                      Encrypted &amp; AI-guarded communication
-                    </span>
+                    <h2>{t("Bounty Room")}</h2>
+                    <span style={{ fontSize: "12px", color: "var(--ink-3)", marginLeft: "auto" }}>{t("Encrypted & AI-guarded communication")}</span>
                   </div>
                   <div style={{ padding: 14 }}>
                     <ChatRoom
@@ -1329,9 +1541,9 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
               {activeTab === "chat" && canChat && !issue.developerId && (
                 <section className="card">
-                  <div className="card-h"><h2>Bounty Room</h2></div>
+                  <div className="card-h"><h2>{t("Bounty Room")}</h2></div>
                   <div className="card-b" style={{ color: "var(--ink-2)" }}>
-                    {isClient ? "The room opens once you select a developer from the applicants." : "The room opens once the client selects you."}
+                    {isClient ? t("The room opens once you select a developer from the applicants.") : t("The room opens once the client selects you.")}
                   </div>
                 </section>
               )}
@@ -1340,34 +1552,37 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
               {activeTab === "escrow" && (
                 <section className="card">
                   <div className="card-h">
-                    <h2>Escrow terms</h2>
+                    <h2>{t("Escrow terms")}</h2>
                   </div>
                   <div className="card-b">
                     <div className="calldata">
                       <dl className="kv">
-                        <dt>Escrow ID</dt>
-                        <dd className="mono">BR-{issue.id.slice(0, 12)}</dd>
-                        <dt>Total Locked (client pays)</dt>
+                        <dt>{t("Total Locked (client pays)")}</dt>
                         <dd className="mono" style={{ color: "var(--gold)", fontWeight: 600 }}>
                           {clientTotal} {issue.token.symbol}
                         </dd>
-                        <dt>Developer Net</dt>
+                        <dt>{t("Developer Net")}</dt>
                         <dd className="mono">{devShare} {issue.token.symbol}</dd>
-                        <dt>Platform Fee ({feePercent})</dt>
+                        <dt>{rich("Platform Fee ({feePercent})", { feePercent })}</dt>
                         <dd className="mono">{platformFee} {issue.token.symbol}</dd>
-                        <dt>Review Timeout</dt>
-                        <dd className="mono">7 days after the latest submission</dd>
-                        <dt>Dispute Window</dt>
-                        <dd className="mono">72 hours evidence window</dd>
+                        <dt>{t("Review Timeout")}</dt>
+                        <dd className="mono">{t("7 days after the latest submission")}</dd>
+                        <dt>{t("Dispute Window")}</dt>
+                        <dd className="mono">{t("72 hours evidence window")}</dd>
                       </dl>
                     </div>
 
                     <div className="banner bn-info" style={{ marginTop: 8 }}>
-                      <div>
-                        <b>On-chain guarantee:</b> Funds are held in the BloodyRoarEscrow smart contract. Neither
-                        the client nor the platform can withdraw unilaterally once funded.
-                      </div>
+                      <div>{rich("**On-chain guarantee:** Funds are held in the BloodyRoarEscrow smart contract. Neither the client nor the platform can withdraw unilaterally once funded.")}</div>
                     </div>
+                    <details style={{ marginTop: 12 }}>
+                      <summary className="cursor-pointer text-sm text-[var(--ink-2)]">{t("Technical details")}</summary>
+                      <dl className="kv" style={{ marginTop: 8 }}>
+                        <dt>{t("Escrow ID")}</dt>
+                        <dd className="mono">BR-{issue.id.slice(0, 12)}</dd>
+                        {issue.escrow?.deliveryHash && <><dt>{t("deliveryHash")}</dt><dd className="mono" style={{ wordBreak: "break-all" }}>{issue.escrow.deliveryHash}</dd></>}
+                      </dl>
+                    </details>
                   </div>
                 </section>
               )}
@@ -1376,38 +1591,33 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
             {/* Right Sidebar Column */}
             <aside style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               {/* Escrow Lock Card */}
-              <section className="escrow" aria-label="Escrow summary">
+              <section className="escrow" aria-label={t("Escrow summary")}>
                 <div className="esc-top">
-                  <span className="lab" style={{ color: "var(--gold)" }}>Bounty reward</span>
+                  <span className="lab" style={{ color: "var(--gold)" }}>{t("Bounty reward")}</span>
                   <div style={{ display: "flex", gap: 6, alignItems: "baseline", marginTop: 6 }}>
                     <span className="big mono">{issue.bountyAmount.toLocaleString()}</span>
                     <span className="mono" style={{ color: "var(--gold)" }}>{issue.token.symbol}</span>
                   </div>
-                  <p className="mt-1 text-xs text-[var(--ink-3)]">{feePercent} fee · client pays</p>
+                  <p className="mt-1 text-xs text-[var(--ink-3)]">{rich("{feePercent} fee · client pays", { feePercent })}</p>
                 </div>
 
                 <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
-                  <div className="bd" role="img" aria-label={`Developer ${devShare}, fee ${platformFee}, client pays ${clientTotal}`}>
+                  <div className="bd" role="img" aria-label={t("Developer {devShare}, fee {platformFee}, client pays {clientTotal}", { devShare, platformFee, clientTotal })}>
                     <i style={{ flex: 10_000, background: "var(--ok)" }} />
                     <i style={{ flex: PLATFORM_FEE_BPS, background: "var(--ink-3)" }} />
                   </div>
                   <div className="legend">
-                    <span><i style={{ background: "var(--ok)" }} /> Developer: <b className="mono">{devShare}</b></span>
-                    <span><i style={{ background: "var(--ink-3)" }} /> Fee: <b className="mono">{platformFee}</b></span>
+                    <span><i style={{ background: "var(--ok)" }} />{" "}{t("Developer:")}{" "}<b className="mono">{devShare}</b></span>
+                    <span><i style={{ background: "var(--ink-3)" }} />{" "}{t("Fee:")}{" "}<b className="mono">{platformFee}</b></span>
                   </div>
-                  <EscrowDeadlines status={issue.status} escrow={issue.escrow?.deliveryDeadline && issue.escrow.reviewDeadline ? { deliveryDeadline: issue.escrow.deliveryDeadline, reviewDeadline: issue.escrow.reviewDeadline, deliveryHash: issue.escrow.deliveryHash ?? null } : null} fundBy={reservationId ? fundBy : null} />
-                  {canFundEscrow && <button type="button" className="btn btn-p" disabled={isWorking} onClick={() => void fundEscrow()}><Lock aria-hidden="true" />Fund escrow</button>}
-                  {canReviewDelivery && <button type="button" className="btn btn-p" onClick={() => {
-                    openTab("delivery");
-                    requestAnimationFrame(() => document.getElementById("workroom-delivery-tab")?.focus());
-                  }}><ClipboardCheck aria-hidden="true" />Review delivery</button>}
+                  <EscrowDeadlines status={issue.status} escrow={issue.escrow?.deliveryDeadline && issue.escrow.reviewDeadline ? { deliveryDeadline: issue.escrow.deliveryDeadline, reviewDeadline: issue.escrow.reviewDeadline, deliveryHash: issue.escrow.deliveryHash ?? null } : null} fundBy={reservationId || (!isClient && issue.status === "AWAITING_FUNDING") ? fundBy : null} />
 
                   {/* Actions for Developer */}
                   {!user && issue.status === "OPEN" && (
                     <AuthRequiredPanel
                       compact
-                      title="Ready to apply?"
-                      description="Connect your wallet to submit an application."
+                      title={t("Ready to apply?")}
+                      description={t("Connect your wallet to submit an application.")}
                       actionLabel="Connect wallet"
                     />
                   )}
@@ -1427,10 +1637,8 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           }}
                         >
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                            <span style={{ fontSize: 13, fontWeight: 600, color: "var(--brand)" }}>
-                              Applied
-                            </span>
-                            <span className="badge b-open">Pending review</span>
+                            <span style={{ fontSize: 13, fontWeight: 600, color: "var(--brand)" }}>{t("Applied")}</span>
+                            <span className="badge b-open">{t("Pending review")}</span>
                           </div>
                           {myApplication.message && (
                             <p style={{ margin: 0, fontSize: 12.5, color: "var(--ink-2)" }}>{myApplication.message}</p>
@@ -1442,9 +1650,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                               style={{ alignSelf: "flex-start", marginTop: 4 }}
                               disabled={isWorking}
                               onClick={() => void withdraw(myApplication.id)}
-                            ><Undo2 aria-hidden="true" />
-                              Withdraw application
-                            </button>
+                            ><Undo2 aria-hidden="true" />{t("Withdraw application")}</button>
                           )}
                         </div>
                       )}
@@ -1458,42 +1664,37 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                             border: "1px solid var(--line)",
                           }}
                         >
-                          <span className="badge b-closed">Application not selected</span>
+                          <span className="badge b-closed">{t("Application not selected")}</span>
                         </div>
                       )}
 
                       {issue.status === "OPEN" && (!myApplication || myApplication.status === "WITHDRAWN") && (
-                        <form id="apply" onSubmit={apply} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                          <FormField label="Cover note (optional)">
+                        <form id="apply" tabIndex={-1} className="scroll-mt-20" onSubmit={apply} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                          <FormField label={t("Cover note (optional)")}>
                             <textarea
                               className="inp"
                               rows={3}
                               maxLength={1000}
                               value={applicationText}
                               onChange={(e) => setApplicationText(e.target.value)}
-                              placeholder="Relevant experience, how you would approach it, your timeline."
+                              placeholder={t("Relevant experience, how you would approach it, your timeline.")}
                             />
                           </FormField>
                           {issue.viewerCapabilities?.similarFixIssueId && (
                             <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
-                              <input type="checkbox" checked={reuseFix} onChange={(e) => setReuseFix(e.target.checked)} />
-                              Reuse my fix of issue BR-{issue.viewerCapabilities.similarFixIssueId.slice(0, 8)} for {reusePrice} {issue.token.symbol} ({REUSE_PRICE_BPS / 100}% of the bounty)
-                            </label>
+                              <input type="checkbox" checked={reuseFix} onChange={(e) => setReuseFix(e.target.checked)} />{rich("Reuse my fix of issue BR-{similarFixIssueId} for {reusePrice} {symbol} ({REUSE_PRICE_BPS}% of the bounty)", { similarFixIssueId: issue.viewerCapabilities.similarFixIssueId.slice(0, 8), reusePrice, symbol: issue.token.symbol, REUSE_PRICE_BPS: REUSE_PRICE_BPS / 100 })}</label>
                           )}
                           {issue.viewerCapabilities?.reuseOfferUntil && (
                             <p style={{ fontSize: 13, color: "var(--ink-2)", margin: 0 }} data-testid="reuse-offer-note">
                               {issue.viewerCapabilities.canApply
-                                ? `You fixed a matching issue, so you can apply first until ${new Date(issue.viewerCapabilities.reuseOfferUntil).toLocaleString()}.`
-                                : `Reserved for the developer who fixed a matching issue until ${new Date(issue.viewerCapabilities.reuseOfferUntil).toLocaleString()}.`}
+                                ? t("You fixed a matching issue, so you can apply first until {time}.", { time: new Date(issue.viewerCapabilities.reuseOfferUntil).toLocaleString(locale) })
+                                : t("Reserved for the developer who fixed a matching issue until {time}.", { time: new Date(issue.viewerCapabilities.reuseOfferUntil).toLocaleString(locale) })}
                             </p>
                           )}
                           <button type="submit" className="btn btn-p" disabled={isWorking || issue.viewerCapabilities?.canApply !== true}>
-                            <Send aria-hidden="true" /> Apply to this task
-                          </button>
+                            <Send aria-hidden="true" />{" "}{t("Apply to this task")}</button>
                           {issue.viewerCapabilities?.canDeclineReuseOffer && (
-                            <button type="button" className="btn btn-o btn-sm" disabled={isWorking} onClick={declineReuseOffer}><UserX aria-hidden="true" />
-                              Decline and open to everyone
-                            </button>
+                            <button type="button" className="btn btn-o btn-sm" disabled={isWorking} onClick={declineReuseOffer}><UserX aria-hidden="true" />{t("Decline and open to everyone")}</button>
                           )}
                         </form>
                       )}
@@ -1505,9 +1706,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       type="button"
                       className="btn btn-o btn-sm"
                       onClick={() => setShowDisputeForm((val) => !val)}
-                    ><Flag aria-hidden="true" />
-                      Raise dispute
-                    </button>
+                    ><Flag aria-hidden="true" />{t("Raise dispute")}</button>
                   )}
 
                   {disputeConfirm && (
@@ -1520,14 +1719,14 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="dispute-t">
                         <div className="mh">
                           <div style={{ minWidth: 0, flex: 1 }}>
-                            <h2 id="dispute-t" style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>Freeze escrow and raise dispute</h2>
-                            <p style={{ fontSize: 12, color: "var(--ink-3)", margin: "2px 0 0" }}>Raising a dispute freezes the escrow. No one can release or claim these funds until it is resolved.</p>
+                            <h2 id="dispute-t" style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>{t("Freeze escrow and raise dispute")}</h2>
+                            <p style={{ fontSize: 12, color: "var(--ink-3)", margin: "2px 0 0" }}>{t("Raising a dispute freezes the escrow. No one can release or claim these funds until it is resolved.")}</p>
                           </div>
                         </div>
                         <div className="mb">
                           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                            <button type="button" className="btn btn-o btn-sm" ref={cancelDispute} onClick={() => setDisputeConfirm(false)}><X aria-hidden="true" />Cancel</button>
-                            <button type="button" className="btn btn-bad btn-sm" onClick={() => void raiseDispute()}><Flag aria-hidden="true" />Freeze and raise dispute</button>
+                            <button type="button" className="btn btn-o btn-sm" ref={cancelDispute} onClick={() => setDisputeConfirm(false)}><X aria-hidden="true" />{t("Cancel")}</button>
+                            <button type="button" className="btn btn-bad btn-sm" onClick={() => void raiseDispute()}><Flag aria-hidden="true" />{t("Freeze and raise dispute")}</button>
                           </div>
                         </div>
                       </div>
@@ -1536,7 +1735,7 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
                   {showDisputeForm && (
                     <form onSubmit={(e) => { e.preventDefault(); setDisputeConfirm(true); }} style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid var(--line)", paddingTop: 10 }}>
-                      <FormField label="Reason for dispute" hint="At least 20 characters. An arbiter will read this." required>
+                      <FormField label={t("Reason for dispute")} hint={t("At least 20 characters. An arbiter will read this.")} required>
                         <textarea
                           className="inp"
                           rows={4}
@@ -1545,48 +1744,22 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                           required
                           minLength={20}
                           maxLength={5000}
-                          placeholder="What was agreed, what was delivered, and why it does not meet the terms."
+                          placeholder={t("What was agreed, what was delivered, and why it does not meet the terms.")}
                         />
                       </FormField>
-                      <FormField label="Evidence files (optional)">
-                        <input
-                          type="file"
-                          multiple
-                          style={{ display: "block", marginTop: 6, fontSize: 12 }}
-                          disabled={isWorking}
-                          onChange={async (e) => {
-                            const picked = Array.from(e.target.files ?? []);
-                            try {
-                              const ids = await Promise.all(picked.map((file) => attachFile(file, "EVIDENCE")));
-                              setEvidenceFiles((current) => [...current, ...ids]);
-                            } catch (reason) { setError(errorMessage(reason, "Could not upload the file. Please try again.")); }
-                            e.target.value = "";
-                          }}
-                        />
-                        {evidenceFiles.length > 0 && <span className="mut"> {evidenceFiles.length} file(s) attached</span>}
-                      </FormField>
-                      <button type="submit" className="btn btn-bad btn-sm" disabled={isWorking}><Flag aria-hidden="true" />
-                        Confirm dispute
-                      </button>
+                      {evidenceInput(evidenceFiles, setEvidenceFiles)}
+                      <button type="submit" className="btn btn-bad btn-sm" disabled={isWorking}><Flag aria-hidden="true" />{t("Confirm dispute")}</button>
                     </form>
                   )}
                 </div>
               </section>
-              {canEditBounty && checkCounts !== null && (
-                <section className="card" aria-label="Next step">
-                  <div className="card-b">
-                    <p style={{ margin: "0 0 6px", fontSize: 13, fontWeight: 600 }}>Next step</p>
-                    <p className="mut" style={{ margin: 0, fontSize: 13 }}>{nextStepText}</p>
-                  </div>
-                </section>
-              )}
 
               {isClient && (issue.status === "OPEN" || issue.status === "AWAITING_FUNDING") && applications.length > 0 && (
                 <ApplicantsPanel
                   notice={selectBlocker ? (
                     <p className="mut" style={{ margin: "0 0 12px", fontSize: 12 }}>
-                        {selectBlocker} Approve one before selecting a developer.{" "}
-                        <button type="button" className="text-[var(--link)] underline" onClick={() => openChecks(sourceReady ? "criteria" : "source")}>Set up checks</button>
+                        {rich("{selectBlocker} Approve one before selecting a developer.", { selectBlocker: t(selectBlocker) })}{" "}
+                        <button type="button" className="text-[var(--link)] underline" onClick={() => openChecks(sourceReady ? "criteria" : "source")}>{t("Set up checks")}</button>
                       </p>
                   ) : null}
                   applications={applications}
@@ -1598,8 +1771,11 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                   onDeadlineChange={setDeliveryDeadline}
                   onCancelReservation={canFundEscrow ? () => void cancelFunding() : null}
                   onMessage={openApplicationChat}
-                  onSelect={(id) => void assign(id)}
-                  onReject={(id) => void reject(id)}
+                  onSelect={(id) => { const reuse = applications.find((application) => application.id === id)?.reuseOfIssueId; setFundConfirm({ applicationId: id, raw: reuse ? reuseRaw : BigInt(issue.bountyRaw) }); }}
+                  onReject={async (id) => {
+                    const { developer } = applications.find((application) => application.id === id)!;
+                    if (await confirmAction({ title: t("Reject {name}?", { name: developer.name || developer.walletAddress.slice(0, 10) }), description: t("They are told they were not selected and cannot apply to this bounty again."), confirmLabel: t("Reject"), tone: "danger" })) await reject(id);
+                  }}
                   bounty={issue.bountyAmount}
                   reusePrice={reusePrice}
                   reuseDeposit={reuseDeposit}
@@ -1609,13 +1785,13 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
 
               {/* Members Panel */}
               <section className="panel">
-                <div className="panel-h">Members</div>
+                <div className="panel-h">{t("Members")}</div>
                 <div className="panel-b members">
                   <div className="mem">
                     <span className="av av1">{(issue.client.name || "CL").slice(0, 2).toUpperCase()}</span>
                     <span style={{ fontSize: 13 }}>
-                      <Link href={`/users/${issue.client.id}`} className="hover:underline"><b>{issue.client.name || "Client"}</b></Link>{" "}
-                      <span style={{ color: "var(--ink-3)" }}>· client</span>
+                      <Link href={`/users/${issue.client.id}`} className="hover:underline"><b>{issue.client.name || t("Client")}</b></Link>{" "}
+                      <span style={{ color: "var(--ink-3)" }}>{t("· client")}</span>
                     </span>
                   </div>
 
@@ -1624,26 +1800,24 @@ export function IssueDetailView({ issueId, discussion }: { issueId: string; disc
                       <span className="av av2">{(issue.developer.name || issue.developer.walletAddress.slice(2, 4)).slice(0, 2).toUpperCase()}</span>
                       <span style={{ fontSize: 13 }}>
                         <Link href={`/users/${issue.developer.id}`} className="hover:underline"><b>{issue.developer.name || issue.developer.walletAddress.slice(0, 8)}</b></Link>{" "}
-                        <span style={{ color: "var(--ink-3)" }}>· developer</span>
+                        <span style={{ color: "var(--ink-3)" }}>{t("· developer")}</span>
                       </span>
                     </div>
                   )}
 
-                  <p style={{ fontSize: 11.5, color: "var(--ink-3)", margin: "4px 0 0 0" }}>
-                    The arbiter enters this workroom only if a dispute is formally submitted.
-                  </p>
+                  <p style={{ fontSize: 11.5, color: "var(--ink-3)", margin: "4px 0 0 0" }}>{t("The arbiter enters this workroom only if a dispute is formally submitted.")}</p>
                 </div>
               </section>
 
               {/* What you are agreeing to */}
               <section className="panel note">
-                <div className="panel-h">Escrow agreement</div>
+                <div className="panel-h">{t("Escrow agreement")}</div>
                 <div className="panel-b">
                   <ol className="steps">
-                    <li><b>24 h</b> client funding reservation</li>
-                    <li><b>7 days</b> review window after the latest submission</li>
-                    <li><b>72 h</b> dispute evidence submission</li>
-                    <li><b>Reuse</b> the developer keeps a non-exclusive licence to reuse their fix</li>
+                    <li>{rich("**24 h** client funding reservation")}</li>
+                    <li>{rich("**7 days** review window after the latest submission")}</li>
+                    <li>{rich("**72 h** dispute evidence submission")}</li>
+                    <li>{rich("**Reuse** the developer keeps a non-exclusive licence to reuse their fix")}</li>
                   </ol>
                 </div>
               </section>

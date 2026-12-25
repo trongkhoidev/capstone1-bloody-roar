@@ -10,6 +10,10 @@
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+@theme {
+  --text-xs: 12px;
+}
+
 /* =============================================================================
    DESIGN TOKENS — CSS Custom Properties
    These are the source of truth for the entire design system.
@@ -392,7 +396,7 @@
   /* Dropdown section label */
   .dropdown-label {
     padding: 0.375rem 0.625rem 0.125rem;
-    font-size: 0.6875rem;                  /* 11px */
+    font-size: 12px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -554,7 +558,7 @@
     background-color: hsl(var(--warning) / 0.15);
     border: 1px solid hsl(var(--warning) / 0.4);
     color: hsl(var(--warning));             /* hsl(38 92% 50%) = #f59e0b on dark → contrast ~6.8:1 ✓ */
-    font-size: 0.75rem;
+    font-size: 12px;
     font-weight: 600;
   }
 
@@ -617,7 +621,7 @@
     background-color: hsl(var(--success) / 0.15);
     border: 1px solid hsl(var(--success) / 0.4);
     color: hsl(var(--success));             /* hsl(142 71% 45%) = #22c55e on dark → contrast ~5.1:1 ✓ WCAG AA */
-    font-size: 0.6875rem;
+    font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.04em;

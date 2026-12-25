@@ -8,13 +8,13 @@ import { aiRateLimit } from "../../../lib/rate-limit";
 
 import { rulingWindow } from "../../../lib/escrow/availability";
 
-type RulingProjection = Pick<EscrowProjection, "phase" | "disputeRaisedAt" | "challengedAt" | "arbiter">;
+type RulingProjection = Pick<EscrowProjection, "phase" | "disputeRaisedAt" | "challengedAt" | "arbiter" | "amountRaw">;
 const projectionOf = (dispute: { id: string }) => (dispute as { projection?: RulingProjection }).projection;
 const pullRequestOf = (dispute: { id: string }) => (dispute as { pullRequestUrl?: string | null }).pullRequestUrl ?? null;
 const partiesOf = (dispute: { id: string }) => (dispute as { parties?: (string | null)[] }).parties ?? [];
 
 const DisputeStatusEnum = builder.enumType(DisputeStatus, { name: "DisputeStatus" });
-const DISPUTE_INCLUDE = { raisedBy: true, resolvedBy: true } satisfies Prisma.DisputeInclude;
+const DISPUTE_INCLUDE = { raisedBy: true, resolvedBy: true, issue: { select: { token: { select: { symbol: true, decimals: true } } } } } satisfies Prisma.DisputeInclude;
 
 type RulingView = { kind: string; clientBps: number; decisionHash: string };
 const DraftView = builder.objectRef<RulingView & { rationale: string }>("RulingDraftView").implement({ fields: (t) => ({
@@ -33,6 +33,9 @@ export const DisputeRef = builder.prismaObject("Dispute", {
     issueId: t.exposeString("issueId"),
     status: t.expose("status", { type: DisputeStatusEnum }),
     reason: t.exposeString("reason"),
+    principalRaw: t.string({ nullable: true, resolve: d => projectionOf(d)?.amountRaw?.toFixed(0) ?? null }),
+    tokenSymbol: t.string({ resolve: d => d.issue.token.symbol }),
+    tokenDecimals: t.int({ resolve: d => d.issue.token.decimals }),
     escrowPhase: t.string({ nullable: true, resolve: (dispute) => projectionOf(dispute)?.phase ?? null }),
     pullRequestUrl: t.string({ nullable: true, resolve: (dispute) => pullRequestOf(dispute) }),
     latestDraft: t.field({ type: DraftView, nullable: true, resolve: (dispute, _args, ctx) => ctx.user?.role === "ADMIN" ? rulingsOf(dispute).latestDraft ?? null : null }),
@@ -123,6 +126,7 @@ builder.queryFields((t) => ({
   adminDisputes: t.prismaField({
     type: [DisputeRef],
     args: {
+      id: t.arg.id({ required: false }),
       first: t.arg.int({ required: false }),
       after: t.arg.id({ required: false }),
     },
@@ -130,6 +134,7 @@ builder.queryFields((t) => ({
       requireAdmin(ctx);
       const disputes = await ctx.db.dispute.findMany({
         ...query,
+        ...(args.id ? { where: { id: String(args.id) } } : {}),
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: Math.min(Math.max(args.first ?? 50, 1), 100),
         ...(args.after ? { cursor: { id: String(args.after) }, skip: 1 } : {}),
@@ -138,7 +143,7 @@ builder.queryFields((t) => ({
       if (!disputes.length) return disputes;
       const projections = await ctx.db.escrowProjection.findMany({
         where: { issueId: { in: disputes.map((dispute) => dispute.issueId) } },
-        select: { issueId: true, phase: true, disputeRaisedAt: true, challengedAt: true, arbiter: true, escrowIdHash: true },
+        select: { issueId: true, phase: true, disputeRaisedAt: true, challengedAt: true, arbiter: true, escrowIdHash: true, amountRaw: true },
       });
       const byIssue = new Map(projections.map((projection) => [projection.issueId, projection]));
       const issues = await ctx.db.issue.findMany({ where: { id: { in: disputes.map((dispute) => dispute.issueId) } }, select: { id: true, clientId: true, developerId: true } });

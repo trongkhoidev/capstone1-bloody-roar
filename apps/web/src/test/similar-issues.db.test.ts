@@ -7,7 +7,7 @@ import { assertTestDatabase } from "@bloody-roar/database/test-guard";
 import { ACTIVE_CHAIN_ID } from "@bloody-roar/shared/constants";
 import type { AICompletion } from "../ai/model-router";
 import { aiRateLimit } from "../lib/rate-limit";
-import { detectSimilarIssues, findSimilarCandidates } from "../lib/services/similar-issues";
+import { detectSimilarIssues, findSimilarCandidates, suggestSimilarIssues } from "../lib/services/similar-issues";
 import { execute, loadSchema } from "./graphql-execute";
 
 const hex = (n: number) => `0x${randomBytes(n).toString("hex")}`;
@@ -168,5 +168,55 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("similar issue detection on test
     const until = rows.find((r) => r.developerId === oldDev)?.offerExpiresAt?.getTime() ?? 0;
     expect(until - before).toBeGreaterThanOrEqual(48 * 3_600_000);
     expect(until - Date.now()).toBeLessThanOrEqual(48 * 3_600_000);
+  });
+
+  describe("suggestions while posting", () => {
+    const word = `zq${randomBytes(5).toString("hex").replace(/\d/g, "x")}`;
+    const draft = { title: `Coupon ${word} total turns negative`, description: `Applying coupon ${word} twice makes the checkout total negative.` };
+    const mine: Record<string, string> = {};
+    beforeAll(async () => {
+      const add = async (key: string, clientId: string, data: Record<string, unknown> = {}) => {
+        mine[key] = await issue({ ...draft, clientId, requiredSkills: ["php"] });
+        await prisma.issue.update({ where: { id: mine[key] }, data });
+      };
+      await add("solved", oldClient, { status: "COMPLETED", developerId: oldDev });
+      await add("own", newClient);
+      await add("hidden", oldClient, { hiddenAt: new Date() });
+      await add("draft", newClient, { isDraft: true });
+      await add("cancelled", oldClient, { status: "CANCELLED" });
+    });
+
+    it("shows public open and solved bounties, own ones included, without needing a shared skill", async () => {
+      vi.stubEnv("AI_BASE_URL", "http://127.0.0.1:4019");
+      const complete = answer(JSON.stringify({ matches: [{ issueId: mine.own, score: 0.95, same: true }, { issueId: mine.solved, score: 0.8, same: false }, { issueId: mine.hidden, score: 1, same: true }] }));
+      const found = await suggestSimilarIssues(prisma, draft, await client(), complete);
+      expect(found.map(({ id, verdict, mine }) => ({ id, verdict, mine }))).toEqual([
+        { id: mine.own, verdict: "DUPLICATE", mine: true },
+        { id: mine.solved, verdict: "RELATED", mine: false },
+      ]);
+      const sent = JSON.stringify(complete.mock.calls);
+      for (const key of ["hidden", "draft", "cancelled"]) expect(sent).not.toContain(mine[key]);
+      expect(await prisma.issueSimilarity.count({ where: { similarIssueId: { in: Object.values(mine) } } })).toBe(0);
+    });
+
+    it("drops weak matches", async () => {
+      vi.stubEnv("AI_BASE_URL", "http://127.0.0.1:4019");
+      expect(await suggestSimilarIssues(prisma, draft, await client(), answer(JSON.stringify({ matches: [{ issueId: mine.own, score: 0.4, same: true }] })))).toEqual([]);
+    });
+
+    it("falls back to similar wording when the AI fails, and only for close titles", async () => {
+      vi.stubEnv("AI_BASE_URL", "http://127.0.0.1:4019");
+      const down = vi.fn().mockRejectedValue(new Error("provider down"));
+      const found = await suggestSimilarIssues(prisma, draft, await client(), down);
+      expect(found.map((row) => row.id).sort()).toEqual([mine.own, mine.solved].sort());
+      expect(found.every((row) => row.verdict === "SIMILAR_WORDING")).toBe(true);
+      expect(await suggestSimilarIssues(prisma, { title: "Add a dark theme switch to settings", description: `Unrelated work that mentions ${word} once.` }, await client(), down)).toEqual([]);
+    });
+
+    it("requires sign-in and returns no private field", async () => {
+      const query = `query($title: String!, $description: String!) { similarIssues(title: $title, description: $description) { id title status verdict mine } }`;
+      expect((await execute(query, { user: null, db: prisma }, draft)).errors?.[0]?.extensions?.code).toBe("UNAUTHORIZED");
+      expect((await execute(query, { user: await client(), db: prisma }, { ...draft, title: "short" })).errors?.[0]?.extensions?.code).toBe("BAD_USER_INPUT");
+    });
   });
 });

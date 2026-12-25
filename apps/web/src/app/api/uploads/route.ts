@@ -1,3 +1,4 @@
+import { officialEvidence } from "@bloody-roar/shared/dispute/evidence";
 import { sourceUploadType } from "@bloody-roar/shared/source-upload";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -208,7 +209,7 @@ export async function PUT(request: Request) {
 
 // Who may download an attachment, by purpose (P1-30b). Guests can only see avatars and public issue images.
 async function canDownload(
-  attachment: { purpose: AttachmentPurpose | null; issueId: string | null; uploaderId: string; credential?: { evidencePublic: boolean; status: CredentialStatus } | null },
+  attachment: { fileUrl: string; sha256: string | null; purpose: AttachmentPurpose | null; issueId: string | null; uploaderId: string; credential?: { evidencePublic: boolean; status: CredentialStatus } | null },
   issue: { id: string; clientId: string; developerId: string | null; status: string; hiddenAt: Date | null } | null,
   user: { id: string; role: string } | null,
 ): Promise<boolean> {
@@ -229,10 +230,13 @@ async function canDownload(
     case "DELIVERY":
     case "EVIDENCE": {
       if (!user || !issue) return false;
-      if (issue.clientId === user.id || issue.developerId === user.id) return true;
-      if (attachment.purpose === "DELIVERY") return user.role === "ADMIN" && issue.status === "DISPUTED";
-      if (user.role !== "ADMIN") return false;
-      return Boolean(await prisma.dispute.findUnique({ where: { issueId: issue.id }, select: { id: true } }));
+      const party = issue.clientId === user.id || issue.developerId === user.id;
+      if (attachment.purpose === "DELIVERY") return party || (user.role === "ADMIN" && issue.status === "DISPUTED");
+      if (user.id === attachment.uploaderId) return true;
+      if (!party && user.role !== "ADMIN") return false;
+      const dispute = await prisma.dispute.findUnique({ where: { issueId: issue.id } });
+      const rows = dispute ? await officialEvidence(prisma, dispute) : [];
+      return rows.some((row) => row.manifest.files.some((file) => file.key === attachment.fileUrl && file.sha256 === attachment.sha256));
     }
     default:
       return Boolean(user && issue && canReadIssueChat(issue, user as never));

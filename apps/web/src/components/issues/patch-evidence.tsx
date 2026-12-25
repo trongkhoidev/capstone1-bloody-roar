@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReviewOutput } from "@bloody-roar/shared/ai/review";
 import { patchPath } from "@bloody-roar/shared/lint-patch";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 type Evidence = ReviewOutput["criteria"][number]["evidence"][number];
 type Snippet = { line: number; text: string }[];
@@ -52,6 +53,7 @@ function patchSnippet(patch: string, file: string, line: number): Snippet | null
 }
 
 export function PatchEvidence({ item, patchUrl }: { item: Evidence; patchUrl: string | null }) {
+  const { t } = useUiPreferences();
   const [preview, setPreview] = useState<"loading" | "failed" | "missing" | Snippet | null>(null);
   const request = useRef<AbortController | null>(null);
   const previewId = useId();
@@ -83,12 +85,12 @@ export function PatchEvidence({ item, patchUrl }: { item: Evidence; patchUrl: st
     <span>{item.note}</span>
     <div id={previewId}>
       {typeof preview === "string" && <p role="status" className="mt-1 text-[var(--ink-3)]">{preview === "loading"
-        ? "Loading patch evidence…"
-        : preview === "failed" ? "Could not load the submitted patch."
-          : !patchUrl ? "No submitted patch is available for this evidence."
-            : !item.line ? "This evidence has no line number."
-              : "Could not locate this line in the submitted patch."}</p>}
-      {Array.isArray(preview) && <pre aria-label={`Patch evidence for ${location}`} className="mono mt-1 max-w-full overflow-x-auto rounded border border-[var(--line)] bg-[var(--surface-2)] py-1"><code>
+        ? t("Loading patch evidence…")
+        : preview === "failed" ? t("Could not load the submitted patch.")
+          : !patchUrl ? t("No submitted patch is available for this evidence.")
+            : !item.line ? t("This evidence has no line number.")
+              : t("Could not locate this line in the submitted patch.")}</p>}
+      {Array.isArray(preview) && <pre aria-label={t("Patch evidence for {location}", { location })} className="mono mt-1 max-w-full overflow-x-auto rounded border border-[var(--line)] bg-[var(--surface-2)] py-1"><code>
         {preview.map(({ line, text }) => line === item.line
           ? <mark key={line} className="block min-w-max bg-[var(--sunk)] px-2 font-semibold text-[var(--ink)]"><span className="mr-3 select-none">{line}</span>{text}</mark>
           : <span key={line} className="block min-w-max px-2"><span className="mr-3 select-none text-[var(--ink-3)]">{line}</span>{text}</span>)}

@@ -39,4 +39,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("dispute AI locking on test data
     });
     expect(await prisma.aILog.count({ where: { disputeId } })).toBe(0);
   }, 60_000);
+  it("limits the detail query to the selected dispute and prevents a resolved rerun",async()=>{
+    const result=await execute(`query($id:ID!){ adminDisputes(id:$id){id tokenSymbol tokenDecimals principalRaw} }`,{user:admin,db:prisma},{id:disputeId});
+    expect(result.errors).toBeUndefined();
+    expect(result.data?.adminDisputes).toEqual([{id:disputeId,tokenSymbol:"AIT",tokenDecimals:6,principalRaw:null}]);
+    await prisma.dispute.update({where:{id:disputeId},data:{status:"RESOLVED"}});
+    expect((await run(admin)).errors?.[0]?.extensions?.code).toBe("INVALID_PHASE");
+  });
 });

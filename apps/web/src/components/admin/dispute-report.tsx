@@ -3,6 +3,7 @@
 import type { runDisputeAnalysis } from "@bloody-roar/shared/dispute/analyze";
 import { useState } from "react";
 import { graphqlRequest } from "@/lib/graphql-client";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 type Report = Awaited<ReturnType<typeof runDisputeAnalysis>>;
 type Evidence = {
@@ -14,11 +15,10 @@ type Evidence = {
 };
 const query = `query AdminEvidence($issueId: ID!) { evidenceFiles(issueId: $issueId) { id side statement manifestHash files { name downloadUrl sha256 size } } }`;
 const percent = (bps: number) => (bps / 100).toFixed(2) + "%";
-const date = (value: string | Date) => new Date(value).toLocaleString();
 const box = "rounded-lg border border-[var(--line)] bg-[var(--surface)] p-4 space-y-2";
 const link = "text-[var(--link)] underline underline-offset-2";
-const split = (bps: number | null) =>
-  bps == null ? "Insufficient evidence" : "Client " + percent(bps) + " · Developer " + percent(10000 - bps);
+const split = (bps: number | null, t: ReturnType<typeof useUiPreferences>["t"]) =>
+  bps == null ? t("Insufficient evidence") : t("Client {client} · Developer {developer}", { client: percent(bps), developer: percent(10000 - bps) });
 
 function parse(raw: string) {
   try {
@@ -37,6 +37,8 @@ export function DisputeReport({
   status?: string | null | undefined;
   issueId: string;
 }) {
+  const { t, rich, locale } = useUiPreferences();
+  const date = (value: string | Date) => new Date(value).toLocaleString(locale);
   const [selected, setSelected] = useState<{ id: string; quote: string }>();
   const [evidence, setEvidence] = useState<Evidence[]>();
   const [error, setError] = useState("");
@@ -82,9 +84,9 @@ export function DisputeReport({
   return (
     <div className="space-y-4 break-words text-sm leading-6 text-[var(--ink)]">
       <button className={link} disabled={loading} onClick={() => void load()}>
-        {loading ? "Loading evidence…" : "Statements & evidence files"}
+        {loading ? t("Loading evidence…") : t("Statements & evidence files")}
       </button>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{t(error)}</p>}
       {evidence && (
         <div className="grid gap-3 md:grid-cols-2">
           {["CLIENT", "DEVELOPER"].map((side) => {
@@ -92,13 +94,12 @@ export function DisputeReport({
             return (
               <section key={side} className={box}>
                 <h3 className="font-semibold">{side}</h3>
-                <p className="whitespace-pre-wrap">{party?.statement ?? "No verified statement available"}</p>
+                <p className="whitespace-pre-wrap">{party?.statement ?? t("No verified statement available")}</p>
                 {party?.files.map((f, i) => (
                   <div key={i}>
                     <button className={link} disabled={loading} onClick={() => void load(party.id + "-" + i)}>
                       {f.name}
-                    </button>{" "}
-                    · {Math.ceil(f.size / 1024)} KB{" "}
+                    </button>{" "}{rich("· {size} KB", { size: Math.ceil(f.size / 1024) })}{" "}
                     <span title={f.sha256} className="mono">
                       {f.sha256.slice(0, 12)}…
                     </span>
@@ -110,37 +111,33 @@ export function DisputeReport({
         </div>
       )}
       {status && (
-        <p role="status">AI review · {status === "UNAVAILABLE" ? "AI is not configured" : status.replaceAll("_", " ")}</p>
+        <p role="status">{rich("AI review · {_}", { _: status === "UNAVAILABLE" ? t("AI is not configured") : status.replaceAll("_", " ") })}</p>
       )}
       {raw && !report && (
         <p className="text-[var(--warn)]">
           {status === "COMPLETED"
-            ? "Legacy analysis. Run a new review to verify sources."
-            : "Previous analysis is out of date."}
+            ? t("Legacy analysis. Run a new review to verify sources.")
+            : t("Previous analysis is out of date.")}
         </p>
       )}
       {data && data.version !== 3 && typeof data.summary === "string" && (
         <details>
-          <summary>Previous summary</summary>
+          <summary>{t("Previous summary")}</summary>
           {data.summary}
         </details>
       )}
       {report && (
         <>
           <section className={box}>
-            <h3 className="font-semibold">Case summary</h3>
+            <h3 className="font-semibold">{t("Case summary")}</h3>
             <p>{report.summary}</p>
             {sources
               .filter((s) => s.type === "SUBMISSION" && s.url && /^https:\/\/github\.com\//i.test(s.url))
               .map((s) => (
                 <a key={s.id} className={link + " block"} href={s.url} target="_blank" rel="noreferrer">
-                  {s.label} · Open pull request
-                </a>
+                  {rich("{label} · Open pull request", { label: s.label })}</a>
               ))}
-            <p className="text-[var(--ink-2)]">
-              Reviewed {date(report.generatedAt)} · {report.chat.scanned}/{report.chat.total} messages scanned ·{" "}
-              {report.files.filter((f) => f.status === "Analyzed").length}/{report.files.length} files analyzed
-            </p>
+            <p className="text-[var(--ink-2)]">{rich("Reviewed {generatedAt} · {scanned}/{total} messages scanned · {count}/{count2} files analyzed", { generatedAt: date(report.generatedAt), scanned: report.chat.scanned, total: report.chat.total, count: report.files.filter((f) => f.status === "Analyzed").length, count2: report.files.length })}</p>
             {report.files.map((file) => (
               <div key={file.id}>
                 {file.side} ·{" "}
@@ -152,10 +149,9 @@ export function DisputeReport({
             ))}
             {report.degraded && (
               <p className="text-[var(--warn)]">
-                {report.reviews.filter((r) => r.report).length} of {report.reviews.length} reviewers available
-              </p>
+                {rich("{count} of {count2} reviewers available", { count: report.reviews.filter((r) => r.report).length, count2: report.reviews.length })}</p>
             )}
-            {report.splitDecision && !report.degraded && <p className="text-[var(--warn)]">Reviewers disagree</p>}
+            {report.splitDecision && !report.degraded && <p className="text-[var(--warn)]">{t("Reviewers disagree")}</p>}
             {[...new Set([...report.gaps, ...report.integrityConcerns, ...report.missingEvidence])].map((note) => (
               <p className="text-[var(--warn)]" key={note}>
                 {note}
@@ -163,7 +159,7 @@ export function DisputeReport({
             ))}
           </section>
           <section className={box}>
-            <h3 className="font-semibold">Findings and sources</h3>
+            <h3 className="font-semibold">{t("Findings and sources")}</h3>
             {report.findings.map((f, i) => (
               <div key={i} className="border-t border-[var(--line)] py-2">
                 <p className="text-xs font-medium text-[var(--ink-2)]">
@@ -176,8 +172,8 @@ export function DisputeReport({
             ))}
           </section>
           <section className={box}>
-            <h3 className="font-semibold">Acceptance criteria</h3>
-            {report.criteria.length === 0 && <p>No approved criteria available</p>}
+            <h3 className="font-semibold">{t("Acceptance criteria")}</h3>
+            {report.criteria.length === 0 && <p>{t("No approved criteria available")}</p>}
             {report.criteria.map((c) => (
               <div className="border-t border-[var(--line)] py-2" key={c.id}>
                 <strong
@@ -198,12 +194,10 @@ export function DisputeReport({
             ))}
           </section>
           <details className={box}>
-            <summary className="cursor-pointer font-semibold">Conversation and timeline</summary>
-            {report.deliveryDeadline && <p>Delivery deadline · {date(report.deliveryDeadline)}</p>}
+            <summary className="cursor-pointer font-semibold">{t("Conversation and timeline")}</summary>
+            {report.deliveryDeadline && <p>{rich("Delivery deadline · {deliveryDeadline}", { deliveryDeadline: date(report.deliveryDeadline) })}</p>}
             {report.rulingHistory && (
-              <p>
-                Challenged {date(report.rulingHistory.challengedAt)} by {report.rulingHistory.challenger} ·{" "}
-                {report.rulingHistory.rationale}
+              <p>{rich("Challenged {challengedAt} by {challenger} · {rationale}", { challengedAt: date(report.rulingHistory.challengedAt), challenger: report.rulingHistory.challenger, rationale: report.rulingHistory.rationale })}
               </p>
             )}
             {report.chat.events.map((event, i) => (
@@ -222,7 +216,7 @@ export function DisputeReport({
               ))}
           </details>
           <section className={box}>
-            <h3 className="font-semibold">Check before ruling</h3>
+            <h3 className="font-semibold">{t("Check before ruling")}</h3>
             {report.questionsForAdmin.map((q, i) => (
               <p key={i}>{q}</p>
             ))}
@@ -237,14 +231,14 @@ export function DisputeReport({
             ))}
             <p>{report.reasoning}</p>
             <details>
-              <summary className="cursor-pointer">Independent reviews</summary>
+              <summary className="cursor-pointer">{t("Independent reviews")}</summary>
               {report.reviews.map((r) => (
                 <div key={r.label} className="py-2">
                   <strong>
                     {r.label} · {r.provider} · {r.model}
                     {"effort" in r && r.effort ? " · " + r.effort : ""}
                   </strong>
-                  <p>{r.report ? split(r.report.suggestedClientBps) : "Unavailable"}</p>
+                  <p>{r.report ? split(r.report.suggestedClientBps, t) : t("Unavailable")}</p>
                   <p>{r.report?.reasoning}</p>
                 </div>
               ))}
@@ -252,27 +246,22 @@ export function DisputeReport({
                 <p key={i}>{a}</p>
               ))}
             </details>
-            <p className="font-semibold">Advisory only · {split(report.suggestedClientBps)}</p>
+            <p className="font-semibold">{rich("Advisory only · {suggestedClientBps}", { suggestedClientBps: split(report.suggestedClientBps, t) })}</p>
             <p className="text-xs text-[var(--ink-2)]">
-              {report.final.model}
-              {report.final.thinking ? " · Thinking " + report.final.thinking : ""} · Model confidence{" "}
-              {Math.round(report.confidenceScore * 100)}% (uncalibrated)
-            </p>
+              {rich("{model}{thinking} · Model confidence {confidenceScore}% (uncalibrated)", { model: report.final.model, thinking: report.final.thinking ? " · Thinking " + report.final.thinking : "", confidenceScore: Math.round(report.confidenceScore * 100) })}</p>
           </section>
         </>
       )}
       {source && (
         <dialog
-          aria-label="Evidence source"
+          aria-label={t("Evidence source")}
           className="fixed inset-0 z-50 m-auto max-h-[85vh] w-[min(94vw,48rem)] overflow-auto rounded-xl bg-[var(--surface)] text-[var(--ink)] p-5 backdrop:bg-black/40"
           ref={(node) => {
             if (node && !node.open) node.showModal?.();
           }}
           onClose={() => setSelected(undefined)}
         >
-          <button className={link + " sticky top-0 float-right bg-[var(--surface)]"} onClick={() => setSelected(undefined)}>
-            Close
-          </button>
+          <button className={link + " sticky top-0 float-right bg-[var(--surface)]"} onClick={() => setSelected(undefined)}>{t("Close")}</button>
           <h3 className="font-semibold">{source.label}</h3>
           {(source.type === "MESSAGE"
             ? sources.slice(Math.max(index - 2, 0), index + 3).filter((s) => s.type === "MESSAGE")
@@ -282,7 +271,7 @@ export function DisputeReport({
               <p>
                 {s.side} {s.at && date(s.at)}
               </p>
-              {s.patchSha256 && <p className="mono break-all text-xs">Patch SHA-256 · {s.patchSha256}</p>}
+              {s.patchSha256 && <p className="mono break-all text-xs">{rich("Patch SHA-256 · {patchSha256}", { patchSha256: s.patchSha256 })}</p>}
               <p className="whitespace-pre-wrap break-all">
                 {s === source && selected?.quote && s.text.includes(selected.quote) ? (
                   <>
@@ -295,16 +284,12 @@ export function DisputeReport({
                 )}
               </p>
               {s.url && /^https:\/\/github\.com\//i.test(s.url) && (
-                <a href={s.url} target="_blank" rel="noreferrer" className={link}>
-                  Open pull request
-                </a>
+                <a href={s.url} target="_blank" rel="noreferrer" className={link}>{t("Open pull request")}</a>
               )}
             </div>
           ))}
           {source.type === "FILE" && (
-            <button className={link} onClick={() => void load(source.id)}>
-              Download original
-            </button>
+            <button className={link} onClick={() => void load(source.id)}>{t("Download original")}</button>
           )}
         </dialog>
       )}

@@ -66,6 +66,7 @@ test("E32: client funds, developer delivers, client releases, developer claims, 
   const client = await asUser(f.accounts[2]!);
   await client.goto(issueUrl, { waitUntil: "domcontentloaded" });
   await clickButton(client, "Fund escrow");
+  await clickButton(client, "Continue to wallet");
   await waitFor(async () => (await f.prisma.escrowProjection.findUnique({ where: { issueId: f.issueId } }))?.phase === "FUNDED");
   await expectNoError(client);
 
@@ -110,7 +111,7 @@ test("E32: client funds, developer delivers, client releases, developer claims, 
   // The developer withdraws everything owed, which includes unclaimed balances from earlier files that share this account.
   const owed = await claimable(f.prisma, f.developer.walletAddress);
   const balanceBefore = await tokenBalance(f, f.accounts[3]!);
-  await developer.goto(`${BASE}/dashboard`, { waitUntil: "domcontentloaded" });
+  await developer.goto(`${BASE}/wallet`, { waitUntil: "domcontentloaded" });
   await developer.getByRole("button", { name: "Withdraw funds" }).click();
   await waitFor(async () => (await tokenBalance(f, f.accounts[3]!)) - balanceBefore === owed);
   await expectNoError(developer);
@@ -125,6 +126,7 @@ test("E32: the UI refuses to sign when the wallet account differs from the signe
   await page.goto(`${BASE}/issues/${f.issueId}`, { waitUntil: "domcontentloaded" });
   const intentsBefore = await f.prisma.transactionIntent.count({ where: { issueId: f.issueId } });
   await clickButton(page, "Fund escrow");
+  await clickButton(page, "Continue to wallet");
 
   await expect(page.getByRole("alert").filter({ hasText: "not the signed-in account" })).toBeVisible();
   expect(await f.prisma.fundingReservation.count({ where: { issueId: f.issueId, status: "AWAITING_FUNDING" } })).toBe(1);

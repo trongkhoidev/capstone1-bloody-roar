@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { graphqlRequest } from "@/lib/graphql-client";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 type Intent = { id: string; method: string; status: string; txHash: string | null; failureReason: string | null };
 type Settled = "CONFIRMED" | "FAILED";
@@ -22,6 +23,7 @@ const overall = (intents: Intent[]) =>
   ?? intents.at(-1);
 
 export function TransactionStatus({ intentIds, onSettled }: { intentIds: string[]; onSettled?: (status: Settled) => void }) {
+  const { t } = useUiPreferences();
   const [current, setCurrent] = useState<Intent | null>(null);
   const key = intentIds.join(",");
 
@@ -47,9 +49,9 @@ export function TransactionStatus({ intentIds, onSettled }: { intentIds: string[
   const hint = FAILED.includes(current.status) && current.failureReason ? current.failureReason : state.hint;
   return <div role="status" aria-live="polite" className={`banner ${state.banner}`} data-testid="transaction-status">
     <div>
-      <b>{state.label}</b>
-      <p style={{ margin: "2px 0 0", fontSize: 12.5 }}>{hint}</p>
-      {current.txHash && <p className="mono" style={{ margin: "2px 0 0", fontSize: 11.5, color: "var(--ink-3)" }}>tx {current.txHash.slice(0, 10)}…{current.txHash.slice(-6)}</p>}
+      <b>{t(state.label)}</b>
+      <p style={{ margin: "2px 0 0", fontSize: 12.5 }}>{t(hint)}</p>
+      {current.txHash && <p className="mono" style={{ margin: "2px 0 0", fontSize: 12, color: "var(--ink-3)" }}>{`tx ${current.txHash.slice(0, 10)}…${current.txHash.slice(-6)}`}</p>}
     </div>
   </div>;
 }

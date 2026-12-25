@@ -4,7 +4,7 @@ import { useToastState } from "@/lib/toast";
 import { uploadFile } from "@/lib/upload";
 import { SkillPicker } from "@/components/ui/skill-picker";
 import { DescriptionMarkdown } from "@/components/ui/description-markdown";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -29,6 +29,13 @@ type Token = { id: string; symbol: string; name: string; decimals: number; chain
 type TokenResponse = { tokens: Token[] };
 const MAX_IMAGES = 4;
 const ATTACH_ISSUE_FILE = `mutation AttachIssueFile($issue: ID!, $attachment: ID!) { attachIssueFile(issueId: $issue, attachmentId: $attachment) { id } }`;
+
+const SIMILAR_ISSUES = `query SimilarIssues($title: String!, $description: String!, $githubRepo: String) {
+  similarIssues(title: $title, description: $description, githubRepo: $githubRepo) { id title status verdict mine }
+}`;
+type SimilarIssue = { id: string; title: string; status: string; verdict: "DUPLICATE" | "RELATED" | "SIMILAR_WORDING"; mine: boolean };
+const STATUS_LABELS: Record<string, string> = { OPEN: "Open", AWAITING_FUNDING: "Developer selected", IN_PROGRESS: "In progress", COMPLETED: "Solved" };
+const VERDICT_LABELS = { DUPLICATE: "Possible duplicate", RELATED: "Related problem", SIMILAR_WORDING: "Similar wording" };
 
 type CreateResponse = { createIssue: { id: string; title: string; status: string } };
 const UPDATE_ISSUE = `mutation UpdateIssue($input: UpdateIssueInput!) { updateIssue(input: $input) { id } }`;
@@ -65,7 +72,7 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const authStatus = useAuthStore((state) => state.status);
-  const { t, theme } = useUiPreferences();
+  const { rich, t, theme } = useUiPreferences();
 
   const categoryNames = CATEGORY_NAMES;
 
@@ -105,7 +112,9 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
   useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
   const [, setError] = useToastState("error");
   const [imageError, setImageError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [reportedErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [similar, setSimilar] = useState<SimilarIssue[]>([]);
+  const checkedDraft = useRef("");
   const criteriaLines = criteria.split("\n").map((line) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "")).filter(Boolean);
   const descriptionHasCriteria = acceptanceCriteria(description).length > 0;
   const submittedDescription = description.trim() + (criteriaLines.length && !descriptionHasCriteria
@@ -118,6 +127,17 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
     && (amount.split(".")[1]?.length ?? 0) <= (selectedToken?.decimals ?? 0);
   const amountError = `Reward must be between ${BOUNTY_MIN_AMOUNT} and ${BOUNTY_MAX_AMOUNT} with at most ${selectedToken?.decimals ?? 0} decimal places.`;
 
+  const repoValid = !githubRepo.trim() || (githubRepo.trim().startsWith("https://github.com/") && githubRepo.trim().length <= 200);
+  const fieldValid: Record<string, boolean> = {
+    "issue-title": title.trim().length >= 10 && title.trim().length <= 120,
+    "issue-description": description.trim().length >= 30,
+    "issue-criteria": descriptionHasCriteria || (criteriaLines.length <= 20 && submittedDescription.length <= 5000),
+    "bounty-amount": amountValid,
+    deadline: !deadline || deadline >= minDeadline,
+    "github-repo": repoValid,
+  };
+  const fieldErrors = Object.fromEntries(Object.entries(reportedErrors).filter(([field]) => !fieldValid[field]));
+
   const validateField = (event: React.SyntheticEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const field = event.currentTarget;
     const messages: Record<string, string> = {
@@ -125,8 +145,9 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
       "issue-description": "Scope must contain 30–5000 characters.",
       "bounty-amount": amountError,
       deadline: "Deadline must be tomorrow or later.",
+      "github-repo": "Enter a full repository URL, such as https://github.com/owner/repo.",
     };
-    setFieldErrors((current) => ({ ...current, [field.id]: (field.id === "bounty-amount" ? amountValid : field.validity.valid) ? "" : messages[field.id] ?? field.validationMessage }));
+    setFieldErrors((current) => ({ ...current, [field.id]: field.validity.valid && fieldValid[field.id] ? "" : messages[field.id] ?? field.validationMessage }));
   };
 
   useEffect(() => {
@@ -199,6 +220,17 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
     };
   }, [createdId]);
 
+  const checkSimilar = async () => {
+    const draft = { title: title.trim(), description: description.trim(), githubRepo: githubRepo.trim() || null };
+    const key = JSON.stringify(draft);
+    if (draft.title.length < 10 || draft.description.length < 30 || key === checkedDraft.current) return;
+    checkedDraft.current = key;
+    const found = await graphqlRequest<{ similarIssues?: SimilarIssue[] }>(SIMILAR_ISSUES, draft).catch(() => null);
+    if (checkedDraft.current !== key) return;
+    if (found) setSimilar(found.similarIssues ?? []);
+    else checkedDraft.current = "";
+  };
+
   const addImages = (files: File[]) => {
     const picked = files.filter((file) => file.type.startsWith("image/") && file.size <= 5 * 1024 * 1024);
     if (picked.length < files.length) setError("Only images up to 5 MB can be attached.");
@@ -241,6 +273,11 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
       document.getElementById("bounty-amount")?.focus();
       return null;
     }
+    if (!repoValid) {
+      setFieldErrors((current) => ({ ...current, "github-repo": "Enter a full repository URL, such as https://github.com/owner/repo." }));
+      document.getElementById("github-repo")?.focus();
+      return null;
+    }
     const input = {
       title: title.trim(),
       description: submittedDescription,
@@ -280,7 +317,7 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
       }
       setImageFiles(failed);
       if (imageFiles.length) setSavedImages((await graphqlRequest<{ issue: { attachments: typeof savedImages } | null }>(DRAFT_IMAGES, { id })).issue?.attachments ?? []);
-      setImageError(failed.length ? `Draft saved, but ${failed.map((file) => file.name).join(", ")} could not be uploaded. Continue to try again, or remove the image.` : null);
+      setImageError(failed.length ? t("Draft saved, but {files} could not be uploaded. Continue to try again, or remove the image.", { files: failed.map((file) => file.name).join(", ") }) : null);
       return failed.length ? null : id;
     } catch (reason) {
       if (reason instanceof GraphQLRequestError && ["FORBIDDEN", "NOT_FOUND", "ISSUE_NOT_EDITABLE"].includes(reason.code ?? "")) {
@@ -413,49 +450,41 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
     <div className={`br min-h-screen py-6 ${theme === "dark" ? "dark" : ""}`}>
       <main className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 animate-fade-in" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <div style={{ fontSize: "12.5px", color: "var(--ink-3)" }}>
-        <Link href="/dashboard" style={{ color: "var(--ink-2)" }}>
-          My bounties
-        </Link>{" "}
-        / New bounty · draft
-      </div>
+        <Link href="/dashboard" style={{ color: "var(--ink-2)" }}>{t("My bounties")}</Link>{" "}{t("/ New bounty · draft")}</div>
 
       <div className="ph">
         <div>
-          <h1 className="h1">Post a bounty</h1>
-          <p className="sub">
-            Publishing is free and needs no signature. You sign only when you fund a selected developer.
-            By publishing you agree that the developer keeps a non-exclusive licence to reuse their fix.
-            You can add criteria now or after publishing. Approve at least one before you select a developer.
-          </p>
+          <h1 className="h1">{t("Post a bounty")}</h1>
+          <p className="sub">{t("Publishing is free and needs no signature. You sign only when you fund a selected developer. By publishing you agree that the developer keeps a non-exclusive licence to reuse their fix. You can add criteria now or after publishing. Approve at least one before you select a developer.")}</p>
         </div>
       </div>
 
       {createdId && <div className="banner bn-info" role="note">
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-          <span>You are editing a saved draft. It stays private until you publish.</span>
-          <Button type="button" variant="outline" onClick={() => { if (storageKey) window.localStorage.removeItem(storageKey); onDiscard(); }}>Start a new bounty</Button>
+          <span>{t("You are editing a saved draft. It stays private until you publish.")}</span>
+          <Button type="button" variant="outline" onClick={() => { if (storageKey) window.localStorage.removeItem(storageKey); onDiscard(); }}>{t("Start a new bounty")}</Button>
         </div>
       </div>}
 
-      <ol className="stepper" aria-label="Steps">
+      <ol className="stepper" aria-label={t("Steps")}>
         {STEPS.map((label, index) => {
           const number = index + 1;
           const reachable = number === 1 || Boolean(createdId);
           return (
             <li key={label} className={step === number ? "on" : step > number ? "done" : ""} aria-current={step === number ? "step" : undefined}>
               <button type="button" disabled={!reachable || step === number || saving} onClick={() => void (step === 1 ? saveDraft().then((id) => { if (id) setStep(number); }) : setStep(number))} style={{ display: "flex", alignItems: "center", gap: 8, background: "none", border: 0, padding: 0, color: "inherit", font: "inherit", cursor: reachable ? "pointer" : "default" }}>
-                <span className="n">{number}</span>{label}
+                <span className="n">{number}</span>{t(label)}
               </button>
             </li>
           );
         })}
       </ol>
 
-      {step === 1 && <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      {step === 1 && <form noValidate onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         {/* Section 1: Basics */}
         <section className="form">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Basics</h2>
+            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{t("Basics")}</h2>
           </div>
 
           <div className="field">
@@ -468,15 +497,15 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
               maxLength={120}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              onBlur={validateField}
+              onBlur={(e) => { validateField(e); void checkSimilar(); }}
               onInvalid={validateField}
-              placeholder="e.g. Fix reentrancy in StakingVault.withdraw()"
+              placeholder={t("e.g. Fix reentrancy in StakingVault.withdraw()")}
             />
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span className="hint">{t("titleHint")}</span>
               <span className="hint mono">{title.length} / 120</span>
             </div>
-            {fieldErrors["issue-title"] && <span role="alert" className="err">{fieldErrors["issue-title"]}</span>}
+            {fieldErrors["issue-title"] && <span role="alert" className="err">{t(fieldErrors["issue-title"]!)}</span>}
           </div>
 
           <div className="two">
@@ -490,7 +519,7 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
               >
                 {ISSUE_CATEGORIES.map((val) => (
                   <option key={val} value={val}>
-                    {categoryNames[val]}
+                    {t(categoryNames[val])}
                   </option>
                 ))}
               </select>
@@ -508,7 +537,7 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
                     className={difficulty === diff ? "on" : ""}
                     onClick={() => setDifficulty((current) => current === diff ? "" : diff)}
                   >
-                    {diff}
+                    {t(diff)}
                   </button>
                 ))}
               </div>
@@ -518,30 +547,30 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
           <div className="field">
             <label htmlFor="required-skills">{t("skillsLabel")}</label>
             <SkillPicker id="required-skills" value={skills} onChange={setSkills} max={10} placeholder={t("skillsPlaceholder")} />
-            <span className="hint">Up to 10 skills. Developers who match will be notified.</span>
+            <span className="hint">{t("Up to 10 skills. Developers who match will be notified.")}</span>
           </div>
         </section>
 
         {/* Section 2: Scope & Acceptance Criteria */}
         <section className="form">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Scope</h2>
+            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{t("Scope")}</h2>
           </div>
 
           <div className="field">
             <label htmlFor="issue-description">{t("descriptionLabel")}</label>
             <div className="editor">
-              <div className="ed-bar" role="toolbar" aria-label="Formatting">
+              <div className="ed-bar" role="toolbar" aria-label={t("Formatting")}>
                 <button
                   type="button"
-                  aria-label="Bold"
+                  aria-label={t("Bold")}
                   onClick={() => setDescription((prev) => `${prev}**bold**`)}
                 >
                   B
                 </button>
                 <button
                   type="button"
-                  aria-label="Italic"
+                  aria-label={t("Italic")}
                   style={{ fontStyle: "italic" }}
                   onClick={() => setDescription((prev) => `${prev}*italic*`)}
                 >
@@ -549,15 +578,13 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
                 </button>
                 <button
                   type="button"
-                  aria-label="Inline code"
+                  aria-label={t("Inline code")}
                   className="mono"
                   onClick={() => setDescription((prev) => `${prev}\`code\``)}
-                >
-                  &lt;/&gt;
-                </button>
+                >{"</>"}</button>
                 <button
                   type="button"
-                  aria-label="Code block"
+                  aria-label={t("Code block")}
                   className="mono"
                   onClick={() => setDescription((prev) => `${prev}\n\`\`\`\n// code\n\`\`\`\n`)}
                 >
@@ -569,17 +596,13 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
                     role="tab"
                     className={editorTab === "write" ? "on" : ""}
                     onClick={() => setEditorTab("write")}
-                  ><Pencil aria-hidden="true" />
-                    Write
-                  </button>
+                  ><Pencil aria-hidden="true" />{t("Write")}</button>
                   <button
                     type="button"
                     role="tab"
                     className={editorTab === "preview" ? "on" : ""}
                     onClick={() => setEditorTab("preview")}
-                  ><Eye aria-hidden="true" />
-                    Preview
-                  </button>
+                  ><Eye aria-hidden="true" />{t("Preview")}</button>
                 </div>
               </div>
 
@@ -592,31 +615,29 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
                   maxLength={5000}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  onBlur={validateField}
+                  onBlur={(e) => { validateField(e); void checkSimilar(); }}
                   onInvalid={validateField}
                   onPaste={(e) => {
                     // Pasted screenshots join the bounty's images; plain-text paste is untouched.
                     const images = Array.from(e.clipboardData.files).filter((file) => file.type.startsWith("image/"));
                     if (images.length) { e.preventDefault(); addImages(images); }
                   }}
-                  placeholder="## Problem&#10;Describe the vulnerability or feature...&#10;&#10;For a bug, include at least one example: calling X with Y should return Z."
+                  placeholder={t("## Problem\nDescribe the vulnerability or feature...\n\nFor a bug, include at least one example: calling X with Y should return Z.")}
                 />
               ) : (
                 <div className="ed-area prose-d" data-testid="description-preview" style={{ color: "var(--ink-2)" }}>
-                  <DescriptionMarkdown>{description || "No description provided yet."}</DescriptionMarkdown>
+                  <DescriptionMarkdown>{description || t("No description provided yet.")}</DescriptionMarkdown>
                 </div>
               )}
 
               <div className="ed-foot">
-                <span>Markdown supported</span>
+                <span>{t("Markdown supported")}</span>
                 <span className="mono">{description.length} / 5000</span>
               </div>
             </div>
-            {fieldErrors["issue-description"] && <span role="alert" className="err">{fieldErrors["issue-description"]}</span>}
+            {fieldErrors["issue-description"] && <span role="alert" className="err">{t(fieldErrors["issue-description"]!)}</span>}
         <div style={{ marginTop: 12 }}>
-          <label style={{ fontSize: 13 }}>
-            Images (optional, up to {MAX_IMAGES})
-            <input
+          <label style={{ fontSize: 13 }}>{rich("Images (optional, up to {MAX_IMAGES})", { MAX_IMAGES })}<input
               type="file"
               accept="image/*"
               multiple
@@ -627,41 +648,50 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
               }}
             />
           </label>
-          {imageError && <span role="alert" className="err">{imageError}</span>}
-          <p style={{ fontSize: 12, color: "var(--ink-3)", marginTop: 4 }}>Images only, 5 MB each. Paste a screenshot into the box above, or choose files. The first image is the cover in the marketplace.</p>
+          {imageError && <span role="alert" className="err">{t(imageError)}</span>}
+          <p style={{ fontSize: 12, color: "var(--ink-3)", marginTop: 4 }}>{t("Images only, 5 MB each. Paste a screenshot into the box above, or choose files. The first image is the cover in the marketplace.")}</p>
           {savedImages.length + previews.length > 0 && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
               {savedImages.map((image) => (
                 <div key={image.id} style={{ position: "relative" }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={image.fileUrl} alt={image.fileName} style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }} />
-                  <button type="button" aria-label={`Remove ${image.fileName}`} onClick={() => void removeSavedImage(image.id)} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
+                  <button type="button" aria-label={t("Remove {fileName}", { fileName: image.fileName })} onClick={() => void removeSavedImage(image.id)} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
                 </div>
               ))}
               {previews.map((url, index) => (
                 <div key={url} style={{ position: "relative" }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={url} alt={imageFiles[index]?.name ?? ""} style={{ width: 96, height: 72, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }} />
-                  <button type="button" aria-label="Remove image" onClick={() => { setImageError(null); setImageFiles((current) => current.filter((_, i) => i !== index)); }} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
+                  <button type="button" aria-label={t("Remove image")} onClick={() => { setImageError(null); setImageFiles((current) => current.filter((_, i) => i !== index)); }} style={{ position: "absolute", top: 2, right: 2, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 11, lineHeight: "16px", width: 18, cursor: "pointer" }}><X aria-hidden="true" className="mx-auto block size-3" /></button>
                 </div>
               ))}
             </div>
           )}
         </div>
 
+            {similar.length > 0 && <section aria-label={t("Similar bounties")} className="rounded-lg border border-[var(--line)] bg-[var(--sunk)] p-3.5 text-sm">
+              <h3 className="font-semibold">{similar.some((item) => item.verdict === "DUPLICATE") ? t("This may already be posted") : t("Similar bounties")}</h3>
+              <p className="mt-0.5 text-xs text-[var(--ink-2)]">{t("Check these before you publish. You can still post yours.")}</p>
+              <ul className="mt-2 divide-y divide-[var(--line)]">{similar.map((item) => <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                <Link href={`/issues/${item.id}`} target="_blank" className="min-w-0 flex-1 break-words text-[var(--link)] hover:underline">{item.title}<span className="sr-only">{" "}{t("(opens in a new tab)")}</span></Link>
+                <span className={`text-xs font-medium ${item.verdict === "DUPLICATE" ? "text-[var(--warn)]" : "text-[var(--ink-2)]"}`}>{t(VERDICT_LABELS[item.verdict])}</span>
+                <span className="text-xs text-[var(--ink-3)]">{item.mine ? t("Your bounty · ") : ""}{t(STATUS_LABELS[item.status] ?? item.status)}</span>
+              </li>)}</ul>
+            </section>}
           </div>
           <div className="field">
-            <label htmlFor="issue-criteria">Acceptance criteria</label>
-            <textarea id="issue-criteria" className="inp" rows={4} value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="One criterion per line, up to 20" disabled={descriptionHasCriteria} aria-describedby={fieldErrors["issue-criteria"] && !descriptionHasCriteria ? "issue-criteria-error" : "issue-criteria-hint"} />
-            <span id="issue-criteria-hint" className={descriptionHasCriteria && criteria.trim() ? "text-xs text-[var(--warn)]" : "hint"}>{descriptionHasCriteria ? criteria.trim() ? "Your description already has an Acceptance criteria section, so the lines below will not be saved. Remove that section to use this box." : "The description's acceptance criteria are used." : "One per line. Each becomes a checklist item developers must meet."}</span>
-            {!descriptionHasCriteria && fieldErrors["issue-criteria"] && <span id="issue-criteria-error" role="alert" className="err">{fieldErrors["issue-criteria"]}</span>}
+            <label htmlFor="issue-criteria">{t("Acceptance criteria")}</label>
+            <textarea id="issue-criteria" className="inp" rows={4} value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder={t("One criterion per line, up to 20")} disabled={descriptionHasCriteria} aria-describedby={fieldErrors["issue-criteria"] && !descriptionHasCriteria ? "issue-criteria-error" : "issue-criteria-hint"} />
+            <span id="issue-criteria-hint" className={descriptionHasCriteria && criteria.trim() ? "text-xs text-[var(--warn)]" : "hint"}>{descriptionHasCriteria ? criteria.trim() ? t("Your description already has an Acceptance criteria section, so the lines below will not be saved. Remove that section to use this box.") : t("The description's acceptance criteria are used.") : t("One per line. Each becomes a checklist item developers must meet.")}</span>
+            {!descriptionHasCriteria && fieldErrors["issue-criteria"] && <span id="issue-criteria-error" role="alert" className="err">{t(fieldErrors["issue-criteria"]!)}</span>}
           </div>
         </section>
 
         {/* Section 3: Budget & Deadlines */}
         <section className="form">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Budget &amp; deadlines</h2>
+            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{t("Budget & deadlines")}</h2>
           </div>
 
           <div className="two">
@@ -681,9 +711,8 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
                 onInvalid={validateField}
               />
               <span className="hint">
-                {t("allowedRange")}: {BOUNTY_MIN_AMOUNT.toLocaleString()}–{BOUNTY_MAX_AMOUNT.toLocaleString()} tokens.
-              </span>
-              {fieldErrors["bounty-amount"] && <span role="alert" className="err">{fieldErrors["bounty-amount"]}</span>}
+                {rich("{allowedRange}: {BOUNTY_MIN_AMOUNT}–{BOUNTY_MAX_AMOUNT} tokens.", { allowedRange: t("allowedRange"), BOUNTY_MIN_AMOUNT: BOUNTY_MIN_AMOUNT.toLocaleString(), BOUNTY_MAX_AMOUNT: BOUNTY_MAX_AMOUNT.toLocaleString() })}</span>
+              {fieldErrors["bounty-amount"] && <span role="alert" className="err">{t(fieldErrors["bounty-amount"]!)}</span>}
             </div>
 
             <div className="field">
@@ -696,7 +725,7 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
                 onChange={(e) => setTokenId(e.target.value)}
                 disabled={loadingTokens || tokens.length === 0}
               >
-                {tokens.length === 0 && <option value="">No supported tokens available</option>}
+                {tokens.length === 0 && <option value="">{t("No supported tokens available")}</option>}
                 {tokens.map((token) => (
                   <option key={token.id} value={token.id}>
                     {token.symbol} · {token.name}
@@ -716,7 +745,7 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
                 maxLength={50}
                 value={timeEstimate}
                 onChange={(e) => setTimeEstimate(e.target.value)}
-                placeholder="e.g. 3 days"
+                placeholder={t("e.g. 3 days")}
               />
             </div>
 
@@ -732,7 +761,7 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
                 onBlur={validateField}
                 onInvalid={validateField}
               />
-              {fieldErrors.deadline && <span role="alert" className="err">{fieldErrors.deadline}</span>}
+              {fieldErrors.deadline && <span role="alert" className="err">{t(fieldErrors.deadline!)}</span>}
             </div>
           </div>
 
@@ -744,18 +773,21 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
               type="url"
               value={githubRepo}
               onChange={(e) => setGithubRepo(e.target.value)}
+              onBlur={(e) => { validateField(e); void checkSimilar(); }}
+              onInvalid={validateField}
               placeholder="https://github.com/org/repository"
             />
+            {fieldErrors["github-repo"] && <span role="alert" className="err">{t(fieldErrors["github-repo"])}</span>}
           </div>
         </section>
 
         {scope && <section className="form" aria-live="polite">
-          <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Scope check</h2>
-          {scope.status === "AI_UNAVAILABLE" ? <p className="hint">AI is unavailable right now. You can still continue.</p> : <>
-            {scope.difficulty && <p style={{ fontSize: 13 }}>Suggested difficulty: {scope.difficulty}</p>}
-            {scope.ambiguities.length > 0 && <><p style={{ fontSize: 13, fontWeight: 600 }}>Unclear parts</p><ul style={{ paddingLeft: 18, fontSize: 13 }}>{scope.ambiguities.map((item, index) => <li key={index}>{item}</li>)}</ul></>}
-            {scope.openQuestions.length > 0 && <><p style={{ fontSize: 13, fontWeight: 600 }}>Questions a developer may ask</p><ul style={{ paddingLeft: 18, fontSize: 13 }}>{scope.openQuestions.map((item, index) => <li key={index}>{item}</li>)}</ul></>}
-            {scope.ambiguities.length === 0 && scope.openQuestions.length === 0 && <p style={{ fontSize: 13 }}>The scope looks clear.</p>}
+          <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{t("Scope check")}</h2>
+          {scope.status === "AI_UNAVAILABLE" ? <p className="hint">{t("AI is unavailable right now. You can still continue.")}</p> : <>
+            {scope.difficulty && <p style={{ fontSize: 13 }}>{rich("Suggested difficulty: {difficulty}", { difficulty: scope.difficulty })}</p>}
+            {scope.ambiguities.length > 0 && <><p style={{ fontSize: 13, fontWeight: 600 }}>{t("Unclear parts")}</p><ul style={{ paddingLeft: 18, fontSize: 13 }}>{scope.ambiguities.map((item, index) => <li key={index}>{item}</li>)}</ul></>}
+            {scope.openQuestions.length > 0 && <><p style={{ fontSize: 13, fontWeight: 600 }}>{t("Questions a developer may ask")}</p><ul style={{ paddingLeft: 18, fontSize: 13 }}>{scope.openQuestions.map((item, index) => <li key={index}>{item}</li>)}</ul></>}
+            {scope.ambiguities.length === 0 && scope.openQuestions.length === 0 && <p style={{ fontSize: 13 }}>{t("The scope looks clear.")}</p>}
           </>}
         </section>}
 
@@ -765,10 +797,8 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
           </Button>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             <Button type="button" variant="outline" isLoading={checkingScope} disabled={saving || checkingScope || !tokenId} onClick={() => void checkScope()}>
-              <ScanSearch />Check my scope
-            </Button>
-            <Button type="submit" isLoading={saving && !checkingScope} disabled={!tokenId || loadingTokens || saving}>
-              Continue<ArrowRight />
+              <ScanSearch />{t("Check my scope")}</Button>
+            <Button type="submit" isLoading={saving && !checkingScope} disabled={!tokenId || loadingTokens || saving}>{t("Continue")}<ArrowRight />
             </Button>
           </div>
         </div>
@@ -777,45 +807,44 @@ function IssueWizard({ onDiscard }: { onDiscard: () => void }) {
       {step === 2 && createdId && <>
         <SourcePanel issueId={createdId} repository={githubRepo.trim() || null} editable onSourceChange={setSource} />
 
-        {category === "BUG_FIX" && source?.status === "READY" && source.framework ? <p role="status" className="hint">This bug fix has runnable source. In the next step, fill in the bug brief and AI writes runnable tests from it.</p> : <section className="form" aria-labelledby="criteria-ai-heading">
-          <h2 id="criteria-ai-heading" style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Draft criteria with AI</h2>
-          <p className="hint">Add a short note if you like. AI drafts acceptance criteria in words, which you review in the next step.</p>
+        {category === "BUG_FIX" && source?.status === "READY" && source.framework ? <p role="status" className="hint">{t("This bug fix has runnable source. In the next step, fill in the bug brief and AI writes runnable tests from it.")}</p> : <section className="form" aria-labelledby="criteria-ai-heading">
+          <h2 id="criteria-ai-heading" style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{t("Draft criteria with AI")}</h2>
+          <p className="hint">{t("Add a short note if you like. AI drafts acceptance criteria in words, which you review in the next step.")}</p>
 
           <div className="field">
-            <label htmlFor="criteria-hint">Note for AI (optional)</label>
-            <textarea id="criteria-hint" className="inp" rows={3} maxLength={MAX_HINT} value={hint} onChange={(e) => setHint(e.target.value)} placeholder="e.g. The fee must round half up to two decimals." style={{ height: "auto", paddingTop: 8 }} />
+            <label htmlFor="criteria-hint">{t("Note for AI (optional)")}</label>
+            <textarea id="criteria-hint" className="inp" rows={3} maxLength={MAX_HINT} value={hint} onChange={(e) => setHint(e.target.value)} placeholder={t("e.g. The fee must round half up to two decimals.")} style={{ height: "auto", paddingTop: 8 }} />
             <span className="hint mono">{hint.length} / {MAX_HINT}</span>
           </div>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
             <Button type="button" variant="outline" isLoading={drafting} disabled={drafting} onClick={() => void draftCriteria()}>
-              <Sparkles />{drafting ? "Drafting…" : "Draft criteria with AI"}
+              <Sparkles />{drafting ? t("Drafting…") : t("Draft criteria with AI")}
             </Button>
-            {draftState === "done" && <span role="status" className="badge b-open">Drafts ready to review in the next step</span>}
-            {draftState === "unavailable" && <span role="status" className="badge b-prog">AI unavailable. Add criteria by hand in the next step.</span>}
+            {draftState === "done" && <span role="status" className="badge b-open">{t("Drafts ready to review in the next step")}</span>}
+            {draftState === "unavailable" && <span role="status" className="badge b-prog">{t("AI unavailable. Add criteria by hand in the next step.")}</span>}
           </div>
         </section>}
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between" }}>
-          <Button type="button" variant="outline" onClick={() => setStep(1)}><ArrowLeft />Back</Button>
-          <Button type="button" onClick={() => setStep(3)}>Continue<ArrowRight /></Button>
+          <Button type="button" variant="outline" onClick={() => setStep(1)}><ArrowLeft />{t("Back")}</Button>
+          <Button type="button" onClick={() => setStep(3)}>{t("Continue")}<ArrowRight /></Button>
         </div>
       </>}
 
       {step === 3 && createdId && <>
         <TestCasePanel key={criteriaKey} issueId={createdId} owner issueStatus="OPEN" category={category} source={source} issue={{ description: submittedDescription, imageCount: savedImages.length, skills }} onExecutableChange={setExecutable} onApprovedCountChange={setApprovedCount} />
 
-        {approvedCount !== null && !executable && <div className="banner bn-info" role="note"><span>This bounty has no automated checks. Submissions will be reviewed by hand.</span></div>}
+        {approvedCount !== null && !executable && <div className="banner bn-info" role="note"><span>{t("This bounty has no automated checks. Submissions will be reviewed by hand.")}</span></div>}
 
-        {savedImages.length > 0 && <div className="banner bn-info" role="note"><span>{savedImages.length === 1 ? "1 image" : `${savedImages.length} images`} will be public with this bounty: {savedImages.map((image) => image.fileName).join(", ")}. You can remove images in step 1.</span></div>}
+        {savedImages.length > 0 && <div className="banner bn-info" role="note"><span>{rich("{images} will be public with this bounty: {fileName}. You can remove images in step 1.", { images: savedImages.length === 1 ? t("1 image") : t("{count} images", { count: savedImages.length }), fileName: savedImages.map((image) => image.fileName).join(", ") })}</span></div>}
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between", alignItems: "center" }}>
-          <Button type="button" variant="outline" onClick={() => setStep(2)}><ArrowLeft />Back</Button>
+          <Button type="button" variant="outline" onClick={() => setStep(2)}><ArrowLeft />{t("Back")}</Button>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "flex-end" }}>
-            {(publishBlocked || publishError) && <span id="publish-reason" role={publishError ? "alert" : "status"} style={{ fontSize: 12.5, color: publishError ? "var(--bad)" : "var(--ink-3)" }}>{publishError ?? publishBlocked}</span>}
+            {(publishBlocked || publishError) && <span id="publish-reason" role={publishError ? "alert" : "status"} style={{ fontSize: 12.5, color: publishError ? "var(--bad)" : "var(--ink-3)" }}>{t(publishError ?? publishBlocked!)}</span>}
             <Button type="button" isLoading={publishing} disabled={Boolean(publishBlocked) || publishing} aria-describedby={publishBlocked || publishError ? "publish-reason" : undefined} onClick={() => void publish()}>
-              <Rocket />Publish bounty
-            </Button>
+              <Rocket />{t("Publish bounty")}</Button>
           </div>
         </div>
       </>}

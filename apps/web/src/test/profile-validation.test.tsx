@@ -7,7 +7,6 @@ import { useAuthStore } from "@/lib/store/use-auth-store";
 const { request, upload } = vi.hoisted(() => ({ request: vi.fn(), upload: vi.fn() }));
 vi.mock("@/lib/upload", () => ({ uploadFile: upload }));
 vi.mock("@/lib/graphql-client", async (importOriginal) => ({ ...(await importOriginal<object>()), graphqlRequest: request }));
-vi.mock("@/lib/ui-preferences", () => ({ useUiPreferences: () => ({ language: "en", theme: "light", t: (key: string) => key }) }));
 
 describe("profile validation", () => {
   it("shows the server field error without losing the entered value", async () => {
@@ -20,7 +19,7 @@ describe("profile validation", () => {
     render(<ProfileView />);
     const portfolio = await screen.findByLabelText("Portfolio");
     fireEvent.change(portfolio, { target: { value: "ftp://example.com/site" } });
-    fireEvent.click(screen.getByRole("button", { name: /saveProfile/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Save profile/ }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Portfolio URL must use HTTP or HTTPS"));
     expect(request).toHaveBeenCalledWith(expect.stringContaining("mutation UpdateProfile"), {
       input: expect.objectContaining({ portfolioUrl: "ftp://example.com/site" }),
@@ -37,7 +36,7 @@ describe("profile validation", () => {
     act(() => useAuthStore.setState({ user: { ...user, id: "b", walletAddress: "0x456" } as never }));
     await screen.findByText("Profile unavailable");
     expect(screen.queryByDisplayValue("Account A")).toBeNull();
-    expect(screen.queryByRole("button", { name: /saveProfile/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Save profile/ })).toBeNull();
   });
 
   it("shows the save bar only while the form has unsaved changes", async () => {
@@ -49,7 +48,7 @@ describe("profile validation", () => {
     render(<ProfileView />);
     const name = await screen.findByDisplayValue("Ann");
     expect(screen.getByText("All changes saved")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /saveProfile/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Save profile/ })).toBeNull();
 
     fireEvent.change(name, { target: { value: "Bob" } });
     expect(screen.getByText("1 unsaved change")).toBeInTheDocument();
@@ -58,9 +57,9 @@ describe("profile validation", () => {
     expect(screen.getByText("All changes saved")).toBeInTheDocument();
 
     fireEvent.change(name, { target: { value: "Bob" } });
-    fireEvent.click(screen.getByRole("button", { name: /saveProfile/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Save profile/ }));
     expect(await screen.findByText(/Profile saved ·/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /saveProfile/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Save profile/ })).toBeNull();
   });
 
   it("copies the wallet from the header and shows only the profile and credentials tabs", async () => {
@@ -88,7 +87,7 @@ describe("profile validation", () => {
     expect(screen.getByRole("radio", { name: /Developer/ })).toBeChecked();
     fireEvent.click(client);
     expect(client).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: /saveProfile/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Save profile/ }));
     await screen.findByText(/Profile saved ·/);
     expect(request).toHaveBeenLastCalledWith(expect.stringContaining("mutation UpdateProfile"), { input: expect.objectContaining({ role: "CLIENT" }) });
   });
@@ -108,10 +107,10 @@ describe("profile validation", () => {
     expect(screen.getByText("1 counted of 2")).toBeInTheDocument();
     expect(within(screen.getByText("AWS Developer").closest("li")!).getByText("+0.10")).toBeInTheDocument();
     expect(within(screen.getByText("Hackathon").closest("li")!).getByText("0.00")).toBeInTheDocument();
-    expect(screen.getByLabelText("credentialTitle")).toHaveAttribute("placeholder", "e.g. Blockchain Basics course");
-    fireEvent.click(screen.getByRole("radio", { name: "credentialExperience" }));
-    expect(screen.getByLabelText("credentialTitle")).toHaveAttribute("placeholder", "e.g. Frontend Developer Intern");
-    expect(screen.getByLabelText("credentialIssuer")).toHaveAttribute("placeholder", "Employer");
+    expect(screen.getByLabelText("Title")).toHaveAttribute("placeholder", "e.g. Blockchain Basics course");
+    fireEvent.click(screen.getByRole("radio", { name: "Work experience" }));
+    expect(screen.getByLabelText("Title")).toHaveAttribute("placeholder", "e.g. Frontend Developer Intern");
+    expect(screen.getByLabelText("Issuer or employer")).toHaveAttribute("placeholder", "Employer");
   });
 
   it("keeps empty credential fields visually neutral and uses mutation responses for the score", async () => {
@@ -125,20 +124,20 @@ describe("profile validation", () => {
 
     render(<ProfileView />);
     fireEvent.click(await screen.findByRole("tab", { name: /Credentials/ }));
-    const title = await screen.findByLabelText("credentialTitle");
-    const issuer = screen.getByLabelText("credentialIssuer");
+    const title = await screen.findByLabelText("Title");
+    const issuer = screen.getByLabelText("Issuer or employer");
     for (const field of [title, issuer]) {
       expect(field).toBeRequired();
       expect(field.matches(":placeholder-shown")).toBe(true);
     }
-    const add = screen.getByRole("button", { name: "credentialAdd" });
+    const add = screen.getByRole("button", { name: "Add credential" });
     fireEvent.click(add);
     expect(request).toHaveBeenCalledTimes(1);
     fireEvent.change(title, { target: { value: credential.title } });
     fireEvent.change(issuer, { target: { value: credential.issuer } });
     fireEvent.click(add);
 
-    expect(await screen.findByText("credentialSelfReported")).toBeInTheDocument();
+    expect(await screen.findByText("Self-reported")).toBeInTheDocument();
     expect(screen.getAllByText("0.10")).not.toHaveLength(0);
     expect(request).toHaveBeenCalledTimes(2);
     for (const field of [title, issuer]) {
@@ -146,7 +145,7 @@ describe("profile validation", () => {
       expect(field.matches(":placeholder-shown")).toBe(true);
     }
 
-    fireEvent.click(screen.getByRole("button", { name: "credentialDelete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByText(credential.title)).toBeNull());
     expect(screen.getAllByText("0.00")).not.toHaveLength(0);
     expect(request).toHaveBeenCalledTimes(3);
@@ -162,7 +161,7 @@ describe("profile validation", () => {
     render(<ProfileView />);
     const name = await screen.findByDisplayValue("Ann");
     fireEvent.change(name, { target: { value: "Bob" } });
-    fireEvent.click(screen.getByRole("button", { name: /saveProfile/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Save profile/ }));
     fireEvent.change(name, { target: { value: "Bobby" } });
     await act(async () => finish({ updateProfile: { ...user, name: "Bob", skills: [] } }));
     expect(name).toHaveValue("Bobby");
@@ -180,11 +179,11 @@ describe("profile validation", () => {
     upload.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     render(<ProfileView />);
     fireEvent.click(await screen.findByRole("tab", { name: /Credentials/ }));
-    fireEvent.click(within((await screen.findByText("Cred A")).closest("li")!).getByRole("button", { name: "credentialEdit" }));
+    fireEvent.click(within((await screen.findByText("Cred A")).closest("li")!).getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText(/PDF, PNG or JPG/), { target: { files: [new File(["x"], "a.pdf", { type: "application/pdf" })] } });
-    fireEvent.click(within(screen.getByText("Cred B").closest("li")!).getByRole("button", { name: "credentialEdit" }));
+    fireEvent.click(within(screen.getByText("Cred B").closest("li")!).getByRole("button", { name: "Edit" }));
     await act(async () => finish({ attachmentId: "att-a", sha256: "f".repeat(64), fileUrl: "/api/uploads?key=a" }));
-    expect(screen.getByLabelText("credentialTitle")).toHaveValue("Cred B");
+    expect(screen.getByLabelText("Title")).toHaveValue("Cred B");
     expect(screen.queryByText(/a\.pdf/)).toBeNull();
   });
 });

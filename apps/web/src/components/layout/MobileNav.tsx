@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Menu, Search, Compass, LayoutDashboard, PlusCircle } from "lucide-react";
+import { BookOpen, Menu, MessageSquare, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -13,6 +13,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { UserMenu } from "@/components/layout/user-menu";
+import { useNavItems } from "@/components/layout/nav-items";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { useUiPreferences } from "@/lib/ui-preferences";
 import { WolfLogo } from "@/components/ui/wolf-logo";
@@ -21,6 +22,7 @@ export function MobileNav() {
   const [open, setOpen] = useState(false);
   const user = useAuthStore((state) => state.user);
   const { t } = useUiPreferences();
+  const { bounties, workspace } = useNavItems();
 
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => {
@@ -38,10 +40,10 @@ export function MobileNav() {
           variant="ghost"
           size="icon"
           className="lg:hidden text-[hsl(var(--foreground))]"
-          aria-label="Open Navigation Menu"
+          aria-label={t("Open Navigation Menu")}
         >
           <Menu className="size-5" />
-          <span className="sr-only">Toggle navigation menu</span>
+          <span className="sr-only">{t("Toggle navigation menu")}</span>
         </Button>
       </SheetTrigger>
 
@@ -49,9 +51,7 @@ export function MobileNav() {
         <div className="space-y-6">
           <SheetHeader className="text-left border-b border-[hsl(var(--border))] pb-4">
             <SheetTitle className="font-outfit text-xl font-bold text-[var(--ink)] flex items-center gap-2.5">
-              <WolfLogo size={36} />
-              Bloody-Roar
-            </SheetTitle>
+              <WolfLogo size={36} />{t("Bloody-Roar")}</SheetTitle>
           </SheetHeader>
 
           {/* Search bar on Mobile */}
@@ -66,39 +66,26 @@ export function MobileNav() {
           </form>
 
           {/* Navigation Links */}
-          <nav className="flex flex-col space-y-3 pt-2">
-            <Link
-              href="/"
-              onClick={handleLinkClick}
-              className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-[hsl(var(--foreground))] transition-colors hover:bg-[hsl(var(--primary)/0.1)] hover:text-[hsl(var(--primary))]"
-            >
-              <Compass className="h-4 w-4" />
-              {t("marketplace")}
-            </Link>
-
-            {isMounted && user?.role !== "ADMIN" && <Link
-              href="/issues/create"
-              onClick={handleLinkClick}
-              className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--primary)/0.1)] hover:text-[hsl(var(--primary))]"
-            >
-              <PlusCircle className="h-4 w-4" />
-              {t("createBounty")}
-            </Link>}
-            {isMounted && user && <Link href={user.role === "ADMIN" ? "/admin" : "/dashboard"} onClick={handleLinkClick} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-[hsl(var(--foreground-muted))] transition-colors hover:bg-[hsl(var(--primary)/0.1)] hover:text-[hsl(var(--primary))]">
-              <LayoutDashboard className="h-4 w-4" />
-              {user.role === "ADMIN" ? t("admin") : t("dashboard")}
-            </Link>}
+          <nav aria-label={t("Main navigation")} className="flex flex-col space-y-1 pt-2">
+            {[
+              bounties,
+              ...(isMounted && user ? [...workspace, { id: "messages", href: "/messages", label: "Messages", icon: MessageSquare, on: false }] : workspace.filter((item) => item.id === "post-bounty")),
+              { id: "guide", href: "/guide", label: "Guide", icon: BookOpen, on: false },
+            ].map(({ id, href, label, icon: Icon, on }) => (
+              <Link key={id} href={href} onClick={handleLinkClick} aria-current={on ? "page" : undefined} className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-[var(--ink)] transition-colors hover:bg-[var(--sunk)] ${on ? "bg-[var(--sunk)]" : ""}`}>
+                <Icon aria-hidden="true" className="h-4 w-4" />
+                {t(label)}
+              </Link>
+            ))}
           </nav>
         </div>
 
         {/* Footer with Wallet button */}
         <div className="border-t border-[hsl(var(--border))] pt-4">
           <div className="flex flex-col gap-2">
-            <span className="text-xs text-[hsl(var(--muted-foreground))] font-medium uppercase tracking-wider">
-              Account / Wallet
-            </span>
+            <span className="text-xs text-[hsl(var(--muted-foreground))] font-medium uppercase tracking-wider">{t("Account / Wallet")}</span>
             <div className="flex justify-start">
-              <UserMenu />
+              <UserMenu menuPosition="-left-2 bottom-full mb-2" />
             </div>
           </div>
         </div>

@@ -9,7 +9,7 @@ export function uploadType(file: File) {
 }
 
 export async function uploadFile(file: File, purpose: UploadPurpose, issueId?: string, conversationId?: string): Promise<{ attachmentId: string; sha256: string; fileUrl: string }> {
-  const fileType = purpose === "SOURCE" ? sourceUploadType(file.name) ?? "application/octet-stream" : uploadType(file);
+  const fileType = purpose === "EVIDENCE" && /\.(log|txt)$/i.test(file.name) ? "text/plain" : purpose === "SOURCE" ? sourceUploadType(file.name) ?? "application/octet-stream" : uploadType(file);
   const start = await fetch("/api/uploads", {
     method: "POST",
     credentials: "same-origin",

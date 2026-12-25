@@ -5,6 +5,7 @@ import { graphqlRequest } from "@/lib/graphql-client";
 import { PATCH_FLAG_LABELS } from "@bloody-roar/shared/patch-scan";
 import { passedEnough } from "@bloody-roar/shared/test-verdict";
 import { Button } from "@/components/ui/button";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 type Run = { id: string; kind: string; status: string; results: string | null; flags: string[]; log: string | null; createdAt: string; finishedAt?: string; progress?: string };
 type CaseResult = { testCaseId: string; status: string; message?: string; durationMs?: number };
@@ -21,7 +22,6 @@ const ACTIVE = ["QUEUED", "RUNNING"];
 const POLL_MS = 5000;
 const parse = (run: Run | undefined): CaseResult[] => run?.results ? JSON.parse(run.results) : [];
 const submittable = (run: Run | undefined) => run?.status === "PASSED" || (run?.status === "FAILED" && passedEnough(parse(run).map((r) => r.testCaseId), parse(run)));
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function Elapsed({ run }: { run: Run }) {
   const [now, setNow] = useState(Date.now);
@@ -38,6 +38,7 @@ function Elapsed({ run }: { run: Run }) {
 const caseLabels: Record<string, string> = { passed: "Passed", failed: "Failed", running: "Running", pending: "Pending", skipped: "Skipped" };
 
 export function TestRunPanel({ issueId, submissionId, canRun = false, onPassed }: { issueId: string; submissionId?: string; canRun?: boolean; onPassed?: (passed: boolean) => void }) {
+  const { t } = useUiPreferences();
   const [runs, setRuns] = useState<Run[]>([]), [titles, setTitles] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), [poll, setPoll] = useState(0);
 
@@ -103,44 +104,44 @@ export function TestRunPanel({ issueId, submissionId, canRun = false, onPassed }
   const passed = results.filter((result) => result.status === "passed").length, failing = results.length - passed;
   const partial = latest?.status === "FAILED" && submittable(latest);
 
-  return <section className="my-3 rounded-lg border border-[var(--line)] p-3 text-sm" aria-label="Automated checks">
+  return <section className="my-3 rounded-lg border border-[var(--line)] p-3 text-sm" aria-label={t("Automated checks")}>
     <div className="flex flex-wrap items-center gap-2">
-      {status ? <span className={`badge ${status.badge}`}>{!canRun && partial ? `Submitted with ${plural(failing, "failing check")}` : status.label}</span> : <span className="text-[var(--ink-3)]">No checks have run on this draft yet.</span>}
+      {status ? <span className={`badge ${status.badge}`}>{!canRun && partial ? t(failing === 1 ? "Submitted with 1 failing check" : "Submitted with {count} failing checks", { count: failing }) : t(status.label)}</span> : <span className="text-[var(--ink-3)]">{t("No checks have run on this draft yet.")}</span>}
       {latest && <Elapsed key={latest.id} run={latest} />}
-      {!active && results.length > 0 && <span className="mono text-xs text-[var(--ink-2)]">{passed} of {results.length} checks passed</span>}
-      {canRun && submissionId && <Button type="button" variant="outline" size="sm" className="ml-auto" disabled={busy || active} onClick={() => void run()}>{busy || active ? <LoaderCircle className="animate-spin" /> : <Play />}Run tests</Button>}
+      {!active && results.length > 0 && <span className="mono text-xs text-[var(--ink-2)]">{t("{count} of {total} checks passed", { count: passed, total: results.length })}</span>}
+      {canRun && submissionId && <Button type="button" variant="outline" size="sm" className="ml-auto" disabled={busy || active} onClick={() => void run()}>{busy || active ? <LoaderCircle className="animate-spin" /> : <Play />}{t("Run tests")}</Button>}
     </div>
-    {!active && snapshot && <p className="mt-2 text-[var(--ink-2)]">Stopped during {snapshot.phase.toLowerCase()}. Results below are provisional.</p>}
+    {!active && snapshot && <p className="mt-2 text-[var(--ink-2)]">{t("Stopped at: {phase}. Results below are provisional.", { phase: t(snapshot.phase) })}</p>}
     {progress && <div className="mt-3">
       <div className="flex flex-wrap justify-between gap-2" role="status">
-        <span>{progress.phase === status?.label ? "Waiting for a runner" : progress.phase}</span>
-        <span className="mono text-xs">{completed} of {results.length} completed · {passed} passed · {failed} failed</span>
+        <span>{t(progress.phase === status?.label ? "Waiting for a runner" : progress.phase)}</span>
+        <span className="mono text-xs">{t("{completed} of {total} completed · {passed} passed · {failed} failed", { completed, total: results.length, passed, failed })}</span>
       </div>
-      <progress aria-label="Checks completed" className="mt-1 h-2 w-full accent-[var(--link)]" value={completed} max={results.length || 1} />
+      <progress aria-label={t("Checks completed")} className="mt-1 h-2 w-full accent-[var(--link)]" value={completed} max={results.length || 1} />
     </div>}
     {!active && failed > 0 && passed > 0 && <div className="mt-3 flex gap-2">
-      {["all", "failed", "passed"].map(key => <button type="button" key={key} aria-pressed={filter === key}
-        className="rounded px-2 py-1 text-xs capitalize aria-pressed:bg-[var(--sunk)] aria-pressed:font-semibold"
-        onClick={() => setFilter(key)}>{key} <span className="mono">{key === "all" ? results.length : key === "failed" ? failed : passed}</span></button>)}
+      {([["all", "All"], ["failed", "Failed"], ["passed", "Passed"]] as const).map(([key, label]) => <button type="button" key={key} aria-pressed={filter === key}
+        className="rounded px-2 py-1 text-xs aria-pressed:bg-[var(--sunk)] aria-pressed:font-semibold"
+        onClick={() => setFilter(key)}>{t(label)} <span className="mono">{key === "all" ? results.length : key === "failed" ? failed : passed}</span></button>)}
     </div>}
-    {canRun && partial && <p className="mt-2">{failing === 1 ? "1 check still fails. You can submit; the client will see which one." : `${failing} checks still fail. You can submit; the client will see which ones.`}</p>}
-    {error && <p role="alert" className="mt-2 text-[var(--bad)]">{error}</p>}
+    {canRun && partial && <p className="mt-2">{t(failing === 1 ? "1 check still fails. You can submit; the client will see which one." : "{count} checks still fail. You can submit; the client will see which ones.", { count: failing })}</p>}
+    {error && <p role="alert" className="mt-2 text-[var(--bad)]">{t(error)}</p>}
     {results.length > 0 && <ul className="mt-2 flex flex-col gap-1.5">
       {results.filter(item => active || filter === "all" || item.status === filter).map((result) => <li key={result.testCaseId} className="flex flex-col gap-1">
         <span className="flex items-center gap-2">
-          <span className={`badge ${result.status === "passed" ? "b-open" : result.status === "failed" ? "b-bad" : result.status === "running" ? "b-prog" : "b-mut"}`}>{caseLabels[result.status] ?? result.status}</span>
-          <span className="min-w-0 break-words">{titles[result.testCaseId] ?? "Unnamed check"}</span>
+          <span className={`badge ${result.status === "passed" ? "b-open" : result.status === "failed" ? "b-bad" : result.status === "running" ? "b-prog" : "b-mut"}`}>{t(caseLabels[result.status] ?? result.status)}</span>
+          <span className="min-w-0 break-words">{titles[result.testCaseId] ?? t("Unnamed check")}</span>
           {result.durationMs != null && <span className="mono ml-auto whitespace-nowrap text-xs text-[var(--ink-3)]">{result.durationMs} ms</span>}
         </span>
-        {result.message && <details><summary className="cursor-pointer text-xs text-[var(--ink-2)]">View failure details</summary>
+        {result.message && <details><summary className="cursor-pointer text-xs text-[var(--ink-2)]">{t("View failure details")}</summary>
           <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-[var(--surface-2)] p-2 text-xs">{result.message}</pre>
         </details>}
       </li>)}
     </ul>}
     {latest && latest.flags.length > 0 && <div className="mt-2 text-xs text-[var(--ink-2)]">
-      <p>This work was flagged for risky code. The checks still ran.</p>
-      <ul className="mt-1 list-disc pl-4">{latest.flags.map((flag) => <li key={flag}>{PATCH_FLAG_LABELS[flag as keyof typeof PATCH_FLAG_LABELS] ?? flag}</li>)}</ul>
+      <p>{t("This work was flagged for risky code. The checks still ran.")}</p>
+      <ul className="mt-1 list-disc pl-4">{latest.flags.map((flag) => <li key={flag}>{t(PATCH_FLAG_LABELS[flag as keyof typeof PATCH_FLAG_LABELS] ?? flag)}</li>)}</ul>
     </div>}
-    {latest?.log && <details open={latest.status === "ERROR" || latest.status === "TIMEOUT"} className="mt-2"><summary className="cursor-pointer text-xs text-[var(--ink-2)]">View test log</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap text-xs">{latest.log}</pre></details>}
+    {latest?.log && <details open={latest.status === "ERROR" || latest.status === "TIMEOUT"} className="mt-2"><summary className="cursor-pointer text-xs text-[var(--ink-2)]">{t("View test log")}</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap text-xs">{latest.log}</pre></details>}
   </section>;
 }

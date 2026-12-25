@@ -13,6 +13,7 @@ import {
   Sun,
   Moon,
   Globe,
+  Languages,
   LogOut,
   User,
   LayoutDashboard,
@@ -31,14 +32,14 @@ import { useUiPreferences } from "@/lib/ui-preferences";
 
 const ConnectModal = dynamic(() => import("../auth/connect-modal").then((m) => m.ConnectModal), { ssr: false });
 
-export function UserMenu() {
+export function UserMenu({ menuPosition = "right-0 mt-2" }: { menuPosition?: string }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const { user, logout, status, restoreSession } = useAuthStore();
-  const { theme, setTheme, t } = useUiPreferences();
+  const { theme, setTheme, language, setLanguage, t } = useUiPreferences();
   const isAuthenticated = Boolean(user);
 
   const [isMounted, setIsMounted] = useState(false);
@@ -74,10 +75,10 @@ export function UserMenu() {
   }
 
   if (!user && status === "session_error") {
-    return <Button variant="outline" onClick={() => void restoreSession()}><RotateCw />Retry session</Button>;
+    return <Button variant="outline" onClick={() => void restoreSession()}><RotateCw />{t("Retry session")}</Button>;
   }
   if (!user && status === "restoring") {
-    return <Button variant="outline" disabled><LoaderCircle className="animate-spin" />Checking session…</Button>;
+    return <Button variant="outline" disabled><LoaderCircle className="animate-spin" />{t("Checking session…")}</Button>;
   }
 
   // Common Network & Preferences JSX
@@ -85,8 +86,8 @@ export function UserMenu() {
     <>
       {/* Preferences Section */}
       <div className="pt-2.5 mt-2.5 border-t border-[var(--line-2)] space-y-2.5">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-3)] px-0.5">
-          {t("preferences") || "Preferences"}
+        <div className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-3)] px-0.5">
+          {t("preferences")}
         </div>
 
         {/* Theme Selector */}
@@ -130,6 +131,32 @@ export function UserMenu() {
             </button>
           </div>
         </div>
+
+        <div className="flex items-center justify-between px-0.5">
+          <span className="text-xs text-[var(--ink-2)] flex items-center gap-1.5">
+            <Languages className="w-3.5 h-3.5 text-[var(--ink-3)]" />
+            <span>{t("Language")}</span>
+          </span>
+          <div role="group" aria-label={t("Language")} className="inline-flex rounded-md border border-[var(--line-2)] bg-[var(--surface-2)] p-0.5">
+            {([["en", "English"], ["vi", "Tiếng Việt"]] as const).map(([code, name]) => (
+              <button
+                key={code}
+                type="button"
+                lang={code}
+                onClick={() => setLanguage(code)}
+                className={`px-2 py-1 text-xs font-semibold rounded transition-all cursor-pointer ${
+                  language === code
+                    ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs"
+                    : "text-[var(--ink-3)] hover:text-[var(--ink)]"
+                }`}
+                data-testid={`language-${code}-btn`}
+                aria-pressed={language === code}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     </>
   );
@@ -155,8 +182,8 @@ export function UserMenu() {
             type="button"
             onClick={() => setIsDropdownOpen((prev) => !prev)}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--line-2)] bg-[var(--surface)] text-[var(--ink-2)] transition-colors hover:bg-[var(--sunk)] hover:text-[var(--ink)] cursor-pointer"
-            aria-label="Network & Preferences"
-            title="Preferences"
+            aria-label={t("Network & Preferences")}
+            title={t("Preferences")}
             data-testid="guest-menu-btn"
           >
             <Globe className="h-4 w-4" />
@@ -164,7 +191,7 @@ export function UserMenu() {
 
           {isDropdownOpen && (
             <div
-              className="absolute right-0 mt-2 w-72 rounded-xl border border-[var(--line-2)] bg-[var(--surface)] p-3 shadow-xl z-50 animate-fade-in text-sm"
+              className={`absolute ${menuPosition} w-72 rounded-xl border border-[var(--line-2)] bg-[var(--surface)] p-3 shadow-xl z-50 animate-fade-in text-sm`}
               data-testid="guest-dropdown-menu"
             >
               {renderNetworkAndPreferences()}
@@ -196,7 +223,7 @@ export function UserMenu() {
             /* eslint-disable-next-line @next/next/no-img-element */
             <img
               src={user.avatar}
-              alt={user.name || "User Avatar"}
+              alt={user.name || t("User Avatar")}
               width={28}
               height={28}
               className="h-full w-full object-cover"
@@ -217,7 +244,7 @@ export function UserMenu() {
       {/* Dropdown Menu */}
       {isDropdownOpen && (
         <div
-          className="absolute right-0 mt-2 w-72 rounded-xl border border-[var(--line-2)] bg-[var(--surface)] p-3 shadow-xl z-50 animate-fade-in text-sm"
+          className={`absolute ${menuPosition} w-72 rounded-xl border border-[var(--line-2)] bg-[var(--surface)] p-3 shadow-xl z-50 animate-fade-in text-sm`}
           data-testid="user-dropdown-menu"
         >
           {/* Section 1: Network Status Badge & Preferences */}
@@ -230,15 +257,15 @@ export function UserMenu() {
                 {shortenAddress(user.walletAddress, 6)}
               </span>
               <div className="flex items-center gap-1.5">
-                <Badge variant="default" className="text-[10px] py-0 px-1.5">
-                  {user.role}
+                <Badge variant="default" className="text-xs py-0 px-1.5">
+                  {t(user.role)}
                 </Badge>
                 <button
                   type="button"
                   onClick={handleCopy}
                   className="p-1 rounded hover:bg-[var(--surface-3)] text-[var(--ink-3)] hover:text-[var(--ink)] transition-colors flex items-center justify-center cursor-pointer"
-                  title={copied ? "Copied" : "Copy address"}
-                  aria-label={copied ? "Copied address" : "Copy address"}
+                  title={copied ? t("Copied") : t("Copy address")}
+                  aria-label={copied ? t("Copied address") : t("Copy address")}
                 >
                   {copied ? (
                     <Check className="w-3.5 h-3.5 text-[var(--ok)]" />
@@ -283,6 +310,17 @@ export function UserMenu() {
               )}
               <span>{user.role === "ADMIN" ? t("admin") : t("dashboard")}</span>
             </Link>
+
+            {user.role !== "ADMIN" && (
+              <Link
+                href="/wallet"
+                onClick={() => setIsDropdownOpen(false)}
+                className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[var(--ink)] hover:bg-[var(--sunk)] transition-colors"
+              >
+                <Wallet className="w-4 h-4 text-[var(--ink-3)]" />
+                <span>{t("Wallet")}</span>
+              </Link>
+            )}
 
             {user.role !== "ADMIN" && (
               <Link

@@ -5,8 +5,9 @@
 
 import React from "react";
 import Link from "next/link";
-import { issueStatus, type IssueStatusKey } from "../../lib/issue-status";
+import { CATEGORY_LABELS, issueStatus, type IssueStatusKey } from "../../lib/issue-status";
 import { shortenAddress } from "../../lib/utils";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 export interface IssueItem {
   id: string;
@@ -45,6 +46,7 @@ const hour = 60 * minute;
 const day = 24 * hour;
 
 function PostedTime({ createdAt }: { createdAt: string }) {
+  const { t } = useUiPreferences();
   const [now, setNow] = React.useState(Date.now);
   const postedAt = Date.parse(createdAt);
   const elapsed = now - postedAt;
@@ -62,7 +64,7 @@ function PostedTime({ createdAt }: { createdAt: string }) {
   if (!Number.isFinite(elapsed)) return null;
   return (
     <time dateTime={createdAt} suppressHydrationWarning>
-      {count === 0 ? "just now" : `${count}${suffix} ago`}
+      {count === 0 ? t("just now") : t(`{count}${suffix} ago`, { count })}
     </time>
   );
 }
@@ -73,6 +75,7 @@ interface IssueCardProps {
 }
 
 export function IssueCard({ issue, onSkillClick }: IssueCardProps) {
+  const { t } = useUiPreferences();
   const description = issue.description
     .replace(/```[\s\S]*?```/g, "")
     .replace(/!?(?:\[[^\]]*\]\([^)]*\)|\[[^\]]*\])/g, "")
@@ -95,24 +98,23 @@ export function IssueCard({ issue, onSkillClick }: IssueCardProps) {
           LEFT METRICS BOX (.stats — StackOverflow / Claude Design style)
           ------------------------------------------------------------- */}
       <div className="stats shrink-0">
-        <div className="reward" title="Bounty reward">
+        <div className="reward" title={t("Bounty reward")}>
           <span className="mono font-semibold">${issue.bountyAmount.toLocaleString()}</span>
-          <small className="mono uppercase font-medium">{issue.token.symbol}</small>
+          <small className="mono text-xs uppercase font-medium">{issue.token.symbol}</small>
         </div>
 
-        <span className={`badge ${status.badge}`}>{status.label}</span>
+        <span className={`badge ${status.badge}`}>{t(status.label)}</span>
 
-        <div className={`apps ${issue.applicationCount ? "has" : ""}`} title="Submitted applications">
+        <div className={`apps ${issue.applicationCount ? "has" : ""}`} title={t("Submitted applications")}>
           <span className="mono font-semibold">{issue.applicationCount || 0}</span>{" "}
-          <span className="text-[11px]">applications</span>
+          <span className="text-xs">{t("applications")}</span>
         </div>
 
-        <div className="views text-[11.5px] text-[var(--ink-3)]">
-          <span className="mono">{issue.viewCount}</span> views
-        </div>
+        <div className="views text-xs text-[var(--ink-3)]">
+          <span className="mono">{issue.viewCount}</span>{" "}{t("views")}</div>
 
         {issue.timeEstimate && (
-          <div className="text-[11px] text-[var(--ink-3)] flex items-center gap-1">
+          <div className="text-xs text-[var(--ink-3)] flex items-center gap-1">
             <span className="mono">{issue.timeEstimate}</span>
           </div>
         )}
@@ -125,11 +127,11 @@ export function IssueCard({ issue, onSkillClick }: IssueCardProps) {
         <div>
           {/* Top category & tags bar */}
           <div className="s-top">
-            <span className="capitalize">{issue.category.toLowerCase()}</span>
+            <span>{t(CATEGORY_LABELS[issue.category] ?? issue.category)}</span>
             {issue.difficulty && (
               <>
                 <span aria-hidden>·</span>
-                <span className="capitalize">{issue.difficulty.toLowerCase()}</span>
+                <span className="capitalize">{t(issue.difficulty.toLowerCase())}</span>
               </>
             )}
             <span className="mono ml-auto">#{issue.id.slice(-6)}</span>
@@ -174,19 +176,18 @@ export function IssueCard({ issue, onSkillClick }: IssueCardProps) {
 
           {/* Client Author Info */}
           <div className="uc flex items-center gap-2 text-xs text-[var(--ink-3)] ml-auto">
-            <div className="av av1 w-6 h-6 rounded-md font-bold text-[10px] grid place-items-center">
+            <div className="av av1 w-6 h-6 rounded-md font-bold text-xs grid place-items-center">
               {clientInitials}
             </div>
             <span className="font-semibold text-[var(--ink-2)]">
               {issue.client.name || shortenAddress(issue.client.walletAddress)}
             </span>
             <span className="mono text-[var(--ink-2)]">
-              {issue.client.reputationScore} rep
-            </span>
+              {t("{score} rep", { score: issue.client.reputationScore })}</span>
             {issue.client.isGithubVerified && (
               <span
-                title="Verified GitHub account"
-                className="text-[var(--ok)] text-[11px] font-bold"
+                title={t("Verified GitHub account")}
+                className="text-[var(--ok)] text-xs font-bold"
               >
                 ✓
               </span>

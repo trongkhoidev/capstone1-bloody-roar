@@ -8,10 +8,12 @@ import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { ACCEPT_WINDOW_MS, callRooms } from "./voice-call";
 import { useCallTone } from "./call-tone";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 type Ringing = { conversationId: string; callerName: string; callId: string; rang: { at?: number }; heardAt: number };
 
 export function IncomingCall() {
+  const { t, rich } = useUiPreferences();
   const userId = useAuthStore((state) => state.user?.id);
   const router = useRouter();
   const [ringing, setRinging] = useState<Ringing | null>(null);
@@ -72,11 +74,11 @@ export function IncomingCall() {
     setRinging(null);
   };
   return (
-    <div role="alertdialog" aria-label="Incoming voice call" className="fixed bottom-4 right-4 z-50 flex flex-wrap items-center gap-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4 text-sm shadow-lg">
+    <div role="alertdialog" aria-label={t("Incoming voice call")} className="fixed bottom-4 right-4 z-50 flex flex-wrap items-center gap-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4 text-sm shadow-lg">
       <Phone className="h-4 w-4" aria-hidden />
-      <span>{ringing.callerName} is calling</span>
-      <Button size="sm" onClick={accept}><Phone /> Accept</Button>
-      <Button size="sm" variant="outline" onClick={decline}><PhoneOff /> Decline</Button>
+      <span>{rich("{callerName} is calling", { callerName: ringing.callerName })}</span>
+      <Button size="sm" onClick={accept}><Phone />{" "}{t("Accept")}</Button>
+      <Button size="sm" variant="outline" onClick={decline}><PhoneOff />{" "}{t("Decline")}</Button>
     </div>
   );
 }

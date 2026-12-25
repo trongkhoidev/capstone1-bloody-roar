@@ -6,7 +6,9 @@ import { ChevronLeft, ChevronRight, MessageSquare, Users, Eye, Send } from "luci
 import { useQueryClient } from "@tanstack/react-query";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { useAuthStore } from "@/lib/store/use-auth-store";
+import { CATEGORY_LABELS } from "@/lib/issue-status";
 import { shortenAddress } from "@/lib/utils";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 const NODE = `id title description category bountyAmount { formatted } token { symbol } requiredSkills
   viewCount applicationCount commentCount expiresAt createdAt client { id }`;
@@ -60,6 +62,7 @@ const AUTOPLAY_MS = 10_000;
 const plain = (md: string) => md.replace(/```[\s\S]*?```/g, "").replace(/!?\[[^\]]*\]\([^)]*\)/g, "").replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
 
 export function HomeBanner({ stats }: { stats: BannerStats }) {
+  const { t } = useUiPreferences();
   const queryClient = useQueryClient();
   const userId = useAuthStore((s) => s.user?.id);
   const [tab, setTab] = useState<TabKey>("trending");
@@ -118,67 +121,67 @@ export function HomeBanner({ stats }: { stats: BannerStats }) {
   }, [currentId, queryClient]);
 
   const figs: Array<[string, string | number | null, string?]> = [
-    ["Open bounties", stats.open], ["Locked in escrow", stats.escrow, "USDC"], ["Active developers", stats.developers],
+    ["Open bounties", stats.open], ["openBountyPool", stats.escrow, "USDC"], ["Active developers", stats.developers],
   ];
   const left = current ? timeLeft(current.expiresAt) : null;
 
   return (
     <section className="hero">
       <div className="hb" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
-        <div className="hb-stats" aria-label="Marketplace numbers">
+        <div className="hb-stats" aria-label={t("Marketplace numbers")}>
           {figs.map(([label, value, unit]) => (
             <div key={label} className="hb-stat">
-              <span className="lab">{label}</span>
+              <span className="lab">{t(label)}</span>
               <span className="mono v">{value ?? "—"}{value != null && unit ? <small> {unit}</small> : null}</span>
             </div>
           ))}
         </div>
 
         <div className="hb-bar">
-          <div className="seg" role="tablist" aria-label="Featured bounties">
-            {TABS.map((t) => (
-              <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={tab === t.key ? "on" : ""} onClick={() => pick(t.key)}>
-                {t.label}
+          <div className="seg" role="tablist" aria-label={t("Featured bounties")}>
+            {TABS.map(({ key, label }) => (
+              <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => pick(key)}>
+                {t(label)}
               </button>
             ))}
           </div>
           <div className="hb-arrows">
             <span className="mono hb-count">{n ? `${(index % n) + 1} / ${n}` : ""}</span>
-            <button type="button" aria-label="Previous bounty" onClick={() => go(-1)}><ChevronLeft size={16} /></button>
-            <button type="button" aria-label="Next bounty" onClick={() => go(1)}><ChevronRight size={16} /></button>
+            <button type="button" aria-label={t("Previous bounty")} onClick={() => go(-1)}><ChevronLeft size={16} /></button>
+            <button type="button" aria-label={t("Next bounty")} onClick={() => go(1)}><ChevronRight size={16} /></button>
           </div>
         </div>
 
         <div className="hb-slide" data-testid="banner-slide">
           {!data && <div className="hb-main hb-skel" />}
-          {data && !current && <p className="hb-empty">No bounties in this list yet.</p>}
+          {data && !current && <p className="hb-empty">{t("No bounties in this list yet.")}</p>}
           {current && (
             <>
               <article className="hb-main" key={current.id}>
                 <div className="hb-top">
                   <span className="mono rank">#{(index % n) + 1}</span>
-                  <span className="badge b-info">{current.category}</span>
-                  {left && <span className="mono hb-left">{left}</span>}
+                  <span className="badge b-info">{t(CATEGORY_LABELS[current.category] ?? current.category)}</span>
+                  {left && <span className="mono hb-left">{t(left)}</span>}
                 </div>
                 <Link href={`/issues/${current.id}`} className="hb-title">{current.title}</Link>
                 <p className="hb-desc">{plain(current.description)}</p>
                 <div className="hb-reward mono">{current.amount.toLocaleString()} <small>{current.token.symbol}</small></div>
                 <div className="hb-meta">
-                  <span title="Comments"><MessageSquare size={14} /> {current.commentCount}</span>
-                  <span title="Applicants"><Users size={14} /> {current.applicationCount}</span>
+                  <span title={t("Comments")}><MessageSquare size={14} /> {current.commentCount}</span>
+                  <span title={t("Applicants")}><Users size={14} /> {current.applicationCount}</span>
                   {current.requiredSkills.slice(0, 3).map((sk) => <span key={sk} className="tag">{sk}</span>)}
                 </div>
                 <div className="hb-cta">
-                  <Link href={`/issues/${current.id}`} className="btn btn-o"><Eye aria-hidden="true" />View</Link>
-                  {current.client.id !== userId && <Link href={`/issues/${current.id}#apply`} className="btn btn-p"><Send aria-hidden="true" />Apply</Link>}
+                  <Link href={`/issues/${current.id}`} className="btn btn-o"><Eye aria-hidden="true" />{t("View")}</Link>
+                  {current.client.id !== userId && <Link href={`/issues/${current.id}#apply`} className="btn btn-p"><Send aria-hidden="true" />{t("Apply")}</Link>}
                 </div>
               </article>
 
-              <aside className="hb-side" aria-label="Discussion">
+              <aside className="hb-side" aria-label={t("Discussion")}>
                 <div className="hb-panel">
-                  <div className="lab">Discussion</div>
-                  {comments === null && <p className="hb-note">Loading…</p>}
-                  {comments?.length === 0 && <p className="hb-note">No comments yet. Be the first to ask a question.</p>}
+                  <div className="lab">{t("Discussion")}</div>
+                  {comments === null && <p className="hb-note">{t("Loading…")}</p>}
+                  {comments?.length === 0 && <p className="hb-note">{t("No comments yet. Be the first to ask a question.")}</p>}
                   {comments?.map((c) => (
                     <Link key={c.id} href={`/issues/${current.id}`} className="hb-comment">
                       <b>{c.user.name || shortenAddress(c.user.walletAddress)}</b>

@@ -7,10 +7,11 @@ import { z } from "zod";
 import { builder } from "../../builder";
 import { requireAdmin, requireAuth, type GraphQLContext } from "../../context";
 import { gqlError, parseOrThrow } from "../../errors";
-import { completeAI, isAIConfigured, parseAIJson } from "../../../ai/model-router";
+import { completeAI, isAIConfigured, parseAIJson, type AIMessage } from "../../../ai/model-router";
+import { criteriaHistory, recordCriteriaFeedback } from "../../../lib/services/criteria-feedback";
 import { scanAndMask } from "../../../ai/guard/scanner";
 import { createLogger } from "../../../lib/logger";
-import { isLiteral, CoveragePlan, canonicalLiteral, coverageReport, planContentHash, planTexts, reviewPlan, BugBrief, ClarifyQuestions, DraftBrief, StoredBugBrief, briefHash, buildClarifyMessages, checkCallBrief, hasStableEvidence, testApprovalEligible, rebuildBudgetTest, checkBrief, briefLiteralErrors, cleanQuestions, sourceFilePaths, ScenarioTarget, ProbeTarget, targetLabel, canonicalTarget, rankFocusFiles, listedFiles, acceptanceCriteria, targetFiles, PYTHON_STDLIB, usesStrictHelper } from "@bloody-roar/shared/testgen";
+import { buildCriteriaMessages, categorySource, criteriaKey, draftCriteria, isLiteral, CoveragePlan, canonicalLiteral, coverageReport, planContentHash, planTexts, reviewPlan, BugBrief, ClarifyQuestions, DraftBrief, StoredBugBrief, briefHash, buildClarifyMessages, checkCallBrief, hasStableEvidence, testApprovalEligible, rebuildBudgetTest, checkBrief, briefLiteralErrors, cleanQuestions, sourceFilePaths, ScenarioTarget, ProbeTarget, targetLabel, canonicalTarget, rankFocusFiles, listedFiles, acceptanceCriteria, targetFiles, PYTHON_STDLIB, usesStrictHelper, type CriteriaDraft } from "@bloody-roar/shared/testgen";
 import { baseVerified } from "@bloody-roar/shared/test-verdict";
 import { MAX_EXAMPLES, completionOutputFailure } from "@bloody-roar/shared/testgen";
 import { validTestPath } from "@bloody-roar/shared/test-runner";
@@ -71,21 +72,6 @@ function toGraphqlTestCase(testCase: TestCaseModel): GraphQLTestCase {
   const { then, ...fields } = testCase;
   return { ...fields, bddThen: then };
 }
-
-const GeneratedCaseSchema = z.object({
-  title: z.string().trim().min(4).max(160),
-  description: z.string().trim().min(8).max(1000),
-  given: z.string().trim().min(4).max(1000),
-  when: z.string().trim().min(4).max(1000),
-  then: z.string().trim().min(4).max(1000),
-  priority: z.preprocess(
-    (value) => typeof value === "string" ? value.toUpperCase() : value,
-    z.enum([TestCasePriority.CRITICAL, TestCasePriority.NORMAL, TestCasePriority.LOW]),
-  ),
-  isEdgeCase: z.boolean().default(false),
-});
-
-const GeneratedCasesSchema = z.object({ testCases: z.array(GeneratedCaseSchema).min(3).max(12) });
 
 builder.queryField("testCases", (t) =>
   t.field({
@@ -153,18 +139,13 @@ builder.mutationField("checkIssueScope", (t) => t.field({
   },
 }));
 
-export function buildTestgenMessages(task: Record<string, unknown>) {
-  const system = "Act as an experienced software QA engineer. Generate 5 to 10 concrete acceptance tests in BDD format. Cover a normal success path, validation failures, edge cases, and relevant security behaviour. Do not invent requirements that are absent from the task. Return strict JSON only: {\"testCases\":[{\"title\":string,\"description\":string,\"given\":string,\"when\":string,\"then\":string,\"priority\":\"CRITICAL\"|\"NORMAL\"|\"LOW\",\"isEdgeCase\":boolean}]}. These are drafts for client review; do not claim that tests have run."
-    + (Array.isArray(task.acceptanceCriteria) && task.acceptanceCriteria.length > 0 ? " Every listed acceptance criterion must be covered by at least one case. Each case's description starts with AC <n>: naming the criterion it covers. When there are more criteria than cases, cover related criteria together and name every covered AC number in the description." : "");
-  return [{ role: "system" as const, content: system }, { role: "user" as const, content: JSON.stringify(task) }];
-}
-
 builder.mutationField("generateTestCases", (t) =>
   t.field({
     type: [TestCaseRef],
-    args: { issueId: t.arg.string({ required: true }), hint: t.arg.string() },
+    args: { issueId: t.arg.string({ required: true }), hint: t.arg.string(), useSource: t.arg.boolean({ description: "Let the AI read the prepared source of this bounty (default false)" }) },
     resolve: async (_root, args, ctx) => {
       const user = requireAuth(ctx);
+      const startedAt = new Date();
       const hint = parseOrThrow(z.string().trim().max(500).nullish(), args.hint);
 
       const issue = await ctx.db.issue.findUnique({
@@ -180,7 +161,18 @@ builder.mutationField("generateTestCases", (t) =>
       // Rate-limit only after input checks so rejected requests do not use AI quota.
       aiRateLimit(user);
       const criteria = acceptanceCriteria(issue.description);
-      const messages = buildTestgenMessages({
+      const mask = (text: string) => scanAndMask(text).content;
+      const words = [issue.title, issue.description, hint ?? ""];
+      const [context, images, existing, history] = await Promise.all([
+        args.useSource && source && sourceReleased(source)
+          ? rankFocusFiles(sourceFilePaths(source.fileTree), words, sourceFileReader(source), 3, symbolIndex.safeParse(source.symbols).data ?? null, categorySource(issue.category, sourceFilePaths(source.fileTree))).then((files) => focusedSourceContext(source, files, words))
+          : "",
+        describeIssueImages(ctx.db, issue.id, false),
+        ctx.db.testCase.findMany({ where: { issueId: issue.id, OR: [{ isApproved: true }, { source: { not: TestCaseSource.AI } }] }, select: { title: true, given: true, when: true, then: true, validation: true }, take: 30 }),
+        criteriaHistory(ctx.db, user.id, issue.category),
+      ]);
+      const covered = existing.flatMap((item) => (item.validation as { criteria?: string[] } | null)?.criteria ?? []);
+      const messages: AIMessage[] = buildCriteriaMessages({ category: issue.category, source: context, history, covered, task: {
         title: issue.title,
         description: issue.description,
         ...(criteria.length ? { acceptanceCriteria: criteria } : {}),
@@ -188,40 +180,30 @@ builder.mutationField("generateTestCases", (t) =>
         requiredSkills: issue.requiredSkills,
         githubRepo: issue.githubRepo,
         ...(hint ? { clientHint: hint } : {}),
-      }).map((message) => message.role === "user" ? { ...message, content: scanAndMask(message.content).content } : message);
+        ...("text" in images ? { screenshots: images.text } : {}),
+        ...(existing.length ? { existingCases: existing.map((item) => `${item.title}: given ${item.given}, when ${item.when}, then ${item.then}`) } : {}),
+      } }).map((message) => message.role === "user" ? { ...message, content: mask(message.content) } : message);
+      const evidence = { client: mask(words.join("\n")), source: mask(context) };
 
       try {
-        const completion = await completeAI({
-          task: "TESTGEN",
-          issueId: issue.id,
-          jsonMode: true,
-          maxTokens: 2200,
-          messages,
-        });
-        if (completionOutputFailure(completion.finishReason)) throw gqlError("The AI did not finish the acceptance criteria. Try again.", "AI_INVALID_RESPONSE");
-        const generated = GeneratedCasesSchema.parse(parseAIJson(completion.text));
-        if (criteria.length) {
-          const covered = new Set<number>();
-          for (const item of generated.testCases) {
-            for (const match of item.description.matchAll(/\bAC\s*(\d+(?:\s*(?:,|&|and|to|-|–)\s*(?:AC\s*)?\d+)*)/gi)) {
-              for (const numbers of match[1]!.matchAll(/(\d+)(?:\s*(?:-|–|to)\s*(?:AC\s*)?(\d+))?/gi)) {
-                const start = Math.max(1, Number(numbers[1]));
-                const end = Math.min(criteria.length, Number(numbers[2] ?? numbers[1]));
-                for (let index = start; index <= end; index++) covered.add(index);
-              }
-            }
-          }
-          const missing = criteria.map((_, index) => index + 1).filter(index => !covered.has(index));
-          if (missing.length) throw gqlError(`The AI skipped acceptance criteria ${missing.join(", ")}. Try again.`, "AI_INVALID_RESPONSE");
-        }
+        const generated = await draftCriteria(async (extra, timeoutMs) => completeAI({
+          task: "TESTGEN", issueId: issue.id, jsonMode: true, maxTokens: 6000, timeoutMs,
+          messages: [...messages, ...extra.map((message) => ({ ...message, content: mask(String(message.content)) }))],
+        }), { criteria, covered, hasExisting: existing.length > 0, evidence });
+        if (!generated.cases.length && generated.problems.length) throw gqlError(generated.problems[0]?.startsWith("OUTPUT_") ? "The AI did not finish the acceptance criteria. Try again." : "The AI returned acceptance criteria in an unsupported format. Try again.", "AI_INVALID_RESPONSE");
+        if (generated.missing.length) throw gqlError(`The AI skipped acceptance criteria ${generated.missing.join(", ")}. Try again.`, "AI_INVALID_RESPONSE");
+        const known = new Set(existing.map(criteriaKey));
+        const fresh = generated.cases.filter((item) => !known.has(criteriaKey(item)));
+        if (!fresh.length) throw gqlError("The AI found nothing to add to your existing criteria.", "NOTHING_TO_ADD");
         const cases = await ctx.db.$transaction(async (tx) => {
           await lockCriteriaIssue(tx, issue.id, user.id);
           const current = await tx.issue.findUniqueOrThrow({ where: { id: issue.id }, select: { termsVersion: true } });
           if (current.termsVersion !== issue.termsVersion) throw gqlError("The bounty changed while the AI was working. Generate again.", "CONFLICT");
           const source = await tx.sourceSnapshot.findUnique({ where: { issueId: issue.id } });
           if (issue.category === "BUG_FIX" && source?.framework && sourceReleased(source)) throw gqlError("Save a bug brief and start verified generation for this bounty", "BUG_BRIEF_REQUIRED");
-          await tx.testCase.deleteMany({ where: { issueId: issue.id, source: TestCaseSource.AI, isApproved: false } });
-          await tx.testCase.createMany({ data: generated.testCases.map((item) => ({ ...item, source: TestCaseSource.AI, issueId: issue.id, isApproved: false })) });
+          if (await tx.testCase.count({ where: { issueId: issue.id, source: TestCaseSource.AI, createdAt: { gt: startedAt } } })) throw gqlError("Another generation just saved new drafts. Reload the page to see them.", "CONFLICT");
+          await tx.testCase.deleteMany({ where: { issueId: issue.id, source: TestCaseSource.AI, isApproved: false, updatedAt: { lte: startedAt } } });
+          await tx.testCase.createMany({ data: fresh.map(({ draft, criteria, ...item }) => ({ ...item, validation: { version: 1, criteria, draft }, source: TestCaseSource.AI, issueId: issue.id, isApproved: false })) });
           return tx.testCase.findMany({
             where: { issueId: issue.id },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -230,9 +212,6 @@ builder.mutationField("generateTestCases", (t) =>
         return cases.map(toGraphqlTestCase);
       } catch (error) {
         if (error && typeof error === "object" && "extensions" in error) throw error;
-        if (error instanceof z.ZodError || error instanceof SyntaxError) {
-          throw gqlError("The AI returned acceptance criteria in an unsupported format. Try again.", "AI_INVALID_RESPONSE");
-        }
         throw gqlError(error instanceof Error ? error.message : "AI test generation failed", "AI_UNAVAILABLE");
       }
     },
@@ -836,9 +815,12 @@ builder.mutationField("updateTestCase", (t) =>
         await lockCriteriaIssue(tx, initial.issueId, user.id);
         const testCase = await tx.testCase.findUnique({ where: { id: input.id } });
         if (!testCase || testCase.issueId !== initial.issueId) throw gqlError("Acceptance criterion not found", "NOT_FOUND");
-        const changes = Object.fromEntries(Object.entries(input).filter(([key]) => key !== "id"));
-        const editsCriteria = ["title", "description", "given", "when", "then", "priority", "isEdgeCase", "testCode", "testFilePath", "expectBaseFail"].some((key) => key in input);
+        const changes = Object.fromEntries(Object.entries(input).filter(([key, value]) => key !== "id" && testCase[key as keyof typeof testCase] !== value));
         const codeChanged = ["testCode", "testFilePath", "expectBaseFail"].some((key) => key in input);
+        const editsCriteria = codeChanged || ["title", "description", "given", "when", "then", "priority", "isEdgeCase"].some((key) => key in changes);
+        const { draft, criteria } = (testCase.validation ?? {}) as { draft?: CriteriaDraft; criteria?: string[] };
+        const sameResult = !["given", "when", "then"].some((key) => key in changes);
+        const validation = criteria || draft ? { version: 1, ...(criteria && { criteria }), ...(draft && sameResult && { draft }) } : Prisma.DbNull;
         if ((input.testCode ?? testCase.testCode) && input.isApproved && (codeChanged || !baseVerified(testCase))) {
           const kind = !codeChanged && testCase.expectBaseFail ? testCase.baseFailureKind : null;
           throw gqlError(kind ? `This test must fail on the base source because of an assertion, not because of ${kind}. Fix the test and re-run the base check.` : "Verify this test on the base source before approving it", "TEST_NOT_VERIFIED");
@@ -856,7 +838,8 @@ builder.mutationField("updateTestCase", (t) =>
         })) throw gqlError("An approved test already uses this file path", "TEST_PATH_IN_USE");
         const approved = input.isApproved ?? (editsCriteria ? false : testCase.isApproved);
         const termsChanged = approved !== testCase.isApproved || (testCase.isApproved && editsCriteria);
-        const updated = await tx.testCase.update({ where: { id: testCase.id }, data: { ...changes, isApproved: approved, ...(editsCriteria ? { validation: Prisma.DbNull, criterionRef: null } : {}), ...(codeChanged ? { baseStatus: null, baseFailureKind: null } : {}) } as Prisma.TestCaseUpdateInput });
+        const updated = await tx.testCase.update({ where: { id: testCase.id }, data: { ...changes, isApproved: approved, ...(editsCriteria ? { validation, criterionRef: null } : {}), ...(codeChanged ? { baseStatus: null, baseFailureKind: null } : {}) } as Prisma.TestCaseUpdateInput });
+        if (editsCriteria || (input.isApproved && !testCase.isApproved)) await recordCriteriaFeedback(tx, testCase, editsCriteria ? "EDITED" : "KEPT");
         if (termsChanged) await tx.issue.update({ where: { id: initial.issueId }, data: { termsVersion: { increment: 1 } } });
         if (codeChanged && updated.testCode) await queueBaseCheck(tx, initial.issueId);
         return updated;
@@ -917,6 +900,7 @@ builder.mutationField("deleteTestCase", (t) =>
         const testCase = await tx.testCase.findUnique({ where: { id: String(args.id) } });
         if (!testCase || testCase.issueId !== initial.issueId) throw gqlError("Acceptance criterion not found", "NOT_FOUND");
         await tx.testCase.delete({ where: { id: testCase.id } });
+        await recordCriteriaFeedback(tx, testCase, "DROPPED");
         if (testCase.isApproved) await tx.issue.update({ where: { id: initial.issueId }, data: { termsVersion: { increment: 1 } } });
         return initial.issueId;
       });

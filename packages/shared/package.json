@@ -16,6 +16,8 @@
     "./lint-patch": "./src/lint-patch.ts",
     "./test-verdict": "./src/test-verdict.ts",
     "./ai/model-router": "./src/ai/model-router.ts",
+    "./dispute/analyze": "./src/dispute/analyze.ts",
+    "./dispute/evidence": "./src/dispute/evidence.ts",
     "./ai/hash": "./src/ai/hash.ts",
     "./ai/scanner": "./src/ai/scanner.ts",
     "./dispute/evidence": "./src/dispute/evidence.ts",

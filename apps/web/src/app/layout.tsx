@@ -2,12 +2,15 @@
 // Root layout — wraps all pages with providers
 
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import "./globals.css";
 import { devExtensionErrorFilter } from "./dev-extension-error-filter";
 import { Providers } from "./providers";
 import { toPublicAuthUser } from "@/lib/auth";
 import { getServerUser } from "@/lib/server-session";
+import { LANGUAGE_COOKIE, toLanguage } from "@/lib/i18n";
 import { Navbar } from "@/components/layout/Navbar";
+import { AppShell } from "@/components/layout/app-shell";
 
 export const metadata: Metadata = {
   title: {
@@ -57,8 +60,10 @@ export default async function RootLayout({
   const publicUser = toPublicAuthUser(serverUser ?? null);
   const initialUser = publicUser ? { ...publicUser, createdAt: publicUser.createdAt.toISOString() } : serverUser === null ? null : undefined;
 
+  const language = toLanguage(cookies().get(LANGUAGE_COOKIE)?.value);
+
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={language} suppressHydrationWarning>
       <head>
         {process.env.NODE_ENV === "development" && (
           <script dangerouslySetInnerHTML={{ __html: devExtensionErrorFilter }} />
@@ -80,9 +85,9 @@ export default async function RootLayout({
         />
       </head>
       <body className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] font-sans antialiased">
-        <Providers initialUser={initialUser}>
+        <Providers initialUser={initialUser} initialLanguage={language}>
           <Navbar />
-          <div className="flex-1 br">{children}</div>
+          <div className="flex-1 br"><AppShell>{children}</AppShell></div>
         </Providers>
       </body>
     </html>

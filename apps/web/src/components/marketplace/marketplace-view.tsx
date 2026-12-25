@@ -10,7 +10,6 @@ import { TaskSkeleton } from "./task-skeleton";
 import { MarketplaceEmpty } from "./marketplace-empty";
 import type { IssueItem } from "./issue-card";
 import { useUiPreferences } from "@/lib/ui-preferences";
-import { LeftSidebar } from "@/components/layout/left-sidebar";
 
 const PAGE_SIZES = [15, 30, 50] as const;
 
@@ -78,7 +77,7 @@ function localFilter(issues: IssueItem[], filters: FilterState) {
 
 export function MarketplaceView({ initialSearch = "", initialSkill }: { initialSearch?: string; initialSkill?: string | undefined }) {
   const queryClient = useQueryClient();
-  const { theme } = useUiPreferences();
+  const { theme, t, rich } = useUiPreferences();
   
   const [filters, setFilters] = useState<FilterState>({ search: initialSearch, selectedSkill: initialSkill, category: "", status: "", sortBy: "NEWEST" });
   const [issues, setIssues] = useState<IssueItem[]>([]);
@@ -176,22 +175,18 @@ export function MarketplaceView({ initialSearch = "", initialSkill }: { initialS
   return (
     <div className={`br min-h-screen ${theme === "dark" ? "dark" : ""}`}>
       <div className="wrap">
-        <LeftSidebar />
-
         <main id="tasks" className="content">
           <div className="cols">
             {/* Left Column: Bounties List */}
             <div className="min-w-0">
               <div className="ph mb-4">
                 <div>
-                  <h1 className="h1">All bounties</h1>
+                  <h1 className="h1">{t("All bounties")}</h1>
                   <p className="sub text-xs sm:text-sm">
-                    <span className="mono font-semibold">{totalCount}</span> open ·{" "}
+                    <span className="mono font-semibold">{stats ? stats.openBounties : "—"}</span> {t("open")} ·{" "}
                     <span className="mono font-semibold text-[var(--gold)]">
                       {stats && stats.bountyPool.length ? stats.bountyPool.map((pool) => `${Number(pool.formatted).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${pool.symbol}`).join(" · ") : "—"}
-                    </span>{" "}
-                    locked in escrow
-                  </p>
+                    </span>{" "}{t("in open rewards")}</p>
                 </div>
               </div>
 
@@ -202,9 +197,7 @@ export function MarketplaceView({ initialSearch = "", initialSkill }: { initialS
               />
 
               {isLoading && dataSource === "loading" && (
-                <p role="status" className="my-3 text-xs text-[var(--ink-3)]">
-                  Loading bounties...
-                </p>
+                <p role="status" className="my-3 text-xs text-[var(--ink-3)]">{t("Loading bounties...")}</p>
               )}
 
               {requestError && (
@@ -214,9 +207,7 @@ export function MarketplaceView({ initialSearch = "", initialSkill }: { initialS
                     type="button"
                     onClick={() => void fetchPage(cursors[page] ?? null)}
                     className="btn btn-sm btn-o"
-                  ><RotateCw aria-hidden="true" />
-                    Try again
-                  </button>
+                  ><RotateCw aria-hidden="true" />{t("Try again")}</button>
                 </div>
               )}
 
@@ -237,22 +228,16 @@ export function MarketplaceView({ initialSearch = "", initialSkill }: { initialS
               </div>
 
               {totalCount > 0 && (
-                <nav className="pager" aria-label="Bounty pages">
-                  <span className="pager-info">
-                    Showing <span className="mono">{firstShown}–{lastShown}</span> of <span className="mono">{totalCount}</span> bounties
-                  </span>
+                <nav className="pager" aria-label={t("Bounty pages")}>
+                  <span className="pager-info">{rich("Showing {range} of {total} bounties", { range: <span className="mono">{firstShown}–{lastShown}</span>, total: <span className="mono">{totalCount}</span> })}</span>
                   <div className="pages">
-                    <button type="button" onClick={() => goToPage(page - 1)} disabled={page === 0 || isLoading} data-testid="page-prev"><ChevronLeft aria-hidden="true" />
-                      Prev
-                    </button>
+                    <button type="button" onClick={() => goToPage(page - 1)} disabled={page === 0 || isLoading} data-testid="page-prev"><ChevronLeft aria-hidden="true" />{t("Prev")}</button>
                     <span className="mono" aria-current="page">{page + 1} / {totalPages}</span>
-                    <button type="button" onClick={() => goToPage(page + 1)} disabled={!hasNextPage || isLoading} data-testid="page-next">
-                      Next
-                    <ChevronRight aria-hidden="true" /></button>
+                    <button type="button" onClick={() => goToPage(page + 1)} disabled={!hasNextPage || isLoading} data-testid="page-next">{t("Next")}<ChevronRight aria-hidden="true" /></button>
                   </div>
                   <div className="pager-size">
-                    <span>Per page</span>
-                    <div className="seg" role="group" aria-label="Bounties per page">
+                    <span>{t("Per page")}</span>
+                    <div className="seg" role="group" aria-label={t("Bounties per page")}>
                       {PAGE_SIZES.map((size) => (
                         <button key={size} type="button" className={`mono ${size === pageSize ? "on" : ""}`} aria-pressed={size === pageSize} onClick={() => setPageSize(size)}>
                           {size}
@@ -268,19 +253,19 @@ export function MarketplaceView({ initialSearch = "", initialSkill }: { initialS
             <aside className="hidden lg:flex flex-col gap-4">
               <div className="panel">
                 <div className="panel-h">
-                  <span>Bounty stats</span>
+                  <span>{t("Bounty stats")}</span>
                 </div>
                 <div className="panel-b">
                   <div className="flex justify-between items-center text-xs">
-                    <span className="text-[var(--ink-2)]">Open bounties</span>
+                    <span className="text-[var(--ink-2)]">{t("Open bounties")}</span>
                     <span className="mono font-bold text-[var(--ink)]">{stats ? stats.openBounties : "—"}</span>
                   </div>
                   <div className="flex justify-between items-center text-xs">
-                    <span className="text-[var(--ink-2)]">Active developers</span>
+                    <span className="text-[var(--ink-2)]">{t("Active developers")}</span>
                     <span className="mono font-bold text-[var(--ink)]">{stats ? stats.activeHunters : "—"}</span>
                   </div>
                   <div className="flex justify-between items-center text-xs">
-                    <span className="text-[var(--ink-2)]">Locked in escrow</span>
+                    <span className="text-[var(--ink-2)]">{t("openBountyPool")}</span>
                     <span className="mono font-bold text-[var(--gold)]">
                       {stats && stats.bountyPool.length ? stats.bountyPool.map((p) => `${p.formatted} ${p.symbol}`).join(", ") : "—"}
                     </span>
@@ -289,7 +274,7 @@ export function MarketplaceView({ initialSearch = "", initialSkill }: { initialS
               </div>
 
               <div className="panel">
-                <div className="panel-h">Popular skills</div>
+                <div className="panel-h">{t("Popular skills")}</div>
                 <div className="panel-b flex flex-wrap gap-1.5">
                   {["solidity", "foundry", "react", "typescript", "audit", "nextjs", "security", "slither"].map((sk) => (
                     <button
@@ -305,10 +290,8 @@ export function MarketplaceView({ initialSearch = "", initialSkill }: { initialS
               </div>
 
               <div className="panel note">
-                <div className="panel-h text-[var(--gold)] font-bold">Escrow guarantee</div>
-                <div className="panel-b text-xs text-[var(--ink-2)] leading-relaxed">
-                  Each reward is locked in escrow. Payouts are checked against smart contract receipts. A full refund pays no platform fee.
-                </div>
+                <div className="panel-h text-[var(--gold)] font-bold">{t("Escrow guarantee")}</div>
+                <div className="panel-b text-xs text-[var(--ink-2)] leading-relaxed">{t("Each reward is locked in the escrow contract before work starts. Payouts are checked against on-chain receipts, and a full refund pays no platform fee.")}</div>
               </div>
             </aside>
           </div>

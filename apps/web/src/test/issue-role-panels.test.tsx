@@ -4,6 +4,7 @@ import { PLATFORM_FEE_BPS } from "@bloody-roar/shared/constants";
 import { depositTotal, formatTokenAmount, splitPayout } from "@bloody-roar/shared/money";
 import { chatReadOnlyReason } from "../lib/chat-access";
 import { ChatContextBar, idleOutcome } from "../components/chat/chat-context-bar";
+import { translate, type Vars } from "../lib/i18n";
 import { DeliveriesPanel } from "../components/issues/deliveries-panel";
 import { visibleEscrowActions } from "../components/issues/escrow-actions-panel";
 
@@ -30,21 +31,23 @@ describe("chat read-only reason", () => {
 });
 
 describe("what happens if nobody acts", () => {
+  const t = (text: string, vars?: Vars) => translate("en", text, vars);
+
   it("pays the developer 100 mUSDC after the review window when the client stays silent", () => {
     expect(payout).toBe("100 mUSDC");
-    expect(idleOutcome({ ...base, viewer: "client", delivered: true })).toMatch(/^If you do nothing, the developer can claim 100 mUSDC from /);
-    expect(idleOutcome({ ...base, viewer: "developer", delivered: true })).toMatch(/^If the client does nothing, you can claim 100 mUSDC from /);
+    expect(idleOutcome({ ...base, viewer: "client", delivered: true }, t)).toMatch(/^If you do nothing, the developer can claim 100 mUSDC from /);
+    expect(idleOutcome({ ...base, viewer: "developer", delivered: true }, t)).toMatch(/^If the client does nothing, you can claim 100 mUSDC from /);
   });
 
   it("refunds the client the full 110 mUSDC deposit after a missed delivery", () => {
     expect(refund).toBe("110 mUSDC");
-    expect(idleOutcome({ ...base, viewer: "client", delivered: false })).toMatch(/^If no work arrives, you can take back 110 mUSDC after /);
-    expect(idleOutcome({ ...base, viewer: "developer", delivered: false })).toMatch(/^If you deliver nothing, the client can take back 110 mUSDC after /);
+    expect(idleOutcome({ ...base, viewer: "client", delivered: false }, t)).toMatch(/^If no work arrives, you can take back 110 mUSDC after /);
+    expect(idleOutcome({ ...base, viewer: "developer", delivered: false }, t)).toMatch(/^If you deliver nothing, the client can take back 110 mUSDC after /);
   });
 
   it("says nothing to outsiders or outside active work", () => {
-    expect(idleOutcome({ ...base, viewer: "other", delivered: true })).toBeNull();
-    expect(idleOutcome({ ...base, status: "DISPUTED", viewer: "client", delivered: true })).toBeNull();
+    expect(idleOutcome({ ...base, viewer: "other", delivered: true }, t)).toBeNull();
+    expect(idleOutcome({ ...base, status: "DISPUTED", viewer: "client", delivered: true }, t)).toBeNull();
   });
 
   it("shows the review deadline and the outcome above the chat, with the amount in mono", () => {

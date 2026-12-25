@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   user: null as null | { id: string; role: string; isBanned: boolean },
   attachment: null as unknown,
   dispute: null as unknown,
+  official: [] as Array<{ key: string; sha256: string }>,
   log: vi.fn(),
 }));
 
@@ -16,6 +17,7 @@ vi.mock("@bloody-roar/database", () => ({
     adminLog: { create: state.log },
   },
 }));
+vi.mock("@bloody-roar/shared/dispute/evidence", () => ({ officialEvidence: async () => [{ manifest: { files: state.official } }] }));
 vi.mock("@/lib/storage", () => ({ getS3Storage: () => null, localUploadPath: () => ({ destination: "/test/file" }) }));
 vi.mock("node:fs/promises", () => ({ mkdir: vi.fn(), writeFile: vi.fn(), readFile: async () => Buffer.from("bytes") }));
 import { GET } from "../app/api/uploads/route";
@@ -37,6 +39,7 @@ const attachment = (purpose: string | null, linked: { issue?: unknown; message?:
   fileName: "file.png",
   fileMime: "image/png",
   fileUrl: "http://localhost/api/uploads?key=client-1%2Ffile.png",
+  sha256: "a".repeat(64),
   issueId: linked.issueId ?? null,
   messageId: linked.messageId ?? null,
   issue: linked.issue ?? null,
@@ -53,6 +56,7 @@ beforeEach(() => {
   state.log.mockReset();
   state.log.mockResolvedValue({});
   state.dispute = null;
+  state.official = [];
 });
 
 describe("attachment download rules by purpose", () => {
@@ -100,15 +104,26 @@ describe("attachment download rules by purpose", () => {
     expect(state.log).toHaveBeenCalledWith({ data: { adminId: "admin-1", action: "view_delivery", target: "issue", targetId: "issue-1", details: { attachmentId: "att-1" } } });
   });
 
-  it("opens evidence to participants and to admins only when a dispute exists, and audits the admin view", async () => {
+  it("opens evidence to its uploader, and to the other party and admins only once it is in the official record, and audits the admin view", async () => {
     state.attachment = attachment("EVIDENCE", { issueId: "issue-1", issue: issue() });
     expect(await download("guest")).toBe(401);
     expect(await download("outsider")).toBe(403);
     expect(await download("client")).toBe(200);
-    expect(await download("developer")).toBe(200);
-
+    expect(await download("developer")).toBe(403);
     expect(await download("admin")).toBe(403);
+
     state.dispute = { id: "dispute-1" };
+    expect(await download("developer")).toBe(403);
+    expect(await download("admin")).toBe(403);
+
+    const { fileUrl, sha256 } = attachment("EVIDENCE", {});
+    state.official = [{ key: fileUrl, sha256: "b".repeat(64) }];
+    expect(await download("developer")).toBe(403);
+    expect(await download("admin")).toBe(403);
+
+    state.official = [{ key: fileUrl, sha256 }];
+    expect(await download("developer")).toBe(200);
+    expect(await download("outsider")).toBe(403);
     expect(await download("admin")).toBe(200);
     expect(state.log).toHaveBeenCalledWith({
       data: { adminId: "admin-1", action: "view_evidence", target: "issue", targetId: "issue-1", details: { attachmentId: "att-1" } },

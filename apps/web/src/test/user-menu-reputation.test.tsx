@@ -4,7 +4,6 @@ import { UserMenu } from "@/components/layout/user-menu";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 
 vi.mock("@/components/auth/connect-modal", () => ({ ConnectModal: () => null }));
-vi.mock("@/lib/ui-preferences", () => ({ useUiPreferences: () => ({ theme: "light", setTheme: () => {}, t: (key: string) => key }) }));
 
 it("shows reputation out of the 5-star review scale", () => {
   useAuthStore.setState({

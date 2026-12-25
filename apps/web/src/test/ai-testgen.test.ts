@@ -21,7 +21,7 @@ const draft = (title: string) => ({
   title,
   description: "A checkout attempt with an expired card is declined.",
   given: "a signed-in client with a cart",
-  when: "they pay with an expired card",
+  when: `they pay with an expired card (${title})`,
   then: "the payment is declined and the cart is kept",
   priority: "NORMAL",
   isEdgeCase: false,
@@ -58,10 +58,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("generateTestCases concurrent ch
 });
 
 // Calls a mutation resolver directly; the GraphQL engine instance differs between test and schema modules.
-function callGenerate(db: unknown, user = client) {
+function callGenerate(db: unknown, user = client, args: Record<string, unknown> = {}) {
   const field = schema.getMutationType()?.getFields().generateTestCases;
   if (!field?.resolve) throw new Error("no resolver for generateTestCases");
-  return field.resolve({} as never, { issueId: "issue-1" }, { db, user } as never, {} as never);
+  return field.resolve({} as never, { issueId: "issue-1", ...args }, { db, user } as never, {} as never);
 }
 
 describe("generateTestCases context (AI-10)", () => {
@@ -78,7 +78,7 @@ describe("generateTestCases context (AI-10)", () => {
     ["AC 1 to 3", "AC 3", null],
   ] as const)("requires complete coverage for %s and %s", async (first, second, missing) => {
     const owner = { ...client, id: randomUUID() };
-    completeAI.mockClear();
+    completeAI.mockReset();
     completeAI.mockResolvedValueOnce({
       text: JSON.stringify({ testCases: [
         { ...draft("Expired card"), description: `${first}: Decline the card and keep the cart.` },
@@ -93,6 +93,7 @@ describe("generateTestCases context (AI-10)", () => {
       fundingReservation: { findFirst: vi.fn().mockResolvedValue(null) },
       sourceSnapshot: { findUnique: vi.fn().mockResolvedValue(null) },
       testCase: {
+        count: vi.fn().mockResolvedValue(0),
         deleteMany: vi.fn((_args: unknown) => Promise.resolve({ count: 0 })),
         createMany: vi.fn((args: { data: Array<Record<string, unknown>> }) => {
           created.push(...args.data);
@@ -102,6 +103,9 @@ describe("generateTestCases context (AI-10)", () => {
       },
     };
     const db = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      testCase: { findMany: vi.fn().mockResolvedValue([]) },
+      attachment: { findMany: vi.fn().mockResolvedValue([]) },
       sourceSnapshot: { findUnique: vi.fn().mockResolvedValue(null) },
       issue: {
         findUnique: vi.fn((_args: unknown) =>
@@ -151,6 +155,7 @@ describe("generateTestCases context (AI-10)", () => {
       fundingReservation: { findFirst: vi.fn().mockResolvedValue(null) },
       sourceSnapshot: { findUnique: vi.fn().mockResolvedValue(source) },
       testCase: {
+        count: vi.fn().mockResolvedValue(0),
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
         create: vi.fn().mockResolvedValue({ id: "case" }),
         update: vi.fn().mockResolvedValue({}),
@@ -161,6 +166,9 @@ describe("generateTestCases context (AI-10)", () => {
     const db = {
       issue: { findUnique: async () => ({ id: "issue-1", termsVersion: 1, clientId: client.id, status: "OPEN", title: "Add feature", description: "Add a useful feature to checkout.", category, requiredSkills: [], githubRepo: null }) },
       sourceSnapshot: { findUnique: async () => source },
+      testCase: { findMany: async () => [] },
+      attachment: { findMany: async () => [] },
+      $queryRaw: async () => [],
       $transaction: (run: (client: typeof tx) => unknown) => run(tx),
     };
     await callGenerate(db);
@@ -169,5 +177,8 @@ describe("generateTestCases context (AI-10)", () => {
     expect(tx.testCase.create).not.toHaveBeenCalled();
     expect(queueBaseCheck).not.toHaveBeenCalled();
     expect(completeAI.mock.calls[0]![0].messages[1].content).not.toContain("source-only");
+    completeAI.mockResolvedValueOnce({ text: JSON.stringify({ testCases: [draft("Case one")] }) });
+    await callGenerate(db, client, { useSource: true });
+    expect(completeAI.mock.calls[1]![0].messages[1].content).toContain("source-only");
   });
 });

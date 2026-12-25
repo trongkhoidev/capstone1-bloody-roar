@@ -3,11 +3,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { BadgeCheck, BookOpen, Briefcase, CornerDownLeft, LayoutDashboard, Loader2, MapPin, Plus, Search, Star, Tag, X } from "lucide-react";
+import { BadgeCheck, BookOpen, Briefcase, CornerDownLeft, LayoutDashboard, Loader2, MapPin, Plus, Search, Star, Tag, Wallet, X } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
 import { issueStatus } from "@/lib/issue-status";
 import { Avatar } from "@/components/ui/avatar";
 import { useAuthStore } from "@/lib/store/use-auth-store";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 const SEARCH_QUERY = `query GlobalSearch($q: String!) {
   issues(search: $q, first: 5) { totalCount edges { node { id title status requiredSkills bountyAmount { formatted } token { symbol } client { name } } } }
@@ -29,6 +30,7 @@ const useDebounced = (value: string, ms = 250) => {
 };
 
 export function GlobalSearch() {
+  const { t } = useUiPreferences();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const listId = useId();
@@ -49,11 +51,14 @@ export function GlobalSearch() {
   // Quick links, filtered by the typed text so the box also works as a command palette.
   const pages = useMemo(() => {
     const all = [
-      { label: "Marketplace", href: "/marketplace", icon: Briefcase },
+      { label: "Bounties", href: "/marketplace", icon: Briefcase },
       { label: "Guide", href: "/guide", icon: BookOpen },
       ...(user ? [
         { label: user.role === "ADMIN" ? "Admin" : "My work", href: user.role === "ADMIN" ? "/admin" : "/dashboard", icon: LayoutDashboard },
-        { label: "Post a bounty", href: "/issues/create", icon: Plus },
+        ...(user.role === "ADMIN" ? [] : [
+          { label: "Wallet", href: "/wallet", icon: Wallet },
+          { label: "Post a bounty", href: "/issues/create", icon: Plus },
+        ]),
       ] : []),
     ];
     const needle = text.trim().toLowerCase();
@@ -101,8 +106,8 @@ export function GlobalSearch() {
         ref={input}
         type="search"
         value={text}
-        placeholder="Search bounties, people, skills, pages…"
-        aria-label="Global search"
+        placeholder={t("Search bounties, people, skills, pages…")}
+        aria-label={t("Global search")}
         role="combobox"
         aria-expanded={open}
         aria-controls={listId}
@@ -113,14 +118,14 @@ export function GlobalSearch() {
         onKeyDown={onKeyDown}
       />
       {searching ? <Loader2 className="gs-end animate-spin" aria-hidden /> : text ? (
-        <button type="button" className="gs-end gs-clear" aria-label="Clear search" onClick={() => { setText(""); input.current?.focus(); }}><X /></button>
+        <button type="button" className="gs-end gs-clear" aria-label={t("Clear search")} onClick={() => { setText(""); input.current?.focus(); }}><X /></button>
       ) : <kbd className="gs-end gs-kbd">⌘K</kbd>}
 
       {open && (
         <div id={listId} role="listbox" className="gs-pop">
           {issues.length > 0 && (
             <section>
-              <h6>Bounties{data && data.issues.totalCount > issues.length ? ` · ${data.issues.totalCount}` : ""}</h6>
+              <h6>{t("Bounties")}{data && data.issues.totalCount > issues.length ? ` · ${data.issues.totalCount}` : ""}</h6>
               {issues.map(({ node: n }) => {
                 const i = idx("bounty", n.id);
                 const st = issueStatus(n.status);
@@ -130,8 +135,8 @@ export function GlobalSearch() {
                     <span className="gs-main">
                       <span className="gs-title">{n.title}</span>
                       <span className="gs-meta">
-                        <span className={`badge ${st.badge}`}>{st.label}</span>
-                        {n.client.name && <span>by {n.client.name}</span>}
+                        <span className={`badge ${st.badge}`}>{t(st.label)}</span>
+                        {n.client.name && <span>{t("by {name}", { name: n.client.name })}</span>}
                         {n.requiredSkills.slice(0, 3).map((s) => <span key={s} className="gs-tag">{s}</span>)}
                       </span>
                     </span>
@@ -143,7 +148,7 @@ export function GlobalSearch() {
           )}
           {people.length > 0 && (
             <section>
-              <h6>People</h6>
+              <h6>{t("People")}</h6>
               {people.map((u) => {
                 const i = idx("person", u.id);
                 const label = u.name || u.githubUsername || `${u.walletAddress.slice(0, 6)}…${u.walletAddress.slice(-4)}`;
@@ -152,14 +157,14 @@ export function GlobalSearch() {
                     onMouseEnter={() => setActive(i)} onClick={() => go(`/users/${u.id}`)}>
                     <Avatar user={u} size={34} />
                     <span className="gs-main flex-1">
-                      <span className="gs-title">{label}{u.isGithubVerified && <BadgeCheck className="gs-verified" aria-label="GitHub verified" />}</span>
+                      <span className="gs-title">{label}{u.isGithubVerified && <BadgeCheck className="gs-verified" aria-label={t("GitHub verified")} />}</span>
                       <span className="gs-meta">
-                        <span className="badge b-info">{u.role === "CLIENT" ? "Client" : u.role === "ADMIN" ? "Admin" : "Developer"}</span>
+                        <span className="badge b-info">{u.role === "CLIENT" ? t("Client") : u.role === "ADMIN" ? t("Admin") : t("Developer")}</span>
                         {u.location && <span className="gs-loc"><MapPin aria-hidden />{u.location}</span>}
                         {u.skills.slice(0, 2).map((s) => <span key={s} className="gs-tag">{s}</span>)}
                       </span>
                     </span>
-                    <span className="gs-amt gs-rep"><Star aria-hidden />{u.reputationScore.toFixed(1)}<small>{u.completedTaskCount} done</small></span>
+                    <span className="gs-amt gs-rep"><Star aria-hidden />{u.reputationScore.toFixed(1)}<small>{t("{completedTaskCount} done", { completedTaskCount: u.completedTaskCount })}</small></span>
                   </button>
                 );
               })}
@@ -167,7 +172,7 @@ export function GlobalSearch() {
           )}
           {skills.length > 0 && (
             <section>
-              <h6>Skills</h6>
+              <h6>{t("Skills")}</h6>
               <div className="gs-chips">
                 {skills.map((s) => {
                   const i = idx("skill", s.id);
@@ -181,16 +186,16 @@ export function GlobalSearch() {
               </div>
             </section>
           )}
-          {empty && <p className="gs-empty">No bounties, people or skills match “{q}”.</p>}
+          {empty && <p className="gs-empty">{t("No bounties, people or skills match “{q}”.", { q })}</p>}
           {pages.length > 0 && (
             <section>
-              <h6>{text.trim() ? "Pages" : "Quick links"}</h6>
+              <h6>{text.trim() ? t("Pages") : t("Quick links")}</h6>
               {pages.map((p) => {
                 const i = idx("page", p.href);
                 return (
                   <button key={p.href} id={`${listId}-${i}`} role="option" aria-selected={i === active} className={`gs-row ${i === active ? "on" : ""}`}
                     onMouseEnter={() => setActive(i)} onClick={() => go(p.href)}>
-                    <p.icon aria-hidden />{p.label}
+                    <p.icon aria-hidden />{t(p.label)}
                   </button>
                 );
               })}
@@ -199,7 +204,7 @@ export function GlobalSearch() {
           {text.trim() && (
             <button id={`${listId}-${idx("all", "all")}`} role="option" aria-selected={idx("all", "all") === active} className={`gs-all ${idx("all", "all") === active ? "on" : ""}`}
               onMouseEnter={() => setActive(idx("all", "all"))} onClick={() => go(`/marketplace?search=${encodeURIComponent(text.trim())}`)}>
-              <Search aria-hidden />See all results for “{text.trim()}” in marketplace<CornerDownLeft aria-hidden />
+              <Search aria-hidden />{t("See all bounties for “{text}”", { text: text.trim() })}<CornerDownLeft aria-hidden />
             </button>
           )}
         </div>

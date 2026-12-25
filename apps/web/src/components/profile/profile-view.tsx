@@ -34,7 +34,7 @@ export function ProfileView() {
   const authUser = useAuthStore((state) => state.user);
   const authUserId = authUser?.id;
   const authStatus = useAuthStore((state) => state.status);
-  const { t, theme } = useUiPreferences();
+  const { t, theme, locale } = useUiPreferences();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [form, setForm] = useState(fieldsOf({ skills: [], role: "DEVELOPER" }));
   const [avatar, setAvatar] = useState("");
@@ -117,8 +117,8 @@ export function ProfileView() {
   };
 
   if (authStatus === "restoring") return <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8"><div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--card))]" /></main>;
-  if (!authUser) return <main className="mx-auto max-w-4xl px-4 py-16"><AuthRequiredPanel title="Build your Bloody-Roar profile" description="Connect your wallet to add your skills, GitHub verification, and the information clients see before selecting a developer." actionLabel="Connect wallet to edit profile" /></main>;
-  if (!profile || profile.id !== authUserId) return <main className="mx-auto max-w-5xl px-4 py-8">{!loading && error ? <p role="alert">{error}</p> : <div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--card))]" />}</main>;
+  if (!authUser) return <main className="mx-auto max-w-4xl px-4 py-16"><AuthRequiredPanel title={t("Build your Bloody-Roar profile")} description={t("Connect your wallet to add your skills, GitHub verification, and the information clients see before selecting a developer.")} actionLabel={t("Connect wallet to edit profile")} /></main>;
+  if (!profile || profile.id !== authUserId) return <main className="mx-auto max-w-5xl px-4 py-8">{!loading && error ? <p role="alert">{t(error)}</p> : <div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--card))]" />}</main>;
 
   const updateScore = (profileScore: number) => {
     if (authStore.getState().user?.id !== authUserId) return;
@@ -145,21 +145,21 @@ export function ProfileView() {
       <main className="mx-auto max-w-6xl space-y-6 px-4 sm:px-6 lg:px-8">
         {loading ? <div className="h-64 animate-pulse rounded-xl bg-[hsl(var(--muted))]" /> : <>
           <section className="flex flex-col items-center gap-5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:flex-row sm:p-6">
-            <label className="group relative h-24 w-24 shrink-0 cursor-pointer rounded-full border border-[var(--line)] bg-[var(--sunk)] focus-within:ring-2 focus-within:ring-[var(--brand)]" title="Upload photo">
+            <label className="group relative h-24 w-24 shrink-0 cursor-pointer rounded-full border border-[var(--line)] bg-[var(--sunk)] focus-within:ring-2 focus-within:ring-[var(--brand)]" title={t("Upload photo")}>
               {avatar
                 // eslint-disable-next-line @next/next/no-img-element
                 ? <img src={avatar} alt="" className="h-full w-full rounded-full object-cover" />
                 : <span className="grid h-full w-full place-items-center text-3xl font-bold text-[var(--ink-3)]">{shownName.slice(0, 1).toUpperCase()}</span>}
               <span className="absolute -bottom-1 -right-1 grid h-8 w-8 place-items-center rounded-full border-2 border-[var(--surface)] bg-[var(--cta)] text-[var(--cta-ink)]"><Camera className="h-4 w-4" /></span>
-              <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" aria-label="Upload photo" disabled={saving} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadAvatar(file); event.target.value = ""; }} />
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" aria-label={t("Upload photo")} disabled={saving} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadAvatar(file); event.target.value = ""; }} />
             </label>
             <div className="min-w-0 flex-1 text-center sm:text-left">
               <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                 <h1 className="truncate text-2xl font-bold text-[var(--ink)]">{shownName}</h1>
-                <span className="badge b-info">{profile.role === "CLIENT" ? "Client" : profile.role === "ADMIN" ? "Admin" : "Developer"}</span>
+                <span className="badge b-info">{profile.role === "CLIENT" ? t("Client") : profile.role === "ADMIN" ? t("Admin") : t("Developer")}</span>
                 {profile.isGithubVerified && <span className="badge b-open"><ShieldCheck className="h-3.5 w-3.5" />@{profile.githubUsername}</span>}
               </div>
-              <button type="button" onClick={copyWallet} title={walletText} aria-label={copied ? "Wallet address copied" : "Copy wallet address"}
+              <button type="button" onClick={copyWallet} title={walletText} aria-label={copied ? t("Wallet address copied") : t("Copy wallet address")}
                 className="mono inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs text-[var(--ink-3)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] sm:-ml-2">
                 {shortWallet}{copied ? <Check className="h-3.5 w-3.5 text-[var(--ok)]" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
               </button>
@@ -168,38 +168,38 @@ export function ProfileView() {
                   <span key={label} title={label} className="inline-flex items-center gap-1.5"><Icon className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" /><strong className="mono">{value}</strong>{unit && <span className="text-[var(--ink-3)]">{unit}</span>}<span className="sr-only">{label}</span></span>)}
               </div>
             </div>
-            <Link href={`/users/${profile.id}`} className="btn btn-o min-h-11"><ExternalLink className="h-4 w-4" aria-hidden="true" />Public profile</Link>
+            <Link href={`/users/${profile.id}`} className="btn btn-o min-h-11"><ExternalLink className="h-4 w-4" aria-hidden="true" />{t("Public profile")}</Link>
           </section>
 
-          <div role="tablist" aria-label="Profile sections" className="flex gap-2 border-b border-[var(--line)]">
+          <div role="tablist" aria-label={t("Profile sections")} className="flex gap-2 border-b border-[var(--line)]">
             {tabs.map(([id, label, Icon]) => <button key={id} type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={tab === id} onClick={() => setTab(id)}
-              className={`-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] ${tab === id ? "border-[var(--ink)] text-[var(--ink)]" : "border-transparent text-[var(--ink-3)] hover:text-[var(--ink)]"}`}><Icon className="h-4 w-4" aria-hidden="true" />{label}</button>)}
+              className={`-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] ${tab === id ? "border-[var(--ink)] text-[var(--ink)]" : "border-transparent text-[var(--ink-3)] hover:text-[var(--ink)]"}`}><Icon className="h-4 w-4" aria-hidden="true" />{t(label)}</button>)}
           </div>
 
           <div role="tabpanel" id="panel-profile" aria-labelledby="tab-profile" hidden={tab !== "profile"}>
             <div className="grid gap-6 min-[900px]:grid-cols-[240px_minmax(0,1fr)] min-[900px]:items-start">
               <aside className="space-y-4 min-[900px]:sticky min-[900px]:top-20">
-                <nav aria-label="Profile form" className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3">
-                  {sections.map(([id, label, Icon]) => <a key={id} href={`#${id}`} className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]"><Icon className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />{label}</a>)}
+                <nav aria-label={t("Profile form")} className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3">
+                  {sections.map(([id, label, Icon]) => <a key={id} href={`#${id}`} className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]"><Icon className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />{t(label)}</a>)}
                 </nav>
                 <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
-                  <div className="flex items-baseline justify-between gap-2"><h2 className="text-sm font-semibold">Profile strength</h2><span className="mono text-sm">{profile.profileScore.toFixed(2)} / 1</span></div>
+                  <div className="flex items-baseline justify-between gap-2"><h2 className="text-sm font-semibold">{t("Profile strength")}</h2><span className="mono text-sm">{profile.profileScore.toFixed(2)} / 1</span></div>
                   <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--sunk)]"><div className="h-full rounded-full bg-[var(--brand)]" style={{ width: `${Math.min(profile.profileScore, 1) * 100}%` }} /></div>
                   <ul className="mt-3 space-y-2 text-sm">
-                    {strength?.map(([label, done]) => <li key={label} className={`flex items-center gap-2 ${done ? "text-[var(--ink)]" : "text-[var(--ink-2)]"}`}>{done ? <Check className="h-4 w-4 text-[var(--ok)]" aria-label="Done" /> : <Circle className="h-4 w-4 text-[var(--ink-3)]" aria-label="To do" />}{label}</li>)}
-                    <li className="flex items-center gap-2 text-[var(--ink-3)]"><Circle className="h-4 w-4" aria-label="To do" />Verify eKYC · coming soon</li>
+                    {strength?.map(([label, done]) => <li key={label} className={`flex items-center gap-2 ${done ? "text-[var(--ink)]" : "text-[var(--ink-2)]"}`}>{done ? <Check className="h-4 w-4 text-[var(--ok)]" aria-label={t("Done")} /> : <Circle className="h-4 w-4 text-[var(--ink-3)]" aria-label={t("To do")} />}{t(label)}</li>)}
+                    <li className="flex items-center gap-2 text-[var(--ink-3)]"><Circle className="h-4 w-4" aria-label={t("To do")} />{t("Verify eKYC · coming soon")}</li>
                   </ul>
-                  <button type="button" onClick={() => setTab("credentials")} className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-left text-sm text-[var(--link)] hover:underline"><Plus className="h-4 w-4" aria-hidden="true" />Add a credential</button>
+                  <button type="button" onClick={() => setTab("credentials")} className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-left text-sm text-[var(--link)] hover:underline"><Plus className="h-4 w-4" aria-hidden="true" />{t("Add a credential")}</button>
                 </section>
               </aside>
 
               <form onSubmit={save} className="min-w-0 space-y-4">
                 <section id="basic-info" className={card}>
-                  <h2 className={`${heading} flex items-center gap-2`}><UserRound className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />Basic info</h2>
-                  <p className={sub}>Shown on your public profile and on bounty applications.</p>
+                  <h2 className={`${heading} flex items-center gap-2`}><UserRound className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />{t("Basic info")}</h2>
+                  <p className={sub}>{t("Shown on your public profile and on bounty applications.")}</p>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label={t("displayName")} error={fieldErrors.name}><Input maxLength={50} value={form.name} onChange={(event) => set("name")(event.target.value)} placeholder={t("namePlaceholder")} /></Field>
-                    <Field label={t("locationLabel")} error={fieldErrors.location}><LocationPicker value={form.location} onChange={set("location")} placeholder="Search a city or country" /></Field>
+                    <Field label={t("locationLabel")} error={fieldErrors.location}><LocationPicker value={form.location} onChange={set("location")} placeholder={t("Search a city or country")} /></Field>
                   </div>
                   <div className="mt-4">
                     <Field label={t("aboutYou")} error={fieldErrors.bio}>
@@ -210,53 +210,53 @@ export function ProfileView() {
                 </section>
 
                 <section id="skills" className={card}>
-                  <h2 className={`${heading} flex items-center gap-2`}><Wrench className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />Skills</h2>
-                  <p className={sub}>Up to 30. Bounties that match your skills notify you.</p>
-                  <SkillPicker value={form.skills} onChange={set("skills")} max={30} placeholder="Type a skill, press Enter" />
-                  {fieldErrors.skills?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{message}</span>)}
+                  <h2 className={`${heading} flex items-center gap-2`}><Wrench className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />{t("Skills")}</h2>
+                  <p className={sub}>{t("Up to 30. Bounties that match your skills notify you.")}</p>
+                  <SkillPicker value={form.skills} onChange={set("skills")} max={30} placeholder={t("Type a skill, press Enter")} />
+                  {fieldErrors.skills?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{t(message)}</span>)}
                 </section>
 
                 <section id="links" className={card}>
-                  <h2 className={`${heading} mb-4 flex items-center gap-2`}><Link2 className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />Links</h2>
+                  <h2 className={`${heading} mb-4 flex items-center gap-2`}><Link2 className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />{t("Links")}</h2>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="GitHub" icon={CodeXml} error={fieldErrors.githubUrl}><Input type="url" maxLength={300} value={form.githubUrl} onChange={(event) => set("githubUrl")(event.target.value)} placeholder="https://github.com/you" /></Field>
-                    <Field label="LinkedIn" icon={BriefcaseBusiness} error={fieldErrors.linkedinUrl}><Input type="url" maxLength={300} value={form.linkedinUrl} onChange={(event) => set("linkedinUrl")(event.target.value)} placeholder="https://linkedin.com/in/you" /></Field>
-                    <div className="sm:col-span-2"><Field label="Portfolio" icon={Globe} error={fieldErrors.portfolioUrl}><Input type="url" maxLength={300} value={form.portfolioUrl} onChange={(event) => set("portfolioUrl")(event.target.value)} placeholder="https://your-site.com" /></Field></div>
+                    <Field label={t("GitHub")} icon={CodeXml} error={fieldErrors.githubUrl}><Input type="url" maxLength={300} value={form.githubUrl} onChange={(event) => set("githubUrl")(event.target.value)} placeholder={t("https://github.com/you")} /></Field>
+                    <Field label={t("LinkedIn")} icon={BriefcaseBusiness} error={fieldErrors.linkedinUrl}><Input type="url" maxLength={300} value={form.linkedinUrl} onChange={(event) => set("linkedinUrl")(event.target.value)} placeholder={t("https://linkedin.com/in/you")} /></Field>
+                    <div className="sm:col-span-2"><Field label={t("Portfolio")} icon={Globe} error={fieldErrors.portfolioUrl}><Input type="url" maxLength={300} value={form.portfolioUrl} onChange={(event) => set("portfolioUrl")(event.target.value)} placeholder={t("https://your-site.com")} /></Field></div>
                   </div>
                 </section>
 
                 {profile.role !== "ADMIN" && <section id="display-label" className={card}>
                   <fieldset>
-                    <legend className={`${heading} flex items-center gap-2`}><Tag className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />Display label</legend>
-                    <p className={sub}>How others see you. Does not change permissions.</p>
+                    <legend className={`${heading} flex items-center gap-2`}><Tag className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />{t("Display label")}</legend>
+                    <p className={sub}>{t("How others see you. Does not change permissions.")}</p>
                     <div className="grid gap-3 sm:grid-cols-2">
                       {([["DEVELOPER", "Developer", "Apply and deliver", CodeXml], ["CLIENT", "Client", "Post bounties and hire", BriefcaseBusiness]] as const).map(([value, label, hint, Icon]) => <label key={value}
                         className={`flex min-h-11 cursor-pointer flex-col rounded-xl border px-4 py-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--brand)] ${form.role === value ? "border-2 border-[var(--ink)]" : "border-[var(--line-2)] hover:border-[var(--ink-3)]"}`}>
                         <input type="radio" name="role" value={value} checked={form.role === value} onChange={() => set("role")(value)} className="sr-only" />
-                        <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]"><Icon className="h-4 w-4" aria-hidden="true" />{label}</span>
-                        <span className="text-sm text-[var(--ink-3)]">{hint}</span>
+                        <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]"><Icon className="h-4 w-4" aria-hidden="true" />{t(label)}</span>
+                        <span className="text-sm text-[var(--ink-3)]">{t(hint)}</span>
                       </label>)}
                     </div>
-                    {fieldErrors.role?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{message}</span>)}
+                    {fieldErrors.role?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{t(message)}</span>)}
                   </fieldset>
                 </section>}
 
                 {profile.role !== "ADMIN" && profile.attestations.length > 0 && <section className={card}>
                   <h2 className={`${heading} mb-4`}>{t("verifiableCredentials")}</h2>
                   <div className="space-y-3">{profile.attestations.map((attestation) => <article key={attestation.attestationUid} className="rounded-lg border border-[hsl(var(--border))] p-3">
-                    <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">{attestation.type.replaceAll("_", " ")}</span><span className={`rounded-full px-2 py-0.5 text-[10px] ${attestation.revokedAt ? "bg-[hsl(var(--destructive)/0.1)] text-[hsl(var(--destructive))]" : "bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success))]"}`}>{attestation.revokedAt ? "Revoked" : "Active"}</span></div>
-                    <p className="mt-2 break-all font-mono text-[10px] text-[hsl(var(--foreground-muted))]">UID: {attestation.attestationUid}</p>
+                    <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">{attestation.type.replaceAll("_", " ")}</span><span className={`rounded-full px-2 py-0.5 text-[10px] ${attestation.revokedAt ? "bg-[hsl(var(--destructive)/0.1)] text-[hsl(var(--destructive))]" : "bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success))]"}`}>{attestation.revokedAt ? t("Revoked") : t("Active")}</span></div>
+                    <p className="mt-2 break-all font-mono text-[10px] text-[hsl(var(--foreground-muted))]">{t("UID: {attestationUid}", { attestationUid: attestation.attestationUid })}</p>
                   </article>)}</div>
                 </section>}
 
                 <div className="sticky bottom-4 z-10" aria-live="polite">
                   {dirty
                     ? <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[var(--cta)] px-4 py-3 text-[var(--cta-ink)] shadow-lg">
-                      <span className="flex-1 text-sm font-medium">{changes} unsaved {changes === 1 ? "change" : "changes"}</span>
-                      <button type="button" disabled={saving} onClick={() => { if (saved) setForm(saved); setFieldErrors({}); }} className="min-h-11 rounded-lg px-4 text-sm font-medium hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] disabled:opacity-50 inline-flex items-center gap-1.5"><RotateCcw className="h-4 w-4" aria-hidden="true" />Discard</button>
-                      <Button type="submit" isLoading={saving} className="min-h-11 bg-[var(--cta-ink)] text-[var(--cta)] hover:opacity-90 focus-visible:ring-[var(--brand)]"><Save />{saving ? "Saving…" : t("saveProfile")}</Button>
+                      <span className="flex-1 text-sm font-medium">{t(changes === 1 ? "1 unsaved change" : "{count} unsaved changes", { count: changes })}</span>
+                      <button type="button" disabled={saving} onClick={() => { if (saved) setForm(saved); setFieldErrors({}); }} className="min-h-11 rounded-lg px-4 text-sm font-medium hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] disabled:opacity-50 inline-flex items-center gap-1.5"><RotateCcw className="h-4 w-4" aria-hidden="true" />{t("Discard")}</button>
+                      <Button type="submit" isLoading={saving} className="min-h-11 bg-[var(--cta-ink)] text-[var(--cta)] hover:opacity-90 focus-visible:ring-[var(--brand)]"><Save />{saving ? t("Saving…") : t("saveProfile")}</Button>
                     </div>
-                    : <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink-2)]"><Check className="h-4 w-4 text-[var(--ok)]" aria-hidden="true" />{savedAt ? `Profile saved · ${savedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "All changes saved"}</div>}
+                    : <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink-2)]"><Check className="h-4 w-4 text-[var(--ok)]" aria-hidden="true" />{savedAt ? t("Profile saved · {time}", { time: savedAt.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }) }) : t("All changes saved")}</div>}
                 </div>
               </form>
             </div>
@@ -273,5 +273,6 @@ export function ProfileView() {
 }
 
 function Field({ label, icon: Icon, children, error }: { label: string; icon?: LucideIcon; children: React.ReactNode; error?: string[] | undefined }) {
-  return <label className="block"><span className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">{Icon && <Icon className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />}{label}</span>{children}{error?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{message}</span>)}</label>;
+  const { t } = useUiPreferences();
+  return <label className="block"><span className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">{Icon && <Icon className="h-4 w-4 text-[var(--ink-3)]" aria-hidden="true" />}{label}</span>{children}{error?.map((message) => <span key={message} role="alert" className="mt-1 block text-sm text-[hsl(var(--destructive))]">{t(message)}</span>)}</label>;
 }

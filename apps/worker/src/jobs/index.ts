@@ -1,8 +1,8 @@
+import { disputeAnalysisJob } from "./dispute-analysis";
 // One import and one array entry per job. Other agents add their job here.
 import { alertsJob } from "../alerts";
 import { sourceSnapshotJob } from "./source-snapshot";
 import { testRunsJob } from "./test-runs";
-import { disputeAnalysisJob } from "./dispute-analysis";
 import { reviewsJob } from "./reviews";
 import { bugProbeJob } from "./bug-probes";
 import { testgenJob } from "./testgen";

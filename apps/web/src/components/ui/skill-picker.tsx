@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { graphqlRequest } from "@/lib/graphql-client";
+import { useUiPreferences } from "@/lib/ui-preferences";
 
 const SEARCH_SKILLS = `query Skills($query: String, $first: Int) { skills(query: $query, first: $first) { name } }`;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -15,6 +16,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
 
 // Chip input with ranked suggestions: popular skills on focus, arrow keys + Enter to pick, free text still allowed.
 export function SkillPicker({ id, value, onChange, max, placeholder }: { id?: string; value: string[]; onChange: (next: string[]) => void; max: number; placeholder?: string }) {
+  const { t } = useUiPreferences();
   const [draft, setDraft] = useState("");
   const [options, setOptions] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
@@ -55,12 +57,12 @@ export function SkillPicker({ id, value, onChange, max, placeholder }: { id?: st
         {value.map((skill) => (
           <span key={skill} className="tag inline-flex items-center gap-1">
             {skill}
-            <button type="button" className="x" aria-label={`Remove ${skill}`} onClick={() => onChange(value.filter((item) => item !== skill))}><X className="h-3 w-3" /></button>
+            <button type="button" className="x" aria-label={t("Remove {skill}", { skill })} onClick={() => onChange(value.filter((item) => item !== skill))}><X className="h-3 w-3" /></button>
           </span>
         ))}
         <input
           id={id}
-          aria-label="Add a skill"
+          aria-label={t("Add a skill")}
           role="combobox"
           aria-expanded={open && visible.length > 0}
           aria-controls={listId}
@@ -69,7 +71,7 @@ export function SkillPicker({ id, value, onChange, max, placeholder }: { id?: st
           value={draft}
           maxLength={40}
           disabled={value.length >= max}
-          placeholder={value.length ? "Add more…" : placeholder}
+          placeholder={value.length ? t("Add more…") : placeholder}
           onChange={(event) => {
             const text = event.target.value;
             if (text.includes(",")) { const parts = text.split(","); add(parts.slice(0, -1)); setDraft(parts[parts.length - 1] ?? ""); } else setDraft(text);
@@ -90,7 +92,7 @@ export function SkillPicker({ id, value, onChange, max, placeholder }: { id?: st
       </label>
       {open && visible.length > 0 && (
         <ul id={listId} role="listbox" style={{ position: "absolute", zIndex: 20, left: 0, right: 0, top: "100%", marginTop: 4, maxHeight: 260, overflowY: "auto", listStyle: "none", padding: 4, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,.12)" }}>
-          {!query && <li style={{ padding: "4px 10px", fontSize: 11, color: "var(--ink-3)" }}>Popular</li>}
+          {!query && <li style={{ padding: "4px 10px", fontSize: 12, color: "var(--ink-3)" }}>{t("Popular")}</li>}
           {visible.map((name, index) => (
             <li key={name} role="option" aria-selected={index === active}>
               <button type="button" onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => add([name])}

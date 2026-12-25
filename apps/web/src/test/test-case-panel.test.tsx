@@ -1,15 +1,16 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GraphQLRequestError } from "../lib/graphql-client";
 import { TestCasePanel } from "../components/issues/test-case-panel";
 import { Toaster } from "../components/ui/toaster";
 import { useToastStore } from "../lib/toast";
+import { ConfirmDialog } from "../components/ui/confirm-dialog";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../lib/graphql-client", async (importOriginal) => ({ ...(await importOriginal<object>()), graphqlRequest: request }));
 
-beforeEach(() => { useToastStore.setState({ items: [] }); request.mockReset(); });
+beforeEach(() => { window.localStorage.clear(); useToastStore.setState({ items: [] }); request.mockReset(); });
 
 describe("manual acceptance criteria", () => {
   it("offers manual entry when AI is unavailable and creates, approves and deletes a criterion", async () => {
@@ -19,10 +20,10 @@ describe("manual acceptance criteria", () => {
       if (query.includes("GenerateTestCases")) throw new GraphQLRequestError({ message: "offline", extensions: { code: "AI_UNAVAILABLE" } });
       if (query.includes("CreateTestCase")) return { createTestCase: item };
       if (query.includes("UpdateTestCase")) return { updateTestCase: { ...item, isApproved: true } };
-      if (query.includes("DeleteTestCase")) return { deleteTestCase: true };
+      if (query.includes("DeleteTestCase")) { await new Promise((resolve) => setTimeout(resolve, 20)); return { deleteTestCase: true }; }
       throw new Error(`Unexpected query: ${query}`);
     });
-    render(<><TestCasePanel issueId="issue1" owner issueStatus="OPEN" /><Toaster /></>);
+    render(<><TestCasePanel issueId="issue1" owner issueStatus="OPEN" /><Toaster /><ConfirmDialog /></>);
     expect(await screen.findByText(/AI drafts suggestions from the description; no code is run/)).toBeVisible();
     fireEvent.click(await screen.findByText("Draft text criteria"));
     expect(await screen.findByText("AI is not enabled. Add criteria manually.")).toBeInTheDocument();
@@ -31,7 +32,9 @@ describe("manual acceptance criteria", () => {
     }
     fireEvent.click(screen.getByText("Add criterion"));
     expect(await screen.findByText(item.title)).toBeInTheDocument();
-    expect(screen.getByText(item.bddThen)).toBeInTheDocument();
+    expect(screen.getByText("Expected result: session opens")).toBeInTheDocument();
+    expect(screen.getByText("Checked by hand when the work is reviewed.")).toBeInTheDocument();
+    expect(screen.getByText("Given")).not.toBeVisible();
     for (const [query] of request.mock.calls) {
       expect(query).toContain("bddThen");
       expect(query).not.toContain("bddThen: then");
@@ -40,17 +43,18 @@ describe("manual acceptance criteria", () => {
     fireEvent.click(screen.getByText("Approve"));
     expect(await screen.findByText("Approved")).toBeInTheDocument();
     const deleteButton = screen.getByRole("button", { name: "Delete" });
+    deleteButton.focus();
     fireEvent.click(deleteButton);
     expect(request.mock.calls.some(([query]) => String(query).includes("DeleteTestCase"))).toBe(false);
-    const group = screen.getByRole("group", { name: "Confirm deletion" });
-    expect(screen.getByRole("button", { name: "Confirm delete" })).toHaveClass("bg-[hsl(var(--destructive))]");
-    fireEvent.keyDown(group, { key: "Escape" });
-    expect(screen.queryByRole("group", { name: "Confirm deletion" })).toBeNull();
-    expect(deleteButton).toHaveFocus();
+    const dialog = screen.getByRole("alertdialog", { name: "Delete “Login works”?" });
+    expect(dialog).toHaveTextContent("You approved this one, so deleting it changes the bounty terms.");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(deleteButton).toHaveFocus());
     fireEvent.click(deleteButton);
-    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByText(item.title)).not.toBeInTheDocument());
-    expect(screen.getByRole("heading", { name: "Acceptance criteria" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Acceptance criteria" })).toHaveFocus());
   });
 });
 
@@ -61,15 +65,35 @@ it("confirms regeneration when unapproved AI drafts would be deleted", async () 
     if (query.includes("GenerateTestCases")) return { generateTestCases: [draft] };
     throw new Error(`Unexpected query: ${query}`);
   });
-  render(<TestCasePanel issueId="issue1" owner issueStatus="OPEN" category="FEATURE" source={{ status: "READY", framework: null, repoUrl: null, ref: null, commitSha: null, error: null }} />);
+  render(<><TestCasePanel issueId="issue1" owner issueStatus="OPEN" category="FEATURE" source={{ status: "READY", framework: null, repoUrl: null, ref: null, commitSha: null, error: null }} /><ConfirmDialog /></>);
   fireEvent.click(await screen.findByRole("button", { name: "Regenerate text criteria" }));
   expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(false);
   expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Regenerate text criteria" }));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm regenerate" }));
+  fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
   await waitFor(() => expect(request.mock.calls.some(([query]) => String(query).includes("GenerateTestCases"))).toBe(true));
+});
+
+it("shows where each draft result comes from and lets the client keep the source private", async () => {
+  const base = { description: "Review this draft", given: "a user", when: "they act", bddThen: "it works", isEdgeCase: false, priority: "NORMAL", source: "AI", isApproved: false, testCode: null };
+  const basis = (value: object) => JSON.stringify({ version: 1, draft: { technique: "role", basis: value } });
+  const cases = [
+    { ...base, id: "a", title: "Assumed limit", validation: basis({ kind: "ASSUMPTION", note: "Files are limited to 5 MB." }) },
+    { ...base, id: "b", title: "Stated rule", validation: basis({ kind: "CLIENT", note: "only admins can export" }) },
+  ];
+  request.mockImplementation(async (query: string) => query.includes("GenerateTestCases") ? { generateTestCases: cases } : { testCases: [] });
+  render(<TestCasePanel issueId="issue1" owner issueStatus="OPEN" category="FEATURE" source={{ status: "READY", framework: null, repoUrl: null, ref: null, commitSha: null, error: null }} />);
+  const choice = await screen.findByRole("checkbox", { name: /Let AI read the prepared source/ });
+  expect(choice).toBeChecked();
+  fireEvent.click(choice);
+  fireEvent.click(screen.getByRole("button", { name: "Draft text criteria" }));
+  expect(await screen.findByText(/Files are limited to 5 MB/)).toBeInTheDocument();
+  expect(request).toHaveBeenCalledWith(expect.stringContaining("GenerateTestCases"), { issueId: "issue1", useSource: false });
+  expect(screen.getByText("AI based this on your words: “only admins can export”. Check that they really say this result.")).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Agree and approve" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(1);
 });
 
 it("explains rate limiting for text criteria generation", async () => {
@@ -399,4 +423,16 @@ describe("BUG_FIX setup flow", () => {
     open(source);
     expect(await screen.findByRole("status")).toHaveTextContent(text);
   });
+});
+
+it("shows automated checks in plain words first and keeps the code inside collapsed details", async () => {
+  const check = { id: "c1", title: "VIP fee is rounded", description: "Fee for a VIP order", given: "a VIP order", when: "the fee is computed", bddThen: "it returns 50", isEdgeCase: true, priority: "CRITICAL", source: "AI", isApproved: true, testCode: "expect(fee(1)).toBe(50)", testFilePath: "fee.test.ts", expectBaseFail: true, baseStatus: "failed", baseFailureKind: "assertion", criterionRef: "EX-1" };
+  request.mockImplementation(async (query: string) => { if (query.includes("TaskTestCases")) return { testCases: [check] }; throw new Error(`Unexpected query: ${query}`); });
+  render(<TestCasePanel issueId="simple" owner={false} issueStatus="IN_PROGRESS" />);
+  expect(await screen.findByText("Expected result: it returns 50")).toBeVisible();
+  expect(screen.getByText("Runs automatically on every submission.")).toBeVisible();
+  for (const text of [check.testCode, "a VIP order"]) expect(screen.getByText(text)).not.toBeVisible();
+  fireEvent.click(screen.getByText("Details"));
+  expect(screen.getByText("a VIP order")).toBeVisible();
+  expect(screen.getByText(check.testCode)).not.toBeVisible();
 });

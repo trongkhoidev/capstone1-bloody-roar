@@ -42,6 +42,7 @@ const EscrowProjectionRef = builder.prismaObject("EscrowProjection", { fields: (
   deliveryHash: t.exposeString("deliveryHash", { nullable: true }), externalDelivery: t.exposeBoolean("externalDelivery"),
   phase: t.expose("phase", { type: EscrowPhaseEnum }), resolutionKind: t.expose("resolutionKind", { type: ResolutionKindEnum }),
   settlementProposer: t.exposeString("settlementProposer", { nullable: true }), settlementClientBps: t.exposeInt("settlementClientBps", { nullable: true }),
+  rulingClientBps: t.int({ nullable: true, resolve: async (p, _args, ctx) => (await currentRuling(ctx.db, p))?.clientBps ?? null }),
   projectionVersion: t.exposeInt("projectionVersion"), orphan: t.exposeBoolean("orphan"),
   chainTime: t.string({ nullable: true, resolve: (p, _args, ctx) => chainTimeFor(ctx, p.chainId).then((time) => time.toISOString(), () => null) }),
   availableActions: t.field({ type: [ActionRef], resolve: async (p, _args, ctx) => {

@@ -5,8 +5,6 @@ import { Providers } from "@/app/providers";
 import { useAuthStore } from "@/lib/store/use-auth-store";
 import { apiClient } from "@/lib/api-client";
 
-vi.mock("@/lib/ui-preferences", () => ({ UiPreferencesProvider: ({ children }: { children: React.ReactNode }) => children }));
-
 describe("logout cache", () => {
   it("removes private queries and retains public marketplace data", () => {
     vi.spyOn(apiClient, "post").mockResolvedValue({ data: {} } as never);

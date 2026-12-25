@@ -58,7 +58,7 @@ export function SourcePanel(props: Props) {
 }
 
 function ScopedSourcePanel({ issueId, repository, editable, bare, autoPrepare, onSourceChange, actor }: Props & { actor: string }) {
-  const { t } = useUiPreferences();
+  const { t, locale } = useUiPreferences();
   const auth = useAuthStoreApi();
   const panelId = useId();
   const [source, setSource] = useState<Source | null>(null);
@@ -195,26 +195,26 @@ function ScopedSourcePanel({ issueId, repository, editable, bare, autoPrepare, o
     <h3 id={panelId} className="font-semibold">{t("sourceTitle")}</h3>
     {!source && loaded && <p className="text-[var(--ink-3)]">{t("sourceEmpty")}</p>}
     <p role="status" aria-atomic="true" className="font-medium">{waiting && <Loader2 aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin" />}{source && t(statusKeys[source.status as keyof typeof statusKeys])}</p>
-    {waiting && <ol aria-label="Source preparation" className="space-y-1.5">{stages.map(([label, done], i) => <li key={label} aria-current={i === stageAt ? "step" : undefined} className={`flex items-center gap-2 ${done || i === stageAt ? "text-[var(--ink)]" : "text-[var(--ink-3)]"}`}>
-      <span aria-hidden className="mono w-4">{done ? "✓" : i === stageAt ? "…" : "○"}</span>{label}{done && <span className="sr-only"> (done)</span>}
+    {waiting && <ol aria-label={t("Source preparation")} className="space-y-1.5">{stages.map(([label, done], i) => <li key={label} aria-current={i === stageAt ? "step" : undefined} className={`flex items-center gap-2 ${done || i === stageAt ? "text-[var(--ink)]" : "text-[var(--ink-3)]"}`}>
+      <span aria-hidden className="mono w-4">{done ? "✓" : i === stageAt ? "…" : "○"}</span>{t(label)}{done && <span className="sr-only">{" "}{t("(done)")}</span>}
     </li>)}</ol>}
     {source && <div className="space-y-1 break-words text-[var(--ink-2)]">
-      <p>{[source.repoUrl ?? source.archiveName ?? "Uploaded source", source.repoUrl && (source.ref ?? "HEAD"), source.framework?.toLowerCase()].filter(Boolean).join(" · ")} {source.commitSha && <code className="mono">@ {source.commitSha.slice(0, 12)}</code>}</p>
+      <p>{[source.repoUrl ?? source.archiveName ?? t("Uploaded source"), source.repoUrl && (source.ref ?? "HEAD"), source.framework?.toLowerCase()].filter(Boolean).join(" · ")} {source.commitSha && <code className="mono">@ {source.commitSha.slice(0, 12)}</code>}</p>
       {source.commitSha && <details><summary className="cursor-pointer">{t("sourceFullSha")}</summary><code className="mono break-all">{source.commitSha}</code></details>}
-      {source.requestedAt && <p>{t("sourceSent")} <time dateTime={source.requestedAt}>{new Date(source.requestedAt).toLocaleString()}</time></p>}
-      {longWait && <p className="text-[var(--warn)]">{t("sourceLong")} {t("sourceUpdated")} <time dateTime={source.updatedAt!}>{new Date(source.updatedAt!).toLocaleString()}</time></p>}
+      {source.requestedAt && <p>{t("sourceSent")} <time dateTime={source.requestedAt}>{new Date(source.requestedAt).toLocaleString(locale)}</time></p>}
+      {longWait && <p className="text-[var(--warn)]">{t("sourceLong")} {t("sourceUpdated")} <time dateTime={source.updatedAt!}>{new Date(source.updatedAt!).toLocaleString(locale)}</time></p>}
       {source.downloadUrl && <a className="text-[var(--link)] underline" href={source.downloadUrl}>{t("sourceDownload")}</a>}
     </div>}
     {source?.securityStatus && (source.status !== "FAILED" || report || source.errorCode?.startsWith("SECURITY_")) && <div className="space-y-2 rounded-md border border-[var(--line)] p-3">
-      <p role="status" className={source.securityStatus === "BLOCKED" ? "text-[var(--bad)]" : "text-[var(--ink-2)]"}>{active(source) ? "Checking source — you can continue editing the bounty" : securityLabels[source.securityStatus]}</p>
-      <p className="text-xs text-[var(--ink-3)]">Checks cover this snapshot, not Git history. They cannot guarantee absence of malware.</p>
-      {report?.issues.map(issue => <p key={issue} className="text-[var(--warn)]">{issue}</p>)}
-      {!!report?.findings.length && <details><summary className="cursor-pointer">Review security findings ({report.findings.length})</summary><ul className="mt-2 space-y-3">{report.findings.map((finding, i) => <li key={i}>
-        <p className="font-medium">{finding.kind.replaceAll("_", " ")} · {finding.severity} · {finding.confidence} confidence</p>
-        <p className="mono break-all">{finding.path}{finding.line ? `:${finding.line}` : ""}</p><p>{finding.message}</p><p>{finding.action}</p><p className="text-xs text-[var(--ink-3)]">{finding.engine} / {finding.rule} · {finding.evidence}</p>
+      <p role="status" className={source.securityStatus === "BLOCKED" ? "text-[var(--bad)]" : "text-[var(--ink-2)]"}>{active(source) ? t("Checking source — you can continue editing the bounty") : t(securityLabels[source.securityStatus] ?? "")}</p>
+      <p className="text-xs text-[var(--ink-3)]">{t("Checks cover this snapshot, not Git history. They cannot guarantee absence of malware.")}</p>
+      {report?.issues.map(issue => <p key={issue} className="text-[var(--warn)]">{t(issue)}</p>)}
+      {!!report?.findings.length && <details><summary className="cursor-pointer">{t("Review security findings ({count})", { count: report.findings.length })}</summary><ul className="mt-2 space-y-3">{report.findings.map((finding, i) => <li key={i}>
+        <p className="font-medium">{t("{kind} · {severity} · {confidence} confidence", { kind: t(finding.kind.replaceAll("_", " ")), severity: t(finding.severity), confidence: t(finding.confidence) })}</p>
+        <p className="mono break-all">{finding.path}{finding.line ? `:${finding.line}` : ""}</p><p>{t(finding.message)}</p><p>{t(finding.action)}</p><p className="text-xs text-[var(--ink-3)]">{finding.engine} / {finding.rule} · {finding.evidence}</p>
       </li>)}</ul></details>}
       {editable && source.securityStatus === "WARNING" && source.status === "FAILED" && report?.complete && <>
-        <p className="text-[var(--warn)]">Anyone permitted to download this source can read its credentials. Revoke/rotate real keys. AI context still excludes detected secrets. Suspicious scripts keep dependency preparation and tests disabled.</p>
+        <p className="text-[var(--warn)]">{t("Anyone permitted to download this source can read its credentials. Revoke/rotate real keys. AI context still excludes detected secrets. Suspicious scripts keep dependency preparation and tests disabled.")}</p>
         <Button type="button" variant="outline" disabled={saving} onClick={() => {
           if (!report || writing.current) return;
           writing.current = true; setSaving(true); reading.current?.abort(); reading.current = null;
@@ -222,11 +222,11 @@ function ScopedSourcePanel({ issueId, repository, editable, bare, autoPrepare, o
             .then(result => { if (current()) setSource(result.acknowledgeSourceWarnings); })
             .catch(() => { if (current()) setFormError("Report changed. Refresh and review again."); })
             .finally(() => { writing.current = false; if (current()) setSaving(false); });
-        }}>I understand — share this source</Button>
+        }}>{t("I understand — share this source")}</Button>
       </>}
-      {source.status === "READY" && !source.framework && <p>This source was scanned. Automated tests require a supported manifest and no suspicious script findings.</p>}
+      {source.status === "READY" && !source.framework && <p>{t("This source was scanned. Automated tests require a supported manifest and no suspicious script findings.")}</p>}
     </div>}
-    {source?.status === "FAILED" && <p role="alert" className="text-[var(--bad)]">{issueError ? t(issueError) : [source.error, t(fallback)].filter(Boolean).join(" ")} {!issueError && source.id && <span>{t("sourceSupport")} <code className="mono">{source.id}/{source.attempt}</code></span>}</p>}
+    {source?.status === "FAILED" && <p role="alert" className="text-[var(--bad)]">{issueError ? t(issueError) : [source.error && t(source.error), t(fallback)].filter(Boolean).join(" ")} {!issueError && source.id && <span>{t("sourceSupport")} <code className="mono">{source.id}/{source.attempt}</code></span>}</p>}
     {readError && <p role="alert" className="text-[var(--bad)]">{t("sourceReadError")}</p>}
     {(readError || waiting || source?.status === "FAILED") && <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => void load()}>{t("sourceCheck")}</Button>}
     {retryable && <Button type="button" size="sm" disabled={busy} onClick={() => void save(true)}>{t("sourceRetry")}</Button>}
@@ -243,7 +243,7 @@ function ScopedSourcePanel({ issueId, repository, editable, bare, autoPrepare, o
         </fieldset>
         {useCustom && <label className="block">{t("sourceRefName")}<input ref={refInput} className={inputClass} disabled={busy} value={version ?? (source?.ref === "HEAD" ? "" : source?.ref) ?? ""} placeholder="feature/cart" aria-invalid={shownInvalid === "ref"} aria-describedby={shownInvalid === "ref" ? panelId + "-error" : undefined} onChange={e => setVersion(e.target.value)} /></label>}
       </> : <label className="block">{t("sourceZipFile")}<input key={source?.requestedAt} type="file" multiple className="source-zip-input" disabled={busy} onChange={e => setFiles(Array.from(e.target.files ?? []))} /></label>}
-      {shownError && <p id={panelId + "-error"} role="alert" className="text-[var(--bad)]">{shownError}</p>}
+      {shownError && <p id={panelId + "-error"} role="alert" className="text-[var(--bad)]">{t(shownError)}</p>}
       {confirmation && source && <p role="alert" className="text-[var(--warn)]">{t("sourceImpact").replace("{tests}", String(source.affectedTestCount ?? 0)).replace("{drafts}", String(source.affectedDraftCount ?? 0)).replace("{runs}", String(source.affectedRunCount ?? 0))}</p>}
       {!github && !files.length && <p id={panelId + "-zip-hint"} className="text-xs text-[var(--ink-3)]">{t("sourceZipFirst")}</p>}
       <Button type="submit" variant={retryable ? "outline" : "default"} isLoading={saving} disabled={busy || !!bad || (github ? !repo.trim() : !files.length)} aria-describedby={!github && !files.length ? panelId + "-zip-hint" : undefined}>{t(confirmation ? "sourceConfirm" : source ? "sourceReplace" : github ? "sourcePrepareGit" : "sourcePrepareZip")}</Button>

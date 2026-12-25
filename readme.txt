@@ -1,7 +1,7 @@
 BLOODY-ROAR - SÀN BOUNTY PHẦN MỀM, THANH TOÁN QUA KÝ QUỸ USDC
 Nhóm C1SE.25 - Capstone Project 1 (CMU-SE 450)
 Mã nguồn: https://github.com/trongkhoidev/capstone1-bloody-roar
-Nhánh nộp: release/demo-2026-12-18 (bản đã chạy trong buổi demo 18/12/2026)
+Nhánh nộp: production (bản đã chạy trong buổi demo 18/12/2026)
 
 Khách hàng đăng việc và khóa tiền vào hợp đồng ký quỹ. Lập trình viên nhận
 việc, nộp bài, rồi rút tiền sau khi khách hàng nghiệm thu. Bản chạy trên máy
@@ -38,7 +38,7 @@ Mã nguồn không kèm node_modules và file .env. Mọi lệnh chạy từ th�
 Bước 1. Lấy mã nguồn. Nếu đã giải nén file nộp thì mở thư mục đó và bỏ qua
 bước này.
 
-    git clone -b release/demo-2026-12-18 --single-branch https://github.com/trongkhoidev/capstone1-bloody-roar.git
+    git clone -b production --single-branch https://github.com/trongkhoidev/capstone1-bloody-roar.git
     cd capstone1-bloody-roar
 
 Bước 2. Cài thư viện.

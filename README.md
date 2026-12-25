@@ -10,43 +10,38 @@ A developer can spend a weekend fixing a bug and still wonder if the client will
 
 ## Quick Start
 
-The hosted demo runs on a private Hardhat network with MockUSDC. Access requires an invitation from the project owner.
+The `production` branch holds the code shown at the 18 December 2026 demo. It runs on your machine with a private Hardhat network and MockUSDC, so no real money is involved. A Vietnamese version of these steps, with troubleshooting, is in [readme.txt](readme.txt).
 
-1. Create a dedicated test account in MetaMask. Send the owner your public address to receive demo ETH, MockUSDC, and access details.
-2. **Before opening the site**, add the demo network in MetaMask using the private RPC URL, chain ID `31337`, and currency symbol `ETH`. Switch to that network.
-3. Open the [hosted demo](https://demo.kihodev.site), enter the supplied credentials, and select **Connect wallet**. Sign the login message and open **Bounties** to explore available work.
-
-<details>
-<summary><strong>Run locally without demo access</strong></summary>
-
-Run the marketplace locally with **Bun**, **Node.js** for Hardhat, **PostgreSQL** with `createdb`, and **OpenSSL**. The steps below assume PostgreSQL listens on port `5433` and use a private Hardhat network with MockUSDC.
+You need **Git**, **Bun** 1.4 or later, **Node.js** 22 for Hardhat, **Docker** for PostgreSQL, **OpenSSL**, and Chrome with **MetaMask**. Ports `4000`, `4300`, `5433`, and `8545` must be free.
 
 ### 1. Install the project
 
 ```bash
-git clone --branch demo/kihodev https://github.com/trongkhoidev/capstone1-bloody-roar.git
+git clone --branch production --single-branch https://github.com/trongkhoidev/capstone1-bloody-roar.git
 cd capstone1-bloody-roar
 bun install --frozen-lockfile
+docker compose up -d
 cp .env.example .env
-createdb -h localhost -p 5433 -U postgres bloody_roar_local
 ```
+
+Docker Compose starts PostgreSQL on port `5433` and creates the database that `.env.example` points to.
 
 ### 2. Configure the local environment
 
-Edit the matching entries in the root `.env`. Replace `YOUR_PASSWORD` with your local PostgreSQL password.
+Edit the matching entries in the root `.env`.
 
 ```dotenv
-DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5433/bloody_roar_local"
-DIRECT_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5433/bloody_roar_local"
+RPC_URL="http://127.0.0.1:8545"
 CHAIN_ID="31337"
 NEXT_PUBLIC_CHAIN_ID="31337"
-RPC_URL="http://127.0.0.1:8545"
 FINALITY="latest"
-PORT="4000"
-NEXT_PUBLIC_APP_URL="http://localhost:4000"
+ADMIN_WALLETS="0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+AUTH_PRIVATE_KEY="0x<key A>"
+AI_HASH_KEY="<key B>"
+CHAT_SECRET_KEY="<key C>"
 ```
 
-For wallet sign-in, generate a fresh local signing key with `openssl rand -hex 32`. Prefix the result with `0x` and save it as `AUTH_PRIVATE_KEY` in `.env`. Keep this file private.
+Generate three different keys with `openssl rand -hex 32`. Keep the `0x` prefix on `AUTH_PRIVATE_KEY`, and keep this file private.
 
 ### 3. Start the local services
 
@@ -78,14 +73,13 @@ bun run dev
 
 Open [localhost:4000](http://localhost:4000) and select **Bounties** to browse the sample issues. See the [local development guide](docs/LOCAL_DEV.md) for demo accounts and wallet setup.
 
-</details>
+To run the production build instead, replace `bun run dev` with `bun run build`, then `bun run start`.
 
 ## Usage
 
 Use two accounts to try both sides of a bounty. Alice is the client and Bob is the developer.
 
-- **Hosted demo** — Use two funded demo accounts on the private network from [Quick Start](#quick-start).
-- **Local setup** — Connect to `http://127.0.0.1:8545` on chain `31337`. Use Hardhat accounts **#2** for Alice and **#3** for Bob only on your local network.
+In MetaMask, add the network `http://127.0.0.1:8545` with chain ID `31337` and currency symbol `ETH`. Import Hardhat accounts **#2** for Alice and **#3** for Bob, using the private keys printed in Terminal 1. Those keys are public, so use them only on your local network.
 
 ### Example — Fix a date picker for 100 MockUSDC
 
@@ -115,7 +109,7 @@ When automated checks are enabled, Alice can use **Generate tests** to draft tes
 | The parties disagree about the work | Select **Open a dispute** and attach evidence. The other party has 72 hours to respond before an arbiter can rule. |
 | A party contests the initial ruling | Select **Challenge ruling** before finalization. Each dispute allows one challenge. |
 
-Open **Guide** in the app for illustrated instructions on [submitting code](https://demo.kihodev.site/guide#submit-work) and [resolving disputes](https://demo.kihodev.site/guide#disputes). The hosted links require demo access.
+Open **Guide** in the app for illustrated instructions on [submitting code](http://localhost:4000/guide#submit-work) and [resolving disputes](http://localhost:4000/guide#disputes). The links work while the app is running locally.
 
 ## Architecture
 
@@ -129,10 +123,10 @@ Open **Guide** in the app for illustrated instructions on [submitting code](http
 
 ## Contributing
 
-1. Branch from `origin/demo/kihodev` using `feat/US-N-short-name` or `fix/US-N-short-name`. Replace `N` with the Jira story number.
+1. Branch from `origin/main` using `feat/US-N-short-name` or `fix/US-N-short-name`. Replace `N` with the Jira story number.
 2. Write a failing test for the behavior, then implement the change. Use a separate local database ending in `_test` for database tests.
 3. Run `bun run typecheck`, `bun run lint`, and the checks for the area you changed.
-4. Open a pull request into **`demo/kihodev`**. Include the Jira key, what changed, and how you verified it.
+4. Open a pull request into **`main`**. Include the Jira key, what changed, and how you verified it.
 
 | Area | Command |
 | --- | --- |
